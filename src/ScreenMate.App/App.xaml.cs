@@ -273,12 +273,17 @@ public partial class App : Application
         }
 
         // 兜底：系统热键可能被其他程序抢走或收不到合成输入，轮询按键状态双保险。
-        _emergencyWatcher = new HotkeyWatcher(parsed, KeyboardState.IsDown);
+        _emergencyWatcher = new HotkeyWatcher(parsed, KeyboardState.IsDown, TimeSpan.FromMilliseconds(20));
         _emergencyWatcher.Triggered += () =>
         {
+            _log?.Info("检测到紧急恢复组合键按下。");
             if (_controller is { IsActive: true })
             {
                 _ = EmergencyResetAsync();
+            }
+            else
+            {
+                _log?.Info("当前不在接管状态，忽略。");
             }
         };
     }
