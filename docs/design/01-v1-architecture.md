@@ -188,4 +188,39 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 
 ### 尚未实现（下一批）
 
-过界手势（长按修饰键解锁）、图片/网页壁纸内容层、宿主第三方应用窗口、插件管理界面、开机自启（需先征得用户同意再写注册表）。
+宿主第三方应用窗口（真窗口搬运）、网页壁纸、视频壁纸（需先做解码管线 spike）、插件导入（目录/zip）与排序、多副屏支持、布局拖拽编辑。
+
+---
+
+## 实现进度（2026-11-17，M2：过界手势 + 插件管理 + 壁纸层 + 开机自启）
+
+### 新增模块
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 过界手势 | `Core/Takeover/InputModeWatcher.cs`、`CompatDisplayEngine.SetCursorClipSuspended` | 轮询 Alt（30ms）检测按下/抬起边沿；解锁期间挂起光标裁剪并停看门狗重申，松开立即裁回 |
+| 紧急热键双保险 | `Core/Takeover/HotkeyGesture.cs`、`HotkeyWatcher.cs`、`App/Hosting/HotkeyService.cs` | 系统热键注册（RegisterHotKey）+ 按键轮询兜底；实测系统热键在合成输入下不派发，轮询兜底生效 |
+| 壁纸内容层 | `Content/ImageWallpaperCatalog.cs`、`App/Hosting/WallpaperHost.cs` | 单图 / 文件夹轮播（顺序或随机）、间隔与填充方式；图片经虚拟主机 `screenmate.wall.local` 提供 |
+| 插件管理 | `App/SettingsWindow.xaml`（插件页签）、`Plugins/PluginLoader.cs` | 启用/禁用开关、按 manifest.settings 生成设置表单、值写入插件设置存储 |
+| 开机自启 | `Core/Startup/StartupService.cs` | HKCU Run 项，用户级、默认关；设置里开关 |
+| 权限校验 | `App/Hosting/BridgeDispatcher.cs` | 桥方法按插件声明的权限校验（time / system-stats / net） |
+| 内置插件 | `plugins/sysmon/` | 系统监控（走数据桥 system.stats） |
+
+### 实现约束（踩坑记录，务必遵守）
+
+- **WebView2 的 CoreWebView2 只能在 UI 线程使用**：壁纸轮播、设置回调等后台线程推事件必须切回 UI 线程，
+  否则抛 COM 线程异常直接崩进程（已用 `Dispatcher.InvokeAsync` 统一处理）。
+- **插件脚本必须 IIFE 包裹**：多个插件脚本共用同一全局作用域，顶层 `let/const` 同名会导致后加载的脚本整体解析失败
+  （已把 clock / sysmon 改成 IIFE，并写进插件规范）。
+- **插件清单走文件而非注入**：宿主把清单写到 `%APPDATA%\ScreenMate\web-data\plugins.json`，
+  页面用 fetch 读取（虚拟主机 `screenmate.data.local`，允许跨域）→ 启用/禁用变化后重写文件即可，无需重启 WebView2。
+- **息屏/睡眠恢复**：处理 `WM_POWERBROADCAST/PBT_APMRESUMEAUTOMATIC` → 重新枚举显示器、重新定位容器、重申光标裁剪。
+
+### 实测通过（2026-11-17 夜）
+
+1. 过界手势：接管中移到副屏被裁到主屏边缘 (2879,700)；按住 Alt 后可到 (3200,700)；松开立即裁回；
+2. 壁纸：2 张图按 10s 轮播，页面背景层随之切换（自检脚本回读 background-image 确认）；
+3. 插件管理：禁用 clock → 清单里插件数变 0；改插件设置（12/24 小时制）→ 时钟显示随之变化；
+4. 数据桥：系统监控插件拿到 CPU/内存（权限校验通过）；
+5. 紧急恢复：Ctrl+Alt+M 回正常模式并释放光标裁剪；
+6. 开机自启：注册表读写有单测覆盖（测试用独立子键，不碰真实 Run 项）。

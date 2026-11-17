@@ -60,6 +60,34 @@ public sealed class TakeoverController
 
     public event EventHandler<TakeoverState>? StateChanged;
 
+    /// <summary>当前副屏输入模式（锁定 = 光标在主屏）。</summary>
+    public InputMode InputMode { get; private set; } = InputMode.Locked;
+
+    public event EventHandler<InputMode>? InputModeChanged;
+
+    /// <summary>过界手势：切换输入模式。解锁时挂起光标裁剪，锁定时立即恢复。</summary>
+    public bool SetInputMode(InputMode mode)
+    {
+        if (InputMode == mode)
+        {
+            return false;
+        }
+
+        // 未进入接管时不允许解锁。
+        if (mode == InputMode.Unlocked && !IsActive)
+        {
+            return false;
+        }
+
+        InputMode = mode;
+        _engine.SetCursorClipSuspended(mode == InputMode.Unlocked);
+        _log.Info(mode == InputMode.Unlocked
+            ? "过界手势：光标已解锁，可移入副屏。"
+            : "过界手势：光标已裁回主屏。");
+        InputModeChanged?.Invoke(this, mode);
+        return true;
+    }
+
     /// <summary>托盘左键 / 快捷键：接管 ⇄ 正常。</summary>
     public async Task ToggleAsync()
     {
@@ -185,6 +213,7 @@ public sealed class TakeoverController
     /// <summary>退出顺序（任一步失败不阻塞其余步骤）。</summary>
     private async Task SafeExitAsync()
     {
+        SetInputMode(InputMode.Locked);
         TryStep(() => _guard.Stop(), "停止窗口守卫");
         TryStep(() => _watchdogTimer.Stop(), "停止看门狗");
         await TryStepAsync(() => _engine.ExitTakeoverAsync(), "撤下内容表面并解除光标裁剪");

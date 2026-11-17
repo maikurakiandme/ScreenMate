@@ -11,8 +11,8 @@
   const columns = parseInt(params.get("columns") || "4", 10);
   document.documentElement.style.setProperty("--columns", String(columns));
 
-  // 宿主注入插件清单：[{ id, entry, style, size, settings, base }]
-  const manifest = window.__screenmate_plugins__ || [];
+  // 插件清单由宿主写到 web-data/plugins.json，页面自己拉取（启用/禁用变化后重写即可）。
+  const MANIFEST_URL = "https://screenmate.data.local/plugins.json";
 
   function loadPlugin(meta) {
     const root = document.createElement("section");
@@ -63,6 +63,17 @@
     });
   });
 
+  // 壁纸层（图片/文件夹轮播，宿主推事件）
+  const wallpaper = document.getElementById("wallpaper-layer");
+  window.ScreenMate.on("wallpaperChanged", function (payload) {
+    if (!payload || !payload.url) return;
+    wallpaper.style.backgroundImage = 'url("' + payload.url + '")';
+    wallpaper.style.backgroundSize = payload.fit === "contain" ? "contain" : "cover";
+  });
+  window.ScreenMate.on("wallpaperCleared", function () {
+    wallpaper.style.backgroundImage = "";
+  });
+
   // 设置变更：宿主推 { pluginId, settings }，只通知对应插件
   window.ScreenMate.on("settingsChanged", function (payload) {
     if (!payload) return;
@@ -73,5 +84,12 @@
     });
   });
 
-  manifest.forEach(loadPlugin);
+  fetch(MANIFEST_URL)
+    .then(function (r) { return r.json(); })
+    .then(function (manifest) {
+      manifest.forEach(loadPlugin);
+    })
+    .catch(function (err) {
+      console.error("插件清单加载失败", err);
+    });
 })();

@@ -13,9 +13,13 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- 阶段：调研（R1–R4）与 v1 设计均已确认；**脚手架已落地，实现阶段进行中**
+- 阶段：**实现中**（M1 最小闭环 + M2 过界手势/插件管理/壁纸层/开机自启 已完成并实测通过）
 - 已确认决策：①双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥视频壁纸图片/网页先行、视频紧随
 - 新增依赖须先问（已授权清单见 docs/design/01「计划依赖」）
+- 关键实现约束（详见 docs/design/01「实现约束」）：
+  - **进程必须 Per-Monitor V2 DPI 感知**（`src/ScreenMate.App/app.manifest`），屏幕坐标一律用物理像素
+  - **WebView2 的 CoreWebView2 只能在 UI 线程使用**，后台线程推事件必须切回 UI 线程
+  - **插件脚本必须 IIFE 包裹**（顶层 `let/const` 重名会让后加载的插件静默失败）
 - 后续调研任务见 `docs/research/00-research-backlog.md`
 
 ## 目录结构约定（什么放哪）
@@ -38,7 +42,7 @@ ScreenMate/
 │   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理
 │   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、JS 桥
 │   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
-├── plugins/                   # 内置插件（clock 等）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
+├── plugins/                   # 内置插件（clock、sysmon）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
 ├── tests/                     # 单元测试（ScreenMate.Core.Tests）
 ├── assets/                    # 托盘图标等静态资源（用到时再建）
 └── tools/                     # spike 脚本等，不随包分发（用到时再建）
@@ -60,7 +64,8 @@ ScreenMate/
 
 - 构建：`dotnet build ScreenMate.slnx`
 - 测试：`dotnet test`
-- 发版前手动冒烟清单：见 `docs/design/01-v1-architecture.md`「验证计划」
+- 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
+- 发版前手动冒烟清单：见 `docs/design/01-v1-architecture.md`「验证计划」与两处「实现进度 → 实测通过」
 - 每次改完必须跑构建 + 测试；涉及接管/宿主/UI 的改动补跑对应冒烟项
 
 ## 开发纪律

@@ -2,50 +2,106 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ScreenMate 设置"
-        Height="330"
-        Width="440"
-        ResizeMode="NoResize"
+        Height="520"
+        Width="560"
+        MinHeight="420"
+        MinWidth="520"
         WindowStartupLocation="CenterScreen">
-    <Grid Margin="20">
+    <Grid Margin="16">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="140" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
 
-        <TextBlock Grid.Row="0" Grid.ColumnSpan="2"
-                   Text="常规"
-                   FontWeight="SemiBold"
-                   FontSize="15"
-                   Margin="0,0,0,12" />
+        <TabControl Grid.Row="0" x:Name="Tabs">
 
-        <TextBlock Grid.Row="1" Grid.Column="0" Text="仪表盘列数" VerticalAlignment="Center" />
-        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="ColumnsBox" Margin="0,4" />
+            <!-- 常规 -->
+            <TabItem Header="常规">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
 
-        <TextBlock Grid.Row="2" Grid.Column="0" Text="过界手势修饰键" VerticalAlignment="Center" Margin="0,8,0,0" />
-        <TextBox Grid.Row="2" Grid.Column="1" x:Name="GestureBox" Margin="0,12,0,0" />
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="仪表盘列数" VerticalAlignment="Center" />
+                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="ColumnsBox" Margin="0,2" />
 
-        <TextBlock Grid.Row="3" Grid.Column="0" Text="紧急恢复热键" VerticalAlignment="Center" Margin="0,8,0,0" />
-        <TextBox Grid.Row="3" Grid.Column="1" x:Name="HotkeyBox" Margin="0,12,0,0" />
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="过界手势修饰键" VerticalAlignment="Center" Margin="0,10,0,0" />
+                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="GestureBox" Margin="0,14,0,0" />
 
-        <TextBlock Grid.Row="4" Grid.ColumnSpan="2"
-                   x:Name="HintText"
-                   TextWrapping="Wrap"
-                   Foreground="#666"
-                   FontSize="12"
-                   Margin="0,14,0,0" />
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="紧急恢复热键" VerticalAlignment="Center" Margin="0,10,0,0" />
+                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="HotkeyBox" Margin="0,14,0,0" />
 
-        <StackPanel Grid.Row="5" Grid.ColumnSpan="2"
-                    Orientation="Horizontal"
-                    HorizontalAlignment="Right"
-                    Margin="0,16,0,0">
+                    <CheckBox Grid.Row="3" Grid.Column="1" x:Name="StartupBox" Content="开机自启（写入当前用户的启动项）" Margin="0,16,0,0" />
+
+                    <TextBlock Grid.Row="4" Grid.Column="1" x:Name="HintText"
+                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,16,0,0" />
+                </Grid>
+            </TabItem>
+
+            <!-- 副屏内容 -->
+            <TabItem Header="副屏内容">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="壁纸" VerticalAlignment="Center" />
+                    <TextBox Grid.Row="0" Grid.Column="1" x:Name="WallpaperPathBox" Margin="0,2,6,0" />
+                    <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal">
+                        <Button Content="图片…" Width="64" Margin="0,0,6,0" Click="OnPickWallpaperFile" />
+                        <Button Content="文件夹…" Width="72" Click="OnPickWallpaperFolder" />
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="轮播间隔" VerticalAlignment="Center" Margin="0,10,0,0" />
+                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="WallpaperIntervalBox" Margin="0,14,0,0" />
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="轮播顺序" VerticalAlignment="Center" Margin="0,10,0,0" />
+                    <ComboBox Grid.Row="2" Grid.Column="1" x:Name="WallpaperOrderBox" Margin="0,14,0,0" />
+
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="填充方式" VerticalAlignment="Center" Margin="0,10,0,0" />
+                    <ComboBox Grid.Row="3" Grid.Column="1" x:Name="WallpaperFitBox" Margin="0,14,0,0" />
+
+                    <TextBlock Grid.Row="4" Grid.Column="1" x:Name="WallpaperHint"
+                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,16,0,0" />
+                </Grid>
+            </TabItem>
+
+            <!-- 插件 -->
+            <TabItem Header="插件">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="PluginsPanel" Margin="0,4,0,0" />
+                    </ScrollViewer>
+                    <TextBlock Grid.Row="1" x:Name="PluginHint"
+                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,10,0,0" />
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
             <Button Content="保存" Width="88" Margin="0,0,8,0" Click="OnSave" IsDefault="True" />
             <Button Content="取消" Width="88" Click="OnCancel" IsCancel="True" />
         </StackPanel>

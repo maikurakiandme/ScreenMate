@@ -1,11 +1,32 @@
 namespace ScreenMate.Core.Settings;
 
+/// <summary>壁纸轮播顺序。</summary>
+public enum WallpaperOrder
+{
+    /// <summary>按文件名顺序。</summary>
+    Sequential,
+
+    /// <summary>随机（不重复上一张）。</summary>
+    Random,
+}
+
+/// <summary>壁纸填充方式。</summary>
+public enum WallpaperFit
+{
+    /// <summary>填满副屏（裁切多余部分）。</summary>
+    Cover,
+
+    /// <summary>完整显示（留黑边）。</summary>
+    Contain,
+}
+
 /// <summary>
 /// 应用设置（%APPDATA%\ScreenMate\settings.json）。
 /// 字段只增不删不改语义（兼容约定见 docs/design/02-plugin-api-v1.md「版本与兼容」）。
 /// </summary>
 public sealed class AppSettings
 {
+    /// <summary>开机自启（写 HKCU Run 项，默认关）。</summary>
     public bool StartWithWindows { get; set; }
 
     /// <summary>仪表盘网格列数（设计决议：v1 固定 4 列）。</summary>
@@ -19,4 +40,19 @@ public sealed class AppSettings
 
     /// <summary>插件 net.fetch 网络代理总开关。</summary>
     public bool NetProxyEnabled { get; set; } = true;
+
+    /// <summary>壁纸路径：空 = 无壁纸；文件 = 单图；目录 = 轮播。</summary>
+    public string WallpaperPath { get; set; } = string.Empty;
+
+    /// <summary>壁纸轮播间隔（秒）。</summary>
+    public int WallpaperIntervalSeconds { get; set; } = 30;
+
+    /// <summary>壁纸轮播顺序。</summary>
+    public WallpaperOrder WallpaperOrder { get; set; } = WallpaperOrder.Sequential;
+
+    /// <summary>壁纸填充方式。</summary>
+    public WallpaperFit WallpaperFit { get; set; } = WallpaperFit.Cover;
+
+    /// <summary>被禁用的插件 id 列表（不在列表中的插件默认启用）。</summary>
+    public List<string> DisabledPlugins { get; set; } = new();
 }

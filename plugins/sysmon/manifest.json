@@ -1,0 +1,13 @@
+{
+  "id": "sysmon",
+  "name": "系统监控",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "style": "style.css",
+  "size": { "w": 2, "h": 1 },
+  "settings": [
+    { "key": "intervalSeconds", "type": "number", "label": "刷新间隔（秒）", "default": 2 }
+  ],
+  "permissions": ["system-stats"]
+}

@@ -16,6 +16,12 @@ public interface IDisplayEngine
     /// <summary>重申光标裁剪（看门狗调用，防止被其他程序解除）。</summary>
     void ReassertCursorClip();
 
+    /// <summary>
+    /// 临时挂起 / 恢复光标裁剪（过界手势用）。
+    /// 挂起期间看门狗不再重申裁剪；恢复时立即重新裁剪。
+    /// </summary>
+    void SetCursorClipSuspended(bool suspended);
+
     /// <summary>退出接管：解除裁剪 + 撤下容器。</summary>
     Task ExitTakeoverAsync(CancellationToken cancellationToken = default);
 }

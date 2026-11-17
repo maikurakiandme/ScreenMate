@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using ScreenMate.Core.Diagnostics;
 using ScreenMate.Plugins;
@@ -13,22 +14,28 @@ public sealed class DashboardHost
 {
     public const string BuiltInHost = "screenmate.local";
     public const string UserHost = "screenmate.user.local";
+    public const string DataHost = "screenmate.data.local";
 
     private readonly AppPaths _paths;
     private readonly PluginLoader _loader;
     private readonly BridgeDispatcher _bridge;
     private readonly IAppLog _log;
+    private readonly Dispatcher _dispatcher;
     private CoreWebView2? _core;
 
-    public DashboardHost(AppPaths paths, PluginLoader loader, BridgeDispatcher bridge, IAppLog log)
+    /// <summary>仪表盘加载完成（页面可用，宿主可以推事件了）。</summary>
+    public event EventHandler? DashboardReady;
+
+    public DashboardHost(AppPaths paths, PluginLoader loader, BridgeDispatcher bridge, IAppLog log, Dispatcher dispatcher)
     {
         _paths = paths;
         _loader = loader;
         _bridge = bridge;
         _log = log;
+        _dispatcher = dispatcher;
     }
 
-    public async Task EnsureReadyAsync(Microsoft.Web.WebView2.Wpf.WebView2 view, int columns = 4)
+    public async Task EnsureReadyAsync(Microsoft.Web.WebView2.Wpf.WebView2 view, int columns = 4, string? wallpaperFolder = null)
     {
         if (_core is not null && ReferenceEquals(_core, view.CoreWebView2))
         {
@@ -55,6 +62,21 @@ public sealed class DashboardHost
             _paths.UserPluginsRoot,
             CoreWebView2HostResourceAccessKind.DenyCors);
 
+        // 宿主运行时数据（插件清单）：跨源读取，需要允许 CORS。
+        core.SetVirtualHostNameToFolderMapping(
+            DataHost,
+            _paths.WebDataRoot,
+            CoreWebView2HostResourceAccessKind.Allow);
+
+        // 壁纸素材目录（可为空）；必须在导航前映射，否则页面首次取图会 404。
+        if (!string.IsNullOrWhiteSpace(wallpaperFolder) && Directory.Exists(wallpaperFolder))
+        {
+            core.SetVirtualHostNameToFolderMapping(
+                WallpaperHost.VirtualHost,
+                wallpaperFolder,
+                CoreWebView2HostResourceAccessKind.Allow);
+        }
+
         var descriptors = _loader.Load(new[]
         {
             new PluginSource($"https://{BuiltInHost}/plugins", _paths.BuiltInPluginsRoot),
@@ -62,20 +84,8 @@ public sealed class DashboardHost
         });
 
         _log.Info($"已加载插件 {descriptors.Count} 个：{string.Join(", ", descriptors.Select(d => d.Id))}");
+        WritePluginManifest(descriptors);
 
-        var json = JsonSerializer.Serialize(descriptors.Select(d => new
-        {
-            id = d.Id,
-            name = d.Name,
-            version = d.Version,
-            @base = d.BaseUrl,
-            entry = d.EntryUrl,
-            style = d.StyleUrl,
-            size = new { w = d.Width, h = d.Height },
-            settings = d.Settings,
-        }));
-
-        await core.AddScriptToExecuteOnDocumentCreatedAsync($"window.__screenmate_plugins__ = {json};");
         core.WebMessageReceived += OnWebMessageReceived;
         core.NavigationCompleted += async (_, e) =>
         {
@@ -88,15 +98,28 @@ public sealed class DashboardHost
             // 自检：页面里到底挂上了几个插件、时钟内容是否在渲染。
             try
             {
-                var report = await core.ExecuteScriptAsync(
-                    "JSON.stringify({plugins: document.querySelectorAll('.plugin').length, " +
-                    "clock: (document.querySelector('.clock') || {}).textContent || '', " +
-                    "title: document.title})");
+                // 插件清单是页面自己 fetch 的，等它落地再自检。
+                await Task.Delay(800);
+                var report = await core.ExecuteScriptAsync(SelfCheckScript);
                 _log.Info($"仪表盘自检：{report}");
             }
             catch (Exception ex)
             {
                 _log.Error("仪表盘自检失败。", ex);
+            }
+
+            DashboardReady?.Invoke(this, EventArgs.Empty);
+
+            try
+            {
+                // 壁纸等宿主推送的内容在就绪后才到，再补一次自检。
+                await Task.Delay(2500);
+                var report = await core.ExecuteScriptAsync(SelfCheckScript);
+                _log.Info($"仪表盘自检（延迟）：{report}");
+            }
+            catch (Exception ex)
+            {
+                _log.Error("仪表盘延迟自检失败。", ex);
             }
         };
         core.ProcessFailed += (_, e) => _log.Error($"WebView2 进程崩溃：{e.ProcessFailedKind} / {e.ExitCode}");
@@ -104,25 +127,76 @@ public sealed class DashboardHost
         core.Navigate(BuildUrl(columns));
     }
 
+    /// <summary>
+    /// 写出插件清单（%APPDATA%\ScreenMate\web-data\plugins.json）。
+    /// 页面自己 fetch 这个文件，插件启用/禁用变化后重写即可，无需重启 WebView2。
+    /// </summary>
+    public void WritePluginManifest(IReadOnlyList<PluginDescriptor> descriptors)
+    {
+        var json = JsonSerializer.Serialize(descriptors.Select(d => new
+        {
+            id = d.Id,
+            name = d.Name,
+            version = d.Version,
+            @base = d.BaseUrl,
+            entry = d.EntryUrl,
+            style = d.StyleUrl,
+            size = new { w = d.Width, h = d.Height },
+            settings = d.Settings,
+        }), new JsonSerializerOptions { WriteIndented = true });
+
+        Directory.CreateDirectory(_paths.WebDataRoot);
+        File.WriteAllText(Path.Combine(_paths.WebDataRoot, "plugins.json"), json);
+    }
+
+    /// <summary>页面自检脚本：插件数量、时钟内容、壁纸背景。</summary>
+    private const string SelfCheckScript =
+        "JSON.stringify({plugins: document.querySelectorAll('.plugin').length, " +
+        "clock: (document.querySelector('.clock') || {}).textContent || '', " +
+        "cpu: (document.querySelector('.cpu-value') || {}).textContent || '', " +
+        "mem: (document.querySelector('.mem-value') || {}).textContent || '', " +
+        "wallpaper: (getComputedStyle(document.getElementById('wallpaper-layer')).backgroundImage || '').slice(0, 120), " +
+        "title: document.title})";
+
+    /// <summary>重新映射一个虚拟主机目录（运行时换壁纸素材目录时用）。</summary>
+    public void MapVirtualFolder(string host, string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            return;
+        }
+
+        // WebView2 对象只能在 UI 线程使用。
+        _dispatcher.InvokeAsync(() =>
+        {
+            _core?.SetVirtualHostNameToFolderMapping(host, folder, CoreWebView2HostResourceAccessKind.Allow);
+        });
+    }
+
     /// <summary>按当前设置重新导航（列数等配置随 URL 传入，页面状态保持无服务端依赖）。</summary>
-    public void ApplyColumns(int columns) => _core?.Navigate(BuildUrl(columns));
+    public void ApplyColumns(int columns)
+        => _dispatcher.InvokeAsync(() => _core?.Navigate(BuildUrl(columns)));
 
     private static string BuildUrl(int columns)
         => $"https://{BuiltInHost}/index.html?columns={Math.Clamp(columns, 1, 6)}";
 
     /// <summary>重新加载仪表盘（插件变更后调用）。</summary>
-    public void Reload() => _core?.Reload();
+    public void Reload() => _dispatcher.InvokeAsync(() => _core?.Reload());
 
-    /// <summary>向页面推送宿主事件（settingsChanged / inputModeChanged / visibilityChanged）。</summary>
+    /// <summary>向页面推送宿主事件（settingsChanged / inputModeChanged / visibilityChanged / wallpaperChanged）。</summary>
     public void SendEvent(string type, object payload)
     {
-        var core = _core;
-        if (core is null)
+        // WebView2 只能在 UI 线程使用：后台线程（如壁纸轮播）推事件时切回 UI 线程。
+        _dispatcher.InvokeAsync(() =>
         {
-            return;
-        }
+            var core = _core;
+            if (core is null)
+            {
+                return;
+            }
 
-        core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type, payload }));
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type, payload }));
+        });
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

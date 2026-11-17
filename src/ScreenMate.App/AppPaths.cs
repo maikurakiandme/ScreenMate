@@ -12,12 +12,14 @@ public sealed class AppPaths
         WebRoot = Path.Combine(AppContext.BaseDirectory, "web");
         UserPluginsRoot = Path.Combine(AppDataRoot, "user-plugins");
         PluginSettingsRoot = Path.Combine(AppDataRoot, "plugin-settings");
+        WebDataRoot = Path.Combine(AppDataRoot, "web-data");
         LogDirectory = Path.Combine(AppDataRoot, "logs");
         SettingsFile = Path.Combine(AppDataRoot, "settings.json");
 
         Directory.CreateDirectory(AppDataRoot);
         Directory.CreateDirectory(UserPluginsRoot);
         Directory.CreateDirectory(PluginSettingsRoot);
+        Directory.CreateDirectory(WebDataRoot);
         Directory.CreateDirectory(LogDirectory);
     }
 
@@ -31,6 +33,9 @@ public sealed class AppPaths
     public string UserPluginsRoot { get; }
 
     public string PluginSettingsRoot { get; }
+
+    /// <summary>仪表盘可读的宿主数据目录（只放 plugins.json 等运行时产物）。</summary>
+    public string WebDataRoot { get; }
 
     public string LogDirectory { get; }
 

@@ -3,7 +3,19 @@ using System.Text.Json;
 namespace ScreenMate.Plugins;
 
 /// <summary>manifest 中声明的单个设置项。</summary>
-public sealed record PluginSetting(string Key, string Type, string Label, JsonElement Default);
+public sealed record PluginSetting(
+    string Key,
+    string Type,
+    string Label,
+    JsonElement Default,
+    IReadOnlyList<string> Options)
+{
+    public bool IsBoolean => string.Equals(Type, "boolean", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsNumber => string.Equals(Type, "number", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsSelect => string.Equals(Type, "select", StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>插件 manifest.json 的强类型视图（契约见 docs/design/02-plugin-api-v1.md）。</summary>
 public sealed record PluginManifest(
@@ -17,7 +29,6 @@ public sealed record PluginManifest(
     int Height,
     IReadOnlyList<string> Permissions,
     IReadOnlyList<PluginSetting> Settings);
-
 public sealed class PluginManifestException(string message) : Exception(message);
 
 public static class PluginManifestParser
@@ -92,7 +103,13 @@ public static class PluginManifestParser
                     : key;
                 var def = item.TryGetProperty("default", out var d) ? d.Clone() : default;
 
-                settings.Add(new PluginSetting(key, type, label, def));
+                var options = new List<string>();
+                if (item.TryGetProperty("options", out var opts) && opts.ValueKind == JsonValueKind.Array)
+                {
+                    options.AddRange(opts.EnumerateArray().Select(o => o.GetString() ?? string.Empty));
+                }
+
+                settings.Add(new PluginSetting(key, type, label, def, options));
             }
         }
 

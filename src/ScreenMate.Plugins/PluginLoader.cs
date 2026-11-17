@@ -13,7 +13,8 @@ public sealed record PluginDescriptor(
     int Width,
     int Height,
     IReadOnlyDictionary<string, JsonElement> Settings,
-    IReadOnlyList<string> Permissions);
+    IReadOnlyList<string> Permissions,
+    IReadOnlyList<PluginSetting> Schema);
 
 /// <summary>插件来源：一个目录 + 该目录下插件的 URL 前缀。</summary>
 public sealed record PluginSource(string BaseUrl, string Directory);
@@ -21,15 +22,21 @@ public sealed record PluginSource(string BaseUrl, string Directory);
 /// <summary>
 /// 插件加载器：扫描目录 → 解析 manifest → 合并设置 → 生成注入仪表盘的描述列表。
 /// 内置插件目录与用户插件目录都走这里；同 id 时后加载的（用户插件）覆盖先加载的（内置）。
+/// 被禁用的插件（settings.json 的 DisabledPlugins）直接跳过。
 /// </summary>
 public sealed class PluginLoader
 {
     private readonly PluginSettingsStore _settingsStore;
+    private readonly IReadOnlySet<string> _disabledIds;
     private readonly Action<string>? _log;
 
-    public PluginLoader(PluginSettingsStore settingsStore, Action<string>? log = null)
+    public PluginLoader(
+        PluginSettingsStore settingsStore,
+        IEnumerable<string>? disabledIds = null,
+        Action<string>? log = null)
     {
         _settingsStore = settingsStore;
+        _disabledIds = new HashSet<string>(disabledIds ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         _log = log;
     }
 
@@ -59,6 +66,10 @@ public sealed class PluginLoader
         return result.Values.OrderBy(d => d.Id, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>全部可用插件（含被禁用的），供插件管理界面展示。</summary>
+    public IReadOnlyList<PluginDescriptor> LoadAll(IEnumerable<PluginSource> sources)
+        => new PluginLoader(_settingsStore, null, _log).Load(sources);
+
     private PluginDescriptor? TryLoad(PluginSource source, string dir)
     {
         var manifestPath = Path.Combine(dir, "manifest.json");
@@ -75,6 +86,12 @@ public sealed class PluginLoader
         catch (Exception ex) when (ex is PluginManifestException or JsonException)
         {
             _log?.Invoke($"跳过插件 {Path.GetFileName(dir)}：{ex.Message}");
+            return null;
+        }
+
+        if (_disabledIds.Contains(manifest.Id))
+        {
+            _log?.Invoke($"插件 {manifest.Id} 已被禁用，跳过加载。");
             return null;
         }
 
@@ -101,6 +118,7 @@ public sealed class PluginLoader
             manifest.Width,
             manifest.Height,
             settings,
-            manifest.Permissions);
+            manifest.Permissions,
+            manifest.Settings);
     }
 }

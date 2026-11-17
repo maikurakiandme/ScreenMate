@@ -25,15 +25,30 @@ public partial class ScreenContainerWindow : Window
     /// <summary>显示器拓扑变化（热插拔）。</summary>
     public event EventHandler? DisplayConfigurationChanged;
 
-    public async Task ShowOnScreenAsync(ScreenRect target, int columns = 4)
+    /// <summary>系统从睡眠/息屏恢复（需要重新定位容器、重申裁剪）。</summary>
+    public event EventHandler? PowerResumed;
+
+    private ScreenRect _lastTarget;
+
+    public async Task ShowOnScreenAsync(ScreenRect target, int columns = 4, string? wallpaperFolder = null)
     {
+        _lastTarget = target;
         if (!IsVisible)
         {
             Show();
         }
 
         PlaceOnScreen(target);
-        await _dashboard.EnsureReadyAsync(Browser, columns);
+        await _dashboard.EnsureReadyAsync(Browser, columns, wallpaperFolder);
+    }
+
+    /// <summary>重新按目标区域定位（息屏恢复 / 拓扑变化后）。</summary>
+    public void ReapplyPlacement()
+    {
+        if (IsVisible && !_lastTarget.IsEmpty)
+        {
+            PlaceOnScreen(_lastTarget);
+        }
     }
 
     public void HideSurface() => Hide();
@@ -63,9 +78,16 @@ public partial class ScreenContainerWindow : Window
     private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         const int WM_DISPLAYCHANGE = 0x007E;
+        const int WM_POWERBROADCAST = 0x0218;
+        const int PBT_APMRESUMEAUTOMATIC = 0x0012;
+
         if (msg == WM_DISPLAYCHANGE)
         {
             DisplayConfigurationChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else if (msg == WM_POWERBROADCAST && wParam.ToInt32() == PBT_APMRESUMEAUTOMATIC)
+        {
+            PowerResumed?.Invoke(this, EventArgs.Empty);
         }
 
         return IntPtr.Zero;

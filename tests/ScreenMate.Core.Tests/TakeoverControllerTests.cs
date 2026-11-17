@@ -22,6 +22,8 @@ public class TakeoverControllerTests
 
         public int ReassertCount { get; private set; }
 
+        public bool ClipSuspended { get; private set; }
+
         public bool FailOnEnter { get; init; }
 
         public Task EnterTakeoverAsync(TakeoverContext context, CancellationToken cancellationToken = default)
@@ -36,6 +38,8 @@ public class TakeoverControllerTests
         }
 
         public void ReassertCursorClip() => ReassertCount++;
+
+        public void SetCursorClipSuspended(bool suspended) => ClipSuspended = suspended;
 
         public Task ExitTakeoverAsync(CancellationToken cancellationToken = default)
         {

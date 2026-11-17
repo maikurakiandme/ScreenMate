@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
-using System.Windows.Input;
 using System.Windows.Interop;
+using ScreenMate.Core.Takeover;
 
 namespace ScreenMate.App.Hosting;
 
@@ -14,11 +14,13 @@ public sealed class HotkeyService : IDisposable
 
     private readonly HwndSource _source;
     private readonly Action _onTriggered;
+    private readonly Action<string>? _log;
     private int _registeredId;
 
-    public HotkeyService(string gesture, Action onTriggered)
+    public HotkeyService(HotkeyGesture gesture, Action onTriggered, Action<string>? log = null)
     {
         _onTriggered = onTriggered;
+        _log = log;
 
         var parameters = new HwndSourceParameters("ScreenMateHotkey")
         {
@@ -33,7 +35,7 @@ public sealed class HotkeyService : IDisposable
 
         if (!TryRegister(gesture))
         {
-            throw new InvalidOperationException($"热键 {gesture} 注册失败（可能已被其他程序占用）。");
+            throw new InvalidOperationException($"热键 {gesture.VirtualKey} 注册失败（可能已被其他程序占用）。");
         }
     }
 
@@ -49,52 +51,21 @@ public sealed class HotkeyService : IDisposable
         _source.Dispose();
     }
 
-    private bool TryRegister(string gesture)
+    private bool TryRegister(HotkeyGesture gesture)
     {
-        var parts = gesture.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        uint modifiers = 0;
-        uint key = 0;
-
-        foreach (var part in parts)
-        {
-            switch (part.ToLowerInvariant())
-            {
-                case "ctrl" or "control":
-                    modifiers |= 0x0002;
-                    break;
-                case "alt":
-                    modifiers |= 0x0001;
-                    break;
-                case "shift":
-                    modifiers |= 0x0004;
-                    break;
-                case "win" or "windows":
-                    modifiers |= 0x0008;
-                    break;
-                default:
-                    if (Enum.TryParse<Key>(part, ignoreCase: true, out var parsedKey))
-                    {
-                        key = (uint)KeyInterop.VirtualKeyFromKey(parsedKey);
-                    }
-
-                    break;
-            }
-        }
-
-        if (key == 0)
-        {
-            return false;
-        }
-
         _registeredId = 0xA1;
-        return RegisterHotKey(_source.Handle, _registeredId, modifiers, key);
+        return RegisterHotKey(_source.Handle, _registeredId, gesture.Modifiers, gesture.VirtualKey);
     }
 
     private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_HOTKEY && wParam.ToInt32() == _registeredId)
+        if (msg == WM_HOTKEY)
         {
-            _onTriggered();
+            _log?.Invoke($"收到 WM_HOTKEY id={wParam.ToInt32()}（期望 {_registeredId}）。");
+            if (wParam.ToInt32() == _registeredId)
+            {
+                _onTriggered();
+            }
         }
 
         return IntPtr.Zero;

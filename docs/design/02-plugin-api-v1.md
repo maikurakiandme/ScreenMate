@@ -17,6 +17,9 @@ clock/
 
 - 运行环境：仪表盘页（单 WebView2）内的 JS 模块，**无原生代码**。
 - 信任模型：v1 本地安装即可信（与 MagicMirror² 相同取舍）；iframe 沙箱列为后续加固项。
+- **脚本必须自包含**：所有插件脚本跑在同一个全局作用域，顶层 `let/const` 重名会让后加载的脚本整体解析失败
+  （实测：clock 与 sysmon 都声明 `let timer` → sysmon 静默不执行）。
+  约定：入口脚本用 IIFE 包裹 `(function () { ... })();`，变量只在闭包内可见。
 
 ## manifest.json
 
@@ -40,6 +43,7 @@ clock/
 - `id`：唯一，小写-短横线；`apiVersion`：插件 API 主版本，不匹配拒载并提示。
 - `size`：网格占用（见「布局」）。`settings`：宿主据此渲染设置表单并持久化。
 - `permissions` v1 能力白名单：`time` / `system-stats` / `net`（网络代理）/ `none`。
+  宿主按此校验桥调用：无权调用直接返回错误（`插件缺少权限：xxx`）。
 
 ## 注册与生命周期
 
@@ -77,6 +81,9 @@ v1 方法表（宿主实现）：
 | `ui.setSize(w, h)` | 无 | 运行时申请调整网格占用 |
 | `log(...)` | 无 | 进插件日志 |
 
+- 桥调用会自动带上调用方插件身份（`pluginId`）：宿主用 `ctx.bridge.scoped(pluginId)` 生成的桥，
+  插件自己用 `ScreenMate.bridge.call` 时请自行带上 `pluginId`，否则权限与设置读写拿不到身份。
+
 宿主 → 插件事件：`settingsChanged` / `inputModeChanged` / `visibilityChanged` / `tick`（低频心跳，默认 1s）。插件自己的高频刷新用 `setTimer` 自管，但须在 `onVisibilityChanged(false)` 时降频或暂停（后台不空转）。
 
 ## 布局
@@ -94,6 +101,14 @@ v1 方法表（宿主实现）：
 
 - `manifest.settings` 声明 → 宿主设置界面渲染表单 → 存 `%APPDATA%\ScreenMate\plugin-settings\<id>.json`。
 - 变更即推送 `onSettingsChanged`；`settings.set(patch)` 反向写入同一存储。
+- 设置项类型：`boolean` / `string` / `number` / `select`（`options` 数组）。
+
+## 插件清单的加载方式
+
+- 宿主扫描内置目录（随包 `web\plugins\`）与用户目录（`%APPDATA%\ScreenMate\user-plugins\`），
+  把可用插件写成 `%APPDATA%\ScreenMate\web-data\plugins.json`；
+- 仪表盘页加载时 fetch 该文件（虚拟主机 `screenmate.data.local`，允许跨域）→ 逐个加载插件；
+- 启用/禁用变化只需重写这个文件并重载仪表盘，不需要重启 WebView2。
 
 ## 限制（v1 不提供）
 

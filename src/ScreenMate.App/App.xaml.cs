@@ -1,15 +1,17 @@
 using System.Windows;
-using ScreenMate.App;
 using ScreenMate.App.Diagnostics;
 using ScreenMate.App.Hosting;
 using ScreenMate.App.Interop;
 using ScreenMate.App.Tray;
 using ScreenMate.App.Windows;
+using ScreenMate.Content;
 using ScreenMate.Core.Diagnostics;
 using ScreenMate.Core.Settings;
+using ScreenMate.Core.Startup;
 using ScreenMate.Core.Takeover;
 using ScreenMate.Plugins;
 using Application = System.Windows.Application; // WPF/WinForms 双开时的类名消歧
+
 namespace ScreenMate.App;
 
 /// <summary>
@@ -30,6 +32,10 @@ public partial class App : Application
     private DashboardHost? _dashboard;
     private BridgeDispatcher? _bridge;
     private PluginSettingsStore? _pluginSettings;
+    private WallpaperHost? _wallpaper;
+    private InputModeWatcher? _inputWatcher;
+    private HotkeyWatcher? _emergencyWatcher;
+    private StartupService? _startup;
     private SettingsWindow? _settingsWindow;
     private AppSettings _appSettings = new();
 
@@ -61,6 +67,9 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _inputWatcher?.Dispose();
+        _emergencyWatcher?.Dispose();
+        _wallpaper?.Dispose();
         _hotkey?.Dispose();
         _tray?.Dispose();
         _instanceMutex?.Dispose();
@@ -75,21 +84,26 @@ public partial class App : Application
 
         var settingsStore = new SettingsStore(_paths.SettingsFile);
         _appSettings = settingsStore.Load();
-        var settings = _appSettings;
 
         _topology = new Win32DisplayTopology();
         _log.Info($"主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens)}。");
 
         _pluginSettings = new PluginSettingsStore(_paths.PluginSettingsRoot);
-        var pluginLoader = new PluginLoader(_pluginSettings, message => _log.Info(message));
+        _startup = new StartupService();
 
         _bridge = new BridgeDispatcher(_log);
+        _bridge.PermissionResolver = pluginId => ResolvePermissions(pluginId);
         RegisterBridgeMethods(_bridge, _paths, _topology, _pluginSettings, _log);
 
-        _dashboard = new DashboardHost(_paths, pluginLoader, _bridge, _log);
+        _dashboard = new DashboardHost(_paths, CreatePluginLoader(), _bridge, _log, Dispatcher);
+        _wallpaper = new WallpaperHost(_dashboard, _log);
+        _wallpaper.Apply(ToWallpaperOptions(_appSettings));
 
         _container = new ScreenContainerWindow(_dashboard);
-        var surface = new ContainerSurface(_container, () => _appSettings.DashboardColumns);
+        var surface = new ContainerSurface(
+            _container,
+            () => _appSettings.DashboardColumns,
+            () => _wallpaper?.RootFolder);
 
         var clipper = new Win32CursorClipper();
         var engine = new CompatDisplayEngine(clipper, surface, message => _log.Warn(message));
@@ -100,9 +114,23 @@ public partial class App : Application
         var watchdogTimer = new SystemPeriodicTimer(() => _controller?.ReassertCursorClip());
 
         _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log);
-        _controller.StateChanged += (_, state) => UpdateTrayState(state);
+        _controller.StateChanged += (_, state) =>
+        {
+            UpdateTrayState(state);
+            _inputWatcher?.Resync();
+        };
+
+        _controller.InputModeChanged += (_, mode) =>
+            _dashboard.SendEvent("inputModeChanged", mode == InputMode.Unlocked ? "unlocked" : "locked");
 
         _container.DisplayConfigurationChanged += (_, _) => HandleDisplayConfigurationChanged();
+        _container.PowerResumed += (_, _) => HandlePowerResumed();
+        _dashboard.DashboardReady += (_, _) => _wallpaper?.StartRotation();
+
+        // 过界手势：按住 Alt 解锁光标，松开裁回
+        _inputWatcher = new InputModeWatcher(() => KeyboardState.IsAltDown);
+        _inputWatcher.UnlockRequested += () => _controller.SetInputMode(InputMode.Unlocked);
+        _inputWatcher.LockRequested += () => _controller.SetInputMode(InputMode.Locked);
 
         _tray = new TrayIconController(
             Path.Combine(AppContext.BaseDirectory, "tray.ico"),
@@ -111,20 +139,19 @@ public partial class App : Application
             ShowSettingsWindow,
             Shutdown);
 
-        try
-        {
-            _hotkey = new HotkeyService(settings.EmergencyHotkey, () => _ = EmergencyResetAsync());
-        }
-        catch (Exception ex)
-        {
-            _log.Error($"注册紧急恢复热键失败（{settings.EmergencyHotkey}）。", ex);
-        }
+        RegisterHotkey(_appSettings.EmergencyHotkey);
 
         UpdateTrayState(_controller.State);
+        WritePluginManifest();
 
         if (args.Any(arg => arg.Equals("--takeover", StringComparison.OrdinalIgnoreCase)))
         {
             _ = EnterTakeoverAsync();
+        }
+
+        if (args.Any(arg => arg.Equals("--settings", StringComparison.OrdinalIgnoreCase)))
+        {
+            ShowSettingsWindow();
         }
     }
 
@@ -139,6 +166,32 @@ public partial class App : Application
         _tray?.Notify(
             "ScreenMate",
             entered ? "接管模式已启用。" : "接管模式启动失败，详见日志。");
+    }
+
+    private PluginLoader CreatePluginLoader()
+        => new PluginLoader(_pluginSettings!, _appSettings.DisabledPlugins, message => _log?.Info(message));
+
+    private IEnumerable<PluginSource> PluginSources()
+    {
+        if (_paths is null)
+        {
+            yield break;
+        }
+
+        yield return new PluginSource($"https://{DashboardHost.BuiltInHost}/plugins", _paths.BuiltInPluginsRoot);
+        yield return new PluginSource($"https://{DashboardHost.UserHost}", _paths.UserPluginsRoot);
+    }
+
+    /// <summary>重写插件清单文件（页面下次加载时读取）。</summary>
+    private void WritePluginManifest()
+    {
+        if (_dashboard is null)
+        {
+            return;
+        }
+
+        var loader = CreatePluginLoader();
+        _dashboard.WritePluginManifest(loader.Load(PluginSources()));
     }
 
     private void UpdateTrayState(TakeoverState state)
@@ -156,9 +209,25 @@ public partial class App : Application
 
     private void ShowSettingsWindow()
     {
+        if (_paths is null || _pluginSettings is null || _startup is null)
+        {
+            return;
+        }
+
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(new SettingsStore(_paths!.SettingsFile), ApplySettings);
+            var context = new SettingsContext
+            {
+                Store = new SettingsStore(_paths.SettingsFile),
+                Settings = _appSettings,
+                Plugins = CreatePluginLoader().LoadAll(PluginSources()),
+                PluginStore = _pluginSettings,
+                Startup = _startup,
+                ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,
+                OnSaved = ApplySettings,
+            };
+
+            _settingsWindow = new SettingsWindow(context);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         }
 
@@ -166,25 +235,60 @@ public partial class App : Application
         _settingsWindow.Activate();
     }
 
-    /// <summary>设置保存后的生效：热键重注册 + 仪表盘布局重载。</summary>
+    /// <summary>设置保存后的生效：热键重注册 + 壁纸重载 + 仪表盘重载。</summary>
     private void ApplySettings(AppSettings settings)
     {
         _appSettings = settings;
-        _log?.Info($"设置已保存：列数 {settings.DashboardColumns}，手势 {settings.GestureModifier}，热键 {settings.EmergencyHotkey}。");
+        _log?.Info($"设置已保存：列数 {settings.DashboardColumns}，手势 {settings.GestureModifier}，热键 {settings.EmergencyHotkey}，壁纸「{settings.WallpaperPath}」。");
 
+        RegisterHotkey(settings.EmergencyHotkey);
+        _wallpaper?.Apply(ToWallpaperOptions(settings));
+        WritePluginManifest();
+        _dashboard?.ApplyColumns(settings.DashboardColumns);
+        _container?.ReloadDashboard();
+    }
+
+    private void RegisterHotkey(string gesture)
+    {
         _hotkey?.Dispose();
         _hotkey = null;
+        _emergencyWatcher?.Dispose();
+        _emergencyWatcher = null;
+
+        var parsed = HotkeyGesture.Parse(gesture);
+        if (parsed is null)
+        {
+            _log?.Error($"无法解析紧急恢复热键：{gesture}");
+            return;
+        }
+
         try
         {
-            _hotkey = new HotkeyService(settings.EmergencyHotkey, () => _ = EmergencyResetAsync());
+            _hotkey = new HotkeyService(parsed, () => _ = EmergencyResetAsync(), message => _log?.Info(message));
+            _log?.Info($"紧急恢复热键已注册：{gesture}");
         }
         catch (Exception ex)
         {
-            _log?.Error($"注册紧急恢复热键失败（{settings.EmergencyHotkey}）。", ex);
+            _log?.Error($"注册紧急恢复热键失败（{gesture}）。", ex);
         }
 
-        _dashboard?.ApplyColumns(settings.DashboardColumns);
+        // 兜底：系统热键可能被其他程序抢走或收不到合成输入，轮询按键状态双保险。
+        _emergencyWatcher = new HotkeyWatcher(parsed, KeyboardState.IsDown);
+        _emergencyWatcher.Triggered += () =>
+        {
+            if (_controller is { IsActive: true })
+            {
+                _ = EmergencyResetAsync();
+            }
+        };
     }
+
+    private static WallpaperOptions ToWallpaperOptions(AppSettings settings)
+        => new(
+            settings.WallpaperPath,
+            settings.WallpaperIntervalSeconds,
+            settings.WallpaperOrder,
+            settings.WallpaperFit);
 
     private async Task EmergencyResetAsync()
     {
@@ -220,6 +324,29 @@ public partial class App : Application
         }
     }
 
+    /// <summary>息屏/睡眠恢复：重新定位容器并重申光标裁剪。</summary>
+    private void HandlePowerResumed()
+    {
+        _log?.Info("系统从息屏/睡眠恢复，重新定位副屏容器。");
+        _topology?.Refresh();
+        _container?.ReapplyPlacement();
+        _controller?.ReassertCursorClip();
+    }
+
+    /// <summary>查插件声明的权限（桥调用按权限校验）。</summary>
+    private IReadOnlyList<string> ResolvePermissions(string? pluginId)
+    {
+        if (string.IsNullOrEmpty(pluginId))
+        {
+            return Array.Empty<string>();
+        }
+
+        var descriptor = CreatePluginLoader().LoadAll(PluginSources())
+            .FirstOrDefault(p => string.Equals(p.Id, pluginId, StringComparison.OrdinalIgnoreCase));
+
+        return descriptor?.Permissions ?? Array.Empty<string>();
+    }
+
     private void RegisterBridgeMethods(
         BridgeDispatcher bridge,
         AppPaths paths,
@@ -227,7 +354,7 @@ public partial class App : Application
         PluginSettingsStore pluginSettings,
         IAppLog log)
     {
-        bridge.Register("time.now", _ => DateTimeOffset.UtcNow.ToString("O"));
+        bridge.Register("time.now", _ => DateTimeOffset.UtcNow.ToString("O"), "time");
 
         bridge.Register("system.info", _ => new
         {
@@ -237,7 +364,7 @@ public partial class App : Application
             app = "ScreenMate",
             primary = topology.Primary.ToString(),
             secondary = topology.SecondaryScreens.Select(s => s.ToString()).ToArray(),
-        });
+        }, "system-stats");
 
         bridge.Register("system.stats", _ =>
         {
@@ -248,7 +375,7 @@ public partial class App : Application
                 memoryTotalMb = total / 1024 / 1024,
                 memoryUsedMb = (total - available) / 1024 / 1024,
             };
-        });
+        }, "system-stats");
 
         bridge.Register("settings.get", parameters =>
         {

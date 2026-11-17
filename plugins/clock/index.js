@@ -1,4 +1,6 @@
 // 时钟插件（内置示例，契约见 docs/design/02-plugin-api-v1.md）
+// 注意：插件脚本要自包含——用 IIFE 包起来，避免顶层 let/const 与其他插件重名冲突。
+(function () {
 let timer = null;
 
 function render(ctx, el) {
@@ -44,3 +46,4 @@ ScreenMate.register({
     }
   },
 });
+})();

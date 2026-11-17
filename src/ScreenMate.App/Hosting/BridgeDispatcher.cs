@@ -10,7 +10,7 @@ namespace ScreenMate.App.Hosting;
 /// </summary>
 public sealed class BridgeDispatcher
 {
-    private readonly Dictionary<string, Func<JsonElement, object?>> _methods = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Func<JsonElement, object?> Handler, string? Permission)> _methods = new(StringComparer.Ordinal);
     private readonly IAppLog _log;
 
     public BridgeDispatcher(IAppLog log)
@@ -18,7 +18,12 @@ public sealed class BridgeDispatcher
         _log = log;
     }
 
-    public void Register(string method, Func<JsonElement, object?> handler) => _methods[method] = handler;
+    /// <summary>根据插件 id 查权限清单（null = 未登录插件，视为无权限）。</summary>
+    public Func<string?, IReadOnlyList<string>>? PermissionResolver { get; set; }
+
+    /// <summary>注册一个桥方法；requiredPermission 非空时按插件权限校验。</summary>
+    public void Register(string method, Func<JsonElement, object?> handler, string? requiredPermission = null)
+        => _methods[method] = (handler, requiredPermission);
 
     /// <summary>处理一条来自仪表盘的消息；respond 负责把响应 JSON 回送给页面。</summary>
     public void Handle(string messageJson, Action<string> respond)
@@ -49,13 +54,25 @@ public sealed class BridgeDispatcher
                 ? ps.Clone()
                 : default;
 
-            if (!_methods.TryGetValue(method, out var handler))
+            if (!_methods.TryGetValue(method, out var entry))
             {
                 respond(JsonSerializer.Serialize(new { id, error = $"宿主未实现方法：{method}" }));
                 return;
             }
 
-            var result = handler(parameters);
+            // 权限校验：插件必须声明对应权限才能调用（v1 白名单：time / system-stats / net）。
+            if (entry.Permission is not null)
+            {
+                var pluginId = ReadPluginId(root);
+                var permissions = PermissionResolver?.Invoke(pluginId) ?? Array.Empty<string>();
+                if (!permissions.Contains(entry.Permission, StringComparer.OrdinalIgnoreCase))
+                {
+                    respond(JsonSerializer.Serialize(new { id, error = $"插件缺少权限：{entry.Permission}" }));
+                    return;
+                }
+            }
+
+            var result = entry.Handler(parameters);
             respond(JsonSerializer.Serialize(new { id, payload = result }));
         }
         catch (Exception ex)
@@ -63,5 +80,20 @@ public sealed class BridgeDispatcher
             _log.Error("数据桥调用失败。", ex);
             respond(JsonSerializer.Serialize(new { id, error = ex.Message }));
         }
+    }
+
+    private static string? ReadPluginId(JsonElement root)
+    {
+        if (root.TryGetProperty("payload", out var payload)
+            && payload.ValueKind == JsonValueKind.Object
+            && payload.TryGetProperty("params", out var parameters)
+            && parameters.ValueKind == JsonValueKind.Object
+            && parameters.TryGetProperty("pluginId", out var id)
+            && id.ValueKind == JsonValueKind.String)
+        {
+            return id.GetString();
+        }
+
+        return null;
     }
 }
