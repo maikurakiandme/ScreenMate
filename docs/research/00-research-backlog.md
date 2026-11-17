@@ -23,7 +23,7 @@
 - 结论：v1 插件 = Web 模块（JS/HTML/CSS），照 MagicMirror² 形态（Module.register + 区域布局 + 生命周期）；API 面：布局/生命周期/数据桥/设置 schema；v1 信任本地模块，iframe 沙箱后议；原生 DLL 插件不做进 v1（未来以独立进程引擎形式补）
 - 遗留：插件 API 细则文档（进设计阶段）
 
-## R4 技术栈与常驻形态【已调研 · 建议 .NET 8 + WPF + WebView2，待用户确认】
+## R4 技术栈与常驻形态【已确认 · .NET 8 + WPF + WebView2】
 
 - 结论见 02：空载内存实测 WPF 74MB < Tauri 142MB ≈ Electron 149MB；推荐 .NET 8 + WPF + WebView2（后续 WinRT/D3D 路径最顺），备选 Tauri，淘汰 Electron；WebView2 运行时检测引导
 - 内容/引擎架构抄 Sucrose/Lively：内容类型→引擎映射 + 独立子进程崩溃隔离

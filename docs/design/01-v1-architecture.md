@@ -1,0 +1,148 @@
+# 01 v1 架构设计
+
+> 状态：**待用户确认**。确认后按本文搭脚手架，并同步更新 AGENTS.md 目录结构与验证命令。
+> 依据：调研报告 01（双引擎）/ 02（内容、插件、技术栈）；已确认决策：双引擎兼容先行、纯展示为主+过界手势、.NET 8 + WPF + WebView2。
+
+## v1 范围
+
+| 做 | 不做（后续版本） |
+|---|---|
+| 托盘图标：左键切换接管/正常，右键菜单（设置/内容/退出） | 专业模式（v2，Specialized Display + 合成器） |
+| 接管模式（兼容引擎）：光标裁剪 + 看门狗 + 窗口守卫 | 全进程 Hook（永久搁置） |
+| 副屏全屏 WebView2 仪表盘容器 | 插件市场 / 在线分发 |
+| 壁纸：图片轮播、网页；视频（管线 spike 后定，目标 v1 内） | 布局拖拽编辑器（v1 固定网格） |
+| 内置插件 2–3 个（时钟、日历、系统监控） | 原生 DLL 插件 |
+| 插件加载（本地目录/zip 导入）+ 插件 API v1 | 多副屏支持（v1 只接管一块副屏） |
+| 宿主第三方应用窗口（真窗口搬运） | 指定应用的输入转发（解锁手势已覆盖基本操作） |
+| 「过界」手势（长按修饰键解锁光标） | 云同步 |
+| 设置界面（常规 / 副屏内容与布局 / 插件管理 / 快捷键） |  |
+
+## 架构总览
+
+```
+┌──────────────────────────── ScreenMate.App（WPF 主进程）────────────────────────────┐
+│                                                                                     │
+│  TrayApp            TakeoverCore               ScreenContainer        SettingsStore │
+│  托盘/单实例/自启    状态机·光标裁剪·看门狗       副屏全屏窗口            配置持久化    │
+│       │                  │        窗口守卫·过界手势      │                           │
+│       │                  └───────┬────────────┘          │                           │
+│       │                          │ IDisplayEngine        │                           │
+│       │              ┌───────────┴───────────┐           │                           │
+│       │              CompatEngine (v1)       ProEngine (v2, stub)                    │
+│       │              ClipCursor+置顶容器      Specialized Display+合成器              │
+│       │                                          │                                   │
+│  Dashboard（WebView2 仪表盘页，单实例）◄─────────┘（v2: 渲染到合成器表面）            │
+│  ├─ 布局引擎（CSS 网格）                                                             │
+│  ├─ 插件宿主（加载/生命周期/数据桥 ←→ ScreenMate.Plugins）                           │
+│  └─ 内容层：壁纸图层（图片/网页/视频*）                                              │
+│                                                                                     │
+│  HostedAppManager（宿主应用窗口搬运与 z 序管理）                                    │
+└─────────────────────────────────────────────────────────────────────────────────────┘
+ * 视频壁纸由独立子进程内容引擎承载（解码管线 spike 后定：Media Foundation 或 libmpv）
+
+外部进程：WebView2 自管 浏览器/渲染/GPU 进程组；视频引擎子进程（崩溃隔离）
+```
+
+### 解耦原则（双引擎的关键约束）
+
+- **Dashboard 只面向「内容表面」编程**：v1 = 全屏 HWND（WebView2 宿主窗口），v2 = 合成器扫描输出的 D3D 表面（WebView2 composition 模式）。插件与布局代码零改动。
+- `IDisplayEngine` 是唯一与显示器交互的边界：进入/退出接管、表面句柄、显示器事件。业务代码不直接调 ClipCursor/SetDisplayConfig。
+
+## 模块职责
+
+| 模块 | 项目 | 职责 |
+|---|---|---|
+| TrayApp | ScreenMate.App | 托盘图标（左键切换、右键菜单）、单实例互斥、开机自启注册、设置窗口 |
+| TakeoverCore | ScreenMate.Core | 接管状态机；光标裁剪 + 看门狗（定时重申 + 低级鼠标钩子兜底）；窗口守卫；过界手势 |
+| ScreenContainer | ScreenMate.App | 副屏全屏无边框置顶窗口；z 序管理（压过任务栏）；宿主窗口区域挖空 |
+| Dashboard | frontend/ | 仪表盘页（HTML/JS/CSS）：布局引擎、插件宿主、壁纸图层 |
+| ScreenMate.Plugins | ScreenMate.Plugins | 插件加载器、JS 桥（数据/设置/事件）、权限与生命周期 |
+| ContentEngines | ScreenMate.Content | 图片轮播、网页壁纸、视频引擎（子进程）；内容类型→引擎映射（借 Sucrose 形态） |
+| HostedAppManager | ScreenMate.Content | 宿主应用：选定、搬到副屏（去边框/定位/提 z 序）、守卫放行、退出还原 |
+| SettingsStore | ScreenMate.Core | %APPDATA%\ScreenMate\settings.json + 插件设置；原子写入 |
+
+## 接管状态机
+
+```
+        托盘左键/热键
+ Normal ◄──────────────► TakeoverActive
+   ▲                          │  ▲
+   │ 显示器拔除/解锁失败       │  │ 显示器恢复
+   ▼                          ▼  │
+ TakeoverDegraded ──────────────┘
+ （容器隐藏、裁剪解除，自动尝试恢复 N 次后回 Normal 并托盘提示）
+```
+
+- 进入接管：按序执行——确认副屏存在 → 容器上屏 → 启动看门狗 → 裁剪光标 → 守卫启动。
+- 退出接管：逆序解除（先放裁剪、后撤容器，任何一步失败不阻塞其余）。
+- 事件源：`WM_DISPLAYCHANGE` / `RegisterDisplayConfigNotification`（显示器拓扑）、电源事件（睡眠/唤醒）、看门狗失败计数。
+- 崩溃安全：进程异常退出时 OS 自动释放 ClipCursor，无需驱动级兜底；重启后默认 Normal 态。
+
+## 过界手势（R6 落地）
+
+- **默认：按住 Alt（可配置）光标可越界到副屏；松开立即裁回主屏**。
+- 解锁期间：守卫继续拦截非宿主窗口越界；宿主窗口与插件可正常接收指针事件；仪表盘进入 `inputMode=unlocked`，插件可感知。
+- 热键「紧急恢复」（默认 Ctrl+Alt+M）：任何情况下强制回 Normal（防呆出口）。
+
+## 目录结构（脚手架形态，确认后落地）
+
+```
+ScreenMate/
+├── ScreenMate.sln
+├── AGENTS.md / README.md / docs/
+├── src/
+│   ├── ScreenMate.App/          # WPF 主程序：托盘、容器、设置窗口、App 组合根
+│   ├── ScreenMate.Core/         # 状态机、光标、守卫、设置存储（无 UI 依赖，可单测）
+│   ├── ScreenMate.Content/      # 内容引擎、宿主窗口管理
+│   ├── ScreenMate.Plugins/      # 插件宿主、JS 桥
+│   └── frontend/                # 仪表盘前端（HTML/JS/CSS + SDK + 内置壁纸资源）
+├── plugins/                     # 内置插件（clock、calendar、sysmon）+ 示例模板
+├── tests/
+│   └── ScreenMate.Core.Tests/   # 状态机/守卫/设置 的单元测试
+├── assets/                      # 托盘图标等
+└── tools/                       # spike 脚本等（不随包分发）
+```
+
+- 用户侧目录：%APPDATA%\ScreenMate\（settings.json、plugin-settings\、user-plugins\）
+- 随包内置插件从 plugins/ 复制到输出；用户插件读 user-plugins\
+
+## 计划依赖（确认即授权引入）
+
+| 包 | 用途 | 备注 |
+|---|---|---|
+| Microsoft.Web.WebView2 | 仪表盘宿主 | 核心 |
+| Microsoft.Windows.SDK.NET.Ref / Windows TFM | WinRT（v2 Display Core 预留，v1 仅用 Win32 互操作） | .NET Windows TFM 自带 |
+| Vortice.Windows（或等价 D3D 封装） | v2 合成器渲染 | **v1 不引**，仅记录 |
+| xunit | 单元测试 | 测试项目 |
+
+JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视需要最小引入）；不引 UI 框架以外的重型库。
+
+## 验证计划（落地后填入 AGENTS.md「验证」小节）
+
+- 构建：`dotnet build ScreenMate.sln`；测试：`dotnet test`
+- 手动冒烟清单（每次发版前跑）：
+  1. 托盘左键切换接管/正常，图标与气泡反馈正确；
+  2. 接管后鼠标快速甩向副屏方向不越界；主屏全屏游戏内正常；
+  3. Win+Shift+方向键移窗被守卫搬回；宿主窗口豁免；
+  4. 按住 Alt 过界成功，松开裁回；Ctrl+Alt+M 紧急恢复有效；
+  5. 拔插副屏 / 睡眠唤醒后状态正确（自动恢复或回退并提示）；
+  6. 插件加载/卸载/设置生效；仪表盘 4K 输出无明显掉帧；
+  7. 接管模式下杀掉进程，光标裁剪自动解除（防呆验证）。
+
+## 风险与对应
+
+| 风险 | 对应 |
+|---|---|
+| ClipCursor 被其他程序解除 | 看门狗（定时重申 + 低级钩子）；冒烟 #7 |
+| 任务栏等 topmost 竞争 | ScreenContainer 周期性提 z 序；冒烟目测 |
+| WebView2 视频解码 GPU 浪费 | 视频壁纸走独立硬解管线（spike 定 MF/libmpv） |
+| 混合 DPI 渲染 | 按副屏 DPI 渲染仪表盘；spike 验证 |
+| 4K+复杂壁纸性能 | 单 WebView2 架构 + 帧率/暂停策略；spike 验证 |
+
+## 待确认设计点（汇总给用户）
+
+1. 过界手势默认键位：**长按 Alt**（可配置）——是否合适？
+2. v1 布局：固定 4 列自适应网格、设置里调插件顺序/显隐；拖拽编辑器推后——是否接受？
+3. 插件信任模型：v1 本地插件即信任（无沙箱），与 MagicMirror² 同——是否接受？
+4. v1 范围含「宿主第三方应用窗口」（真窗口搬运）——保留还是推后？
+5. 视频壁纸：目标 v1，但解码管线（Media Foundation vs libmpv）等 spike 结论——是否接受「图片/网页壁纸先行、视频紧随」？

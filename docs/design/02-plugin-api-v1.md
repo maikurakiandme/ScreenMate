@@ -1,0 +1,136 @@
+# 02 插件 API v1（契约草案）
+
+> 状态：**待用户确认**（随 01-v1-architecture 一并审）。本文是契约文档，视角是插件开发者。
+> 形态决策依据调研报告 02：Web 模块（JS/HTML/CSS），照 MagicMirror² 成熟形态；不暴露引擎细节（双引擎解耦）。
+
+## 插件形态
+
+一个插件 = 一个目录：
+
+```
+clock/
+├── manifest.json     # 声明（必须）
+├── index.js          # 入口模块（必须）
+├── style.css         # 样式（可选）
+└── icon.png          # 图标（可选）
+```
+
+- 运行环境：仪表盘页（单 WebView2）内的 JS 模块，**无原生代码**。
+- 信任模型：v1 本地安装即可信（与 MagicMirror² 相同取舍）；iframe 沙箱列为后续加固项。
+
+## manifest.json
+
+```json
+{
+  "id": "clock",
+  "name": "时钟",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "style": "style.css",
+  "size": { "w": 2, "h": 1 },
+  "settings": [
+    { "key": "format24h", "type": "boolean", "label": "24 小时制", "default": true },
+    { "key": "city", "type": "string", "label": "城市（留空用本机时区）", "default": "" }
+  ],
+  "permissions": ["time"]
+}
+```
+
+- `id`：唯一，小写-短横线；`apiVersion`：插件 API 主版本，不匹配拒载并提示。
+- `size`：网格占用（见「布局」）。`settings`：宿主据此渲染设置表单并持久化。
+- `permissions` v1 能力白名单：`time` / `system-stats` / `net`（网络代理）/ `none`。
+
+## 注册与生命周期
+
+```js
+ScreenMate.register({
+  init(ctx) {},                 // 构建 DOM 到 ctx.root；只做构建，不做定时器
+  start() {},                   // 挂载到仪表盘后
+  onSettingsChanged(settings) {},
+  onInputModeChanged(mode) {},  // 'locked' | 'unlocked'
+  onVisibilityChanged(visible) {}, // 壁纸/内容页切换导致模块被盖住时（后台暂停策略配合用）
+  dispose() {}                  // 清理定时器/监听
+});
+```
+
+- `ctx.root`：宿主提供的容器元素，插件把 DOM 放进去；宿主负责网格定位与尺寸。
+- `ctx.settings`：当前设置快照；`ctx.size`：当前格子像素尺寸。
+
+## 数据桥
+
+传输：`window.chrome.webview.postMessage` JSON 消息 `{ type, payload, id? }`；SDK 封装为 Promise：
+
+```js
+const stats = await ctx.bridge.call('system.stats');
+```
+
+v1 方法表（宿主实现）：
+
+| 方法 | 权限 | 说明 |
+|---|---|---|
+| `time.now()` | time | 服务器/本机时间（通常直接用 `Date` 即可） |
+| `system.info()` | system-stats | 主机名、OS 版本、显示器列表 |
+| `system.stats()` | system-stats | CPU / 内存 / 磁盘 / 网络速率快照 |
+| `net.fetch(url, opts)` | net | 受控网络代理（用户可在全局设置禁用） |
+| `settings.get()` / `settings.set(patch)` | 无 | 读写本插件设置（触发 onSettingsChanged） |
+| `ui.setSize(w, h)` | 无 | 运行时申请调整网格占用 |
+| `log(...)` | 无 | 进插件日志 |
+
+宿主 → 插件事件：`settingsChanged` / `inputModeChanged` / `visibilityChanged` / `tick`（低频心跳，默认 1s）。插件自己的高频刷新用 `setTimer` 自管，但须在 `onVisibilityChanged(false)` 时降频或暂停（后台不空转）。
+
+## 布局
+
+- 仪表盘 = **4 列自适应行**的 CSS 网格；插件按 `size.w/h` 占格；顺序与显隐在设置界面配置。
+- 拖拽编辑不进 v1；`ui.setSize` 允许插件运行时微调。
+
+## 输入与过界（R6）
+
+- `locked`（默认）：光标在主屏，插件 DOM 收不到指针事件。**插件不得把关键信息藏在 hover/click 后面**。
+- `unlocked`（过界手势生效期间）：指针事件正常到达插件 DOM，可做轻交互（点击、滚动）。
+- v1 不提供输入转发 API；插件不需要（也不应该）自己处理光标锁定。
+
+## 设置
+
+- `manifest.settings` 声明 → 宿主设置界面渲染表单 → 存 `%APPDATA%\ScreenMate\plugin-settings\<id>.json`。
+- 变更即推送 `onSettingsChanged`；`settings.set(patch)` 反向写入同一存储。
+
+## 限制（v1 不提供）
+
+- 无文件系统/注册表/进程控制；无原生代码；无插件间直接调用（可后续经宿主事件总线扩展）；
+- 网络仅经 `net.fetch` 代理且可被用户全局禁用；不做插件市场与在线更新。
+
+## 示例：时钟插件（骨架）
+
+```js
+// manifest.json 见上
+// index.js
+let timer = null;
+
+ScreenMate.register({
+  init(ctx) {
+    ctx.root.innerHTML = `<div class="clock"></div>`;
+    this.el = ctx.root.querySelector('.clock');
+  },
+  start() {
+    const render = () => {
+      const now = new Date();
+      this.el.textContent = now.toLocaleTimeString([], {
+        hour12: !ctx.settings.format24h
+      });
+    };
+    render();
+    timer = setInterval(render, 1000);
+  },
+  onVisibilityChanged(visible) {
+    if (!visible && timer) { clearInterval(timer); timer = null; }
+    else if (visible && !timer) { /* 重启渲染 */ }
+  },
+  dispose() { if (timer) clearInterval(timer); }
+});
+```
+
+## 版本与兼容
+
+- `apiVersion` 主版本不符 → 拒载；同主版本内 API 只增不改不删；
+- 宿主升级保留插件设置；manifest 新增可选字段向后兼容。
