@@ -30,6 +30,10 @@ ScreenMate/
 │   └── design/                # 架构/设计文档，命名 NN-主题.md（英文文件名）
 ├── src/
 │   ├── ScreenMate.App/        # WPF 主程序：托盘、容器窗口、设置窗口、组合根
+│   │   ├── Hosting/           # 仪表盘宿主、数据桥、热键、容器表面
+│   │   ├── Interop/           # Win32 封装（显示器拓扑、光标裁剪、窗口枚举/搬运）
+│   │   ├── Tray/              # 托盘图标
+│   │   └── Windows/           # 副屏容器窗口（WebView2）
 │   ├── ScreenMate.Core/       # 状态机、显示器引擎边界、设置存储（无 UI 依赖，可单测）
 │   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理
 │   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、JS 桥

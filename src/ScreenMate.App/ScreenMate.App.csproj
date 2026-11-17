@@ -10,6 +10,13 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
   </ItemGroup>
 
+  <!-- 随包资源：仪表盘前端 → web\，内置插件 → web\plugins\，托盘图标 → tray.ico -->
+  <ItemGroup>
+    <Content Include="..\frontend\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="web" />
+    <Content Include="..\..\plugins\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="web\plugins" />
+    <Content Include="..\..\assets\tray.ico" CopyToOutputDirectory="PreserveNewest" Link="tray.ico" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -17,6 +24,18 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+
+  <!-- WFO0003：WinForms 分析器建议用 ApplicationHighDpiMode，但本项目主框架是 WPF，
+       DPI 感知由 app.manifest 统一声明（WebView2 宿主与 Win32 坐标都依赖它）。 -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <!-- WinForms SDK 的隐式 using 不含 System.IO，这里补上。 -->
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
 
 </Project>

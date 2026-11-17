@@ -2,6 +2,9 @@ using System.Text.Json;
 
 namespace ScreenMate.Plugins;
 
+/// <summary>manifest 中声明的单个设置项。</summary>
+public sealed record PluginSetting(string Key, string Type, string Label, JsonElement Default);
+
 /// <summary>插件 manifest.json 的强类型视图（契约见 docs/design/02-plugin-api-v1.md）。</summary>
 public sealed record PluginManifest(
     string Id,
@@ -12,7 +15,8 @@ public sealed record PluginManifest(
     string? Style,
     int Width,
     int Height,
-    IReadOnlyList<string> Permissions);
+    IReadOnlyList<string> Permissions,
+    IReadOnlyList<PluginSetting> Settings);
 
 public sealed class PluginManifestException(string message) : Exception(message);
 
@@ -62,11 +66,41 @@ public static class PluginManifestParser
             permissions.AddRange(perms.EnumerateArray().Select(p => p.GetString() ?? string.Empty));
         }
 
+        var settings = new List<PluginSetting>();
+        if (root.TryGetProperty("settings", out var settingsEl) && settingsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in settingsEl.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var key = item.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String
+                    ? k.GetString()!
+                    : null;
+                if (string.IsNullOrEmpty(key))
+                {
+                    continue;
+                }
+
+                var type = item.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String
+                    ? t.GetString()!
+                    : "string";
+                var label = item.TryGetProperty("label", out var l) && l.ValueKind == JsonValueKind.String
+                    ? l.GetString()!
+                    : key;
+                var def = item.TryGetProperty("default", out var d) ? d.Clone() : default;
+
+                settings.Add(new PluginSetting(key, type, label, def));
+            }
+        }
+
         var style = root.TryGetProperty("style", out var st) && st.ValueKind == JsonValueKind.String
             ? st.GetString()
             : null;
 
-        return new PluginManifest(id, name, version, apiVersion, entry, style, width, height, permissions);
+        return new PluginManifest(id, name, version, apiVersion, entry, style, width, height, permissions, settings);
     }
 
     private static string RequiredString(JsonElement root, string name)

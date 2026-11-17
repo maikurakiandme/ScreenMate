@@ -1,13 +1,17 @@
 // 仪表盘：插件加载与生命周期调度（v1 固定 4 列网格，决议见 docs/design/01-v1-architecture.md）。
-// TODO(实现阶段): 插件清单与资源路径由宿主（ScreenMate.Plugins）经 WebMessage 注入；
-//                此处仅搭起网格与生命周期骨架。
+// 插件清单由宿主（ScreenMate.App/Hosting/DashboardHost）经 WebMessage 在文档创建时注入。
 (function () {
   "use strict";
 
   const grid = document.getElementById("grid");
   const instances = [];
 
-  // 宿主注入插件清单：[{ id, entry, style, size }]
+  // 列数由宿主以 URL 参数传入（?columns=4）
+  const params = new URLSearchParams(window.location.search);
+  const columns = parseInt(params.get("columns") || "4", 10);
+  document.documentElement.style.setProperty("--columns", String(columns));
+
+  // 宿主注入插件清单：[{ id, entry, style, size, settings, base }]
   const manifest = window.__screenmate_plugins__ || [];
 
   function loadPlugin(meta) {
@@ -20,24 +24,27 @@
     if (meta.style) {
       const link = document.createElement("link");
       link.rel = "stylesheet";
-      link.href = meta.base + meta.style;
+      link.href = meta.style;
       document.head.appendChild(link);
     }
 
     const script = document.createElement("script");
-    script.src = meta.base + meta.entry;
+    script.src = meta.entry;
     script.onload = function () {
-      const def = window.ScreenMate.plugins[window.ScreenMate.plugins.length - 1];
+      const def = window.ScreenMate.plugins.find(function (p) { return p.__script === script; });
       if (!def) return;
       const ctx = {
         root: root,
         settings: meta.settings || {},
         size: meta.size || { w: 2, h: 1 },
-        bridge: window.ScreenMate.bridge,
+        bridge: window.ScreenMate.bridge.scoped(meta.id),
       };
       if (def.init) def.init(ctx);
       if (def.start) def.start();
-      instances.push({ def: def, ctx: ctx });
+      instances.push({ id: meta.id, def: def, ctx: ctx });
+    };
+    script.onerror = function () {
+      root.textContent = "插件加载失败：" + meta.id;
     };
     document.body.appendChild(script);
   }
@@ -53,6 +60,16 @@
   window.ScreenMate.on("visibilityChanged", function (visible) {
     instances.forEach(function (inst) {
       if (inst.def.onVisibilityChanged) inst.def.onVisibilityChanged(visible);
+    });
+  });
+
+  // 设置变更：宿主推 { pluginId, settings }，只通知对应插件
+  window.ScreenMate.on("settingsChanged", function (payload) {
+    if (!payload) return;
+    instances.forEach(function (inst) {
+      if (payload.pluginId && payload.pluginId !== inst.id) return;
+      inst.ctx.settings = payload.settings || inst.ctx.settings;
+      if (inst.def.onSettingsChanged) inst.def.onSettingsChanged(inst.ctx.settings);
     });
   });
 

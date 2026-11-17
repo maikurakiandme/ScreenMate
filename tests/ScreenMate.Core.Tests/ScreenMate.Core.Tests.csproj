@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ScreenMate.Core\ScreenMate.Core.csproj" />
+    <ProjectReference Include="..\..\src\ScreenMate.Plugins\ScreenMate.Plugins.csproj" />
   </ItemGroup>
 
 </Project>

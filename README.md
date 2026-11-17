@@ -2,7 +2,8 @@
 
 Windows 常驻托盘工具：外接屏幕时，让其他软件都认为只有一个屏幕，同时把副屏变成一块「专用屏」。
 
-> 状态：想法阶段，技术调研中。见 [docs/research/](docs/research/)。
+> 状态：**实现中**（M1 最小闭环已完成：托盘切换接管、鼠标裁剪、窗口守卫、副屏 WebView2 仪表盘 + 时钟插件）。
+> 详见 [docs/design/01-v1-architecture.md](docs/design/01-v1-architecture.md)「实现进度」。
 
 ## 要解决的问题
 

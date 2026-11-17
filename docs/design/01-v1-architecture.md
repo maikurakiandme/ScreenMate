@@ -146,3 +146,46 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 3. 插件信任模型：**本地即信任，v1 无沙箱**（iframe 加固后议）
 4. 宿主第三方应用窗口：**保留在 v1**
 5. 视频壁纸：**图片/网页先行、视频紧随**；解码管线（Media Foundation vs libmpv）待 spike
+
+## 实现进度（2026-11-17，M1 最小闭环已落地）
+
+### 已实现的模块
+
+| 模块 | 位置 | 状态 |
+|---|---|---|
+| 组合根 / 单实例 / 托盘 / 紧急热键 | `src/ScreenMate.App/App.xaml.cs`、`Tray/`、`Hosting/HotkeyService.cs` | 完成 |
+| 接管编排（状态机 + 引擎 + 看门狗 + 守卫） | `src/ScreenMate.Core/Takeover/TakeoverController.cs` | 完成 |
+| 兼容引擎（裁剪 + 置顶容器） | `src/ScreenMate.Core/Takeover/CompatDisplayEngine.cs` | 完成 |
+| 窗口守卫（越界窗口搬回主屏） | `src/ScreenMate.Core/Takeover/WindowGuard.cs` | 完成 |
+| 显示器拓扑（Win32 枚举） | `src/ScreenMate.App/Interop/Win32DisplayTopology.cs` | 完成 |
+| 副屏容器（WebView2 仪表盘） | `src/ScreenMate.App/Windows/ScreenContainerWindow.xaml`、`Hosting/DashboardHost.cs` | 完成 |
+| 插件加载 / 插件设置 | `src/ScreenMate.Plugins/` | 完成 |
+| 数据桥（time/system/settings/log） | `src/ScreenMate.App/Hosting/BridgeDispatcher.cs` | 完成（部分方法） |
+| 设置窗口（列数 / 手势键 / 紧急热键） | `src/ScreenMate.App/SettingsWindow.xaml` | 完成 |
+
+### 关键实现决策（实测得出，与上文不同的地方）
+
+- **进程必须 Per-Monitor V2 DPI 感知**（`src/ScreenMate.App/app.manifest`）。
+  默认的 System-aware 模式下，Win32 对副屏的坐标会被 DPI 虚拟化（本机实测副屏 2560x1080 被报成 5120x2160），
+  导致容器被放到屏幕外、副屏全黑。清单加上后，坐标与物理像素一致。
+- **所有屏幕坐标一律用物理像素**，不走 WPF 的 DIP：`IDisplayTopology` 返回物理矩形，
+  容器用 `SetWindowPos` 直接按像素定位，避免混合 DPI 换算误差。
+- **窗口守卫搬移算法**：目标位置 = 主屏原点 + 窗口相对副屏左边缘的偏移，钳制回主屏范围；
+  容器窗口（自己进程）不搬。
+- **看门狗**：1s 重申 `ClipCursor`；窗口守卫：500ms 扫描一次可见顶层窗口。
+- **仪表盘服务方式**：WebView2 虚拟主机 `screenmate.local` → 随包 `web\`，
+  `screenmate.user.local` → `%APPDATA%\ScreenMate\user-plugins\`；插件清单在文档创建时注入。
+- **CLI 开关**：`ScreenMate.App.exe --takeover` 启动即进入接管（自测与开机自启用）。
+
+### 已实测通过（2026-11-17，本机：主屏 2880x1800@200%，副屏 2560x1080@100%）
+
+1. 托盘启动、单实例互斥；
+2. 接管后容器窗口精确覆盖副屏 (2880,381)-(5440,1461)；
+3. 仪表盘加载成功，自检 `plugins=1`、时钟插件实时走字；
+4. 光标裁剪生效：尝试移到副屏被拉回主屏；退出接管后释放；
+5. 窗口守卫：手动把窗口移到副屏，0.5s 内被搬回主屏 (3200→320)；
+6. 紧急恢复热键 Ctrl+Alt+M：成功回到正常模式并释放裁剪。
+
+### 尚未实现（下一批）
+
+过界手势（长按修饰键解锁）、图片/网页壁纸内容层、宿主第三方应用窗口、插件管理界面、开机自启（需先征得用户同意再写注册表）。

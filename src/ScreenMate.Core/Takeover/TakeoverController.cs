@@ -1,0 +1,218 @@
+using ScreenMate.Core.Diagnostics;
+using ScreenMate.Core.Display;
+
+namespace ScreenMate.Core.Takeover;
+
+/// <summary>接管期间对外呈现的「副屏表面」（v1 = 全屏 WebView2 容器窗口）。</summary>
+public interface ITakeoverSurface
+{
+    /// <summary>把内容表面上屏（覆盖指定副屏区域）。</summary>
+    Task ShowAsync(ScreenRect target, CancellationToken cancellationToken = default);
+
+    /// <summary>撤下内容表面。</summary>
+    Task HideAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>窗口守卫的启停（抽象出来便于单测与 v2 复用）。</summary>
+public interface ITakeoverWindowGuard
+{
+    void Start();
+
+    void Stop();
+}
+
+/// <summary>
+/// 接管编排器：把「状态机 + 显示引擎 + 看门狗 + 窗口守卫」串成一条可执行的流水线。
+/// 进入顺序（见 docs/design/01-v1-architecture.md）：确认副屏 → 容器上屏 → 看门狗 → 裁剪光标 → 守卫。
+/// 退出逆序：先停守卫与看门狗，再解除裁剪，最后撤容器；任何一步失败不阻塞其余步骤。
+/// </summary>
+public sealed class TakeoverController
+{
+    public static readonly TimeSpan WatchdogInterval = TimeSpan.FromSeconds(1);
+
+    private readonly TakeoverStateMachine _state = new();
+    private readonly IDisplayTopology _topology;
+    private readonly IDisplayEngine _engine;
+    private readonly IPeriodicTimer _watchdogTimer;
+    private readonly ITakeoverWindowGuard _guard;
+    private readonly IAppLog _log;
+
+    public TakeoverController(
+        IDisplayTopology topology,
+        IDisplayEngine engine,
+        IPeriodicTimer watchdogTimer,
+        ITakeoverWindowGuard guard,
+        IAppLog log)
+    {
+        _topology = topology;
+        _engine = engine;
+        _watchdogTimer = watchdogTimer;
+        _guard = guard;
+        _log = log;
+    }
+
+    public TakeoverState State => _state.State;
+
+    /// <summary>看门狗回调：重申光标裁剪。</summary>
+    public void ReassertCursorClip() => _engine.ReassertCursorClip();
+
+    public bool IsActive => _state.State == TakeoverState.TakeoverActive;
+
+    public event EventHandler<TakeoverState>? StateChanged;
+
+    /// <summary>托盘左键 / 快捷键：接管 ⇄ 正常。</summary>
+    public async Task ToggleAsync()
+    {
+        if (IsActive)
+        {
+            await ExitAsync();
+        }
+        else
+        {
+            await EnterAsync();
+        }
+    }
+
+    public async Task<bool> EnterAsync()
+    {
+        if (!_topology.HasSecondary)
+        {
+            _log.Warn("未检测到副屏，接管未启动。");
+            return false;
+        }
+
+        if (!_state.TryFire(TakeoverEvent.UserToggle))
+        {
+            return false;
+        }
+
+        var context = new TakeoverContext(_topology.Primary, _topology.SecondaryScreens[0]);
+        try
+        {
+            await _engine.EnterTakeoverAsync(context);
+            _watchdogTimer.Start(WatchdogInterval);
+            _guard.Start();
+            _log.Info($"接管已启用：副屏 {context.SecondaryScreen}，光标裁剪至 {context.PrimaryScreen}。");
+        }
+        catch (Exception ex)
+        {
+            _log.Error("接管启动失败，已回退到正常模式。", ex);
+            _state.TryFire(TakeoverEvent.EmergencyReset);
+            await SafeExitAsync();
+            NotifyStateChanged();
+            return false;
+        }
+
+        NotifyStateChanged();
+        return true;
+    }
+
+    public async Task ExitAsync()
+    {
+        if (_state.State == TakeoverState.Normal)
+        {
+            return;
+        }
+
+        if (!_state.TryFire(TakeoverEvent.UserToggle))
+        {
+            _state.TryFire(TakeoverEvent.EmergencyReset);
+        }
+
+        await SafeExitAsync();
+        NotifyStateChanged();
+    }
+
+    /// <summary>紧急恢复（Ctrl+Alt+M）：任何状态强制回正常模式。</summary>
+    public async Task EmergencyResetAsync()
+    {
+        if (_state.State == TakeoverState.Normal)
+        {
+            return;
+        }
+
+        _state.TryFire(TakeoverEvent.EmergencyReset);
+        await SafeExitAsync();
+        _log.Warn("已执行紧急恢复，回到正常模式。");
+        NotifyStateChanged();
+    }
+
+    /// <summary>副屏被拔除：进入降级态，释放裁剪并撤下容器。</summary>
+    public async Task HandleDisplayLostAsync()
+    {
+        if (!_state.TryFire(TakeoverEvent.DisplayLost))
+        {
+            return;
+        }
+
+        await SafeExitAsync();
+        _log.Warn("副屏断开，已进入降级模式。");
+        NotifyStateChanged();
+    }
+
+    /// <summary>副屏恢复：重新走一遍进入流程。</summary>
+    public async Task HandleDisplayRestoredAsync()
+    {
+        if (_state.State != TakeoverState.TakeoverDegraded)
+        {
+            return;
+        }
+
+        if (!_topology.HasSecondary)
+        {
+            return;
+        }
+
+        _state.TryFire(TakeoverEvent.DisplayRestored);
+        var context = new TakeoverContext(_topology.Primary, _topology.SecondaryScreens[0]);
+        try
+        {
+            await _engine.EnterTakeoverAsync(context);
+            _watchdogTimer.Start(WatchdogInterval);
+            _guard.Start();
+            _log.Info("副屏已恢复，接管重新启用。");
+        }
+        catch (Exception ex)
+        {
+            _log.Error("副屏恢复后重新接管失败。", ex);
+            _state.TryFire(TakeoverEvent.RecoveryFailed);
+            await SafeExitAsync();
+        }
+
+        NotifyStateChanged();
+    }
+
+    /// <summary>退出顺序（任一步失败不阻塞其余步骤）。</summary>
+    private async Task SafeExitAsync()
+    {
+        TryStep(() => _guard.Stop(), "停止窗口守卫");
+        TryStep(() => _watchdogTimer.Stop(), "停止看门狗");
+        await TryStepAsync(() => _engine.ExitTakeoverAsync(), "撤下内容表面并解除光标裁剪");
+    }
+
+    private void TryStep(Action action, string what)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"{what}失败（继续执行后续步骤）。", ex);
+        }
+    }
+
+    private async Task TryStepAsync(Func<Task> action, string what)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"{what}失败（继续执行后续步骤）。", ex);
+        }
+    }
+
+    private void NotifyStateChanged() => StateChanged?.Invoke(this, _state.State);
+}

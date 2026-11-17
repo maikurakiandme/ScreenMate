@@ -15,6 +15,7 @@ public sealed class TakeoverStateMachine
         {
             (TakeoverState.Normal, TakeoverEvent.UserToggle) => TakeoverState.TakeoverActive,
             (TakeoverState.TakeoverActive, TakeoverEvent.UserToggle) => TakeoverState.Normal,
+            (TakeoverState.TakeoverDegraded, TakeoverEvent.UserToggle) => TakeoverState.Normal,
             (TakeoverState.TakeoverActive, TakeoverEvent.DisplayLost) => TakeoverState.TakeoverDegraded,
             (TakeoverState.TakeoverDegraded, TakeoverEvent.DisplayRestored) => TakeoverState.TakeoverActive,
             (TakeoverState.TakeoverDegraded, TakeoverEvent.RecoveryFailed) => TakeoverState.Normal,

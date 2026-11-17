@@ -10,10 +10,15 @@ public interface IDisplayEngine
     /// <summary>当前环境是否支持该引擎（如 ProEngine 检测系统版本与权限）。</summary>
     bool IsAvailable { get; }
 
+    /// <summary>进入接管：容器上屏 + 光标裁剪。</summary>
     Task EnterTakeoverAsync(TakeoverContext context, CancellationToken cancellationToken = default);
 
+    /// <summary>重申光标裁剪（看门狗调用，防止被其他程序解除）。</summary>
+    void ReassertCursorClip();
+
+    /// <summary>退出接管：解除裁剪 + 撤下容器。</summary>
     Task ExitTakeoverAsync(CancellationToken cancellationToken = default);
 }
 
-/// <summary>进入接管时的环境描述。</summary>
-public sealed record TakeoverContext(string PrimaryDisplayId, string SecondaryDisplayId);
+/// <summary>进入接管时的环境描述（物理像素坐标）。</summary>
+public sealed record TakeoverContext(ScreenRect PrimaryScreen, ScreenRect SecondaryScreen);

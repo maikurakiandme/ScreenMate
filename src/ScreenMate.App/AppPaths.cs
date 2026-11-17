@@ -1,0 +1,41 @@
+namespace ScreenMate.App;
+
+/// <summary>应用用到的目录与文件位置。</summary>
+public sealed class AppPaths
+{
+    public AppPaths()
+    {
+        AppDataRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "ScreenMate");
+
+        WebRoot = Path.Combine(AppContext.BaseDirectory, "web");
+        UserPluginsRoot = Path.Combine(AppDataRoot, "user-plugins");
+        PluginSettingsRoot = Path.Combine(AppDataRoot, "plugin-settings");
+        LogDirectory = Path.Combine(AppDataRoot, "logs");
+        SettingsFile = Path.Combine(AppDataRoot, "settings.json");
+
+        Directory.CreateDirectory(AppDataRoot);
+        Directory.CreateDirectory(UserPluginsRoot);
+        Directory.CreateDirectory(PluginSettingsRoot);
+        Directory.CreateDirectory(LogDirectory);
+    }
+
+    /// <summary>%APPDATA%\ScreenMate</summary>
+    public string AppDataRoot { get; }
+
+    /// <summary>仪表盘前端资源（随包，虚拟主机 screenmate.local 指向它）。</summary>
+    public string WebRoot { get; }
+
+    /// <summary>用户插件目录（虚拟主机 screenmate.user.local 指向它）。</summary>
+    public string UserPluginsRoot { get; }
+
+    public string PluginSettingsRoot { get; }
+
+    public string LogDirectory { get; }
+
+    public string SettingsFile { get; }
+
+    /// <summary>内置插件目录（随包，位于 WebRoot\plugins）。</summary>
+    public string BuiltInPluginsRoot => Path.Combine(WebRoot, "plugins");
+}

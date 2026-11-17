@@ -1,0 +1,51 @@
+using ScreenMate.Core.Display;
+
+namespace ScreenMate.Core.Takeover;
+
+/// <summary>
+/// 兼容引擎（v1）：光标裁剪 + 置顶容器。跨所有 Windows 版本可用，不改显示拓扑。
+/// 局限：窗口仍可能被系统放到副屏 → 由 WindowGuard 兜底搬回（假象而非物理隔离）。
+/// </summary>
+public sealed class CompatDisplayEngine : IDisplayEngine
+{
+    private readonly ICursorClipper _clipper;
+    private readonly ITakeoverSurface _surface;
+    private readonly Action<string> _log;
+    private ScreenRect? _clipRect;
+
+    public CompatDisplayEngine(ICursorClipper clipper, ITakeoverSurface surface, Action<string>? log = null)
+    {
+        _clipper = clipper;
+        _surface = surface;
+        _log = log ?? (_ => { });
+    }
+
+    public bool IsAvailable => true;
+
+    public async Task EnterTakeoverAsync(TakeoverContext context, CancellationToken cancellationToken = default)
+    {
+        await _surface.ShowAsync(context.SecondaryScreen, cancellationToken);
+        _clipRect = context.PrimaryScreen;
+        if (!_clipper.ClipTo(context.PrimaryScreen))
+        {
+            _log("警告：光标裁剪失败（ClipCursor 未生效）。");
+        }
+    }
+
+    public void ReassertCursorClip()
+    {
+        if (_clipRect is null)
+        {
+            return;
+        }
+
+        _clipper.ClipTo(_clipRect.Value);
+    }
+
+    public async Task ExitTakeoverAsync(CancellationToken cancellationToken = default)
+    {
+        _clipper.Release();
+        _clipRect = null;
+        await _surface.HideAsync(cancellationToken);
+    }
+}

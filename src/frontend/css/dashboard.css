@@ -18,7 +18,7 @@ body {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(var(--columns, 4), 1fr);
   gap: 16px;
   padding: 24px;
   box-sizing: border-box;
