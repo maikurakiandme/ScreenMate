@@ -13,9 +13,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- 阶段：R1–R4 调研完成；**技术栈已确认：.NET 8 + WPF + WebView2**；现处**设计阶段**（v1 设计产出见 `docs/design/`，待用户确认后搭脚手架）
-- 已确认决策：①双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；②副屏内容定位：纯展示为主 + 「过界」手势交互；③技术栈 .NET 8 + WPF + WebView2，插件 = Web 模块
-- 设计确认前不建 src/ 脚手架、不引入依赖
+- 阶段：调研（R1–R4）与 v1 设计均已确认；**脚手架已落地，实现阶段进行中**
+- 已确认决策：①双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥视频壁纸图片/网页先行、视频紧随
+- 新增依赖须先问（已授权清单见 docs/design/01「计划依赖」）
 - 后续调研任务见 `docs/research/00-research-backlog.md`
 
 ## 目录结构约定（什么放哪）
@@ -24,12 +24,20 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 ScreenMate/
 ├── AGENTS.md                  # 本规范（唯一，规范问题只看这里）
 ├── README.md                  # 产品定义与使用说明（面向人）
+├── ScreenMate.slnx            # 解决方案（.NET 10 新格式）
 ├── docs/
-│   ├── research/              # 调研笔记，命名 NN-主题.md
-│   └── design/                # 架构/设计文档，命名 NN-主题.md（有设计产出时再建）
-├── src/                       # 源码（技术选型后按框架惯例细分，届时更新本文件）
-├── plugins/                   # 插件（插件体系设计定稿后启用，届时更新本文件）
-└── assets/                    # 图标、图片等静态资源（用到时再建）
+│   ├── research/              # 调研笔记，命名 NN-主题.md（英文文件名）
+│   └── design/                # 架构/设计文档，命名 NN-主题.md（英文文件名）
+├── src/
+│   ├── ScreenMate.App/        # WPF 主程序：托盘、容器窗口、设置窗口、组合根
+│   ├── ScreenMate.Core/       # 状态机、显示器引擎边界、设置存储（无 UI 依赖，可单测）
+│   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理
+│   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、JS 桥
+│   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
+├── plugins/                   # 内置插件（clock 等）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
+├── tests/                     # 单元测试（ScreenMate.Core.Tests）
+├── assets/                    # 托盘图标等静态资源（用到时再建）
+└── tools/                     # spike 脚本等，不随包分发（用到时再建）
 ```
 
 命名与语言：
@@ -46,7 +54,10 @@ ScreenMate/
 
 ## 验证
 
-- 暂无（技术栈未定）。建立构建/测试流程时，在本节补「验证命令」清单，改完必须跑验证
+- 构建：`dotnet build ScreenMate.slnx`
+- 测试：`dotnet test`
+- 发版前手动冒烟清单：见 `docs/design/01-v1-architecture.md`「验证计划」
+- 每次改完必须跑构建 + 测试；涉及接管/宿主/UI 的改动补跑对应冒烟项
 
 ## 开发纪律
 

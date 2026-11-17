@@ -1,0 +1,81 @@
+using System.Text.Json;
+
+namespace ScreenMate.Plugins;
+
+/// <summary>插件 manifest.json 的强类型视图（契约见 docs/design/02-plugin-api-v1.md）。</summary>
+public sealed record PluginManifest(
+    string Id,
+    string Name,
+    string Version,
+    int ApiVersion,
+    string Entry,
+    string? Style,
+    int Width,
+    int Height,
+    IReadOnlyList<string> Permissions);
+
+public sealed class PluginManifestException(string message) : Exception(message);
+
+public static class PluginManifestParser
+{
+    public const int SupportedApiVersion = 1;
+
+    public static PluginManifest Parse(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var id = RequiredString(root, "id");
+        var name = RequiredString(root, "name");
+        var version = RequiredString(root, "version");
+        var entry = RequiredString(root, "entry");
+
+        if (!root.TryGetProperty("apiVersion", out var av) || av.ValueKind != JsonValueKind.Number)
+        {
+            throw new PluginManifestException($"插件 {id} 的 manifest 缺少 apiVersion，已拒载。");
+        }
+
+        var apiVersion = av.GetInt32();
+        if (apiVersion != SupportedApiVersion)
+        {
+            throw new PluginManifestException($"插件 {id} 的 apiVersion={apiVersion}，宿主支持 {SupportedApiVersion}，已拒载。");
+        }
+
+        var width = 1;
+        var height = 1;
+        if (root.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.Object)
+        {
+            if (size.TryGetProperty("w", out var w) && w.ValueKind == JsonValueKind.Number)
+            {
+                width = w.GetInt32();
+            }
+
+            if (size.TryGetProperty("h", out var h) && h.ValueKind == JsonValueKind.Number)
+            {
+                height = h.GetInt32();
+            }
+        }
+
+        var permissions = new List<string>();
+        if (root.TryGetProperty("permissions", out var perms) && perms.ValueKind == JsonValueKind.Array)
+        {
+            permissions.AddRange(perms.EnumerateArray().Select(p => p.GetString() ?? string.Empty));
+        }
+
+        var style = root.TryGetProperty("style", out var st) && st.ValueKind == JsonValueKind.String
+            ? st.GetString()
+            : null;
+
+        return new PluginManifest(id, name, version, apiVersion, entry, style, width, height, permissions);
+    }
+
+    private static string RequiredString(JsonElement root, string name)
+    {
+        if (root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String)
+        {
+            return v.GetString() ?? throw new PluginManifestException($"manifest 字段 {name} 为空。");
+        }
+
+        throw new PluginManifestException($"manifest 缺少必填字段：{name}");
+    }
+}

@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ScreenMate.App/ScreenMate.App.csproj" />
+    <Project Path="src/ScreenMate.Content/ScreenMate.Content.csproj" />
+    <Project Path="src/ScreenMate.Core/ScreenMate.Core.csproj" />
+    <Project Path="src/ScreenMate.Plugins/ScreenMate.Plugins.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ScreenMate.Core.Tests/ScreenMate.Core.Tests.csproj" />
+  </Folder>
+</Solution>

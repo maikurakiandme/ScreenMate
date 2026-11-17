@@ -1,6 +1,6 @@
 # 02 插件 API v1（契约草案）
 
-> 状态：**待用户确认**（随 01-v1-architecture 一并审）。本文是契约文档，视角是插件开发者。
+> 状态：**已确认**（v1 信任模型 = 本地即信任、无沙箱，随 01-v1-architecture 决议）。本文是契约文档，视角是插件开发者。
 > 形态决策依据调研报告 02：Web 模块（JS/HTML/CSS），照 MagicMirror² 成熟形态；不暴露引擎细节（双引擎解耦）。
 
 ## 插件形态
@@ -107,24 +107,25 @@ v1 方法表（宿主实现）：
 // index.js
 let timer = null;
 
+function render(ctx, el) {
+  el.textContent = new Date().toLocaleTimeString([], {
+    hour12: !(ctx.settings && ctx.settings.format24h),
+  });
+}
+
 ScreenMate.register({
   init(ctx) {
+    this.ctx = ctx;
     ctx.root.innerHTML = `<div class="clock"></div>`;
     this.el = ctx.root.querySelector('.clock');
   },
   start() {
-    const render = () => {
-      const now = new Date();
-      this.el.textContent = now.toLocaleTimeString([], {
-        hour12: !ctx.settings.format24h
-      });
-    };
-    render();
-    timer = setInterval(render, 1000);
+    render(this.ctx, this.el);
+    timer = setInterval(() => render(this.ctx, this.el), 1000);
   },
   onVisibilityChanged(visible) {
     if (!visible && timer) { clearInterval(timer); timer = null; }
-    else if (visible && !timer) { /* 重启渲染 */ }
+    else if (visible && !timer) { timer = setInterval(() => render(this.ctx, this.el), 1000); }
   },
   dispose() { if (timer) clearInterval(timer); }
 });

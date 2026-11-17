@@ -1,7 +1,7 @@
 # 01 v1 架构设计
 
-> 状态：**待用户确认**。确认后按本文搭脚手架，并同步更新 AGENTS.md 目录结构与验证命令。
-> 依据：调研报告 01（双引擎）/ 02（内容、插件、技术栈）；已确认决策：双引擎兼容先行、纯展示为主+过界手势、.NET 8 + WPF + WebView2。
+> 状态：**已确认**（含下方 5 个设计点的决议，见文末「设计决议」）。脚手架按本文落地，并同步 AGENTS.md 目录结构与验证命令。
+> 依据：调研报告 01（双引擎）/ 02（内容、插件、技术栈）；已确认决策：双引擎兼容先行、纯展示为主+过界手势、**.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，2026-11-17 用户确认升级）。
 
 ## v1 范围
 
@@ -88,7 +88,7 @@
 
 ```
 ScreenMate/
-├── ScreenMate.sln
+├── ScreenMate.slnx
 ├── AGENTS.md / README.md / docs/
 ├── src/
 │   ├── ScreenMate.App/          # WPF 主程序：托盘、容器、设置窗口、App 组合根
@@ -110,7 +110,7 @@ ScreenMate/
 
 | 包 | 用途 | 备注 |
 |---|---|---|
-| Microsoft.Web.WebView2 | 仪表盘宿主 | 核心 |
+| Microsoft.Web.WebView2 | 仪表盘宿主 | 核心（已引入 1.0.4314.35） |
 | Microsoft.Windows.SDK.NET.Ref / Windows TFM | WinRT（v2 Display Core 预留，v1 仅用 Win32 互操作） | .NET Windows TFM 自带 |
 | Vortice.Windows（或等价 D3D 封装） | v2 合成器渲染 | **v1 不引**，仅记录 |
 | xunit | 单元测试 | 测试项目 |
@@ -139,10 +139,10 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 | 混合 DPI 渲染 | 按副屏 DPI 渲染仪表盘；spike 验证 |
 | 4K+复杂壁纸性能 | 单 WebView2 架构 + 帧率/暂停策略；spike 验证 |
 
-## 待确认设计点（汇总给用户）
+## 设计决议（2026-07 用户确认）
 
-1. 过界手势默认键位：**长按 Alt**（可配置）——是否合适？
-2. v1 布局：固定 4 列自适应网格、设置里调插件顺序/显隐；拖拽编辑器推后——是否接受？
-3. 插件信任模型：v1 本地插件即信任（无沙箱），与 MagicMirror² 同——是否接受？
-4. v1 范围含「宿主第三方应用窗口」（真窗口搬运）——保留还是推后？
-5. 视频壁纸：目标 v1，但解码管线（Media Foundation vs libmpv）等 spike 结论——是否接受「图片/网页壁纸先行、视频紧随」？
+1. 过界手势：**长按 Alt 解锁光标，松开裁回**（可配置修饰键；Ctrl+Alt+M 紧急恢复保留）
+2. 布局：**固定 4 列自适应网格**，设置里调顺序/显隐；拖拽编辑推后
+3. 插件信任模型：**本地即信任，v1 无沙箱**（iframe 加固后议）
+4. 宿主第三方应用窗口：**保留在 v1**
+5. 视频壁纸：**图片/网页先行、视频紧随**；解码管线（Media Foundation vs libmpv）待 spike
