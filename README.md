@@ -39,12 +39,14 @@ ScreenMate 提供第三种状态（**接管模式**）：
 
 - 可灵活添加小插件，插件形态与 API 设计见调研（R3）
 
-## 技术路线（调研结论摘要）
+## 技术路线（已确认）
 
-核心难题「单屏假象」已完成调研，结论见 [docs/research/01-single-screen-illusion.md](docs/research/01-single-screen-illusion.md)：
+核心难题「单屏假象」调研结论（见 [docs/research/01-single-screen-illusion.md](docs/research/01-single-screen-illusion.md)），已确认采用**双引擎**：
 
 - **兼容模式**（v1，默认）：光标裁剪 + 窗口守卫 + 副屏置顶容器。所有 Windows 版本可用，无侵入，「鼠标不越界、副屏只显示我们的内容」完全成立；
 - **专业模式**（v2）：Windows Specialized Display（「Remove display from desktop」）+ 自定义合成器。显示器被系统摘出桌面，鼠标物理无法进入、其他应用无法开窗——真·单屏；需 Enterprise/工作站版 Windows；
 - 全进程 API Hook 方案已评估并放弃（注入风险高、维护贵，收益被上述两路覆盖）。
+
+副屏内容定位：**纯展示为主 + 「过界」手势交互**（需要操作时临时解锁光标过界）；插件、图片、动态壁纸、指定应用窗口都属于副屏内容。
 
 其余调研任务见 [docs/research/00-research-backlog.md](docs/research/00-research-backlog.md)。

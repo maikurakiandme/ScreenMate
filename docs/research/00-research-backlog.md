@@ -3,9 +3,9 @@
 > 结论先行。本文档是调研任务的 backlog，每项产出「结论 + 理由 + 备选对比」后，另建 `NN-主题.md` 记录详情（两位序号 + 英文主题，如 `01-single-screen-illusion.md`），并在此标记状态。
 > 优先级：R1 是产品成立与否的关键，最先做；R2/R3 决定产品形态；R4/R5/R6 其后。
 
-## R1 核心：如何让「其他软件只看到一个屏幕」【已调研 · 结论见 01-single-screen-illusion.md】
+## R1 核心：如何让「其他软件只看到一个屏幕」【已确认 · 结论见 01-single-screen-illusion.md】
 
-结论（详见报告）：
+结论（已确认双引擎路线，详见报告）：
 
 - 推荐**双引擎**：兼容模式（温和版：ClipCursor + 窗口守卫 + 置顶容器，v1，默认）+ 专业模式（Specialized Display + Windows.Devices.Display.Core 自定义合成器，v2，仅 Enterprise/工作站版系统）
 - 全进程 API Hook **放弃**（被上述两路两头挤压）；显示拓扑摘除后自绘 = 死路（WDDM 不支持独立显示器）
@@ -13,23 +13,20 @@
 
 遗留实测项（spike，见报告「待验证清单」）：ClipCursor 冲突面、topmost 竞争、**Win11 Home/Pro 是否有「Remove display from desktop」开关**（优先）、合成器基建工作量、热插拔恢复、混合 DPI、窗口抓取宿主性能
 
-## R2 副屏承载内容的技术【未开始】
+## R2 副屏承载内容的技术【已调研 · 结论见 02-content-plugins-stack.md】
 
-- 全屏置顶无边框窗口 + 硬件加速渲染：WebView2 / DirectComposition / DirectX 的取舍
-- 「指定应用窗口」搬到副屏：移动 + 去边框 + 尺寸适配的方案；被指定应用自身弹窗怎么办
-- 动态壁纸：视频（mpv/libVLC/FFmpeg 自解码）与 WebGL 网页的性能、CPU/内存占用
+- 结论：单 WebView2 仪表盘页渲染壁纸/图片/插件；视频壁纸独立硬解管线（MF/libmpv，绕开 `<video>`）；宿主应用兼容模式真窗口搬运、专业模式 WGC 抓取（v2）
+- 遗留：视频解码管线选型实测（MF vs libmpv）、4K+复杂壁纸的性能 spike
 
-## R3 插件体系【未开始】
+## R3 插件体系【已调研 · 结论见 02-content-plugins-stack.md】
 
-- 插件形态：WebView 页面 / .NET 程序集 / 脚本（JS/Lua）？
-- 插件 API 面：副屏布局、托盘按钮、设置页、数据持久化
-- 沙箱与安全边界；插件的分发、更新方式
+- 结论：v1 插件 = Web 模块（JS/HTML/CSS），照 MagicMirror² 形态（Module.register + 区域布局 + 生命周期）；API 面：布局/生命周期/数据桥/设置 schema；v1 信任本地模块，iframe 沙箱后议；原生 DLL 插件不做进 v1（未来以独立进程引擎形式补）
+- 遗留：插件 API 细则文档（进设计阶段）
 
-## R4 技术栈与常驻形态【未开始】
+## R4 技术栈与常驻形态【已调研 · 建议 .NET 8 + WPF + WebView2，待用户确认】
 
-- 托盘常驻 + 单实例 + 开机自启的框架：.NET 8（WPF/WinUI3）/ Tauri / Electron / C++ Win32
-- 常驻软件要轻：内存占用目标定多少？
-- 安装包形态：MSIX / Inno Setup / 绿色版
+- 结论见 02：空载内存实测 WPF 74MB < Tauri 142MB ≈ Electron 149MB；推荐 .NET 8 + WPF + WebView2（后续 WinRT/D3D 路径最顺），备选 Tauri，淘汰 Electron；WebView2 运行时检测引导
+- 内容/引擎架构抄 Sucrose/Lively：内容类型→引擎映射 + 独立子进程崩溃隔离
 
 ## R5 交互细节【未开始】
 
@@ -37,11 +34,11 @@
 - 多块副屏时的行为（先只支持一块？）
 - 接管模式下的快捷键（如紧急恢复鼠标）
 
-## R6 副屏内容的鼠标交互【未开始 · R1 调研中发现，跨 R2/R3/R5】
+## R6 副屏内容的鼠标交互【决策已定 · 纯展示为主 + 过界手势】
 
 - 两条引擎路径都不天然支持副屏交互（兼容模式光标被裁剪；专业模式显示器不接收输入）
-- 候选：「过界」手势（长按修饰键临时解锁光标）/ 输入转发（Raw Input 映射到内容表面）/ 副屏纯展示 + 主屏悬浮控制条
-- 产出需反哺 R3 插件 API（插件能不能有可点击控件）
+- **决策：纯展示为主 + 「过界」手势**（如长按修饰键临时解锁光标），完整交互不进 v1
+- 实现细节待 R2/R3 阶段一并设计（手势键位、解锁期间守卫/裁剪行为、插件可点击控件的范围界定）
 
 ---
 调研产出命名：两位序号 + 英文主题（kebab-case），如 `01-single-screen-illusion.md`；每篇结论先行。

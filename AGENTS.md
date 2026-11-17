@@ -13,8 +13,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- 阶段：R1 调研完成（结论见 `docs/research/01-single-screen-illusion.md`），**技术路线待用户确认**
-- 推荐路线：双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；技术栈随路线确认后选定，选定前不引入框架、依赖或脚手架
+- 阶段：R1–R4 调研完成；技术栈建议已出（**.NET 8 + WPF + WebView2**，见 `docs/research/02-content-plugins-stack.md`），**待用户确认**；确认后进设计/脚手架阶段
+- 已确认决策：①双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；②副屏内容定位：纯展示为主 + 「过界」手势交互
+- 技术栈经用户确认前不引入框架、依赖或脚手架
 - 后续调研任务见 `docs/research/00-research-backlog.md`
 
 ## 目录结构约定（什么放哪）
