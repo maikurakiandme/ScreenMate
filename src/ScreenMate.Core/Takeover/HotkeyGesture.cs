@@ -11,6 +11,9 @@ public sealed record HotkeyGesture(uint Modifiers, uint VirtualKey)
     public const uint ModShift = 0x0004;
     public const uint ModWin = 0x0008;
 
+    /// <summary>按住时不重复触发（Windows 7+）。</summary>
+    public const uint ModNoRepeat = 0x4000;
+
     /// <summary>解析 "Ctrl+Alt+M" 这类写法；无法识别时返回 null。</summary>
     public static HotkeyGesture? Parse(string? text)
     {

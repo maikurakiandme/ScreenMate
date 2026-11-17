@@ -38,6 +38,7 @@ public partial class App : Application
     private StartupService? _startup;
     private SettingsWindow? _settingsWindow;
     private AppSettings _appSettings = new();
+    private DateTime _lastEmergencyReset = DateTime.MinValue;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -302,6 +303,14 @@ public partial class App : Application
             return;
         }
 
+        // 去抖：按键重复 / 双路径（系统热键 + 轮询）可能几乎同时触发。
+        var now = DateTime.UtcNow;
+        if (now - _lastEmergencyReset < TimeSpan.FromSeconds(1))
+        {
+            return;
+        }
+
+        _lastEmergencyReset = now;
         await _controller.EmergencyResetAsync();
         _tray?.Notify("ScreenMate", "已紧急恢复到正常模式。");
     }

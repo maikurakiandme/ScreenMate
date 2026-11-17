@@ -54,7 +54,13 @@ public sealed class HotkeyService : IDisposable
     private bool TryRegister(HotkeyGesture gesture)
     {
         _registeredId = 0xA1;
-        return RegisterHotKey(_source.Handle, _registeredId, gesture.Modifiers, gesture.VirtualKey);
+
+        // MOD_NOREPEAT：按住不放不重复触发（否则系统按键重复会连续弹好几个恢复动作）。
+        return RegisterHotKey(
+            _source.Handle,
+            _registeredId,
+            gesture.Modifiers | HotkeyGesture.ModNoRepeat,
+            gesture.VirtualKey);
     }
 
     private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
