@@ -4,7 +4,7 @@
 
 ## 结论
 
-1. **R2 副屏内容**：兼容模式的容器做成**单个全屏 WebView2「仪表盘页面」**——壁纸、图片、插件全部由它渲染（浏览器级表现力，硬件加速）；视频壁纸不走 `<video>` 而走独立硬件解码管线（WebView2 视频解码路径有已知的 GPU 浪费问题）。宿主第三方应用：兼容模式**真窗口搬运**（零开销），专业模式才需要窗口抓取贴图。
+1. **R2 副屏内容**：兼容模式的容器做成**单个全屏 WebView2「仪表盘页面」**——壁纸、图片、插件全部由它渲染（浏览器级表现力，硬件加速）；视频壁纸改为**仪表盘页内 `<video>` 背景层**（实测系统硬解生效，CPU 1.2%–1.5%，详见 04-video-decode-pipeline.md；独立硬解管线降为备选）。宿主第三方应用：兼容模式**真窗口搬运**（零开销），专业模式才需要窗口抓取贴图。
 2. **R3 插件体系**：v1 插件 = **Web 模块（JS/HTML/CSS）**，形态照抄 MagicMirror² 的成熟设计：`Module.register()` + 区域布局 + 生命周期钩子；插件 API 不暴露引擎细节（呼应 01 的内容层解耦）。Rainmeter 式原生 DLL 插件不做进 v1（无沙箱、门槛高、生态可后补）。
 3. **R4 技术栈**：建议 **.NET 8 + WPF + WebView2**。常驻内存最轻档（实测 WPF 74MB vs Tauri 142MB vs Electron 149MB）；WebView2 原生宿主；后续专业模式的 WinRT/D3D（Windows.Devices.Display.Core）从 .NET 走路径最顺。备选 Tauri，淘汰 Electron。
 4. **内容/引擎架构抄 Sucrose/Lively 的成熟形态**：内容类型 → 渲染引擎映射、可独立子进程（崩溃隔离）、引擎可替换——正好实现 01 说的「引擎无关内容层」。
@@ -15,13 +15,13 @@
 
 - 微软性能文档明确：每个 WebView2 控件自建浏览器/渲染/GPU 进程组，**实例越多资源占用越大**（[WebView2 performance best practices](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/performance)）。
 - MagicMirror² 就是单窗口方案的实证：一个 Electron 窗口渲染全部模块，模块只是页面上的 DOM 区域（[架构](https://deepwiki.com/MagicMirrorOrg/MagicMirror/2-architecture)）。
-- **结论**：副屏容器 = 一个 WebView2 实例渲染整个仪表盘页，插件是页内模块。只有一个例外：视频壁纸层独立（见下）。
+- **结论**：副屏容器 = 一个 WebView2 实例渲染整个仪表盘页，插件是页内模块。视频壁纸也统一为页内背景层（`<video>`，最底层），不再拆独立层。
 - 另一条官方注意点：不要对 WebView2 控件本身做动画/位移，会与合成不同步（[WinUI 性能指南](https://learn.microsoft.com/en-us/windows/apps/develop/performance/optimize-animations-and-media)）——容器固定全屏，天然规避。
 
 ### 壁纸与视频
 
-- **视频壁纸性能先例**（Wallpaper Engine 官方文档/社区）：视频/场景类壁纸成本极低（走 GPU 硬解）；Web 类壁纸可能吃 CPU；WebM 常被 CPU 软解而 mp4/H.264 走硬解（[视频性能 FAQ](https://help.wallpaperengine.io/en/videos/performance.html)）。**结论：视频壁纸格式引导 mp4/H.264，解码管线用 Media Foundation/libmpv，不走 `<video>`**。
-- 佐证：WebView2 的 `<video>` 走 VDAVideoDecoder 而非 Chrome 的 D3D11VideoDecoder，GPU 占用高约 1.5 倍（[WebView2Feedback #3751](https://github.com/MicrosoftEdge/WebView2Feedback/issues/3751)）；正常桌面场景硬件加速本身没问题（Tauri/WebView2 播视频实测 0–1% CPU，[media-kit issue](https://github.com/media-kit/media-kit/issues/1278)）。
+- **视频壁纸性能先例**（Wallpaper Engine 官方文档/社区）：视频/场景类壁纸成本极低（走 GPU 硬解）；Web 类壁纸可能吃 CPU；WebM 常被 CPU 软解而 mp4/H.264 走硬解（[视频性能 FAQ](https://help.wallpaperengine.io/en/videos/performance.html)）。**结论：视频壁纸格式引导 mp4/H.264**。
+- **解码管线（已实测重评，见 [04-video-decode-pipeline.md](04-video-decode-pipeline.md)）**：WebView2 的 `<video>` 走 VDAVideoDecoder 而非 Chrome 的 D3D11VideoDecoder，GPU 占用高约 1.5 倍（[WebView2Feedback #3751](https://github.com/MicrosoftEdge/WebView2Feedback/issues/3751)）；但实测（本机 AMD VCN 硬解）CPU 仅 1.2%–1.5%、呈现 ~28fps/30fps，且零新增进程 → **v1 直接用页内 `<video>`**，「独立硬解进程（MF/libmpv）」降为备选（真副屏掉帧 / HEVC·AV1 覆盖 / 崩溃隔离时才启用）。
 - **Web 壁纸可做但要带节流策略**：帧率上限、全屏应用在前时暂停（Wallpaper Engine 的成熟做法，[性能设置](https://wallpaper-engine.wiki/guide/performance-settings/)）。v1 至少做「接管模式下后台不空转」的暂停策略。
 - 图片轮播无特殊风险。
 
@@ -82,7 +82,7 @@
 ### 风险
 
 - WebView2 进程数随实例增长——坚持单实例仪表盘架构；
-- 视频壁纸解码路径见 R2（绕开 `<video>`）；
+- 视频壁纸解码路径见 R2（页内 `<video>` 背景层，选型实测见 04-video-decode-pipeline.md）；
 - WPF + WebView2 混合 DPI（报告 01 待验证 #6）。
 
 ## v1 功能范围草图（供确认）
@@ -98,7 +98,7 @@
 ## 待验证 / 开放问题
 
 1. 4K 副屏 + 复杂 Web 壁纸时单 WebView2 仪表盘的渲染性能上限（spike）。
-2. 视频壁纸解码管线选型实测：Media Foundation 自管 vs libmpv（授权/LGPL 注意）。
+2. 视频壁纸解码管线的真副屏复核（页内 `<video>` 在非主屏上的呈现帧率、4K 高码率显存，见 04 文档「待验证」）。
 3. WPF 托盘细节与 WebView2 宿主的工程样板（spike，随 v1 脚手架一起）。
 4. 插件沙箱策略确认（v1 信任本地模型是否接受）。
 5. 承接报告 01 的待验证清单（尤其 #3 Win11 Pro 开关、#4 合成器 spike）。

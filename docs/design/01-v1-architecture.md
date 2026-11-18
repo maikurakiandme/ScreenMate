@@ -38,9 +38,10 @@
 │                                                                                     │
 │  HostedAppManager（宿主应用窗口搬运与 z 序管理）                                    │
 └─────────────────────────────────────────────────────────────────────────────────────┘
- * 视频壁纸由独立子进程内容引擎承载（解码管线 spike 后定：Media Foundation 或 libmpv）
+ * 视频壁纸 = 仪表盘页内最底层的 <video> 背景层（系统硬解），实测见 docs/research/04-video-decode-pipeline.md；
+   「独立解码子进程」降为备选（真副屏掉帧 / 需要 HEVC·AV1 / 要求壁纸崩溃隔离时才启用）
 
-外部进程：WebView2 自管 浏览器/渲染/GPU 进程组；视频引擎子进程（崩溃隔离）
+外部进程：WebView2 自管 浏览器/渲染/GPU 进程组
 ```
 
 ### 解耦原则（双引擎的关键约束）
@@ -57,7 +58,7 @@
 | ScreenContainer | ScreenMate.App | 副屏全屏无边框置顶窗口；z 序管理（压过任务栏）；宿主窗口区域挖空 |
 | Dashboard | frontend/ | 仪表盘页（HTML/JS/CSS）：布局引擎、插件宿主、壁纸图层 |
 | ScreenMate.Plugins | ScreenMate.Plugins | 插件加载器、JS 桥（数据/设置/事件）、权限与生命周期 |
-| ContentEngines | ScreenMate.Content | 图片轮播、网页壁纸、视频引擎（子进程）；内容类型→引擎映射（借 Sucrose 形态） |
+| ContentEngines | ScreenMate.Content | 图片轮播、网页壁纸、视频背景层（仪表盘页内 <video>，系统硬解）；内容类型→引擎映射（借 Sucrose 形态） |
 | HostedAppManager | ScreenMate.Content | 宿主应用：选定、搬到副屏（去边框/定位/提 z 序）、守卫放行、退出还原 |
 | SettingsStore | ScreenMate.Core | %APPDATA%\ScreenMate\settings.json + 插件设置；原子写入 |
 
@@ -135,7 +136,7 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 |---|---|
 | ClipCursor 被其他程序解除 | 看门狗（定时重申 + 低级钩子）；冒烟 #7 |
 | 任务栏等 topmost 竞争 | ScreenContainer 周期性提 z 序；冒烟目测 |
-| WebView2 视频解码 GPU 浪费 | 视频壁纸走独立硬解管线（spike 定 MF/libmpv） |
+| WebView2 视频解码 GPU 浪费 | 已实测：WebView2 <video> 走系统硬解（AMD VCN），CPU 1.2%–1.5%，呈现 ~28fps/30fps（research/04）；真副屏掉帧复核列为待验证，必要时切独立解码进程 |
 | 混合 DPI 渲染 | 按副屏 DPI 渲染仪表盘；spike 验证 |
 | 4K+复杂壁纸性能 | 单 WebView2 架构 + 帧率/暂停策略；spike 验证 |
 
@@ -145,7 +146,7 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 2. 布局：**固定 4 列自适应网格**，设置里调顺序/显隐；拖拽编辑推后
 3. 插件信任模型：**本地即信任，v1 无沙箱**（iframe 加固后议）
 4. 宿主第三方应用窗口：**保留在 v1**
-5. 视频壁纸：**图片/网页先行、视频紧随**；解码管线（Media Foundation vs libmpv）待 spike
+5. 视频壁纸：**图片/网页先行、视频紧随**；解码管线已定：**仪表盘页内 <video> 背景层**（实测见 research/04），独立解码进程降为备选
 
 ## 实现进度（2026-11-17，M1 最小闭环已落地）
 
@@ -188,7 +189,7 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 
 ### 尚未实现（下一批）
 
-宿主第三方应用窗口（真窗口搬运）、网页壁纸、视频壁纸（需先做解码管线 spike）、插件导入（目录/zip）与排序、多副屏支持、布局拖拽编辑。
+宿主第三方应用窗口（真窗口搬运）、网页壁纸、插件导入（目录/zip）与排序、多副屏支持、布局拖拽编辑。
 
 ---
 
@@ -200,7 +201,7 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 |---|---|---|
 | 过界手势 | `Core/Takeover/InputModeWatcher.cs`、`CompatDisplayEngine.SetCursorClipSuspended` | 轮询 Alt（30ms）检测按下/抬起边沿；解锁期间挂起光标裁剪并停看门狗重申，松开立即裁回 |
 | 紧急热键双保险 | `Core/Takeover/HotkeyGesture.cs`、`HotkeyWatcher.cs`、`App/Hosting/HotkeyService.cs` | 系统热键注册（RegisterHotKey）+ 按键轮询兜底；实测系统热键在合成输入下不派发，轮询兜底生效 |
-| 壁纸内容层 | `Content/ImageWallpaperCatalog.cs`、`App/Hosting/WallpaperHost.cs` | 单图 / 文件夹轮播（顺序或随机）、间隔与填充方式；图片经虚拟主机 `screenmate.wall.local` 提供 |
+| 壁纸内容层 | `Content/WallpaperCatalog.cs`、`App/Hosting/WallpaperHost.cs` | 单图 / 单视频 / 文件夹轮播（顺序或随机）、间隔与填充方式；素材经虚拟主机 `screenmate.wall.local` 提供；视频为页内 `<video>` 背景层（mp4/webm/m4v） |
 | 插件管理 | `App/SettingsWindow.xaml`（插件页签）、`Plugins/PluginLoader.cs` | 启用/禁用开关、按 manifest.settings 生成设置表单、值写入插件设置存储 |
 | 开机自启 | `Core/Startup/StartupService.cs` | HKCU Run 项，用户级、默认关；设置里开关 |
 | 权限校验 | `App/Hosting/BridgeDispatcher.cs` | 桥方法按插件声明的权限校验（time / system-stats / net） |
@@ -224,3 +225,19 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 4. 数据桥：系统监控插件拿到 CPU/内存（权限校验通过）；
 5. 紧急恢复：Ctrl+Alt+M 回正常模式并释放光标裁剪；
 6. 开机自启：注册表读写有单测覆盖（测试用独立子键，不碰真实 Run 项）。
+
+### 实现进度（2026-11-18：开发模拟模式 + 视频壁纸）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 开发模拟副屏 | `Core/Display/SimulatedDisplayTopology.cs`、`App/Windows/ScreenContainerWindow.xaml.cs` | `--dev-sim` 注入一块假副屏（主屏右侧 1920x1080），容器切窗口化预览摆主屏；托盘「开发：模拟副屏」可随时插拔；`--dev-preview` 只开预览窗。方案见 docs/research/03-headless-debugging.md |
+| 视频壁纸 | `Content/WallpaperCatalog.cs`、`frontend/js/dashboard.js` | 素材支持 mp4/webm/m4v；页面在壁纸层挂 `<video>`（muted/loop/playsinline，object-fit 跟随填充设置）；自检脚本回读 `video:playing:Ns` |
+| 解码管线选型 | `docs/research/04-video-decode-pipeline.md`、`tools/VideoSpike/` | 实测：WebView2 `<video>` 走系统硬解（AMD VCN），CPU 1.2%–1.5%，呈现 ~28fps/30fps → v1 用页内 `<video>`，独立解码进程降为备选 |
+
+实测通过（2026-11-18，开发预览环境）：
+
+1. `--dev-sim --takeover`：接管以模拟副屏 2880,0 1920x1080 启用，容器 1:1 预览摆在主屏中央，仪表盘与插件可交互；
+2. 视频壁纸：自检回读 `wallpaper:video:playing:2s`，截图确认测试图在背景层播放、时钟插件叠加其上；
+3. 模拟插拔：单测覆盖「拔屏→降级→插屏→自动恢复」全链路；
+4. 掉帧与 GPU：4K 素材下 Chromium 掉帧约 5%（呈现 ~28fps），硬解确认（GPU Engine `video codec` ≈22%，dGPU 0%）。
+
