@@ -1,0 +1,309 @@
+using System.IO.Compression;
+using System.Text.RegularExpressions;
+
+namespace ScreenMate.Plugins;
+
+/// <summary>插件安装结果。</summary>
+public sealed record PluginInstallResult(bool Success, string PluginId, string Message);
+
+/// <summary>
+/// 插件安装器：把 zip 包 / 本地目录安装成用户插件（%APPDATA%\ScreenMate\user-plugins\&lt;id&gt;\）。
+/// 纯文件操作，不碰设置与界面；流程见 docs/design/03-plugin-management.md。
+/// </summary>
+public sealed class PluginInstaller
+{
+    /// <summary>单个包的文件数上限（防 zip 炸弹）。</summary>
+    public const int MaxFileCount = 500;
+
+    /// <summary>单个包解压后的总体积上限（64MB）。</summary>
+    public const long MaxTotalBytes = 64L * 1024 * 1024;
+
+    private static readonly Regex IdPattern =
+        new("^[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.Compiled);
+
+    private readonly string _userPluginsRoot;
+    private readonly string _stagingRoot;
+    private readonly Action<string>? _log;
+
+    public PluginInstaller(string userPluginsRoot, string stagingRoot, Action<string>? log = null)
+    {
+        _userPluginsRoot = userPluginsRoot;
+        _stagingRoot = stagingRoot;
+        _log = log;
+    }
+
+    /// <summary>插件 id 是否合法（同时用于目录名与卸载路径校验）。</summary>
+    public static bool IsValidPluginId(string? id)
+        => !string.IsNullOrEmpty(id) && IdPattern.IsMatch(id);
+
+    /// <summary>从 zip 包安装插件。</summary>
+    public PluginInstallResult InstallFromZip(string zipPath)
+    {
+        if (!File.Exists(zipPath))
+        {
+            return Fail(string.Empty, $"找不到压缩包：{zipPath}");
+        }
+
+        var staging = CreateStaging();
+        try
+        {
+            ExtractZip(zipPath, Path.Combine(staging, "package"));
+            return InstallFromStaging(staging);
+        }
+        catch (Exception ex)
+        {
+            return Fail(string.Empty, $"安装失败：{ex.Message}");
+        }
+        finally
+        {
+            Cleanup(staging);
+        }
+    }
+
+    /// <summary>从本地目录安装插件（复制一份到用户插件目录，原目录可随时删）。</summary>
+    public PluginInstallResult InstallFromDirectory(string directory)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return Fail(string.Empty, $"找不到目录：{directory}");
+        }
+
+        var staging = CreateStaging();
+        try
+        {
+            CopyDirectory(directory, Path.Combine(staging, "package"));
+            return InstallFromStaging(staging);
+        }
+        catch (Exception ex)
+        {
+            return Fail(string.Empty, $"安装失败：{ex.Message}");
+        }
+        finally
+        {
+            Cleanup(staging);
+        }
+    }
+
+    /// <summary>卸载用户插件（删除目录）。内置插件不在此目录内，不会被误删。</summary>
+    public bool Uninstall(string pluginId, out string message)
+    {
+        message = string.Empty;
+
+        if (!IsValidPluginId(pluginId))
+        {
+            message = $"插件 id 非法：{pluginId}";
+            return false;
+        }
+
+        var root = NormalizeDirectory(_userPluginsRoot);
+        var target = Path.GetFullPath(Path.Combine(root, pluginId));
+        if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        {
+            message = "插件路径越界，已拒绝。";
+            return false;
+        }
+
+        if (!Directory.Exists(target))
+        {
+            message = $"未找到用户插件 {pluginId}。";
+            return false;
+        }
+
+        Directory.Delete(target, recursive: true);
+        _log?.Invoke($"已卸载插件 {pluginId}（{target}）。");
+        message = $"已卸载插件 {pluginId}。";
+        return true;
+    }
+
+    private PluginInstallResult InstallFromStaging(string staging)
+    {
+        var packageRoot = Path.Combine(staging, "package");
+        var manifestPath = Path.Combine(packageRoot, "manifest.json");
+
+        if (!File.Exists(manifestPath))
+        {
+            // 兼容「压缩包里多一层目录」的常见打包方式。
+            var candidates = Directory.Exists(packageRoot)
+                ? Directory.EnumerateDirectories(packageRoot)
+                    .Where(d => File.Exists(Path.Combine(d, "manifest.json")))
+                    .ToList()
+                : new List<string>();
+
+            if (candidates.Count == 1)
+            {
+                packageRoot = candidates[0];
+                manifestPath = Path.Combine(packageRoot, "manifest.json");
+            }
+            else if (candidates.Count > 1)
+            {
+                return Fail(string.Empty, "压缩包内包含多个插件，请一次只安装一个。");
+            }
+            else
+            {
+                return Fail(string.Empty, "压缩包内没有 manifest.json。");
+            }
+        }
+
+        PluginManifest manifest;
+        try
+        {
+            manifest = PluginManifestParser.Parse(File.ReadAllText(manifestPath));
+        }
+        catch (Exception ex) when (ex is PluginManifestException or System.Text.Json.JsonException)
+        {
+            return Fail(string.Empty, $"manifest 解析失败：{ex.Message}");
+        }
+
+        if (!IsValidPluginId(manifest.Id))
+        {
+            return Fail(manifest.Id, $"插件 id 非法：{manifest.Id}（只允许小写字母、数字、点、横线、下划线）。");
+        }
+
+        var entry = ResolveInside(packageRoot, manifest.Entry);
+        if (entry is null || !File.Exists(entry))
+        {
+            return Fail(manifest.Id, $"插件入口文件不存在：{manifest.Entry}");
+        }
+
+        var target = Path.Combine(_userPluginsRoot, manifest.Id);
+        if (Directory.Exists(target))
+        {
+            return Fail(manifest.Id, $"插件 {manifest.Id} 已存在，请先卸载再安装。");
+        }
+
+        Directory.CreateDirectory(_userPluginsRoot);
+        Directory.Move(packageRoot, target);
+        _log?.Invoke($"已安装插件 {manifest.Id} → {target}");
+        return new PluginInstallResult(true, manifest.Id, $"已安装插件 {manifest.Name}（{manifest.Id}）。");
+    }
+
+    private string CreateStaging()
+    {
+        // 暂存目录不放进 user-plugins：加载器会扫描那里，半成品会被当成插件。
+        var staging = Path.Combine(_stagingRoot, "install-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging);
+        return staging;
+    }
+
+    private void ExtractZip(string zipPath, string destRoot)
+    {
+        Directory.CreateDirectory(destRoot);
+        var destFull = NormalizeDirectory(destRoot);
+
+        using var archive = ZipFile.OpenRead(zipPath);
+        var count = 0;
+        long total = 0;
+
+        foreach (var entry in archive.Entries)
+        {
+            count++;
+            if (count > MaxFileCount)
+            {
+                throw new InvalidOperationException($"压缩包文件数超过上限（{MaxFileCount}）。");
+            }
+
+            total += entry.Length;
+            if (total > MaxTotalBytes)
+            {
+                throw new InvalidOperationException("压缩包解压后体积超过上限（64MB）。");
+            }
+
+            var full = Path.GetFullPath(Path.Combine(destFull, entry.FullName));
+            if (!full.StartsWith(destFull, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"压缩包含非法路径：{entry.FullName}");
+            }
+
+            if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
+            {
+                Directory.CreateDirectory(full);
+                continue;
+            }
+
+            var parent = Path.GetDirectoryName(full);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+
+            using var input = entry.Open();
+            using var output = File.Create(full);
+            input.CopyTo(output);
+        }
+    }
+
+    private void CopyDirectory(string source, string dest)
+    {
+        var sourceFull = Path.GetFullPath(source);
+        Directory.CreateDirectory(dest);
+
+        var count = 0;
+        long total = 0;
+
+        foreach (var file in Directory.EnumerateFiles(sourceFull, "*", SearchOption.AllDirectories))
+        {
+            // 跳过符号链接/联接点，避免把包外的目标复制进来。
+            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+            {
+                continue;
+            }
+
+            count++;
+            if (count > MaxFileCount)
+            {
+                throw new InvalidOperationException($"插件目录文件数超过上限（{MaxFileCount}）。");
+            }
+
+            total += new FileInfo(file).Length;
+            if (total > MaxTotalBytes)
+            {
+                throw new InvalidOperationException("插件目录体积超过上限（64MB）。");
+            }
+
+            var target = Path.Combine(dest, Path.GetRelativePath(sourceFull, file));
+            var parent = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+
+            File.Copy(file, target, overwrite: true);
+        }
+    }
+
+    /// <summary>把相对路径解析为绝对路径，并确保结果仍在 root 之内（防 manifest/包内路径越界）。</summary>
+    private static string? ResolveInside(string root, string relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative))
+        {
+            return null;
+        }
+
+        var rootFull = NormalizeDirectory(root);
+        var full = Path.GetFullPath(Path.Combine(rootFull, relative));
+        return full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
+
+    private static string NormalizeDirectory(string path)
+        => Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+
+    private void Cleanup(string staging)
+    {
+        try
+        {
+            if (Directory.Exists(staging))
+            {
+                Directory.Delete(staging, recursive: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            // 暂存目录清理失败不影响安装结果，只留个记录。
+            _log?.Invoke($"清理暂存目录失败（{staging}）：{ex.Message}");
+        }
+    }
+
+    private static PluginInstallResult Fail(string pluginId, string message)
+        => new(false, pluginId, message);
+}

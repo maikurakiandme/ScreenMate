@@ -13,9 +13,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- 阶段：**实现中**（M1 最小闭环 + M2 过界手势/插件管理/壁纸层/开机自启 + M3 开发模拟模式/视频壁纸 已完成并实测通过；进度明细见 docs/design/01「实现进度」）
+- 阶段：**实现中**（M1 最小闭环 + M2 过界手势/插件管理/壁纸层/开机自启 + M3 开发模拟模式/视频壁纸 + M4 插件导入/排序/卸载 已完成并实测通过；进度明细见 docs/design/01「实现进度」）
 - 已确认决策：①双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥**视频壁纸 = 仪表盘页内 `<video>` 背景层**（系统硬解，实测见 docs/research/04-video-decode-pipeline.md），独立解码进程降为备选
-- 下一步（按优先级）：宿主第三方应用窗口搬运（需真实副屏）→ 插件导入（目录/zip）与排序 → 多副屏支持
+- 下一步（按优先级）：宿主第三方应用窗口搬运（需真实副屏）→ 网页壁纸 → 多副屏支持（副屏选择器）
 - 新增依赖须先问（已授权清单见 docs/design/01「计划依赖」）
 - 关键实现约束（详见 docs/design/01「实现约束」）：
   - **进程必须 Per-Monitor V2 DPI 感知**（`src/ScreenMate.App/app.manifest`），屏幕坐标一律用物理像素
@@ -42,7 +42,7 @@ ScreenMate/
 │   │   └── Windows/           # 副屏容器窗口（WebView2）
 │   ├── ScreenMate.Core/       # 状态机、显示器引擎边界、设置存储（无 UI 依赖，可单测）
 │   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理
-│   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、JS 桥
+│   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、安装器（导入/卸载/排序）、JS 桥
 │   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
 ├── plugins/                   # 内置插件（clock、sysmon）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
 ├── tests/                     # 单元测试（ScreenMate.Core.Tests）

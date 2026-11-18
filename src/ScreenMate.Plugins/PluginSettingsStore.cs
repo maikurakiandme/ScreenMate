@@ -44,6 +44,16 @@ public sealed class PluginSettingsStore
         File.Move(tmp, path, overwrite: true);
     }
 
+    /// <summary>删除某个插件的设置（卸载插件时调用）。</summary>
+    public void Delete(string pluginId)
+    {
+        var path = PathFor(pluginId);
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
+
     private string PathFor(string pluginId)
     {
         var safe = string.Concat(pluginId.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));

@@ -15,6 +15,7 @@ public sealed class TrayIconController : IDisposable
     private readonly Action _onSettings;
     private readonly Action _onExit;
     private readonly Action<bool>? _onSimulationChanged;
+    private readonly Action? _onImportPlugin;
     private readonly ToolStripMenuItem _simulationItem;
 
     public TrayIconController(
@@ -23,13 +24,15 @@ public sealed class TrayIconController : IDisposable
         Action onReload,
         Action onSettings,
         Action onExit,
-        Action<bool>? onSimulationChanged = null)
+        Action<bool>? onSimulationChanged = null,
+        Action? onImportPlugin = null)
     {
         _onToggle = onToggle;
         _onReload = onReload;
         _onSettings = onSettings;
         _onExit = onExit;
         _onSimulationChanged = onSimulationChanged;
+        _onImportPlugin = onImportPlugin;
 
         var menu = new ContextMenuStrip();
         _takeoverItem = new ToolStripMenuItem("接管模式（副屏专用）")
@@ -44,6 +47,9 @@ public sealed class TrayIconController : IDisposable
         var settingsItem = new ToolStripMenuItem("设置…");
         settingsItem.Click += (_, _) => _onSettings();
 
+        var importItem = new ToolStripMenuItem("导入插件…");
+        importItem.Click += (_, _) => _onImportPlugin?.Invoke();
+
         var exitItem = new ToolStripMenuItem("退出 ScreenMate");
         exitItem.Click += (_, _) => _onExit();
 
@@ -56,6 +62,7 @@ public sealed class TrayIconController : IDisposable
         menu.Items.Add(_takeoverItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(reloadItem);
+        menu.Items.Add(importItem);
         menu.Items.Add(settingsItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_simulationItem);

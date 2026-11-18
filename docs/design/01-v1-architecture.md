@@ -241,3 +241,22 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 3. 模拟插拔：单测覆盖「拔屏→降级→插屏→自动恢复」全链路；
 4. 掉帧与 GPU：4K 素材下 Chromium 掉帧约 5%（呈现 ~28fps），硬解确认（GPU Engine `video codec` ≈22%，dGPU 0%）。
 
+### 实现进度（2026-11-18：M4 插件导入 / 排序 / 卸载）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 插件导入（zip / 目录） | `Plugins/PluginInstaller.cs` | 解包→校验 manifest（apiVersion、id 字符集、入口文件存在）→ 同名拒绝 → 同卷改名装入 `user-plugins\<id>\`；防 Zip Slip、文件数 ≤500、体积 ≤64MB |
+| 插件卸载 | `Plugins/PluginInstaller.cs`、`Plugins/PluginService.cs` | 删插件目录 + 该插件设置文件 + 清理禁用/顺序列表；内置插件不可卸载（按钮置灰）；界面二次确认 |
+| 插件排序 | `Core/Settings/AppSettings.cs`（`PluginOrder`）、`Plugins/PluginLoader.cs` | 顺序存 settings.json；清单按此序写出 → 页面按清单顺序排 DOM，即时生效；设置页用上移/下移按钮（不做拖拽） |
+| 导入入口 | `App/SettingsWindow.xaml`（插件页）、`App/Tray/TrayIconController.cs` | 设置页「导入插件（zip）…」「从目录安装…」；托盘右键「导入插件…」 |
+| 编排层下沉 | `Plugins/PluginService.cs` | 安装/卸载/排序 + 持久化 + 写清单 + 重载仪表盘，不依赖 UI → 可单测 |
+
+实测通过（2026-11-18，开发预览环境 + 单测 75 项）：
+
+1. zip 安装、目录安装、包内多一层目录、含多个插件包、同名重复、apiVersion 不匹配、入口缺失——单测逐项覆盖；
+2. 路径穿越包（`../escaped.txt`）被整包拒绝，包外未落文件；
+3. 排序真机验证：settings.json 的 `PluginOrder=["demo-test","clock","sysmon"]` → 日志「已加载插件 3 个：demo-test, clock, sysmon」，plugins.json 顺序一致，页面自检 `plugins=3`；
+4. 卸载链路：删目录 + 删插件设置 + 清理顺序/禁用列表，单测覆盖。
+
+未做（v1 不做）：拖拽排序、插件市场/在线安装、版本更新与依赖、插件签名校验。
+

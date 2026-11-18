@@ -17,7 +17,7 @@ public sealed class DashboardHost
     public const string DataHost = "screenmate.data.local";
 
     private readonly AppPaths _paths;
-    private readonly PluginLoader _loader;
+    private readonly Func<PluginLoader> _loaderFactory;
     private readonly BridgeDispatcher _bridge;
     private readonly IAppLog _log;
     private readonly Dispatcher _dispatcher;
@@ -26,10 +26,10 @@ public sealed class DashboardHost
     /// <summary>仪表盘加载完成（页面可用，宿主可以推事件了）。</summary>
     public event EventHandler? DashboardReady;
 
-    public DashboardHost(AppPaths paths, PluginLoader loader, BridgeDispatcher bridge, IAppLog log, Dispatcher dispatcher)
+    public DashboardHost(AppPaths paths, Func<PluginLoader> loaderFactory, BridgeDispatcher bridge, IAppLog log, Dispatcher dispatcher)
     {
         _paths = paths;
-        _loader = loader;
+        _loaderFactory = loaderFactory;
         _bridge = bridge;
         _log = log;
         _dispatcher = dispatcher;
@@ -77,7 +77,7 @@ public sealed class DashboardHost
                 CoreWebView2HostResourceAccessKind.Allow);
         }
 
-        var descriptors = _loader.Load(new[]
+        var descriptors = _loaderFactory().Load(new[]
         {
             new PluginSource($"https://{BuiltInHost}/plugins", _paths.BuiltInPluginsRoot),
             new PluginSource($"https://{UserHost}", _paths.UserPluginsRoot),

@@ -55,4 +55,7 @@ public sealed class AppSettings
 
     /// <summary>被禁用的插件 id 列表（不在列表中的插件默认启用）。</summary>
     public List<string> DisabledPlugins { get; set; } = new();
+
+    /// <summary>插件显示顺序（插件 id 列表；未列出的插件按 id 字母序排在后面）。</summary>
+    public List<string> PluginOrder { get; set; } = new();
 }

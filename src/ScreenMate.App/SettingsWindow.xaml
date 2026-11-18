@@ -89,13 +89,18 @@
             <TabItem Header="插件">
                 <Grid Margin="16">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="PluginsPanel" Margin="0,4,0,0" />
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
+                        <Button Content="导入插件（zip）…" Width="120" Margin="0,0,8,0" Click="OnImportPluginZip" />
+                        <Button Content="从目录安装…" Width="100" Margin="0,0,8,0" Click="OnImportPluginDirectory" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                        <StackPanel x:Name="PluginsPanel" />
                     </ScrollViewer>
-                    <TextBlock Grid.Row="1" x:Name="PluginHint"
+                    <TextBlock Grid.Row="2" x:Name="PluginHint"
                                TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,10,0,0" />
                 </Grid>
             </TabItem>

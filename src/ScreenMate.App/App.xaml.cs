@@ -33,6 +33,8 @@ public partial class App : Application
     private DashboardHost? _dashboard;
     private BridgeDispatcher? _bridge;
     private PluginSettingsStore? _pluginSettings;
+    private PluginService? _pluginService;
+    private SettingsStore? _settingsStore;
     private WallpaperHost? _wallpaper;
     private InputModeWatcher? _inputWatcher;
     private HotkeyWatcher? _emergencyWatcher;
@@ -85,6 +87,7 @@ public partial class App : Application
         _log.Info($"ScreenMate 启动（程序目录 {AppContext.BaseDirectory}）。");
 
         var settingsStore = new SettingsStore(_paths.SettingsFile);
+        _settingsStore = settingsStore;
         _appSettings = settingsStore.Load();
 
         _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
@@ -93,11 +96,21 @@ public partial class App : Application
         _pluginSettings = new PluginSettingsStore(_paths.PluginSettingsRoot);
         _startup = new StartupService();
 
+        _pluginService = new PluginService(
+            _paths.UserPluginsRoot,
+            _paths.TempRoot,
+            _settingsStore,
+            _appSettings,
+            _pluginSettings,
+            PluginSources,
+            message => _log?.Info(message),
+            RefreshPlugins);
+
         _bridge = new BridgeDispatcher(_log);
         _bridge.PermissionResolver = pluginId => ResolvePermissions(pluginId);
         RegisterBridgeMethods(_bridge, _paths, _topology, _pluginSettings, _log);
 
-        _dashboard = new DashboardHost(_paths, CreatePluginLoader(), _bridge, _log, Dispatcher);
+        _dashboard = new DashboardHost(_paths, CreatePluginLoader, _bridge, _log, Dispatcher);
         _wallpaper = new WallpaperHost(_dashboard, _log);
         _wallpaper.Apply(ToWallpaperOptions(_appSettings));
 
@@ -141,7 +154,8 @@ public partial class App : Application
             () => _container!.ReloadDashboard(),
             ShowSettingsWindow,
             Shutdown,
-            ApplySimulation);
+            ApplySimulation,
+            ImportPluginFromDialog);
 
         RegisterHotkey(_appSettings.EmergencyHotkey);
 
@@ -226,7 +240,45 @@ public partial class App : Application
     }
 
     private PluginLoader CreatePluginLoader()
-        => new PluginLoader(_pluginSettings!, _appSettings.DisabledPlugins, message => _log?.Info(message));
+        => new PluginLoader(
+            _pluginSettings!,
+            _appSettings.DisabledPlugins,
+            message => _log?.Info(message),
+            _appSettings.PluginOrder);
+
+    /// <summary>插件变更后刷新：重写插件清单 + 重载仪表盘（页面按清单顺序重排）。</summary>
+    private void RefreshPlugins()
+    {
+        WritePluginManifest();
+        _container?.ReloadDashboard();
+    }
+
+    /// <summary>托盘快捷导入插件（zip 包）。</summary>
+    private void ImportPluginFromDialog()
+    {
+        var service = _pluginService;
+        if (service is null)
+        {
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "导入插件（zip 包）",
+            Filter = "插件包|*.zip|所有文件|*.*",
+            CheckFileExists = true,
+        };
+
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var result = service.ImportZip(dialog.FileName);
+        _tray?.Notify(
+            "ScreenMate",
+            result.Success ? result.Message : $"导入失败：{result.Message}");
+    }
 
     private IEnumerable<PluginSource> PluginSources()
     {
@@ -235,7 +287,7 @@ public partial class App : Application
             yield break;
         }
 
-        yield return new PluginSource($"https://{DashboardHost.BuiltInHost}/plugins", _paths.BuiltInPluginsRoot);
+        yield return new PluginSource($"https://{DashboardHost.BuiltInHost}/plugins", _paths.BuiltInPluginsRoot, IsBuiltIn: true);
         yield return new PluginSource($"https://{DashboardHost.UserHost}", _paths.UserPluginsRoot);
     }
 
@@ -266,7 +318,7 @@ public partial class App : Application
 
     private void ShowSettingsWindow()
     {
-        if (_paths is null || _pluginSettings is null || _startup is null)
+        if (_paths is null || _pluginSettings is null || _startup is null || _pluginService is null)
         {
             return;
         }
@@ -277,7 +329,7 @@ public partial class App : Application
             {
                 Store = new SettingsStore(_paths.SettingsFile),
                 Settings = _appSettings,
-                Plugins = CreatePluginLoader().LoadAll(PluginSources()),
+                PluginService = _pluginService,
                 PluginStore = _pluginSettings,
                 Startup = _startup,
                 ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,

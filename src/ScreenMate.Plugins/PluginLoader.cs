@@ -14,10 +14,11 @@ public sealed record PluginDescriptor(
     int Height,
     IReadOnlyDictionary<string, JsonElement> Settings,
     IReadOnlyList<string> Permissions,
-    IReadOnlyList<PluginSetting> Schema);
+    IReadOnlyList<PluginSetting> Schema,
+    bool IsBuiltIn);
 
 /// <summary>插件来源：一个目录 + 该目录下插件的 URL 前缀。</summary>
-public sealed record PluginSource(string BaseUrl, string Directory);
+public sealed record PluginSource(string BaseUrl, string Directory, bool IsBuiltIn = false);
 
 /// <summary>
 /// 插件加载器：扫描目录 → 解析 manifest → 合并设置 → 生成注入仪表盘的描述列表。
@@ -28,15 +29,19 @@ public sealed class PluginLoader
 {
     private readonly PluginSettingsStore _settingsStore;
     private readonly IReadOnlySet<string> _disabledIds;
+    private readonly IReadOnlyList<string> _order;
     private readonly Action<string>? _log;
 
+    /// <param name="order">插件 id 的显示顺序（命中者按此排在前，未列出的按 id 字母序追加）。</param>
     public PluginLoader(
         PluginSettingsStore settingsStore,
         IEnumerable<string>? disabledIds = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        IEnumerable<string>? order = null)
     {
         _settingsStore = settingsStore;
         _disabledIds = new HashSet<string>(disabledIds ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        _order = (order ?? Array.Empty<string>()).ToList();
         _log = log;
     }
 
@@ -63,12 +68,31 @@ public sealed class PluginLoader
             }
         }
 
-        return result.Values.OrderBy(d => d.Id, StringComparer.OrdinalIgnoreCase).ToList();
+        return Sort(result.Values);
     }
 
     /// <summary>全部可用插件（含被禁用的），供插件管理界面展示。</summary>
     public IReadOnlyList<PluginDescriptor> LoadAll(IEnumerable<PluginSource> sources)
-        => new PluginLoader(_settingsStore, null, _log).Load(sources);
+        => new PluginLoader(_settingsStore, null, _log, _order).Load(sources);
+
+    /// <summary>按顺序表排序：命中顺序表的在前（表内相对顺序保留），未列出的按 id 字母序追加。</summary>
+    private IReadOnlyList<PluginDescriptor> Sort(IEnumerable<PluginDescriptor> descriptors)
+    {
+        var rank = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var index = 0;
+        foreach (var id in _order)
+        {
+            if (!rank.ContainsKey(id))
+            {
+                rank[id] = index++;
+            }
+        }
+
+        return descriptors
+            .OrderBy(d => rank.TryGetValue(d.Id, out var r) ? r : int.MaxValue)
+            .ThenBy(d => d.Id, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
 
     private PluginDescriptor? TryLoad(PluginSource source, string dir)
     {
@@ -119,6 +143,7 @@ public sealed class PluginLoader
             manifest.Height,
             settings,
             manifest.Permissions,
-            manifest.Settings);
+            manifest.Settings,
+            source.IsBuiltIn);
     }
 }

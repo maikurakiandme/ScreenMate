@@ -2,10 +2,13 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using ScreenMate.App.Hosting;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Startup;
 using ScreenMate.Plugins;
 using CheckBox = System.Windows.Controls.CheckBox;
+using Button = System.Windows.Controls.Button;
+using Orientation = System.Windows.Controls.Orientation;
 using ComboBox = System.Windows.Controls.ComboBox;
 using Control = System.Windows.Controls.Control;
 using GroupBox = System.Windows.Controls.GroupBox;
@@ -21,7 +24,8 @@ public sealed class SettingsContext
 
     public required AppSettings Settings { get; init; }
 
-    public required IReadOnlyList<PluginDescriptor> Plugins { get; init; }
+    /// <summary>插件管理服务（导入 / 卸载 / 列表）。</summary>
+    public required PluginService PluginService { get; init; }
 
     public required PluginSettingsStore PluginStore { get; init; }
 
@@ -92,27 +96,73 @@ public partial class SettingsWindow : Window
 
     private void BuildPluginPanel()
     {
-        var disabled = new HashSet<string>(_context.Settings.DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+        _pluginControls.Clear();
+        PluginsPanel.Children.Clear();
 
-        if (_context.Plugins.Count == 0)
+        var disabled = new HashSet<string>(_context.Settings.DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+        var plugins = _context.PluginService.ListAll();
+
+        if (plugins.Count == 0)
         {
             PluginsPanel.Children.Add(new TextBlock
             {
                 Text = "没有找到插件。",
                 Foreground = System.Windows.Media.Brushes.Gray,
             });
+            PluginHint.Text = "点「导入插件（zip）…」装一个插件试试。";
             return;
         }
 
-        foreach (var plugin in _context.Plugins)
+        for (var index = 0; index < plugins.Count; index++)
         {
-            var group = new GroupBox { Header = $"{plugin.Name}（{plugin.Id}）v{plugin.Version}", Margin = new Thickness(0, 0, 0, 10) };
+            var plugin = plugins[index];
+            var position = index;
+
+            var group = new GroupBox { Margin = new Thickness(0, 0, 0, 10) };
+
+            var header = new StackPanel { Orientation = Orientation.Horizontal };
+            header.Children.Add(new TextBlock
+            {
+                Text = $"{plugin.Name}（{plugin.Id}）v{plugin.Version}",
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+
+            var upButton = new Button { Content = "上移", Width = 50, Margin = new Thickness(10, 0, 0, 0) };
+            var downButton = new Button { Content = "下移", Width = 50, Margin = new Thickness(6, 0, 0, 0) };
+            var uninstallButton = new Button { Content = "卸载", Width = 50, Margin = new Thickness(6, 0, 0, 0) };
+
+            upButton.Click += (_, _) => MovePlugin(position, -1);
+            downButton.Click += (_, _) => MovePlugin(position, 1);
+            uninstallButton.Click += (_, _) => UninstallPlugin(plugin);
+
+            if (plugin.IsBuiltIn)
+            {
+                uninstallButton.IsEnabled = false;
+                uninstallButton.ToolTip = "内置插件随包发布，不能卸载。";
+            }
+            else
+            {
+                uninstallButton.ToolTip = "删除插件目录与它的设置。";
+            }
+
+            header.Children.Add(upButton);
+            header.Children.Add(downButton);
+            header.Children.Add(uninstallButton);
+            group.Header = header;
+
             var panel = new StackPanel { Margin = new Thickness(10, 6, 10, 10) };
 
             var enabled = new CheckBox { Content = "启用", IsChecked = !disabled.Contains(plugin.Id), Margin = new Thickness(0, 0, 0, 4) };
             panel.Children.Add(enabled);
 
-            var controls = new PluginControls { Descriptor = plugin, Enabled = enabled };
+            var controls = new PluginControls
+            {
+                Descriptor = plugin,
+                Enabled = enabled,
+                Group = group,
+                UpButton = upButton,
+                DownButton = downButton,
+            };
 
             foreach (var setting in plugin.Schema)
             {
@@ -125,7 +175,140 @@ public partial class SettingsWindow : Window
             _pluginControls.Add(controls);
         }
 
-        PluginHint.Text = "取消勾选「启用」即可停用插件；设置改动保存后立即重载副屏内容。";
+        UpdateOrderButtons();
+        PluginHint.Text = "取消勾选「启用」即可停用插件；上移/下移调整副屏上的顺序；设置改动保存后立即重载副屏内容。";
+    }
+
+    /// <summary>上移/下移：交换相邻插件的位置（保留各插件已填好的设置）。</summary>
+    private void MovePlugin(int index, int delta)
+    {
+        var target = index + delta;
+        if (target < 0 || target >= _pluginControls.Count)
+        {
+            return;
+        }
+
+        (_pluginControls[index], _pluginControls[target]) = (_pluginControls[target], _pluginControls[index]);
+        RefreshPluginOrder();
+    }
+
+    /// <summary>按当前列表顺序重排面板（元素复用，不丢用户已填的设置）。</summary>
+    private void RefreshPluginOrder()
+    {
+        PluginsPanel.Children.Clear();
+        foreach (var controls in _pluginControls)
+        {
+            PluginsPanel.Children.Add(controls.Group);
+        }
+
+        UpdateOrderButtons();
+    }
+
+    private void UpdateOrderButtons()
+    {
+        for (var i = 0; i < _pluginControls.Count; i++)
+        {
+            _pluginControls[i].UpButton.IsEnabled = i > 0;
+            _pluginControls[i].DownButton.IsEnabled = i < _pluginControls.Count - 1;
+        }
+    }
+
+    private void OnImportPluginZip(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "选择插件包",
+            Filter = "插件包|*.zip|所有文件|*.*",
+            CheckFileExists = true,
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var result = _context.PluginService.ImportZip(dialog.FileName);
+        if (!result.Success)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                result.Message,
+                "导入插件失败",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        BuildPluginPanel();
+    }
+
+    private void OnImportPluginDirectory(object sender, RoutedEventArgs e)
+    {
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "选择插件目录（里面应有 manifest.json）",
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = false,
+        };
+
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
+        {
+            return;
+        }
+
+        var result = _context.PluginService.ImportDirectory(dialog.SelectedPath);
+        if (!result.Success)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                result.Message,
+                "导入插件失败",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        BuildPluginPanel();
+    }
+
+    private void UninstallPlugin(PluginDescriptor plugin)
+    {
+        if (plugin.IsBuiltIn)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                "内置插件随包发布，不能卸载。",
+                "ScreenMate",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        var answer = System.Windows.MessageBox.Show(
+            this,
+            $"确定卸载插件「{plugin.Name}」（{plugin.Id}）？\n\n插件目录与它的设置会被删除，此操作不可撤销。",
+            "卸载插件",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question,
+            MessageBoxResult.No);
+
+        if (answer != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        if (!_context.PluginService.Uninstall(plugin.Id, out var message))
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                message,
+                "卸载失败",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        BuildPluginPanel();
     }
 
     private static UIElement BuildField(PluginSetting setting, JsonElement value, PluginControls controls)
@@ -273,6 +456,7 @@ public partial class SettingsWindow : Window
         }
 
         settings.DisabledPlugins = disabled;
+        settings.PluginOrder = _pluginControls.Select(c => c.Descriptor.Id).ToList();
 
         // 开机自启
         try
@@ -339,6 +523,12 @@ public partial class SettingsWindow : Window
         public required PluginDescriptor Descriptor { get; init; }
 
         public required CheckBox Enabled { get; init; }
+
+        public required GroupBox Group { get; init; }
+
+        public required Button UpButton { get; init; }
+
+        public required Button DownButton { get; init; }
 
         public Dictionary<string, (Control Control, PluginSetting Setting)> Fields { get; } = new();
     }
