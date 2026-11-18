@@ -74,6 +74,6 @@
 
 ## 推后项（记录理由）
 
-- **网页壁纸**：单 WebView2 架构下，网页内容无法作为页面背景（iframe 会被 X-Frame-Options 拦；第二个 WebView2 与仪表盘存在
-  WPF airspace 遮挡问题）。要做需要「网页层窗口 + 仪表盘层透明窗口」的分层改造，单独作为 M6 设计。
+- **网页壁纸**：**已解决，见 docs/design/06-web-wallpaper.md**——不做分层窗口（WPF layered 透明窗口不渲染 HwndHost/WebView2），
+  改用仪表盘壁纸层内 `<iframe>`（单窗口单 WebView2），覆盖本地 html / 自托管 / 允许嵌入的站点。
 - **宿主第三方应用窗口搬运**：视觉验证需要真实副屏或虚拟显示器，当前无屏环境只能盲写逻辑。

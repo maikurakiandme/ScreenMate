@@ -166,7 +166,8 @@ public sealed class DashboardHost
         "countdown: (document.querySelector('.cd-days') || {}).textContent || '', " +
         "calendarCells: document.querySelectorAll('.cal-grid .cell:not(.blank)').length, " +
         "todoRows: document.querySelectorAll('.todo-row').length, " +
-        "wallpaper: (function(){var l=document.getElementById('wallpaper-layer');var v=l.querySelector('video');" +
+        "wallpaper: (function(){var l=document.getElementById('wallpaper-layer');var f=l.querySelector('iframe');" +
+        "if(f){return 'web:'+f.src.slice(0, 120);}var v=l.querySelector('video');" +
         "if(v){return 'video:'+(v.currentTime>0?'playing':'paused')+':'+Math.round(v.currentTime)+'s';}" +
         "return (getComputedStyle(l).backgroundImage || '').slice(0, 120);})(), " +
         "title: document.title})";

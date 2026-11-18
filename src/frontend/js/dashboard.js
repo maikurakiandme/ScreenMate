@@ -63,9 +63,11 @@
     });
   });
 
-  // 壁纸层（图片/视频，宿主推事件）
+  // 壁纸层（图片/视频/网页，宿主推事件）。网页壁纸 = 页内 <iframe>（见 docs/design/06-web-wallpaper.md）。
   const wallpaper = document.getElementById("wallpaper-layer");
   let wallpaperVideo = null;
+  let wallpaperFrame = null;
+  let inputUnlocked = false;
 
   function clearWallpaperVideo() {
     if (!wallpaperVideo) return;
@@ -74,11 +76,40 @@
     wallpaperVideo = null;
   }
 
+  function clearWallpaperFrame() {
+    if (!wallpaperFrame) return;
+    wallpaperFrame.remove();
+    wallpaperFrame = null;
+  }
+
+  // 锁定态壁纸纯展示（不吃指针），解锁后可与网页交互；插件卡片始终在上层可点。
+  window.ScreenMate.on("inputModeChanged", function (mode) {
+    inputUnlocked = mode === "unlocked";
+    if (wallpaperFrame) {
+      wallpaperFrame.style.pointerEvents = inputUnlocked ? "auto" : "none";
+    }
+  });
+
   window.ScreenMate.on("wallpaperChanged", function (payload) {
     if (!payload || !payload.url) return;
+    clearWallpaperVideo();
+    clearWallpaperFrame();
+
+    if (payload.kind === "web") {
+      // 网页壁纸：整页 <iframe> 背景层。站点禁止嵌入时会显示空白（浏览器标准行为，见 docs/design/06）。
+      wallpaper.style.backgroundImage = "";
+      const frame = document.createElement("iframe");
+      frame.src = payload.url;
+      frame.allow = "autoplay; fullscreen; encrypted-media";
+      frame.style.border = "0";
+      frame.style.pointerEvents = inputUnlocked ? "auto" : "none";
+      wallpaper.appendChild(frame);
+      wallpaperFrame = frame;
+      return;
+    }
+
     if (payload.kind === "video") {
       // 视频壁纸：页内 <video> 背景层（系统硬解，选型见 docs/research/04-video-decode-pipeline.md）
-      clearWallpaperVideo();
       wallpaper.style.backgroundImage = "";
       const video = document.createElement("video");
       video.src = payload.url;
@@ -96,12 +127,13 @@
       wallpaperVideo = video;
       return;
     }
-    clearWallpaperVideo();
+
     wallpaper.style.backgroundImage = 'url("' + payload.url + '")';
     wallpaper.style.backgroundSize = payload.fit === "contain" ? "contain" : "cover";
   });
   window.ScreenMate.on("wallpaperCleared", function () {
     clearWallpaperVideo();
+    clearWallpaperFrame();
     wallpaper.style.backgroundImage = "";
   });
 

@@ -16,9 +16,9 @@ public sealed record WallpaperOptions(
 public sealed record WallpaperItem(string Path, WallpaperKind Kind);
 
 /// <summary>
-/// 壁纸素材目录：把「单文件 / 文件夹」统一成一份可轮播的列表。
-/// 支持图片与视频（mp4 / webm / m4v，Chromium 可直接解码，v1 用页内 &lt;video&gt; 背景层播放，
-/// 选型与实测见 docs/research/04-video-decode-pipeline.md）。
+/// 素材目录：把「单文件 / 文件夹 / 网页地址」统一成一份可轮播的列表。
+/// 支持图片、视频（mp4 / webm / m4v，页内 &lt;video&gt; 系统硬解，见 docs/research/04-video-decode-pipeline.md）
+/// 与网页（http(s):// 地址或本地 .html，页内 &lt;iframe&gt; 壁纸层，见 docs/design/06-web-wallpaper.md）。
 /// 纯逻辑，不碰 UI 与 WebView2（便于单测）。
 /// </summary>
 public sealed class WallpaperCatalog
@@ -31,6 +31,11 @@ public sealed class WallpaperCatalog
     private static readonly string[] VideoExtensions =
     {
         ".mp4", ".webm", ".m4v",
+    };
+
+    private static readonly string[] WebExtensions =
+    {
+        ".html", ".htm",
     };
 
     private readonly List<WallpaperItem> _items;
@@ -48,6 +53,25 @@ public sealed class WallpaperCatalog
             Kind = WallpaperKind.None;
             RootFolder = string.Empty;
             _items = new List<WallpaperItem>();
+            return;
+        }
+
+        // 网页壁纸：http(s):// 开头。多个地址用空白分隔，按轮播间隔切换（URL 里不会出现裸空格）。
+        if (IsRemoteUrl(path))
+        {
+            Kind = WallpaperKind.Web;
+            RootFolder = string.Empty;
+            _items = path
+                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(IsRemoteUrl)
+                .Select(u => new WallpaperItem(u, WallpaperKind.Web))
+                .ToList();
+
+            if (_order == WallpaperOrder.Random && _items.Count > 1)
+            {
+                Shuffle(_items);
+            }
+
             return;
         }
 
@@ -148,8 +172,18 @@ public sealed class WallpaperCatalog
             return WallpaperKind.Image;
         }
 
+        if (WebExtensions.Contains(extension))
+        {
+            return WallpaperKind.Web;
+        }
+
         return WallpaperKind.None;
     }
+
+    /// <summary>是否远程网页地址（网页壁纸的 URL 语义）。</summary>
+    public static bool IsRemoteUrl(string value)
+        => value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
     private static void Shuffle(List<WallpaperItem> items)
     {

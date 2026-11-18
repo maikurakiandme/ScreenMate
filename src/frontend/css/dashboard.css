@@ -17,12 +17,14 @@ body {
   background-repeat: no-repeat;
 }
 
-#wallpaper-layer video {
+#wallpaper-layer video,
+#wallpaper-layer iframe {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
+  border: 0;
 }
 
 .grid {
@@ -35,10 +37,13 @@ body {
   box-sizing: border-box;
   min-height: 100%;
   align-content: start;
+  /* 网格空白处不吃指针，点击穿过到壁纸层（网页壁纸解锁后可交互）；插件卡片自行接收。 */
+  pointer-events: none;
 }
 
 .plugin {
   background: rgba(255, 255, 255, 0.06);
   border-radius: 12px;
   padding: 16px;
+  pointer-events: auto;
 }

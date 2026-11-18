@@ -397,8 +397,8 @@ public partial class SettingsWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "选择壁纸图片或视频",
-            Filter = "图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff|视频文件|*.mp4;*.webm;*.m4v|所有文件|*.*",
+            Title = "选择壁纸图片、视频或网页",
+            Filter = "图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff|网页文件|*.html;*.htm|视频文件|*.mp4;*.webm;*.m4v|所有文件|*.*",
             CheckFileExists = true,
         };
 
@@ -434,9 +434,25 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        // 网页壁纸：http(s):// 开头，多个地址用空格分隔（按轮播间隔切换）。
+        if (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            var count = path.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+            WallpaperHint.Text = $"网页壁纸：{count} 个地址" + (count > 1 ? "（按轮播间隔切换）" : string.Empty)
+                + "。注意：禁止嵌入的站点会显示空白；http 页面可能被浏览器按混合内容拦截。";
+            return;
+        }
+
         if (File.Exists(path))
         {
             var extension = Path.GetExtension(path).ToLowerInvariant();
+            if (extension is ".html" or ".htm")
+            {
+                WallpaperHint.Text = $"本地网页：{Path.GetFileName(path)}";
+                return;
+            }
+
             var isVideo = extension is ".mp4" or ".webm" or ".m4v";
             WallpaperHint.Text = isVideo
                 ? $"单视频：{Path.GetFileName(path)}（循环播放，页内硬解）"
@@ -458,7 +474,11 @@ public partial class SettingsWindow : Window
                 .Count(f => f.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
                     || f.EndsWith(".webm", StringComparison.OrdinalIgnoreCase)
                     || f.EndsWith(".m4v", StringComparison.OrdinalIgnoreCase));
-            WallpaperHint.Text = $"文件夹轮播：{images} 张图片、{videos} 个视频。";
+            var pages = Directory
+                .EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly)
+                .Count(f => f.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
+                    || f.EndsWith(".htm", StringComparison.OrdinalIgnoreCase));
+            WallpaperHint.Text = $"文件夹轮播：{images} 张图片、{videos} 个视频、{pages} 个网页。";
             return;
         }
 

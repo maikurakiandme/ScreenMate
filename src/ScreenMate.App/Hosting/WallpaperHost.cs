@@ -5,9 +5,10 @@ using ScreenMate.Core.Settings;
 namespace ScreenMate.App.Hosting;
 
 /// <summary>
-/// 壁纸宿主：把「本地图片 / 视频 / 图片文件夹」变成副屏背景层。
-/// 素材通过 WebView2 虚拟主机 <c>screenmate.wall.local</c> 提供，页面只管换背景图 / 换 &lt;video&gt;。
-/// 视频走页内 &lt;video&gt; 背景层（系统硬解，选型见 docs/research/04-video-decode-pipeline.md）。
+/// 壁纸宿主：把「本地图片 / 视频 / 图片文件夹 / 网页地址」变成副屏背景层。
+/// 本地素材通过 WebView2 虚拟主机 <c>screenmate.wall.local</c> 提供；网页地址直接进 &lt;iframe&gt; 壁纸层。
+/// 视频走页内 &lt;video&gt; 背景层（系统硬解，见 docs/research/04-video-decode-pipeline.md）；
+/// 网页走页内 &lt;iframe&gt;（见 docs/design/06-web-wallpaper.md）。
 /// </summary>
 public sealed class WallpaperHost : IDisposable
 {
@@ -118,10 +119,17 @@ public sealed class WallpaperHost : IDisposable
         }
 
         _currentFile = item.Path;
-        var name = Path.GetFileName(item.Path);
-        var url = $"https://{VirtualHost}/{Uri.EscapeDataString(name)}";
+        var remote = WallpaperCatalog.IsRemoteUrl(item.Path);
+        var name = remote ? item.Path : Path.GetFileName(item.Path);
+        // 远程网页直接用地址；本地素材（含 .html）经虚拟主机提供。
+        var url = remote ? item.Path : $"https://{VirtualHost}/{Uri.EscapeDataString(name)}";
         var fit = _options.Fit == WallpaperFit.Contain ? "contain" : "cover";
-        var kind = item.Kind == WallpaperKind.Video ? "video" : "image";
+        var kind = item.Kind switch
+        {
+            WallpaperKind.Video => "video",
+            WallpaperKind.Web => "web",
+            _ => "image",
+        };
         _dashboard.SendEvent("wallpaperChanged", new { url, name, fit, kind });
         _log.Info($"壁纸切换：{name}（{kind}）");
     }

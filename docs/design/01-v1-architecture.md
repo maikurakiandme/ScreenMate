@@ -295,4 +295,16 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 
 本轮不做（记录理由）：定时自动切换（按时间段，需要调度设计）、场景热键、每场景独立的插件配置值（插件设置是全局的，按场景隔离需要另一套存储，后议）。
 
+### 实现进度（2026-11-18：M7 网页壁纸）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 素材判定 | `Content/WallpaperCatalog.cs` | `http(s)://` → Web（多个地址空白分隔，按轮播切换）；本地 `.html/.htm` → Web；文件夹轮播含网页 |
+| 推送 | `App/Hosting/WallpaperHost.cs` | `kind="web"` 推页面 URL（远程直用、本地走虚拟主机） |
+| 壁纸层 | `frontend/js/dashboard.js`、`css/dashboard.css` | 页内 `<iframe>` 背景层；锁定态 pointer-events:none，解锁可交互；`.grid` 空白区穿透点击 |
+| 设置界面 | `App/SettingsWindow.xaml.cs` | 过滤器加网页文件；提示文案区分网页壁纸 + 嵌入/混合内容限制说明 |
+
+方案与取舍见 docs/design/06-web-wallpaper.md（**iframe 单窗口方案**，否决双窗口分层：WPF layered 透明窗口不渲染 HwndHost/WebView2）。
+实测通过（2026-11-18）：动画 html 壁纸铺底 + 6 插件卡片叠加渲染（窗口截图确认）；5s 轮播 wall1→wall2；自检 `wallpaper: web:…`；单测 110 项。
+
 
