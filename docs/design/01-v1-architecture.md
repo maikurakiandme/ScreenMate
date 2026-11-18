@@ -318,4 +318,16 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 
 实测通过（2026-11-18）：规则 12:12 触发 → 12:12:10 切「专注」（白名单生效）；触发后 130s 无重复触发；单测 117 项。
 
+### 实现进度（2026-11-18：M9 产品化收尾）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 首次运行引导 | `App/Windows/WelcomeWindow.xaml(.cs)` | 无 settings.json = 全新安装 → 欢迎窗（三句要点 + 打开设置/开始使用） |
+| 错误提示人话 | `App/App.xaml.cs`、`Core/Takeover/TakeoverController.cs`（`LastError`） | 紧急热键失败→托盘气球（安全相关必见）；WebView2 缺失→弹窗带官方下载地址（只弹一次）；接管失败带原因 |
+| 日志易查 | `App/Tray/TrayIconController.cs` | 托盘右键「打开日志目录」一步直达 |
+| 设置保存容错 | `App/SettingsWindow.xaml.cs` | 磁盘/权限失败弹窗带原因与日志目录，不再打穿窗口 |
+| 本地打包 | `tools/pack.ps1` | 自包含 win-x64 → `dist\ScreenMate\` + zip（约 71MB）；只产本地产物，不自动分发 |
+
+实测通过（2026-11-18）：首次运行欢迎窗截图确认；打包版独立运行冒烟全绿；单测 117 项。备注：含中文的 .ps1 必须 UTF-8 with BOM。
+
 

@@ -45,6 +45,8 @@ public partial class App : Application
     private AppSettings _appSettings = new();
     private DateTime _lastEmergencyReset = DateTime.MinValue;
     private System.Threading.Timer? _scheduleTimer;
+    private Windows.WelcomeWindow? _welcomeWindow;
+    private bool _environmentErrorShown;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -92,6 +94,7 @@ public partial class App : Application
 
         var settingsStore = new SettingsStore(_paths.SettingsFile);
         _settingsStore = settingsStore;
+        var firstRun = !File.Exists(_paths.SettingsFile);
         _appSettings = settingsStore.Load();
 
         _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
@@ -162,7 +165,8 @@ public partial class App : Application
             ImportPluginFromDialog,
             () => _appSettings.Scenes,
             () => _appSettings.ActiveSceneId,
-            ApplyScene);
+            ApplyScene,
+            OpenLogDirectory);
 
         RegisterHotkey(_appSettings.EmergencyHotkey);
 
@@ -185,6 +189,13 @@ public partial class App : Application
             null,
             TimeSpan.FromSeconds(3),
             TimeSpan.FromSeconds(20));
+
+        // 首次运行：没有 settings.json = 全新安装，弹欢迎引导（只出现一次）。
+        if (firstRun)
+        {
+            _log.Info("首次运行：显示欢迎引导。");
+            ShowWelcome();
+        }
 
         if (args.Any(arg => arg.Equals("--dev-sim", StringComparison.OrdinalIgnoreCase)))
         {
@@ -247,7 +258,71 @@ public partial class App : Application
         catch (Exception ex)
         {
             _log?.Error("开发预览窗口显示失败。", ex);
+            ShowEnvironmentError(ex.Message);
         }
+    }
+
+    /// <summary>首次运行引导窗。</summary>
+    private void ShowWelcome()
+    {
+        var window = new Windows.WelcomeWindow(ShowSettingsWindow);
+        window.Closed += (_, _) => _welcomeWindow = null;
+        _welcomeWindow = window;
+        window.Show();
+        window.Activate();
+    }
+
+    /// <summary>托盘：打开日志目录（出问题第一步就是看日志，入口必须一步可达）。</summary>
+    private void OpenLogDirectory()
+    {
+        if (_paths is null)
+        {
+            return;
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = _paths.LogDirectory,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            _log?.Error("打开日志目录失败。", ex);
+            _tray?.Notify("ScreenMate", $"打开日志目录失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>环境类错误（如 WebView2 缺失）的人话提示，只弹一次。</summary>
+    private void ShowEnvironmentError(string detail)
+    {
+        if (_environmentErrorShown)
+        {
+            return;
+        }
+
+        _environmentErrorShown = true;
+
+        if (detail.Contains("WebView2", StringComparison.OrdinalIgnoreCase))
+        {
+            System.Windows.MessageBox.Show(
+                "副屏内容需要 Microsoft Edge WebView2 运行时，本机似乎没有安装。\n\n"
+                + "请到官方下载页安装后重新打开 ScreenMate：\n"
+                + "https://developer.microsoft.com/microsoft-edge/webview2/",
+                "ScreenMate：缺少运行时",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        System.Windows.MessageBox.Show(
+            $"ScreenMate 启动失败：\n{detail}\n\n日志目录：{_paths?.LogDirectory}",
+            "ScreenMate",
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
     }
 
     private async Task EnterTakeoverAsync()
@@ -258,9 +333,15 @@ public partial class App : Application
         }
 
         var entered = await _controller.EnterAsync();
-        _tray?.Notify(
-            "ScreenMate",
-            entered ? "接管模式已启用。" : "接管模式启动失败，详见日志。");
+        if (entered)
+        {
+            _tray?.Notify("ScreenMate", "接管模式已启用。");
+            return;
+        }
+
+        var reason = _controller.LastError ?? "未知原因";
+        _tray?.Notify("ScreenMate", $"接管模式启动失败：{reason}");
+        ShowEnvironmentError(reason);
     }
 
     /// <summary>应用场景：把场景快照写回当前设置 → 走 ApplySettings（壁纸重载 + 清单重写 + 仪表盘重载）。</summary>
@@ -380,6 +461,7 @@ public partial class App : Application
                 Settings = _appSettings,
                 PluginService = _pluginService,
                 PluginTemplatePath = _paths.PluginTemplateRoot,
+                LogDirectory = _paths.LogDirectory,
                 PluginStore = _pluginSettings,
                 Startup = _startup,
                 ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,
@@ -489,6 +571,10 @@ public partial class App : Application
         catch (Exception ex)
         {
             _log?.Error($"注册紧急恢复热键失败（{gesture}）。", ex);
+            // 安全相关，必须让用户看见：还有按键轮询兕底，但要提示去换组合键。
+            _tray?.Notify(
+                "ScreenMate",
+                $"紧急恢复热键 {gesture} 注册失败（可能被其他程序占用），已用按键轮询兕底；可在设置里换组合键。");
         }
 
         // 兜底：系统热键可能被其他程序抢走或收不到合成输入，轮询按键状态双保险。

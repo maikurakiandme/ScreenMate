@@ -27,6 +27,8 @@ public sealed class TrayIconController : IDisposable
     private readonly Func<IReadOnlyList<Scene>>? _sceneProvider;
     private readonly Func<string>? _activeSceneId;
     private readonly Action<string>? _onSceneSelected;
+    private readonly Action? _onOpenLogDirectory;
+    private readonly ToolStripMenuItem _logItem;
 
     public TrayIconController(
         string iconPath,
@@ -38,7 +40,8 @@ public sealed class TrayIconController : IDisposable
         Action? onImportPlugin = null,
         Func<IReadOnlyList<Scene>>? sceneProvider = null,
         Func<string>? activeSceneId = null,
-        Action<string>? onSceneSelected = null)
+        Action<string>? onSceneSelected = null,
+        Action? onOpenLogDirectory = null)
     {
         _onToggle = onToggle;
         _onReload = onReload;
@@ -49,6 +52,7 @@ public sealed class TrayIconController : IDisposable
         _sceneProvider = sceneProvider;
         _activeSceneId = activeSceneId;
         _onSceneSelected = onSceneSelected;
+        _onOpenLogDirectory = onOpenLogDirectory;
 
         _takeoverItem = new ToolStripMenuItem("接管模式（副屏专用）")
         {
@@ -64,6 +68,9 @@ public sealed class TrayIconController : IDisposable
 
         _settingsItem = new ToolStripMenuItem("设置…");
         _settingsItem.Click += (_, _) => _onSettings();
+
+        _logItem = new ToolStripMenuItem("打开日志目录");
+        _logItem.Click += (_, _) => _onOpenLogDirectory?.Invoke();
 
         _simulationItem = new ToolStripMenuItem("开发：模拟副屏（无外接屏调试）")
         {
@@ -104,6 +111,7 @@ public sealed class TrayIconController : IDisposable
         _menu.Items.Add(_reloadItem);
         _menu.Items.Add(_importItem);
         _menu.Items.Add(_settingsItem);
+        _menu.Items.Add(_logItem);
 
         var scenes = _sceneProvider?.Invoke() ?? Array.Empty<Scene>();
         if (scenes.Count > 0)

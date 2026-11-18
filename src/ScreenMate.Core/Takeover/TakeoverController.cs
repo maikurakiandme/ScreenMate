@@ -53,6 +53,9 @@ public sealed class TakeoverController
 
     public TakeoverState State => _state.State;
 
+    /// <summary>最近一次进入接管失败的原因（成功进入或退出后清空）。</summary>
+    public string? LastError { get; private set; }
+
     /// <summary>看门狗回调：重申光标裁剪。</summary>
     public void ReassertCursorClip() => _engine.ReassertCursorClip();
 
@@ -124,6 +127,7 @@ public sealed class TakeoverController
         }
         catch (Exception ex)
         {
+            LastError = ex.Message;
             _log.Error("接管启动失败，已回退到正常模式。", ex);
             _state.TryFire(TakeoverEvent.EmergencyReset);
             await SafeExitAsync();
@@ -132,6 +136,7 @@ public sealed class TakeoverController
         }
 
         NotifyStateChanged();
+        LastError = null;
         return true;
     }
 

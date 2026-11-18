@@ -30,6 +30,9 @@ public sealed class SettingsContext
     /// <summary>插件模板目录（供「打开模板目录」按钮用）。</summary>
     public required string PluginTemplatePath { get; init; }
 
+    /// <summary>日志目录（错误提示里引用）。</summary>
+    public required string LogDirectory { get; init; }
+
     public required PluginSettingsStore PluginStore { get; init; }
 
     public required Core.Startup.StartupService Startup { get; init; }
@@ -569,8 +572,21 @@ public partial class SettingsWindow : Window
                 MessageBoxImage.Warning);
         }
 
-        _context.Store.Save(settings);
-        _context.OnSaved(settings);
+        try
+        {
+            _context.Store.Save(settings);
+            _context.OnSaved(settings);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                $"设置保存失败：{ex.Message}\n\n请检查磁盘空间与文件夹权限后重试。日志目录：{_context.LogDirectory}",
+                "ScreenMate",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return;
+        }
 
         DialogResult = true;
         Close();
