@@ -1,0 +1,10 @@
+{
+  "id": "todo",
+  "name": "待办",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "style": "style.css",
+  "size": { "w": 2, "h": 2 },
+  "permissions": []
+}

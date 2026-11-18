@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
+using ScreenMate.Core.Bridge;
 using ScreenMate.Core.Diagnostics;
 using ScreenMate.Plugins;
 
@@ -102,6 +103,11 @@ public sealed class DashboardHost
                 await Task.Delay(800);
                 var report = await core.ExecuteScriptAsync(SelfCheckScript);
                 _log.Info($"仪表盘自检：{report}");
+
+                var bridgeReport = await core.ExecuteScriptAsync(BridgeSelfCheckStart);
+                await Task.Delay(600);
+                bridgeReport = await core.ExecuteScriptAsync(BridgeSelfCheckRead);
+                _log.Info($"数据桥自检：{bridgeReport}");
             }
             catch (Exception ex)
             {
@@ -149,16 +155,38 @@ public sealed class DashboardHost
         File.WriteAllText(Path.Combine(_paths.WebDataRoot, "plugins.json"), json);
     }
 
-    /// <summary>页面自检脚本：插件数量、时钟内容、壁纸背景。</summary>
+    /// <summary>页面自检脚本：插件数量、时钟内容、壁纸背景、各内置插件的关键值。</summary>
     private const string SelfCheckScript =
         "JSON.stringify({plugins: document.querySelectorAll('.plugin').length, " +
         "clock: (document.querySelector('.clock') || {}).textContent || '', " +
         "cpu: (document.querySelector('.cpu-value') || {}).textContent || '', " +
         "mem: (document.querySelector('.mem-value') || {}).textContent || '', " +
+        "weather: (document.querySelector('.wx-temp') || {}).textContent || '', " +
+        "weatherCity: (document.querySelector('.wx-city') || {}).textContent || '', " +
+        "countdown: (document.querySelector('.cd-days') || {}).textContent || '', " +
+        "calendarCells: document.querySelectorAll('.cal-grid .cell:not(.blank)').length, " +
+        "todoRows: document.querySelectorAll('.todo-row').length, " +
         "wallpaper: (function(){var l=document.getElementById('wallpaper-layer');var v=l.querySelector('video');" +
         "if(v){return 'video:'+(v.currentTime>0?'playing':'paused')+':'+Math.round(v.currentTime)+'s';}" +
         "return (getComputedStyle(l).backgroundImage || '').slice(0, 120);})(), " +
         "title: document.title})";
+
+    /// <summary>页面自检脚本：插件注册数与数据桥往返（验证插件确实能调到宿主）。</summary>
+    private const string BridgeSelfCheckStart =
+        "window.__smBridge = { state: 'pending' };" +
+        "try {" +
+        "  window.ScreenMate.bridge.call('settings.get', { pluginId: 'todo' }).then(function (r) {" +
+        "    window.__smBridge = { state: 'ok', keys: Object.keys(r || {}) };" +
+        "  }, function (e) {" +
+        "    window.__smBridge = { state: 'error', message: String(e) };" +
+        "  });" +
+        "} catch (e) {" +
+        "  window.__smBridge = { state: 'error', message: String(e) };" +
+        "}" +
+        "JSON.stringify({ registered: (window.ScreenMate && window.ScreenMate.plugins ? window.ScreenMate.plugins.length : 0) })";
+
+    private const string BridgeSelfCheckRead =
+        "JSON.stringify(window.__smBridge || { state: 'missing' })";
 
     /// <summary>重新映射一个虚拟主机目录（运行时换壁纸素材目录时用）。</summary>
     public void MapVirtualFolder(string host, string folder)
@@ -201,7 +229,7 @@ public sealed class DashboardHost
         });
     }
 
-    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         var core = _core;
         if (core is null)
@@ -209,6 +237,13 @@ public sealed class DashboardHost
             return;
         }
 
-        _bridge.Handle(e.WebMessageAsJson, response => core.PostWebMessageAsJson(response));
+        try
+        {
+            await _bridge.HandleAsync(e.WebMessageAsJson, response => core.PostWebMessageAsJson(response));
+        }
+        catch (Exception ex)
+        {
+            _log.Error("数据桥消息处理失败。", ex);
+        }
     }
 }

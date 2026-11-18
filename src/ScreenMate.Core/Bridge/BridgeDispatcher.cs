@@ -1,7 +1,7 @@
 using System.Text.Json;
 using ScreenMate.Core.Diagnostics;
 
-namespace ScreenMate.App.Hosting;
+namespace ScreenMate.Core.Bridge;
 
 /// <summary>
 /// 数据桥分发：把插件的 bridge.call 请求路由到宿主实现的方法，并回送结果。
@@ -10,7 +10,12 @@ namespace ScreenMate.App.Hosting;
 /// </summary>
 public sealed class BridgeDispatcher
 {
-    private readonly Dictionary<string, (Func<JsonElement, object?> Handler, string? Permission)> _methods = new(StringComparer.Ordinal);
+    private sealed record MethodEntry(
+        Func<JsonElement, object?>? Sync,
+        Func<JsonElement, Task<object?>>? Async,
+        string? Permission);
+
+    private readonly Dictionary<string, MethodEntry> _methods = new(StringComparer.Ordinal);
     private readonly IAppLog _log;
 
     public BridgeDispatcher(IAppLog log)
@@ -21,12 +26,16 @@ public sealed class BridgeDispatcher
     /// <summary>根据插件 id 查权限清单（null = 未登录插件，视为无权限）。</summary>
     public Func<string?, IReadOnlyList<string>>? PermissionResolver { get; set; }
 
-    /// <summary>注册一个桥方法；requiredPermission 非空时按插件权限校验。</summary>
+    /// <summary>注册一个同步桥方法；requiredPermission 非空时按插件权限校验。</summary>
     public void Register(string method, Func<JsonElement, object?> handler, string? requiredPermission = null)
-        => _methods[method] = (handler, requiredPermission);
+        => _methods[method] = new MethodEntry(handler, null, requiredPermission);
+
+    /// <summary>注册一个异步桥方法（如 net.fetch）。</summary>
+    public void RegisterAsync(string method, Func<JsonElement, Task<object?>> handler, string? requiredPermission = null)
+        => _methods[method] = new MethodEntry(null, handler, requiredPermission);
 
     /// <summary>处理一条来自仪表盘的消息；respond 负责把响应 JSON 回送给页面。</summary>
-    public void Handle(string messageJson, Action<string> respond)
+    public async Task HandleAsync(string messageJson, Action<string> respond)
     {
         string? id = null;
         try
@@ -72,7 +81,10 @@ public sealed class BridgeDispatcher
                 }
             }
 
-            var result = entry.Handler(parameters);
+            object? result = entry.Sync is not null
+                ? entry.Sync(parameters)
+                : await entry.Async!(parameters);
+
             respond(JsonSerializer.Serialize(new { id, payload = result }));
         }
         catch (Exception ex)

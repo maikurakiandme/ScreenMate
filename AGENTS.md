@@ -13,9 +13,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- 阶段：**实现中**（M1 最小闭环 + M2 过界手势/插件管理/壁纸层/开机自启 + M3 开发模拟模式/视频壁纸 + M4 插件导入/排序/卸载 已完成并实测通过；进度明细见 docs/design/01「实现进度」）
+- 阶段：**实现中**（M1 最小闭环 + M2 过界手势/插件管理/壁纸层/开机自启 + M3 开发模拟模式/视频壁纸 + M4 插件导入/排序/卸载 + M5 插件生态（net.fetch + 内置插件扩充 + 模板）已完成并实测通过；进度明细见 docs/design/01「实现进度」）
 - 已确认决策：①双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥**视频壁纸 = 仪表盘页内 `<video>` 背景层**（系统硬解，实测见 docs/research/04-video-decode-pipeline.md），独立解码进程降为备选
-- 下一步（按优先级）：宿主第三方应用窗口搬运（需真实副屏）→ 网页壁纸 → 多副屏支持（副屏选择器）
+- 下一步（按优先级）：宿主第三方应用窗口搬运（需真实副屏）→ 网页壁纸（需分层窗口 + 透明仪表盘，见 docs/design/04「推后项」）→ 多副屏支持（副屏选择器）
 - 新增依赖须先问（已授权清单见 docs/design/01「计划依赖」）
 - 关键实现约束（详见 docs/design/01「实现约束」）：
   - **进程必须 Per-Monitor V2 DPI 感知**（`src/ScreenMate.App/app.manifest`），屏幕坐标一律用物理像素
@@ -44,7 +44,8 @@ ScreenMate/
 │   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理
 │   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、安装器（导入/卸载/排序）、JS 桥
 │   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
-├── plugins/                   # 内置插件（clock、sysmon）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
+├── plugins/                   # 内置插件（clock、sysmon、calendar、countdown、todo、weather）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
+├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
 ├── tests/                     # 单元测试（ScreenMate.Core.Tests）
 ├── assets/                    # 托盘图标等静态资源（用到时再建）
 └── tools/                     # spike 脚本等，不随包分发（用到时再建）

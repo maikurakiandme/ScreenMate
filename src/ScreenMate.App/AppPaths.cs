@@ -48,4 +48,7 @@ public sealed class AppPaths
 
     /// <summary>内置插件目录（随包，位于 WebRoot\plugins）。</summary>
     public string BuiltInPluginsRoot => Path.Combine(WebRoot, "plugins");
+
+    /// <summary>插件模板目录（随包，位于程序目录 templates\plugin-template）。</summary>
+    public string PluginTemplateRoot => Path.Combine(AppContext.BaseDirectory, "templates", "plugin-template");
 }

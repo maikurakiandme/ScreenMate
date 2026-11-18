@@ -27,6 +27,9 @@ public sealed class SettingsContext
     /// <summary>插件管理服务（导入 / 卸载 / 列表）。</summary>
     public required PluginService PluginService { get; init; }
 
+    /// <summary>插件模板目录（供「打开模板目录」按钮用）。</summary>
+    public required string PluginTemplatePath { get; init; }
+
     public required PluginSettingsStore PluginStore { get; init; }
 
     public required Core.Startup.StartupService Startup { get; init; }
@@ -210,6 +213,40 @@ public partial class SettingsWindow : Window
         {
             _pluginControls[i].UpButton.IsEnabled = i > 0;
             _pluginControls[i].DownButton.IsEnabled = i < _pluginControls.Count - 1;
+        }
+    }
+
+    private void OnOpenTemplateFolder(object sender, RoutedEventArgs e)
+    {
+        var path = _context.PluginTemplatePath;
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                $"找不到插件模板目录：{path}",
+                "ScreenMate",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = path,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                $"打开模板目录失败：{ex.Message}\n\n路径：{path}",
+                "ScreenMate",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
         }
     }
 

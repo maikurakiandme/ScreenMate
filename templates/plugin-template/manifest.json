@@ -1,0 +1,13 @@
+{
+  "id": "my-plugin",
+  "name": "我的插件",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "style": "style.css",
+  "size": { "w": 2, "h": 1 },
+  "settings": [
+    { "key": "text", "type": "string", "label": "要显示的文字", "default": "你好，ScreenMate" }
+  ],
+  "permissions": []
+}

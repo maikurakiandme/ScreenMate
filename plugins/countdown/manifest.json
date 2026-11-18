@@ -1,0 +1,14 @@
+{
+  "id": "countdown",
+  "name": "倒数日",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "style": "style.css",
+  "size": { "w": 2, "h": 1 },
+  "settings": [
+    { "key": "title", "type": "string", "label": "事件名称", "default": "春节" },
+    { "key": "date", "type": "string", "label": "日期（YYYY-MM-DD）", "default": "" }
+  ],
+  "permissions": []
+}

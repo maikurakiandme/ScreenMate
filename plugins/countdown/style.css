@@ -1,0 +1,37 @@
+.countdown {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+}
+
+.cd-title {
+  font-size: 16px;
+  opacity: 0.75;
+  margin-bottom: 6px;
+}
+
+.cd-days {
+  font-size: 52px;
+  font-weight: 300;
+  line-height: 1.05;
+}
+
+.cd-days.muted {
+  font-size: 16px;
+  font-weight: 400;
+  opacity: 0.6;
+}
+
+.cd-unit {
+  font-size: 18px;
+  margin-left: 6px;
+  opacity: 0.7;
+}
+
+.cd-hint {
+  font-size: 13px;
+  opacity: 0.6;
+  margin-top: 4px;
+}

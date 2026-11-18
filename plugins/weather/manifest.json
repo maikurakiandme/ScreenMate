@@ -1,0 +1,14 @@
+{
+  "id": "weather",
+  "name": "天气",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "style": "style.css",
+  "size": { "w": 2, "h": 1 },
+  "settings": [
+    { "key": "city", "type": "string", "label": "城市", "default": "北京" },
+    { "key": "unit", "type": "select", "label": "温度单位", "default": "C", "options": ["C", "F"] }
+  ],
+  "permissions": ["net"]
+}

@@ -5,8 +5,10 @@ using ScreenMate.App.Interop;
 using ScreenMate.App.Tray;
 using ScreenMate.App.Windows;
 using ScreenMate.Content;
+using ScreenMate.Core.Bridge;
 using ScreenMate.Core.Diagnostics;
 using ScreenMate.Core.Display;
+using ScreenMate.Core.Net;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Startup;
 using ScreenMate.Core.Takeover;
@@ -330,6 +332,7 @@ public partial class App : Application
                 Store = new SettingsStore(_paths.SettingsFile),
                 Settings = _appSettings,
                 PluginService = _pluginService,
+                PluginTemplatePath = _paths.PluginTemplateRoot,
                 PluginStore = _pluginSettings,
                 Startup = _startup,
                 ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,
@@ -537,6 +540,60 @@ public partial class App : Application
             log.Info($"[plugin:{pluginId}] {ReadMessage(parameters)}");
             return true;
         });
+
+        // net.fetch：受控网络代理（协议/内网/超时/体积边界见 docs/design/04-plugin-ecosystem.md）。
+        var netProxy = new NetProxy();
+        bridge.RegisterAsync("net.fetch", async parameters =>
+        {
+            if (!_appSettings.NetProxyEnabled)
+            {
+                throw new InvalidOperationException("网络代理已关闭（可在设置里开启）。");
+            }
+
+            var url = ReadString(parameters, "url");
+            var method = ReadString(parameters, "method") is { Length: > 0 } m ? m : "GET";
+            var body = parameters.TryGetProperty("body", out var bodyEl) && bodyEl.ValueKind == System.Text.Json.JsonValueKind.String
+                ? bodyEl.GetString()
+                : null;
+            var timeout = parameters.TryGetProperty("timeoutMs", out var timeoutEl) && timeoutEl.ValueKind == System.Text.Json.JsonValueKind.Number
+                ? timeoutEl.GetInt32()
+                : NetProxy.DefaultTimeoutMs;
+
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (parameters.TryGetProperty("headers", out var headersEl) && headersEl.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                foreach (var prop in headersEl.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        headers[prop.Name] = prop.Value.GetString() ?? string.Empty;
+                    }
+                }
+            }
+
+            var response = await netProxy.FetchAsync(new NetFetchRequest(url, method, headers, body, timeout));
+            log.Info($"[net.fetch] {method} {url} → {response.Status} {response.Error}");
+            return new
+            {
+                ok = response.Ok,
+                status = response.Status,
+                contentType = response.ContentType,
+                body = response.Body,
+                error = response.Error,
+            };
+        }, "net");
+    }
+
+    private static string ReadString(System.Text.Json.JsonElement parameters, string name)
+    {
+        if (parameters.ValueKind == System.Text.Json.JsonValueKind.Object
+            && parameters.TryGetProperty(name, out var value)
+            && value.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            return value.GetString() ?? string.Empty;
+        }
+
+        return string.Empty;
     }
 
     private static string? ReadPluginId(System.Text.Json.JsonElement parameters)

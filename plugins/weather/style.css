@@ -1,0 +1,44 @@
+.weather {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+}
+
+.wx-city {
+  font-size: 15px;
+  opacity: 0.75;
+  margin-bottom: 4px;
+}
+
+.wx-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 40px;
+  font-weight: 300;
+}
+
+.wx-main.muted {
+  font-size: 16px;
+  font-weight: 400;
+  opacity: 0.6;
+}
+
+.wx-icon {
+  font-size: 32px;
+}
+
+.wx-unit {
+  font-size: 16px;
+  opacity: 0.7;
+  margin-left: 2px;
+}
+
+.wx-desc {
+  font-size: 13px;
+  opacity: 0.6;
+  margin-top: 2px;
+}

@@ -1,0 +1,51 @@
+.calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+}
+
+.cal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.cal-title {
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.cal-today {
+  font-size: 13px;
+  opacity: 0.65;
+}
+
+.cal-week,
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.cal-week span {
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.55;
+}
+
+.cal-grid .cell {
+  text-align: center;
+  font-size: 14px;
+  padding: 4px 0;
+  border-radius: 6px;
+}
+
+.cal-grid .cell.blank {
+  visibility: hidden;
+}
+
+.cal-grid .cell.today {
+  background: rgba(120, 190, 255, 0.28);
+  font-weight: 600;
+}

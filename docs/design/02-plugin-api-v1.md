@@ -76,7 +76,7 @@ v1 方法表（宿主实现）：
 | `time.now()` | time | 服务器/本机时间（通常直接用 `Date` 即可） |
 | `system.info()` | system-stats | 主机名、OS 版本、显示器列表 |
 | `system.stats()` | system-stats | CPU / 内存 / 磁盘 / 网络速率快照 |
-| `net.fetch(url, opts)` | net | 受控网络代理（用户可在全局设置禁用） |
+| `net.fetch(url, opts)` | net | 受控网络代理（用户可在全局设置禁用）；协议/内网/超时/体积边界见 docs/design/04-plugin-ecosystem.md |
 | `settings.get()` / `settings.set(patch)` | 无 | 读写本插件设置（触发 onSettingsChanged） |
 | `ui.setSize(w, h)` | 无 | 运行时申请调整网格占用 |
 | `log(...)` | 无 | 进插件日志 |
@@ -109,6 +109,35 @@ v1 方法表（宿主实现）：
   把可用插件写成 `%APPDATA%\ScreenMate\web-data\plugins.json`；
 - 仪表盘页加载时 fetch 该文件（虚拟主机 `screenmate.data.local`，允许跨域）→ 逐个加载插件；
 - 启用/禁用变化只需重写这个文件并重载仪表盘，不需要重启 WebView2。
+
+## 5 分钟写出你的第一个插件
+
+随包有现成模板：`templates\plugin-template\`（设置 → 插件 → 「打开模板目录」可直接打开）。
+
+1. 复制 `plugin-template` 文件夹，改成你的插件名；
+2. 改 `manifest.json` 里的 `id`（小写字母/数字/横线，不能重名）与 `name`；
+3. 改 `index.js` 里的显示内容（记得整个脚本用 IIFE 包起来）；
+4. ScreenMate → 设置 → 插件 → 「从目录安装…」→ 选这个文件夹 → 完成。
+
+最小可用插件长这样：
+
+```js
+(function () {
+ScreenMate.register({
+  init: function (ctx) {
+    ctx.root.innerHTML = '<div class="hello">你好</div>';
+  },
+  start: function () {},
+  dispose: function () {},
+});
+})();
+```
+
+三条硬规矩（踩过的坑）：
+
+- **必须 IIFE 包裹**：所有插件脚本共用同一个页面作用域，顶层 `let/const` 重名会让后加载的插件静默失效；
+- **定时器要收尾**：`setInterval` 必须在 `onVisibilityChanged(false)` 时 `clearInterval`，否则副屏看不见时还在空转；
+- **不要把关键信息藏在交互后面**：默认锁定态光标到不了副屏，需要点击的控件要在解锁（按住 Alt）时才有意义。
 
 ## 限制（v1 不提供）
 
