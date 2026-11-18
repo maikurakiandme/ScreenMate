@@ -16,7 +16,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('basic', 'hosted', 'hotplug-unplug', 'hotplug-replug', 'hotplug-watch', 'zorder', 'reset')]
+    [ValidateSet('basic', 'hosted', 'hotplug-unplug', 'hotplug-replug', 'hotplug-watch', 'zorder', 'interact', 'reset')]
     [string]$Phase = 'basic',
 
     # hotplug 阶段等待人操作的最长秒数
@@ -91,11 +91,17 @@ public static class SmNative
     [DllImport("user32.dll", EntryPoint = "SetProcessDpiAwarenessContext")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
 
     public const int GWL_EXSTYLE = -20;
     public const int WS_EX_TOPMOST = 0x00000008;
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
+    public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+    public const uint MOUSEEVENTF_LEFTUP = 0x0004;
 }
 '@
 }
@@ -666,6 +672,88 @@ $f.Show()
     Restore-Settings
 }
 
+# ── 阶段：interact（副屏交互模型探针） ─────────────────────────────────────
+function Invoke-InteractPhase {
+    Write-Host "=== 阶段 interact：解锁后的副屏交互到底能不能用 ===" -ForegroundColor Cyan
+    Stop-SmApp
+    Reset-SmLogCursor
+    Backup-Settings | Out-Null
+
+    $app = Start-SmAppFresh @('--takeover')
+    $entered = Wait-Log '接管已启用' 25
+    Add-Result '接管启动' '日志出现「接管已启用」' $(if ($entered) { '已出现' } else { '未出现' }) ([bool]$entered)
+    if (-not $entered) { return }
+    Start-Sleep -Seconds 3
+
+    $displays = Get-SmDisplays
+    $primary = $displays | Where-Object { $_.IsPrimary } | Select-Object -First 1
+    $secondary = $displays | Where-Object { -not $_.IsPrimary } | Select-Object -First 1
+    $targetX = $secondary.X + 300
+    $targetY = $secondary.Y + 200
+
+    # ① 锁定态：光标根本到不了副屏
+    [void][SmNative]::SetCursorPos($targetX, $targetY)
+    Start-Sleep -Milliseconds 200
+    $p = New-Object SmNative+POINT
+    [void][SmNative]::GetCursorPos([ref]$p)
+    $lockedOnSecondary = $p.X -ge $secondary.X
+    Add-Result '锁定态光标到不了副屏' "光标 X < $($secondary.X)" "$($p.X),$($p.Y)" (-not $lockedOnSecondary) '光标被裁在主屏内'
+
+    # ② 按住 Alt 解锁 → 光标能过去
+    [SmNative]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)   # VK_MENU down
+    Start-Sleep -Milliseconds 300
+    [void][SmNative]::SetCursorPos($targetX, $targetY)
+    Start-Sleep -Milliseconds 200
+    [void][SmNative]::GetCursorPos([ref]$p)
+    $unlockedOk = $p.X -ge $secondary.X -and $p.Y -ge $secondary.Y
+    Add-Result '按住 Alt 后光标能到副屏' "光标 ≥ $($secondary.X),$($secondary.Y)" "$($p.X),$($p.Y)" $unlockedOk '解锁 = 释放裁剪'
+
+    # ③ 解锁态在副屏上点击 → 落点窗口应在副屏
+    [SmNative]::mouse_event([SmNative]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    [SmNative]::mouse_event([SmNative]::MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 400
+    $fg = [SmNative]::GetForegroundWindow()
+    $fgRect = New-Object SmNative+RECT
+    [void][SmNative]::GetWindowRect($fg, [ref]$fgRect)
+    $fgOnSecondary = $fgRect.Left -ge $secondary.X -and $fgRect.Top -ge $secondary.Y
+    Add-Result '解锁态点击落在副屏' '前台窗口在副屏区域内' "前台窗口 ($($fgRect.Left),$($fgRect.Top)) $($fgRect.Right - $fgRect.Left)x$($fgRect.Bottom - $fgRect.Top)" $fgOnSecondary
+
+    # ④ 修复后的行为：鼠标还按着时松开 Alt → 光标留在副屏（不裁回），松手后才裁回
+    [SmNative]::mouse_event([SmNative]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 200
+    [SmNative]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)   # 按住鼠标的同时松开 Alt
+    Start-Sleep -Milliseconds 500
+    [void][SmNative]::GetCursorPos([ref]$p)
+    $stayedOnSecondary = $p.X -ge $secondary.X
+    Add-Result '鼠标按住时松开 Alt 不裁回' "光标仍 ≥ $($secondary.X)" "$($p.X),$($p.Y)" $stayedOnSecondary '防误触：点击不会落到主屏'
+
+    [SmNative]::mouse_event([SmNative]::MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 600
+    [void][SmNative]::GetCursorPos([ref]$p)
+    Add-Result '松开鼠标后裁回主屏' "光标 X < $($secondary.X)" "$($p.X),$($p.Y)" ($p.X -lt $secondary.X) '鼠标松开即恢复假象'
+
+    # ⑤ 固有边界：Alt 已松开（鼠标未按）时点击 → 点击落到主屏（用户自己没按着 Alt 就不该指望能操作副屏）
+    [SmNative]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+    [void][SmNative]::SetCursorPos($targetX, $targetY)
+    Start-Sleep -Milliseconds 200
+    [SmNative]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)   # 先松开 Alt
+    Start-Sleep -Milliseconds 400
+    [void][SmNative]::GetCursorPos([ref]$p)
+    $cursorBack = "$($p.X),$($p.Y)"
+    [SmNative]::mouse_event([SmNative]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    [SmNative]::mouse_event([SmNative]::MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 400
+    $fg2 = [SmNative]::GetForegroundWindow()
+    $fgRect2 = New-Object SmNative+RECT
+    [void][SmNative]::GetWindowRect($fg2, [ref]$fgRect2)
+    $fg2OnSecondary = $fgRect2.Left -ge $secondary.X -and $fgRect2.Top -ge $secondary.Y
+    Add-Result '未按 Alt 时点击落到主屏（固有边界）' '前台窗口不在副屏' "光标=$cursorBack，前台窗口 ($($fgRect2.Left),$($fgRect2.Top))" (-not $fg2OnSecondary) '未按住 Alt 就不能操作副屏'
+
+    Stop-SmApp
+    Restore-Settings
+}
+
 # ── 阶段：hotplug-watch（后台长等：拔线 → 插线，一次跑完） ──────────────────
 function Invoke-HotplugWatchPhase {
     Write-Host "=== 阶段 hotplug-watch：等待拔线 → 插线 ===" -ForegroundColor Cyan
@@ -786,6 +874,7 @@ switch ($Phase) {
     'hotplug-replug' { Invoke-HotplugReplugPhase }
     'hotplug-watch' { Invoke-HotplugWatchPhase }
     'zorder' { Invoke-ZOrderPhase }
+    'interact' { Invoke-InteractPhase }
     'reset' { Invoke-ResetPhase }
 }
 

@@ -180,7 +180,10 @@ public partial class App : Application
         _dashboard.DashboardReady += (_, _) => _wallpaper?.StartRotation();
 
         // 过界手势：按住 Alt 解锁光标，松开裁回
-        _inputWatcher = new InputModeWatcher(() => KeyboardState.IsAltDown);
+        // 鼠标还按着时不裁回（否则用户的点击会落到主屏），见 InputModeWatcher 的说明。
+        _inputWatcher = new InputModeWatcher(
+            () => KeyboardState.IsAltDown,
+            isPointerDown: () => KeyboardState.IsMouseDown);
         _inputWatcher.UnlockRequested += () => _controller.SetInputMode(InputMode.Unlocked);
         _inputWatcher.LockRequested += () => _controller.SetInputMode(InputMode.Locked);
 

@@ -15,6 +15,7 @@
 | `hosted` | 宿主应用窗口搬运到副屏 + 退出接管后还原（含 topmost 层还原） | 首轮 5/7 → 修复后 7/7 |
 | `hotplug-*` | 真机拔线 → 降级 → 插线 → 自动恢复 | 全通过 |
 | `zorder` | 容器被别的窗口盖住 → 自动重新置顶 | 4/4 通过 |
+| `interact` | 副屏交互模型（锁定/解锁/点击落点/误触） | 7/7 通过 |
 
 关键实测数据：
 
@@ -48,6 +49,17 @@
   （设计文档 01 承诺过「容器周期性提 z 序」，但一直没实现。）
 - 修复：3s 一轮 z 序检查，只在**确实被盖住**时才重新置顶（避免无谓抢 z 序）。
 
+### P4（体验级）副屏交互：中途松开 Alt 会让点击落到主屏
+
+- 现象：过界手势是「按住 Alt 解锁、松开裁回」。用户按住 Alt 在副屏上点击时，
+  一旦中途松开 Alt，光标立刻被裁回主屏，**那一下点击就落在主屏的窗口上**（探针实测：前台窗口变成主屏的 (0,0)）。
+- 修复（2026-11-18 用户定方案：只消除误触风险，不改交互模型）：
+  ① 鼠标还按着时不裁回 —— 等鼠标松开再裁回（`InputModeWatcher` 推迟锁定）；
+  ② 拦掉 Alt+点击（Chromium 把 Alt+点击当「下载链接」）—— 页面捕获阶段拦截，
+     网页壁纸 iframe 加 `sandbox`（不带 allow-downloads）屏蔽下载。
+- 修后实测：鼠标按住时松开 Alt → 光标留在副屏 (3180,581)；松开鼠标 → 裁回主屏 (2879,581)。
+- 固有边界（保留）：**没按住 Alt 时点击仍会落在主屏** —— 这是模型本身决定的，不是 bug。
+
 ## 3. 顺带结案的遗留项
 
 - `docs/research/04-video-decode-pipeline.md` 的「真副屏掉帧复核」→ 真机 30.1fps 满帧，页内 `<video>` 路线成立。
@@ -62,6 +74,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase hosted
 # 容器 z 序守护
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase zorder
+# 副屏交互模型（锁定/解锁/点击落点/误触）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase interact
 # 热插拔（需要人拔/插线，建议分 hotplug-unplug 与 hotplug-replug 两步跑）
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase hotplug-watch
 # 停止应用并还原 settings.json

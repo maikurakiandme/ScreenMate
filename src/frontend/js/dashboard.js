@@ -6,6 +6,20 @@
   const grid = document.getElementById("grid");
   const instances = [];
 
+  // Alt+点击在 Chromium 里等于「下载链接」。副屏上必须按住 Alt 才能操作，
+  // 用户很容易误触下载，所以这里在捕获阶段拦掉（阻止默认行为 + 阻止冒泡）。
+  // 网页壁纸是独立文档，拦不到 → 靠 iframe 的 sandbox（不带 allow-downloads）屏蔽。
+  document.addEventListener(
+    "click",
+    function (e) {
+      if (e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true
+  );
+
   // 列数由宿主以 URL 参数传入（?columns=4）
   const params = new URLSearchParams(window.location.search);
   const columns = parseInt(params.get("columns") || "4", 10);
@@ -101,6 +115,9 @@
       const frame = document.createElement("iframe");
       frame.src = payload.url;
       frame.allow = "autoplay; fullscreen; encrypted-media";
+      // sandbox 不带 allow-downloads：屏蔽 Alt+点击触发的下载（Chromium 会把 Alt+点击当下载）。
+      // allow-scripts + allow-same-origin：壁纸页里的脚本仍可运行，且本地壁纸（与页面同源）不被降级成独立源。
+      frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
       frame.style.border = "0";
       frame.style.pointerEvents = inputUnlocked ? "auto" : "none";
       wallpaper.appendChild(frame);
