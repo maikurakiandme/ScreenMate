@@ -260,3 +260,21 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 
 未做（v1 不做）：拖拽排序、插件市场/在线安装、版本更新与依赖、插件签名校验。
 
+### 实现进度（2026-11-18：M5 插件生态）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| net.fetch 桥 | `Core/Net/NetProxy.cs`、`Core/Bridge/BridgeDispatcher.cs` | 受控网络代理：仅 http/https、URL 不带凭据、默认拒内网、超时≤30s、响应≤2MB、全局开关 + `net` 权限校验 |
+| 内置插件扩充 | `plugins/calendar|countdown|todo|weather/` | 内置插件 2 → 6：月历、倒数日、待办、天气 |
+| 插件模板 | `templates/plugin-template/` | 随包输出到 `templates\`，设置页「打开模板目录」按钮直接打开 |
+| 写法文档 | `docs/design/02-plugin-api-v1.md` | 新增「5 分钟写出你的第一个插件」（四步 + 三条硬规矩） |
+| 分层整理 | `Core/Bridge/BridgeDispatcher.cs` | 数据桥下沉到 Core（无 UI 依赖）+ 支持异步桥方法 → 可单测 |
+
+实测通过（2026-11-18，开发预览环境 + 单测 98 项）：
+
+1. 6 个内置插件全部加载，月历自检 `calendarCells=30`，倒数日未配置时显示占位提示；
+2. 页面 → 宿主数据桥往返：`settings.get` 返回 `{"state":"ok"}`，待办/倒数日/天气的设置链路可用；
+3. `net.fetch` 实测发出地理编码请求并拿到 200；
+4. **本机网络出口到 `api.open-meteo.com`（OVH IP 51.81.167.44）不可达** → 天气插件走降级路径（占位/上次缓存）。属网络出口限制，非代码问题；已做缓存与优雅降级。
+
+
