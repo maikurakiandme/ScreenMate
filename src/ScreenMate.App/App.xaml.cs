@@ -156,7 +156,7 @@ public partial class App : Application
         var guard = new WindowGuard(
             _topology,
             new Win32WindowEnumerator(),
-            new Win32WindowMover(),
+            new Win32WindowMover(message => _log.Info(message)),
             Environment.ProcessId,
             _hostedApp.IsExempt);
         var guardRunner = new WindowGuardRunner(guard, _log);
@@ -201,7 +201,8 @@ public partial class App : Application
             OpenLogDirectory,
             () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
             () => _appSettings.SecondaryScreenId,
-            SelectSecondaryScreen);
+            SelectSecondaryScreen,
+            activeIconPath: Path.Combine(AppContext.BaseDirectory, "tray-active.ico"));
 
         RegisterHotkey(_appSettings.EmergencyHotkey);
 

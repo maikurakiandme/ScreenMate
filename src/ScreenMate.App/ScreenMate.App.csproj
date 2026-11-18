@@ -16,6 +16,7 @@
     <Content Include="..\..\plugins\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="web\plugins" />
     <Content Include="..\..\templates\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="templates" />
     <Content Include="..\..\assets\tray.ico" CopyToOutputDirectory="PreserveNewest" Link="tray.ico" />
+    <Content Include="..\..\assets\tray-active.ico" CopyToOutputDirectory="PreserveNewest" Link="tray-active.ico" />
   </ItemGroup>
 
   <PropertyGroup>

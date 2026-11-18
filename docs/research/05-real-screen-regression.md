@@ -62,8 +62,38 @@
 
 ## 3. 顺带结案的遗留项
 
-- `docs/research/04-video-decode-pipeline.md` 的「真副屏掉帧复核」→ 真机 30.1fps 满帧，页内 `<video>` 路线成立。
+- `docs/research/04-video-decode-pipeline.md` 的「真副屏掉帧复核」→ 真机 30fps 满帧，页内 `<video>` 路线成立。
 - `docs/research/03-headless-debugging.md` 的「待验证清单（裁剪边界 / 过界手势 / 窗口守卫 / 热插拔 / 混合 DPI）」→ 真机全部验证通过。
+
+## 3.1 发布版产物也过了同一套回归
+
+Debug 通过不算数：发布产物（自包含 win-x64）用同一套脚本再跑一遍：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\regression\real-screen-regression.ps1 -Phase basic -Exe dist\ScreenMate\ScreenMate.App.exe
+```
+
+结果：basic 19/19、hosted 7/7、zorder 4/4、interact 7/7 全过。
+`tools/pack.ps1` 打包后还会自己跑一次自检（启动产物 → 等日志出现「接管已启用」+「仪表盘自检」→ 关掉）。
+
+## 3.2 收尾阶段又抓到的两个问题
+
+### P5 窗口守卫误判：桌面窗口被反复搬动
+
+- 守卫每 500ms 扫一次，把**系统外壳窗口**（桌面 Progman、壁纸宿主、任务栏、输入法浮窗）也当越界窗口搬一次，
+  一轮刷 200+ 条日志；判定只看「与副屏相交」，而**宽度超过主屏的窗口**（2906 宽 vs 主屏 2880）只探出 26 像素也被反复搬。
+- 修：① 枚举时按类名排除外壳窗口；② 判定改为「重叠面积超过窗口自身面积的一半」（`ScreenRect.IsMostlyOn`）。
+
+### P6 帧率探针测到了「还没开始播」的视频
+
+- 帧率偶尔测出 11fps（真实稳态 30fps）—— 首轮还在解码/缓冲。
+- 修：探针先等 `currentTime` 推进，再连测 3 轮 × 2 秒取最好一轮。修后连续 4 轮稳定 30.0–30.3fps。
+
+### P7 窗口守卫的「不改尺寸」断言写错了（守卫是对的）
+
+跨缩放屏时，物理尺寸按 DPI 比例变化是 **Windows 自己的行为**（逻辑尺寸不变才是用户感知的不变量）。
+原先断言「物理尺寸不变」是错的。已改为断言**逻辑尺寸不变**（副屏 400x300@96dpi → 主屏 800x600@192dpi，逻辑宽都是 400）。
+守卫实现无需改动（只挪位置、不设尺寸），另补了一行搬移日志便于回归核对。
 
 ## 4. 脚本用法
 

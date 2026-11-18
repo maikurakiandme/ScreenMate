@@ -393,4 +393,18 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 真机实测通过：鼠标按住时松开 Alt → 光标留在副屏 (3180,581)；松开鼠标 → 裁回主屏 (2879,581)；
 网页壁纸在 sandbox 下正常渲染。单测 149 项全过。
 
+### 实现进度（2026-11-18：M14 发布收尾）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 两态托盘图标 | `tools/gen-tray-icon.ps1`、`assets/tray.ico`、`assets/tray-active.ico` | 正常态 = 空心石板灰主屏；接管态 = 实心亮蓝主屏 + 白描边。手工拼多尺寸 ICO（16/20/24/32/48/64），图像数据用 DIB 而非 PNG（GDI+ 的 Icon.ToBitmap 不认 PNG-in-ICO） |
+| 图标切换 | `App/Tray/TrayIconController.cs` | 接管状态变化时切图标 |
+| 使用说明 | `README.md` | 重写为面向使用者：快速开始、托盘/手势/副屏内容/插件/场景、常见问题 FAQ、卸载方式；含真机实拍图 |
+| 打包打磨 | `tools/pack.ps1` | 产物自带使用说明；检测 WebView2 运行时（缺失给下载链接）；输出 SHA256；打包后自动自检（启动产物 → 日志出现「接管已启用」+「仪表盘自检」→ 关掉） |
+| 回归可指向发布版 | `tools/regression/real-screen-regression.ps1`（`-Exe`） | 同一套清单可跑 Debug 产物，也可跑 `dist\ScreenMate\ScreenMate.App.exe` |
+| 守卫判定修正 | `Core/Display/ScreenRect.cs`、`Core/Takeover/WindowGuard.cs`、`App/Interop/Win32WindowEnumerator.cs` | 判定改为「重叠面积过半」；排除桌面/任务栏等外壳窗口（原先每 500ms 搬一次桌面） |
+| 帧率探针稳健化 | `App/Hosting/DashboardHost.cs` | 等视频真的开始播再测；连测 3 轮取最好一轮 |
+
+发布版产物回归：basic 19/19、hosted 7/7、zorder 4/4、interact 7/7 全过；单测 152 项全过。
+
 

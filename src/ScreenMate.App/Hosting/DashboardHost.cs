@@ -134,8 +134,17 @@ public sealed class DashboardHost
                 // 注意：ExecuteScriptAsync 不会 await Promise（会返回 Promise 对象的 "{}"），
                 // 所以改成「页面内测量 → 结果挂在 window 上 → 主机轮询读取」。
                 await core.ExecuteScriptAsync(VideoFpsStartScript);
-                await Task.Delay(4000);
-                var fps = await core.ExecuteScriptAsync(VideoFpsReadScript);
+                var fps = "{\"state\":\"timeout\"}";
+                for (var i = 0; i < 40; i++)
+                {
+                    await Task.Delay(500);
+                    fps = await core.ExecuteScriptAsync(VideoFpsReadScript);
+                    if (!fps.Contains("pending", StringComparison.Ordinal))
+                    {
+                        break;
+                    }
+                }
+
                 _log.Info($"视频壁纸帧率：{fps}");
             }
             catch (Exception ex)
@@ -198,16 +207,32 @@ public sealed class DashboardHost
     "if (!v) { window.__smFps = {state:'no-video'}; return; }" +
     "if (v.paused) { window.__smFps = {state:'paused', currentTime: v.currentTime}; return; }" +
     "if (!v.requestVideoFrameCallback) { window.__smFps = {state:'unsupported', currentTime: v.currentTime}; return; }" +
-    "var frames = 0, t0 = performance.now();" +
     "window.__smFps = {state:'pending'};" +
-    "function step(){" +
-    "  frames++;" +
-    "  var elapsed = performance.now() - t0;" +
-    "  if (elapsed < 3000) { v.requestVideoFrameCallback(step); }" +
-    "  else { window.__smFps = {state:'ok', fps: Math.round(frames / (elapsed / 1000) * 10) / 10," +
-    "    width: v.videoWidth, height: v.videoHeight, currentTime: Math.round(v.currentTime)}; }" +
+    // 先等视频真的开始推进（还在解码首帧时测出来的帧率没有意义）。
+    "var lastT = v.currentTime;" +
+    "function waitStart(){" +
+    "  if (v.currentTime > lastT + 0.05) { measure(0, []); return; }" +
+    "  lastT = v.currentTime;" +
+    "  setTimeout(waitStart, 200);" +
     "}" +
-    "v.requestVideoFrameCallback(step);" +
+    // 连测 3 轮，每轮 2 秒，取最好的一轮：首轮可能还在解码/缓冲，会偏低。
+    "function measure(round, results){" +
+    "  var frames = 0, t0 = performance.now();" +
+    "  function step(){" +
+    "    frames++;" +
+    "    var elapsed = performance.now() - t0;" +
+    "    if (elapsed < 2000) { v.requestVideoFrameCallback(step); return; }" +
+    "    var fps = Math.round(frames / (elapsed / 1000) * 10) / 10;" +
+    "    results.push(fps);" +
+    "    if (results.length < 3) { measure(round + 1, results); return; }" +
+    "    var best = Math.max.apply(null, results);" +
+    "    var sorted = results.slice().sort(function (a, b) { return a - b; });" +
+    "    window.__smFps = {state:'ok', fps: best, median: sorted[Math.floor(sorted.length / 2)], rounds: results," +
+    "      width: v.videoWidth, height: v.videoHeight, currentTime: Math.round(v.currentTime)};" +
+    "  }" +
+    "  v.requestVideoFrameCallback(step);" +
+    "}" +
+    "waitStart();" +
     "})()";
 
     /// <summary>视频壁纸帧率探测（第二步）：读回页内测量结果。</summary>

@@ -60,6 +60,52 @@ public class WindowGuardTests
         Assert.Empty(mover.Moves);
     }
 
+    [Fact]
+    public void WindowBarelyOverlappingSecondary_IsNotMoved()
+    {
+        // 宽度超过主屏、只探出副屏几像素的窗口（真实机器上很常见）：
+        // 不能当越界窗口搬，否则用户的窗口会被反复拽动。
+        var mover = new RecordingMover();
+        var guard = new WindowGuard(
+            FakeTopology.WithSecondary(Secondary),
+            new FakeEnumerator(Window(rect: new ScreenRect(0, 0, 1940, 800))),
+            mover,
+            ownProcessId: 999);
+
+        Assert.Equal(0, guard.Sweep());
+        Assert.Empty(mover.Moves);
+    }
+
+    [Fact]
+    public void WindowMostlyOnSecondary_IsMovedBack()
+    {
+        // 超过一半面积在副屏上 → 算“搬过去了”，要被搬回。
+        var mover = new RecordingMover();
+        var guard = new WindowGuard(
+            FakeTopology.WithSecondary(Secondary),
+            new FakeEnumerator(Window(rect: new ScreenRect(1800, 100, 800, 600))),
+            mover,
+            ownProcessId: 999);
+
+        Assert.Equal(1, guard.Sweep());
+        Assert.Single(mover.Moves);
+    }
+
+    [Fact]
+    public void IsMostlyOn_UsesOverlapAreaRatio()
+    {
+        var secondary = new ScreenRect(1920, 0, 2560, 1440);
+
+        // 完全在副屏上
+        Assert.True(new ScreenRect(2000, 100, 800, 600).IsMostlyOn(secondary));
+        // 只探出 20px（2.5%）
+        Assert.False(new ScreenRect(0, 0, 1940, 800).IsMostlyOn(secondary));
+        // 一半跨过去（边界情况：刚好一半不算）
+        Assert.False(new ScreenRect(1520, 100, 800, 600).IsMostlyOn(secondary));
+        // 明显过半
+        Assert.True(new ScreenRect(1700, 100, 800, 600).IsMostlyOn(secondary));
+    }
+
     [Theory]
     [InlineData(false, false, true)]   // 不可见
     [InlineData(true, true, true)]     // 最小化

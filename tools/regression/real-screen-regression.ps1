@@ -20,13 +20,21 @@ param(
     [string]$Phase = 'basic',
 
     # hotplug 阶段等待人操作的最长秒数
-    [int]$WaitSeconds = 90
+    [int]$WaitSeconds = 90,
+
+    # 被测程序路径（默认 Debug 产物；验发布包时指向 dist\ScreenMate\ScreenMate.App.exe）
+    [string]$Exe = ''
 )
 
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$AppExe = Join-Path $RepoRoot 'src/ScreenMate.App/bin/Debug/net10.0-windows/ScreenMate.App.exe'
+$DefaultExe = Join-Path $RepoRoot 'src/ScreenMate.App/bin/Debug/net10.0-windows/ScreenMate.App.exe'
+$AppExe = if ($Exe) { [System.IO.Path]::GetFullPath($Exe) } else { $DefaultExe }
+if (-not (Test-Path $AppExe)) {
+    throw "被测程序不存在：$AppExe"
+}
+Write-Host "被测程序：$AppExe"
 $AppDataRoot = Join-Path $env:APPDATA 'ScreenMate'
 $SettingsFile = Join-Path $AppDataRoot 'settings.json'
 $SettingsBackup = Join-Path $AppDataRoot 'settings.json.regression-bak'
@@ -90,6 +98,7 @@ public static class SmNative
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtrW(IntPtr h, int index);
     [DllImport("user32.dll", EntryPoint = "SetProcessDpiAwarenessContext")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
@@ -461,7 +470,10 @@ function Invoke-BasicPhase {
     $clip.Width -eq $primary.Width -and $clip.Height -eq $primary.Height
     Add-Result '光标裁剪到主屏' (Format-Rect $primary) (Format-Rect $clip) $clipPass
 
-    # 窗口守卫：把记事本拖到副屏 → 应被搬回主屏，且尺寸不被顺手改掉
+    # 窗口守卫：把记事本拖到副屏 → 应被搬回主屏。
+    # 不变量是「逻辑尺寸不变」（用户在屏幕上看到的相对大小）：物理尺寸随目标屏 DPI 按比例变，
+    # 这正是 Windows 自己拖窗口跨缩放屏时的行为（实测：副屏 400x300@96dpi → 主屏 800x600@192dpi）。
+    # 副屏上的尺寸从应用日志里读（守卫搬移时自己记了一行），避免和 500ms 的扫描周期抢时序。
     $note = Start-Process -FilePath 'notepad.exe' -PassThru
     Start-Sleep -Seconds 2
     $noteWin = Get-NotepadWindow
@@ -469,17 +481,35 @@ function Invoke-BasicPhase {
         $before = $noteWin
         $targetX = $secondary.X + 200
         $targetY = $secondary.Y + 100
-        $wantW = 800
-        $wantH = 600
-        [void][SmNative]::SetWindowPos($noteWin.Handle, [IntPtr]::Zero, $targetX, $targetY, $wantW, $wantH,
+        $expectX = $primary.X + 200
+        [void][SmNative]::SetWindowPos($noteWin.Handle, [IntPtr]::Zero, $targetX, $targetY, 800, 600,
         [SmNative]::SWP_NOZORDER -bor [SmNative]::SWP_NOACTIVATE)
-        Start-Sleep -Seconds 2
+
+        $moveLine = Wait-Log "窗口守卫：已把越界窗口搬回主屏（.*→ $expectX,$targetY" 10
+        Start-Sleep -Milliseconds 300
         $after = Get-NotepadWindow
         $movedBack = $after -and $after.X -lt $secondary.X
-        $expectX = $primary.X + 200
         Add-Result '窗口守卫搬回' "X < $($secondary.X)（期望 ≈$expectX）" (Format-Rect $after) $movedBack "拖走前：$(Format-Rect $before)"
-        Add-Result '窗口守卫不改窗口尺寸' "$wantW x $wantH" $(if ($after) { "$($after.Width)x$($after.Height)" } else { 'n/a' }) `
-            ([bool]($after -and $after.Width -eq $wantW -and $after.Height -eq $wantH)) '跨 DPI 搬运不应顺手改尺寸'
+
+        # 日志格式：窗口守卫：已把越界窗口搬回主屏（3080,481 400x300@96dpi → 200,481）
+        $logicalBefore = 0.0
+        $rawBefore = ''
+        if ($moveLine -match '（(\d+),(\d+) (\d+)x(\d+)@(\d+)dpi') {
+            $rawBefore = "$($Matches[3])x$($Matches[4])@$($Matches[5])dpi"
+            $logicalBefore = [double]$Matches[3] * 96.0 / [double]$Matches[5]
+        }
+
+        if ($after -and $logicalBefore -gt 0) {
+            $dpiAfter = [SmNative]::GetDpiForWindow($after.Handle)
+            $logicalAfter = [Math]::Round($after.Width * 96.0 / [Math]::Max($dpiAfter, 1))
+            $same = [Math]::Abs($logicalAfter - $logicalBefore) -le [Math]::Max(4, $logicalBefore * 0.02)
+            Add-Result '窗口守卫不改窗口逻辑尺寸' "逻辑宽 ≈ $([Math]::Round($logicalBefore))" `
+                "逻辑宽 $logicalAfter（副屏时 $rawBefore → 主屏 $($after.Width)x$($after.Height)@${dpiAfter}dpi）" $same `
+                '跨缩放屏时物理尺寸按 DPI 比例变化属正常行为'
+        }
+        else {
+            Add-Result '窗口守卫不改窗口逻辑尺寸' '日志里拿到搬移前尺寸' $(if ($moveLine) { $moveLine } else { '没拿到守卫日志' }) $false
+        }
     }
     else {
         Add-Result '窗口守卫搬回' '记事本窗口可枚举' '未找到' $false

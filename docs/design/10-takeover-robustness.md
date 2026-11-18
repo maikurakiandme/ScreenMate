@@ -50,6 +50,15 @@ SetWindowPos(handle, ZERO, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWN
 SetWindowPos(handle, ZERO, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 ```
 
+跨缩放屏时，**物理尺寸按 DPI 比例变化是 Windows 自己的行为**（用户感知的不变量是**逻辑尺寸不变**）：
+实测窗口在副屏（96dpi）400x300 → 搬回主屏（192dpi）后物理 800x600，逻辑宽都是 400。
+所以断言要写「逻辑尺寸不变」，而不是「物理尺寸不变」。
+
+**守卫的判定条件**：只看「与副屏相交」太粗 —— 宽度超过主屏的窗口（2906 宽 vs 主屏 2880）会探出副屏 26 像素，
+会被当成越界窗口反复搬动。改为「重叠面积超过窗口自身面积的一半」（`ScreenRect.IsMostlyOn`）。
+另外要**排除系统外壳窗口**（桌面 Progman、壁纸宿主 WorkerW、任务栏、输入法浮窗）——
+它们天然铺满虚拟桌面，不排除的话守卫每 500ms 就会搬一次桌面（纯浪费 + 刷日志）。
+
 > 注意：把「位置+尺寸」放在一次调用里，在跨 DPI 时会让尺寸被缩放（实测请求 1280x1080 实际 640x540）。
 > 而拆成两段式之后，如果第二段仍然带尺寸，尺寸会按新上下文再换算一次（实测出现 664x404 这种怪尺寸）。
 > 所以：**要么只挪位置，要么严格两段式**，不能混。
@@ -94,8 +103,9 @@ SetWindowPos(handle, ZERO, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVAT
   未被篡改不报、解锁手势期间不重裁、退出接管释放裁剪、看门狗间隔上限锁死。
 - 真机（`tools/regression/real-screen-regression.ps1`）：
   - `hosted` 阶段：托管尺寸 1280x1080 精确、还原 2160x1242 精确、topmost 层还原正确；
-  - `basic` 阶段：外部解除裁剪的最坏暴露窗口 0.18–0.26s；窗口守卫搬回主屏且尺寸不变（800x600 保持）；
-  - `zorder` 阶段：无标题置顶窗压住副屏 → 容器 3s 内回到它上面。
+  - `basic` 阶段：外部解除裁剪的最坏暴露窗口 0.18–0.26s；窗口守卫搬回主屏且**逻辑尺寸不变**；
+  - `zorder` 阶段：无标题置顶窗压住副屏 → 容器 3s 内回到它上面；
+  - 发布版产物（`dist\ScreenMate\ScreenMate.App.exe`）用同一套脚本复跑，37 项全过。
 
 ## 5. 不做 / 边界
 

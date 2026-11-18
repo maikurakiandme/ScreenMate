@@ -12,6 +12,8 @@ namespace ScreenMate.App.Tray;
 public sealed class TrayIconController : IDisposable
 {
     private readonly NotifyIcon _notifyIcon;
+    private readonly Icon? _idleIcon;
+    private readonly Icon? _activeIcon;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _takeoverItem;
     private readonly ToolStripMenuItem _reloadItem;
@@ -48,7 +50,8 @@ public sealed class TrayIconController : IDisposable
         Action? onOpenLogDirectory = null,
         Func<IReadOnlyList<DisplayInfo>>? displayProvider = null,
         Func<string>? selectedDisplayId = null,
-        Action<string>? onDisplaySelected = null)
+        Action<string>? onDisplaySelected = null,
+        string? activeIconPath = null)
     {
         _onToggle = onToggle;
         _onReload = onReload;
@@ -102,6 +105,14 @@ public sealed class TrayIconController : IDisposable
             Visible = true,
             ContextMenuStrip = _menu,
         };
+
+        // 接管态图标（与正常态一眼能分开）：正常 = 空心主屏，接管 = 实心高亮主屏。
+        _idleIcon = LoadIcon(iconPath);
+        _activeIcon = activeIconPath is null ? null : LoadIcon(activeIconPath);
+        if (_activeIcon is not null)
+        {
+            _notifyIcon.Icon = _idleIcon;
+        }
 
         _notifyIcon.MouseClick += (_, e) =>
         {
@@ -174,6 +185,12 @@ public sealed class TrayIconController : IDisposable
         _takeoverItem.Text = active ? "接管模式（已启用）" : "接管模式（副屏专用）";
         _takeoverItem.Checked = active;
         _notifyIcon.Text = detail.Length > 63 ? detail[..63] : detail;
+
+        // 切换托盘图标（接管态一眼可辨）。
+        if (_activeIcon is not null)
+        {
+            _notifyIcon.Icon = active ? _activeIcon : _idleIcon;
+        }
     }
 
     /// <summary>同步「模拟副屏」勾选状态（供外部切换时回写）。</summary>

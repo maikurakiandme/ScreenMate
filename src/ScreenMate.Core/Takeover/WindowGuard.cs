@@ -91,7 +91,9 @@ public sealed class WindowGuard
         ScreenRect? hit = null;
         foreach (var screen in _topology.SecondaryScreens)
         {
-            if (screen.Rect.IntersectsWith(window.Rect))
+            // 只搬「真正搬到副屏上」的窗口：重叠面积要过半。
+            // 只是探出几像素的窗口（宽度超过主屏的常见情况）不动它。
+            if (window.Rect.IsMostlyOn(screen.Rect))
             {
                 hit = screen.Rect;
                 break;
