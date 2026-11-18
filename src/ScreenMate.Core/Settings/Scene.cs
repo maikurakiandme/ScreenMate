@@ -1,0 +1,87 @@
+namespace ScreenMate.Core.Settings;
+
+/// <summary>
+/// 副屏场景：一组内容预设（显示哪些插件 + 顺序 + 壁纸 + 列数），一键切换。
+/// 语义见 docs/design/05-dashboard-scenes.md：
+/// 白名单（PluginIds 列出的才显示）；场景是预设快照，运行时真相仍是 AppSettings 当前设置。
+/// </summary>
+public sealed class Scene
+{
+    /// <summary>稳定标识（生成后不变，重命名不受影响）。</summary>
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+
+    /// <summary>显示名（如「工作」「专注」）。</summary>
+    public string Name { get; set; } = "新场景";
+
+    public int DashboardColumns { get; set; } = 4;
+
+    /// <summary>壁纸路径：空 = 无壁纸；文件 = 单图/单视频；目录 = 轮播。</summary>
+    public string WallpaperPath { get; set; } = string.Empty;
+
+    public int WallpaperIntervalSeconds { get; set; } = 30;
+
+    public WallpaperOrder WallpaperOrder { get; set; } = WallpaperOrder.Sequential;
+
+    public WallpaperFit WallpaperFit { get; set; } = WallpaperFit.Cover;
+
+    /// <summary>显示哪些插件 + 顺序（白名单，按此顺序排；没列出的插件切换后隐藏）。</summary>
+    public List<string> PluginIds { get; set; } = new();
+
+    /// <summary>从当前设置创建场景快照（插件列表由调用方给出：启用的插件 id，按显示顺序）。</summary>
+    public static Scene CreateFrom(AppSettings settings, string name, IEnumerable<string> pluginIds)
+    {
+        var scene = new Scene { Name = name };
+        scene.UpdateFrom(settings, pluginIds);
+        return scene;
+    }
+
+    /// <summary>把当前设置的快照覆盖到本场景（保留 Id 与 Name）。</summary>
+    public void UpdateFrom(AppSettings settings, IEnumerable<string> pluginIds)
+    {
+        DashboardColumns = settings.DashboardColumns;
+        WallpaperPath = settings.WallpaperPath ?? string.Empty;
+        WallpaperIntervalSeconds = settings.WallpaperIntervalSeconds;
+        WallpaperOrder = settings.WallpaperOrder;
+        WallpaperFit = settings.WallpaperFit;
+        PluginIds = pluginIds.Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+    }
+
+    /// <summary>
+    /// 把场景写回当前设置。语义：
+    /// - PluginOrder = 场景 PluginIds ∩ 已安装（保留场景顺序，跳过已卸载的）；
+    /// - DisabledPlugins = 已安装 − 场景 PluginIds（白名单：没列出的一律禁用）；
+    /// - 壁纸/列数快照覆盖；ActiveSceneId 标记本场景。
+    /// </summary>
+    public void ApplyTo(AppSettings settings, IEnumerable<string> installedPluginIds)
+    {
+        var installed = installedPluginIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var installedSet = new HashSet<string>(installed, StringComparer.OrdinalIgnoreCase);
+
+        var visible = new List<string>();
+        foreach (var id in PluginIds)
+        {
+            if (string.IsNullOrWhiteSpace(id)
+                || !installedSet.Contains(id)
+                || visible.Contains(id, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            visible.Add(id);
+        }
+
+        settings.DashboardColumns = DashboardColumns;
+        settings.WallpaperPath = WallpaperPath ?? string.Empty;
+        settings.WallpaperIntervalSeconds = WallpaperIntervalSeconds;
+        settings.WallpaperOrder = WallpaperOrder;
+        settings.WallpaperFit = WallpaperFit;
+        settings.PluginOrder = visible;
+        settings.DisabledPlugins = installed
+            .Where(id => !visible.Contains(id, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        settings.ActiveSceneId = Id;
+    }
+}

@@ -157,12 +157,25 @@ public partial class App : Application
             ShowSettingsWindow,
             Shutdown,
             ApplySimulation,
-            ImportPluginFromDialog);
+            ImportPluginFromDialog,
+            () => _appSettings.Scenes,
+            () => _appSettings.ActiveSceneId,
+            ApplyScene);
 
         RegisterHotkey(_appSettings.EmergencyHotkey);
 
         UpdateTrayState(_controller.State);
         WritePluginManifest();
+
+        // --scene <名称或id>：按场景拉起（开机自启参数 / 桌面快捷方式）。放在接管之前，先切内容再上屏。
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i].Equals("--scene", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyScene(args[i + 1]);
+                break;
+            }
+        }
 
         if (args.Any(arg => arg.Equals("--dev-sim", StringComparison.OrdinalIgnoreCase)))
         {
@@ -239,6 +252,31 @@ public partial class App : Application
         _tray?.Notify(
             "ScreenMate",
             entered ? "接管模式已启用。" : "接管模式启动失败，详见日志。");
+    }
+
+    /// <summary>应用场景：把场景快照写回当前设置 → 走 ApplySettings（壁纸重载 + 清单重写 + 仪表盘重载）。</summary>
+    private void ApplyScene(string idOrName)
+    {
+        if (_settingsStore is null || _pluginService is null)
+        {
+            return;
+        }
+
+        var scene = _appSettings.Scenes.FirstOrDefault(s => s.Id == idOrName)
+            ?? _appSettings.Scenes.FirstOrDefault(s => string.Equals(s.Name, idOrName, StringComparison.OrdinalIgnoreCase));
+
+        if (scene is null)
+        {
+            _log?.Warn($"找不到场景：{idOrName}");
+            return;
+        }
+
+        var installed = _pluginService.ListAll().Select(p => p.Id).ToList();
+        scene.ApplyTo(_appSettings, installed);
+        _settingsStore.Save(_appSettings);
+        ApplySettings(_appSettings);
+        _log?.Info($"已切换场景：{scene.Name}（插件 {string.Join(", ", _appSettings.PluginOrder)}）。" );
+        _tray?.Notify("ScreenMate", $"已切换场景：{scene.Name}");
     }
 
     private PluginLoader CreatePluginLoader()

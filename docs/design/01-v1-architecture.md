@@ -277,4 +277,22 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 3. `net.fetch` 实测发出地理编码请求并拿到 200；
 4. **本机网络出口到 `api.open-meteo.com`（OVH IP 51.81.167.44）不可达** → 天气插件走降级路径（占位/上次缓存）。属网络出口限制，非代码问题；已做缓存与优雅降级。
 
+### 实现进度（2026-11-18：M6 副屏场景）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 场景模型与应用语义 | `Core/Settings/Scene.cs` | 场景 = 显示哪些插件（白名单 + 顺序）+ 壁纸 + 列数；ApplyTo 纯逻辑可单测（方案见 docs/design/05-dashboard-scenes.md） |
+| 一键切换 | `App/App.xaml.cs`（`ApplyScene`） | 快照写回设置 → 走既有 ApplySettings（壁纸重载 + 清单重写 + 仪表盘重载） |
+| 托盘「场景」子菜单 | `App/Tray/TrayIconController.cs` | 每次打开菜单重建，永远反映最新列表；勾选当前场景；点击即切换 |
+| 场景管理 | `App/SettingsWindow.xaml`（「场景」页签） | 从当前设置创建 / 更新为当前设置 / 重命名 / 删除 / 应用 |
+| CLI | `--scene <名称或id>` | 开机自启参数、桌面快捷方式按场景拉起；放在接管之前（先切内容再上屏） |
+
+实测通过（2026-11-18，开发预览环境 + 单测 105 项）：
+
+1. `--dev-preview --scene 专注` → 日志「已切换场景：专注（插件 countdown, clock）」，白名单生效：6 个插件只加载 2 个，其余自动禁用；
+2. 状态落盘正确：ActiveSceneId / DisabledPlugins（白名单取反）/ PluginOrder 与场景一致；
+3. Scene.ApplyTo 单测覆盖：字段快照、白名单禁用、顺序保持、已卸载插件跳过、重复/空 id 忽略、ActiveSceneId 标记。
+
+本轮不做（记录理由）：定时自动切换（按时间段，需要调度设计）、场景热键、每场景独立的插件配置值（插件设置是全局的，按场景隔离需要另一套存储，后议）。
+
 

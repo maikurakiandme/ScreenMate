@@ -1,22 +1,32 @@
 using System.Drawing;
 using System.Windows.Forms;
+using ScreenMate.Core.Settings;
 
 namespace ScreenMate.App.Tray;
 
 /// <summary>
-/// 托盘图标：左键切换接管/正常，右键菜单（接管、重新加载仪表盘、退出）。
+/// 托盘图标：左键切换接管/正常，右键菜单（接管、重新加载、导入插件、设置、场景、退出）。
+/// 「场景」子菜单在每次打开菜单时重建，永远反映最新场景列表。
 /// </summary>
 public sealed class TrayIconController : IDisposable
 {
     private readonly NotifyIcon _notifyIcon;
+    private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _takeoverItem;
+    private readonly ToolStripMenuItem _reloadItem;
+    private readonly ToolStripMenuItem _importItem;
+    private readonly ToolStripMenuItem _settingsItem;
+    private readonly ToolStripMenuItem _simulationItem;
+    private readonly ToolStripMenuItem _exitItem;
     private readonly Func<Task> _onToggle;
     private readonly Action _onReload;
     private readonly Action _onSettings;
     private readonly Action _onExit;
     private readonly Action<bool>? _onSimulationChanged;
     private readonly Action? _onImportPlugin;
-    private readonly ToolStripMenuItem _simulationItem;
+    private readonly Func<IReadOnlyList<Scene>>? _sceneProvider;
+    private readonly Func<string>? _activeSceneId;
+    private readonly Action<string>? _onSceneSelected;
 
     public TrayIconController(
         string iconPath,
@@ -25,7 +35,10 @@ public sealed class TrayIconController : IDisposable
         Action onSettings,
         Action onExit,
         Action<bool>? onSimulationChanged = null,
-        Action? onImportPlugin = null)
+        Action? onImportPlugin = null,
+        Func<IReadOnlyList<Scene>>? sceneProvider = null,
+        Func<string>? activeSceneId = null,
+        Action<string>? onSceneSelected = null)
     {
         _onToggle = onToggle;
         _onReload = onReload;
@@ -33,25 +46,24 @@ public sealed class TrayIconController : IDisposable
         _onExit = onExit;
         _onSimulationChanged = onSimulationChanged;
         _onImportPlugin = onImportPlugin;
+        _sceneProvider = sceneProvider;
+        _activeSceneId = activeSceneId;
+        _onSceneSelected = onSceneSelected;
 
-        var menu = new ContextMenuStrip();
         _takeoverItem = new ToolStripMenuItem("接管模式（副屏专用）")
         {
             CheckOnClick = false,
         };
         _takeoverItem.Click += (_, _) => _ = SafeToggleAsync();
 
-        var reloadItem = new ToolStripMenuItem("重新加载副屏内容");
-        reloadItem.Click += (_, _) => _onReload();
+        _reloadItem = new ToolStripMenuItem("重新加载副屏内容");
+        _reloadItem.Click += (_, _) => _onReload();
 
-        var settingsItem = new ToolStripMenuItem("设置…");
-        settingsItem.Click += (_, _) => _onSettings();
+        _importItem = new ToolStripMenuItem("导入插件…");
+        _importItem.Click += (_, _) => _onImportPlugin?.Invoke();
 
-        var importItem = new ToolStripMenuItem("导入插件…");
-        importItem.Click += (_, _) => _onImportPlugin?.Invoke();
-
-        var exitItem = new ToolStripMenuItem("退出 ScreenMate");
-        exitItem.Click += (_, _) => _onExit();
+        _settingsItem = new ToolStripMenuItem("设置…");
+        _settingsItem.Click += (_, _) => _onSettings();
 
         _simulationItem = new ToolStripMenuItem("开发：模拟副屏（无外接屏调试）")
         {
@@ -59,21 +71,19 @@ public sealed class TrayIconController : IDisposable
         };
         _simulationItem.Click += (_, _) => _onSimulationChanged?.Invoke(_simulationItem.Checked);
 
-        menu.Items.Add(_takeoverItem);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(reloadItem);
-        menu.Items.Add(importItem);
-        menu.Items.Add(settingsItem);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(_simulationItem);
-        menu.Items.Add(exitItem);
+        _exitItem = new ToolStripMenuItem("退出 ScreenMate");
+        _exitItem.Click += (_, _) => _onExit();
+
+        _menu = new ContextMenuStrip();
+        _menu.Opening += (_, _) => RebuildMenu();
+        RebuildMenu();
 
         _notifyIcon = new NotifyIcon
         {
             Icon = LoadIcon(iconPath),
             Text = "ScreenMate",
             Visible = true,
-            ContextMenuStrip = menu,
+            ContextMenuStrip = _menu,
         };
 
         _notifyIcon.MouseClick += (_, e) =>
@@ -83,6 +93,41 @@ public sealed class TrayIconController : IDisposable
                 _ = SafeToggleAsync();
             }
         };
+    }
+
+    /// <summary>重建右键菜单（场景列表可能随时变化，每次打开菜单时拉最新）。</summary>
+    private void RebuildMenu()
+    {
+        _menu.Items.Clear();
+        _menu.Items.Add(_takeoverItem);
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(_reloadItem);
+        _menu.Items.Add(_importItem);
+        _menu.Items.Add(_settingsItem);
+
+        var scenes = _sceneProvider?.Invoke() ?? Array.Empty<Scene>();
+        if (scenes.Count > 0)
+        {
+            var active = _activeSceneId?.Invoke() ?? string.Empty;
+            var sceneMenu = new ToolStripMenuItem("场景");
+
+            foreach (var scene in scenes)
+            {
+                var id = scene.Id;
+                var item = new ToolStripMenuItem(scene.Name)
+                {
+                    Checked = string.Equals(id, active, StringComparison.OrdinalIgnoreCase),
+                };
+                item.Click += (_, _) => _onSceneSelected?.Invoke(id);
+                sceneMenu.DropDownItems.Add(item);
+            }
+
+            _menu.Items.Add(sceneMenu);
+        }
+
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(_simulationItem);
+        _menu.Items.Add(_exitItem);
     }
 
     /// <summary>更新托盘菜单的勾选状态与提示文字。</summary>

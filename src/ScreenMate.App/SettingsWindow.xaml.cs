@@ -71,6 +71,9 @@ public partial class SettingsWindow : Window
 
         LoadSettings();
         BuildPluginPanel();
+        RefreshSceneList();
+        SceneHint.Text = "场景 = 一组内容预设（显示哪些插件 + 顺序 + 壁纸 + 列数）。" +
+            "把当前窗口里的设置存成场景后，托盘右键「场景」一键切换；「应用此场景」会保存并关闭本窗口。";
     }
 
     private void LoadSettings()
@@ -462,7 +465,8 @@ public partial class SettingsWindow : Window
         WallpaperHint.Text = "路径不存在。";
     }
 
-    private void OnSave(object sender, RoutedEventArgs e)
+    /// <summary>把窗口里的控件值写回 _context.Settings（保存与场景快照共用）。</summary>
+    private void CaptureSettingsFromUi()
     {
         var settings = _context.Settings;
 
@@ -474,7 +478,6 @@ public partial class SettingsWindow : Window
         settings.WallpaperOrder = WallpaperOrderBox.SelectedIndex == 1 ? WallpaperOrder.Random : WallpaperOrder.Sequential;
         settings.WallpaperFit = WallpaperFitBox.SelectedIndex == 1 ? WallpaperFit.Contain : WallpaperFit.Cover;
 
-        // 插件：启用状态 + 设置值
         var disabled = new List<string>();
         foreach (var plugin in _pluginControls)
         {
@@ -482,7 +485,17 @@ public partial class SettingsWindow : Window
             {
                 disabled.Add(plugin.Descriptor.Id);
             }
+        }
 
+        settings.DisabledPlugins = disabled;
+        settings.PluginOrder = _pluginControls.Select(c => c.Descriptor.Id).ToList();
+    }
+
+    /// <summary>插件设置项的值（表单字段 → 插件设置存储）。</summary>
+    private void SavePluginSettingValues()
+    {
+        foreach (var plugin in _pluginControls)
+        {
             var values = new Dictionary<string, JsonElement>();
             foreach (var (key, (control, setting)) in plugin.Fields)
             {
@@ -491,9 +504,21 @@ public partial class SettingsWindow : Window
 
             _context.PluginStore.Save(plugin.Descriptor.Id, values);
         }
+    }
 
-        settings.DisabledPlugins = disabled;
-        settings.PluginOrder = _pluginControls.Select(c => c.Descriptor.Id).ToList();
+    /// <summary>当前窗口里启用的插件 id（按显示顺序）。</summary>
+    private List<string> EnabledPluginIdsInUiOrder()
+        => _pluginControls
+            .Where(c => c.Enabled.IsChecked == true)
+            .Select(c => c.Descriptor.Id)
+            .ToList();
+
+    private void OnSave(object sender, RoutedEventArgs e)
+    {
+        var settings = _context.Settings;
+
+        CaptureSettingsFromUi();
+        SavePluginSettingValues();
 
         // 开机自启
         try
@@ -531,6 +556,142 @@ public partial class SettingsWindow : Window
     private void OnCancel(object sender, RoutedEventArgs e)
     {
         DialogResult = false;
+        Close();
+    }
+
+    // ---- 场景管理（docs/design/05-dashboard-scenes.md）----
+
+    private void RefreshSceneList()
+    {
+        ScenesList.ItemsSource = null;
+        ScenesList.ItemsSource = _context.Settings.Scenes;
+    }
+
+    private Scene? SelectedScene => ScenesList.SelectedItem as Scene;
+
+    private void OnSceneSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SelectedScene is { } scene)
+        {
+            SceneNameBox.Text = scene.Name;
+        }
+    }
+
+    private void OnCreateScene(object sender, RoutedEventArgs e)
+    {
+        var name = SceneNameBox.Text.Trim();
+        if (name.Length == 0)
+        {
+            System.Windows.MessageBox.Show(this, "请先在「名称」里填场景名。", "场景", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (_context.Settings.Scenes.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            System.Windows.MessageBox.Show(this, $"已存在同名场景：{name}", "场景", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // 「当前设置」= 窗口里此刻看到的这组值（含未保存的修改）。
+        CaptureSettingsFromUi();
+        var scene = Scene.CreateFrom(_context.Settings, name, EnabledPluginIdsInUiOrder());
+        _context.Settings.Scenes.Add(scene);
+        _context.Store.Save(_context.Settings);
+
+        RefreshSceneList();
+        ScenesList.SelectedItem = scene;
+        SceneHint.Text = $"已创建场景「{name}」：{scene.PluginIds.Count} 个插件。";
+    }
+
+    private void OnUpdateScene(object sender, RoutedEventArgs e)
+    {
+        if (SelectedScene is not { } scene)
+        {
+            System.Windows.MessageBox.Show(this, "先在列表里选一个场景。", "场景", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        CaptureSettingsFromUi();
+        scene.UpdateFrom(_context.Settings, EnabledPluginIdsInUiOrder());
+        _context.Store.Save(_context.Settings);
+
+        SceneHint.Text = $"场景「{scene.Name}」已更新为当前设置（{scene.PluginIds.Count} 个插件）。";
+    }
+
+    private void OnRenameScene(object sender, RoutedEventArgs e)
+    {
+        if (SelectedScene is not { } scene)
+        {
+            System.Windows.MessageBox.Show(this, "先在列表里选一个场景。", "场景", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var name = SceneNameBox.Text.Trim();
+        if (name.Length == 0)
+        {
+            System.Windows.MessageBox.Show(this, "「名称」不能为空。", "场景", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (_context.Settings.Scenes.Any(s => !ReferenceEquals(s, scene) && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            System.Windows.MessageBox.Show(this, $"已存在同名场景：{name}", "场景", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        scene.Name = name;
+        _context.Store.Save(_context.Settings);
+        RefreshSceneList();
+        ScenesList.SelectedItem = scene;
+        SceneHint.Text = $"场景已重命名为「{name}」。";
+    }
+
+    private void OnDeleteScene(object sender, RoutedEventArgs e)
+    {
+        if (SelectedScene is not { } scene)
+        {
+            System.Windows.MessageBox.Show(this, "先在列表里选一个场景。", "场景", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var answer = System.Windows.MessageBox.Show(
+            this,
+            $"确定删除场景「{scene.Name}」？（只是删预设，不影响已装插件和当前设置）",
+            "删除场景",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question,
+            MessageBoxResult.No);
+
+        if (answer != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        _context.Settings.Scenes.Remove(scene);
+        if (string.Equals(_context.Settings.ActiveSceneId, scene.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            _context.Settings.ActiveSceneId = string.Empty;
+        }
+
+        _context.Store.Save(_context.Settings);
+        RefreshSceneList();
+        SceneHint.Text = $"已删除场景「{scene.Name}」。";
+    }
+
+    private void OnApplyScene(object sender, RoutedEventArgs e)
+    {
+        if (SelectedScene is not { } scene)
+        {
+            System.Windows.MessageBox.Show(this, "先在列表里选一个场景。", "场景", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        // 应用 = 场景快照写回设置 → 保存 → 通知组合根生效（壁纸重载 + 清单重写 + 仪表盘重载）。
+        var installed = _context.PluginService.ListAll().Select(p => p.Id).ToList();
+        scene.ApplyTo(_context.Settings, installed);
+        _context.Store.Save(_context.Settings);
+        _context.OnSaved(_context.Settings);
+
         Close();
     }
 

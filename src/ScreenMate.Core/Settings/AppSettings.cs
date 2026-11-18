@@ -58,4 +58,10 @@ public sealed class AppSettings
 
     /// <summary>插件显示顺序（插件 id 列表；未列出的插件按 id 字母序排在后面）。</summary>
     public List<string> PluginOrder { get; set; } = new();
+
+    /// <summary>副屏场景预设（显示哪些插件 + 壁纸 + 列数，一键切换；见 docs/design/05-dashboard-scenes.md）。</summary>
+    public List<Scene> Scenes { get; set; } = new();
+
+    /// <summary>当前场景 id（仅标记，供托盘勾选显示；空 = 未关联场景）。</summary>
+    public string ActiveSceneId { get; set; } = string.Empty;
 }
