@@ -28,7 +28,12 @@ public interface ITakeoverWindowGuard
 /// </summary>
 public sealed class TakeoverController
 {
-    public static readonly TimeSpan WatchdogInterval = TimeSpan.FromSeconds(1);
+    /// <summary>
+    /// 看门狗间隔：定期重申光标裁剪。
+    /// 250ms 的理由：真机实测外部程序解除裁剪后，最坏要等一个间隔光标才能被拉回；
+    /// 1s 间隔意味着光标有近 1 秒可以跑到副屏。250ms 把暴露窗口压到 1/4（见 docs/design/10-takeover-robustness.md）。
+    /// </summary>
+    public static readonly TimeSpan WatchdogInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly TakeoverStateMachine _state = new();
     private readonly IDisplayTopology _topology;

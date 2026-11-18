@@ -356,4 +356,29 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 
 本轮明确不做（记录理由）：多副屏同时接管（一块主 + 多块内容屏，需要多容器 + z 序仲裁，v2 再做）、宿主窗口去边框/最大化、托管应用的输入转发（靠既有长按 Alt 过界手势解决）、托管窗口拖拽调整大小。
 
+### 实现进度（2026-11-18：M12 真机回归 + 接管健壮性）
+
+方案见 docs/design/10-takeover-robustness.md；回归记录见 docs/research/05-real-screen-regression.md。
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 真机回归脚本 | `tools/regression/real-screen-regression.ps1` | 独立枚举显示器/窗口/光标裁剪做「预言机」，分 basic / hosted / hotplug / zorder 四类阶段，报告落 `.pi/generated-regression/` |
+| 跨 DPI 搬运修正 | `App/Interop/Win32HostedWindowService.cs`、`Win32WindowMover.cs` | 托管窗口：两段式（先移后改尺寸）+ 还原时精确放回；窗口守卫：只挪位置不动尺寸；修掉混合 DPI 下尺寸减半/翻倍 |
+| 裁剪自检 | `Core/Takeover/ICursorClipper.cs`、`CompatDisplayEngine.cs`、`App/Interop/Win32CursorClipper.cs` | 回读 GetClipCursor 发现被外部改写/解除 → 自动恢复 + 日志 + 一次性托盘提示 |
+| 看门狗提速 | `Core/Takeover/TakeoverController.cs` | 1s → 250ms；真机实测光标越界暴露窗口 0.9s → 0.26s |
+| 容器 z 序守护 | `App/Windows/ScreenContainerWindow.xaml.cs`、`App/App.xaml.cs` | 3s 一轮，只在真被盖住时重新置顶；重新置顶后把托管窗口再提一次 |
+| 视频帧率自检 | `App/Hosting/DashboardHost.cs` | 页内 requestVideoFrameCallback 统计实际呈现帧率（宿主侧轮询读取，因 ExecuteScriptAsync 不 await Promise） |
+
+真机实测通过（混合 DPI：主 2880x1800@200% + 副 2560x1080@100%）：
+
+1. 容器精确覆盖副屏 2880,381 2560x1080（物理像素相等）；
+2. 仪表盘 6 插件 / 时钟走字 / 数据桥往返 / 图片壁纸 / 视频壁纸播放 + 30.1fps 满帧；
+3. 光标裁剪回读 == 主屏矩形；外部解除后 0.26s 内恢复；
+4. 窗口守卫把越界窗口搬回主屏且不改尺寸（800x600 保持）；
+5. 宿主窗口托管尺寸 1280x1080 精确、还原 2160x1242 精确、topmost 层正确退出；
+6. 拔线 → 降级（裁剪释放 + 容器撤下）→ 插线 → 自动恢复接管（容器像素级复位）；
+7. 无标题置顶窗盖住副屏 → 容器 3s 内自己回到最上层。
+
+单测 147 项全过。
+
 

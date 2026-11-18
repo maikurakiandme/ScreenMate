@@ -85,6 +85,9 @@ internal static class NativeMethods
         public string DeviceKey;
     }
 
+    /// <summary>SW_SHOWMAXIMIZED：最大化显示状态（还原时用它判断该不该插手尺寸）。</summary>
+    public const int SW_SHOWMAXIMIZED = 3;
+
     /// <summary>窗口位置与显示状态（用于托管窗口的还原）。</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct WINDOWPLACEMENT
@@ -104,6 +107,10 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ClipCursor(ref RECT rect);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetClipCursor(out RECT rect);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

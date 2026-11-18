@@ -34,4 +34,28 @@ public sealed class Win32CursorClipper : ICursorClipper
 
         NativeMethods.ClipCursor(ref r);
     }
+
+    /// <summary>
+    /// 当前生效的裁剪矩形（GetClipCursor）。
+    /// 本进程是 Per-Monitor V2 感知，返回的是物理像素；没裁剪时 Win32 给 (-32000,-32000) 之类的值。
+    /// </summary>
+    public ScreenRect? GetCurrentClip()
+    {
+        if (!NativeMethods.GetClipCursor(out var rect))
+        {
+            return null;
+        }
+
+        // 解除裁剪时 Win32 返回 (-32000,-32000,-32000,-32000)。
+        if (rect.Left <= -32000 && rect.Top <= -32000)
+        {
+            return null;
+        }
+
+        return new ScreenRect(
+            rect.Left,
+            rect.Top,
+            rect.Right - rect.Left,
+            rect.Bottom - rect.Top);
+    }
 }

@@ -48,6 +48,8 @@ public partial class App : Application
     private HostedAppManager? _hostedApp;
     private DateTime _lastEmergencyReset = DateTime.MinValue;
     private System.Threading.Timer? _scheduleTimer;
+    private System.Threading.Timer? _zOrderTimer;
+    private bool _clipTamperNotified;
     private Windows.WelcomeWindow? _welcomeWindow;
     private bool _environmentErrorShown;
 
@@ -82,6 +84,7 @@ public partial class App : Application
         // 退出前把托管窗口还原到原位置（否则用户找不到那个窗口）。
         _hostedApp?.Detach();
         _scheduleTimer?.Dispose();
+        _zOrderTimer?.Dispose();
         _inputWatcher?.Dispose();
         _emergencyWatcher?.Dispose();
         _wallpaper?.Dispose();
@@ -141,7 +144,11 @@ public partial class App : Application
             () => _wallpaper?.RootFolder);
 
         var clipper = new Win32CursorClipper();
-        var engine = new CompatDisplayEngine(clipper, surface, message => _log.Warn(message));
+        var engine = new CompatDisplayEngine(
+            clipper,
+            surface,
+            message => _log.Warn(message),
+            message => NotifyClipTampered(message));
 
         // 宿主应用：把第三方窗口托管到副屏（窗口守卫对它豁免）。
         _hostedApp = new HostedAppManager(new Win32HostedWindowService());
@@ -214,6 +221,13 @@ public partial class App : Application
             null,
             TimeSpan.FromSeconds(3),
             TimeSpan.FromSeconds(20));
+
+        // z 序守护：容器被别的窗口盖住时重新置顶（3s 一次，只在真被盖住时才动作）。
+        _zOrderTimer = new System.Threading.Timer(
+            _ => SafeEnsureTopmost(),
+            null,
+            TimeSpan.FromSeconds(3),
+            TimeSpan.FromSeconds(3));
 
         // 首次运行：没有 settings.json = 全新安装，弹欢迎引导（只出现一次）。
         if (firstRun)
@@ -651,6 +665,46 @@ public partial class App : Application
         {
             _log?.Error("场景定时检查失败。", ex);
         }
+    }
+
+    /// <summary>
+    /// z 序守护：容器被别的窗口盖住 → 重新置顶，并把托管窗口再提一次（否则会被容器盖住）。
+    /// </summary>
+    private void SafeEnsureTopmost()
+    {
+        try
+        {
+            if (_controller?.IsActive != true)
+            {
+                return;
+            }
+
+            var raised = _container?.EnsureTopmost(handle => _hostedApp?.IsExempt(handle) == true) == true;
+            if (raised)
+            {
+                _log?.Info("副屏容器被其他窗口盖住，已重新置顶。");
+                _hostedApp?.RaiseTop();
+            }
+        }
+        catch (Exception ex)
+        {
+            _log?.Error("z 序守护失败。", ex);
+        }
+    }
+
+    /// <summary>
+    /// 光标裁剪被外部程序改写/解除 → 一次性托盘提示（安全相关，必须让用户看见；
+    /// 引擎侧已自动恢复裁剪，并做了节流）。
+    /// </summary>
+    private void NotifyClipTampered(string message)
+    {
+        if (_clipTamperNotified)
+        {
+            return;
+        }
+
+        _clipTamperNotified = true;
+        _tray?.Notify("ScreenMate", $"{message}（若频繁发生，可能是某个程序在接管鼠标）");
     }
 
     /// <summary>

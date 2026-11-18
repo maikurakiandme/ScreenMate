@@ -8,17 +8,27 @@ namespace ScreenMate.Core.Takeover;
 /// </summary>
 public sealed class CompatDisplayEngine : IDisplayEngine
 {
+    /// <summary>被外部改写裁剪时的上报节流：这段时间内最多报一次，避免日志刷屏。</summary>
+    private static readonly TimeSpan TamperReportInterval = TimeSpan.FromSeconds(10);
+
     private readonly ICursorClipper _clipper;
     private readonly ITakeoverSurface _surface;
     private readonly Action<string> _log;
+    private readonly Action<string>? _onTampered;
     private ScreenRect? _clipRect;
     private bool _suspended;
+    private DateTime _lastTamperReport = DateTime.MinValue;
 
-    public CompatDisplayEngine(ICursorClipper clipper, ITakeoverSurface surface, Action<string>? log = null)
+    public CompatDisplayEngine(
+        ICursorClipper clipper,
+        ITakeoverSurface surface,
+        Action<string>? log = null,
+        Action<string>? onTampered = null)
     {
         _clipper = clipper;
         _surface = surface;
         _log = log ?? (_ => { });
+        _onTampered = onTampered;
     }
 
     public bool IsAvailable => true;
@@ -40,6 +50,13 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         if (_suspended || _clipRect is null)
         {
             return;
+        }
+
+        // 先看当前裁剪是不是还 ours：被别的程序改写/解除时，光标是可以跑到副屏的。
+        var current = _clipper.GetCurrentClip();
+        if (current is null || !current.Value.Equals(_clipRect.Value))
+        {
+            ReportTampered(current);
         }
 
         _clipper.ClipTo(_clipRect.Value);
@@ -71,5 +88,21 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         _clipper.Release();
         _clipRect = null;
         await _surface.HideAsync(cancellationToken);
+    }
+
+    /// <summary>裁剪被外部程序改写/解除：记日志 + 上报（节流）。</summary>
+    private void ReportTampered(ScreenRect? current)
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastTamperReport < TamperReportInterval)
+        {
+            return;
+        }
+
+        _lastTamperReport = now;
+        var detail = current is null ? "已被解除" : $"被改写为 {current.Value}";
+        var message = $"检测到外部程序动过光标裁剪（{detail}），已自动恢复裁剪。";
+        _log(message);
+        _onTampered?.Invoke(message);
     }
 }

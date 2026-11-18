@@ -21,6 +21,12 @@ public partial class ScreenContainerWindow : Window
     private bool _previewMode;
     private ScreenRect _previewTarget;
 
+    /// <summary>窗口句柄（缓存下来，供非 UI 线程的 z 序守护使用）。</summary>
+    private nint _handle;
+
+    /// <summary>容器当前占据的屏幕矩形（缓存下来，避免跨线程读 WPF 状态）。</summary>
+    private ScreenRect _surfaceRect;
+
     public ScreenContainerWindow(DashboardHost dashboard, Func<ScreenRect>? primaryProvider = null)
     {
         InitializeComponent();
@@ -118,9 +124,91 @@ public partial class ScreenContainerWindow : Window
 
     public void ReloadDashboard() => _dashboard.Reload();
 
+    /// <summary>
+    /// z 序守护：容器被别的窗口盖住时重新置顶。
+    ///
+    /// 判定方式：EnumWindows 自上而下枚举 z 序，找容器之上的可见窗口；
+    /// 只要有一个与容器区域相交、且不属于本进程（也不在豁免名单里），就认为容器被盖住了。
+    /// 只在真被盖住时才动作，避免无谓地抢 z 序（实现见 docs/design/10-takeover-robustness.md）。
+    ///
+    /// 本方法会在定时器线程上调用，因此只用缓存的句柄与矩形，不碰 WPF 对象。
+    /// </summary>
+    /// <param name="exempt">豁免窗口判定（例：被托管的宿主应用窗口本来就该压在容器上面）。</param>
+    /// <returns>true = 本次重新置顶了。</returns>
+    public bool EnsureTopmost(Func<nint, bool>? exempt = null)
+    {
+        var handle = _handle;
+        if (handle == IntPtr.Zero || !NativeMethods.IsWindowVisible(handle))
+        {
+            return false;
+        }
+
+        var target = _surfaceRect;
+        if (target.IsEmpty)
+        {
+            return false;
+        }
+
+        var covered = false;
+        NativeMethods.EnumWindows((h, _) =>
+        {
+            if (h == handle)
+            {
+                // 找到容器了，它上面的窗口都已经检查过。
+                return false;
+            }
+
+            if (!NativeMethods.IsWindowVisible(h) || NativeMethods.IsIconic(h))
+            {
+                return true;
+            }
+
+            if (exempt?.Invoke(h) == true)
+            {
+                return true;
+            }
+
+            NativeMethods.GetWindowThreadProcessId(h, out var pid);
+            if (pid == (uint)Environment.ProcessId)
+            {
+                return true;
+            }
+
+            if (!NativeMethods.GetWindowRect(h, out var rect))
+            {
+                return true;
+            }
+
+            var window = new ScreenRect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
+            if (!window.IntersectsWith(target))
+            {
+                return true;
+            }
+
+            covered = true;
+            return false;
+        }, IntPtr.Zero);
+
+        if (!covered)
+        {
+            return false;
+        }
+
+        NativeMethods.SetWindowPos(
+            handle,
+            NativeMethods.HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+        return true;
+    }
+
     private void PlaceOnScreen(ScreenRect target)
     {
         var handle = new WindowInteropHelper(this).Handle;
+        _surfaceRect = target;
         NativeMethods.SetWindowPos(
             handle,
             NativeMethods.HWND_TOPMOST,
@@ -145,6 +233,7 @@ public partial class ScreenContainerWindow : Window
         }
 
         var handle = new WindowInteropHelper(this).Handle;
+        _surfaceRect = preview;
         NativeMethods.SetWindowPos(
             handle,
             NativeMethods.HWND_TOP,
@@ -192,6 +281,7 @@ public partial class ScreenContainerWindow : Window
     {
         var helper = new WindowInteropHelper(this);
         _source = HwndSource.FromHwnd(helper.Handle);
+        _handle = helper.Handle;
         _source?.AddHook(WindowProc);
     }
 

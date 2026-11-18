@@ -1,0 +1,794 @@
+﻿<#
+.SYNOPSIS
+    ScreenMate 真机回归脚本（混合 DPI：主屏 2880x1800@200% + 副屏 2560x1080@100%）。
+
+.DESCRIPTION
+    脚本本身是「预言机」：显示器矩形用 EnumDisplayMonitors 独立枚举，
+    不依赖 ScreenMate 自己的日志，避免「自己证明自己」。
+
+    Phase basic  : 接管闭环（容器覆盖 / 仪表盘 / 裁剪 / 守卫 / 外部干扰 / 紧急恢复）+ 壁纸（图片 + 视频帧率）
+    Phase hosted : 宿主应用窗口搬运到副屏 + 退出接管后还原（含 topmost 层还原）
+    Phase hotplug: 真机拔插副屏（需要人操作线缆）→ 降级 + 自动恢复
+    Phase reset  : 停止应用并还原 settings.json
+
+    用法：
+        powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('basic', 'hosted', 'hotplug-unplug', 'hotplug-replug', 'hotplug-watch', 'zorder', 'reset')]
+    [string]$Phase = 'basic',
+
+    # hotplug 阶段等待人操作的最长秒数
+    [int]$WaitSeconds = 90
+)
+
+$ErrorActionPreference = 'Stop'
+
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$AppExe = Join-Path $RepoRoot 'src/ScreenMate.App/bin/Debug/net10.0-windows/ScreenMate.App.exe'
+$AppDataRoot = Join-Path $env:APPDATA 'ScreenMate'
+$SettingsFile = Join-Path $AppDataRoot 'settings.json'
+$SettingsBackup = Join-Path $AppDataRoot 'settings.json.regression-bak'
+$LogDir = Join-Path $AppDataRoot 'logs'
+$OutDir = Join-Path $RepoRoot '.pi/generated-regression'
+$ImageWallpaper = Join-Path $RepoRoot '.pi/generated-images/webwall-smoke.png'
+$VideoWallpaper = Join-Path $OutDir 'wallpaper-test.mp4'
+
+# ── 原生互操作 ────────────────────────────────────────────────────────────────
+if (-not ('SmNative' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class SmNative
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WINDOWPLACEMENT
+    {
+        public int length;
+        public int flags;
+        public int showCmd;
+        public POINT ptMinPosition;
+        public POINT ptMaxPosition;
+        public RECT rcNormalPosition;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct MONITORINFOEX
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string szDevice;
+    }
+
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdc, IntPtr rect, IntPtr data);
+
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr hWnd, StringBuilder s, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hWnd, StringBuilder s, int max);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool GetClipCursor(out RECT rect);
+    [DllImport("user32.dll")] public static extern bool ClipCursor(ref RECT rect);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc cb, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFOEX info);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtrW(IntPtr h, int index);
+    [DllImport("user32.dll", EntryPoint = "SetProcessDpiAwarenessContext")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+    public const int GWL_EXSTYLE = -20;
+    public const int WS_EX_TOPMOST = 0x00000008;
+    public const uint SWP_NOZORDER = 0x0004;
+    public const uint SWP_NOACTIVATE = 0x0010;
+}
+'@
+}
+
+# 脚本进程必须 Per-Monitor V2，否则 GetWindowRect / 显示器枚举会被 DPI 虚拟化。
+[void][SmNative]::SetProcessDpiAwarenessContext([IntPtr](-4))
+
+# ── 小工具 ──────────────────────────────────────────────────────────────────
+$script:Results = New-Object System.Collections.Generic.List[object]
+$script:LogOffset = 0
+
+function Add-Result {
+    param([string]$Item, [string]$Expect, [string]$Actual, [bool]$Pass, [string]$Note = '')
+    $script:Results.Add([pscustomobject]@{
+            项目 = $Item
+            期望 = $Expect
+            实测 = $Actual
+            结论 = $(if ($Pass) { '通过' } else { '不通过' })
+            备注 = $Note
+        })
+    $mark = $(if ($Pass) { '[PASS]' } else { '[FAIL]' })
+    Write-Host "$mark $Item | 期望: $Expect | 实测: $Actual $(if ($Note) { "| $Note" })" -ForegroundColor $(if ($Pass) { 'Green' } else { 'Red' })
+}
+
+function Get-SmDisplays {
+    $list = New-Object System.Collections.Generic.List[object]
+    $cb = [SmNative+MonitorEnumProc] {
+        param($hMon, $hdc, $rect, $data)
+        $info = New-Object SmNative+MONITORINFOEX
+        $info.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf([type]'SmNative+MONITORINFOEX')
+        if ([SmNative]::GetMonitorInfoW($hMon, [ref]$info)) {
+            $list.Add([pscustomobject]@{
+                    Id        = $info.szDevice
+                    IsPrimary = ($info.dwFlags -band 0x00000001) -ne 0
+                    X         = $info.rcMonitor.Left
+                    Y         = $info.rcMonitor.Top
+                    Width     = $info.rcMonitor.Right - $info.rcMonitor.Left
+                    Height    = $info.rcMonitor.Bottom - $info.rcMonitor.Top
+                })
+        }
+        return $true
+    }
+    [void][SmNative]::EnumDisplayMonitors([IntPtr]::Zero, [IntPtr]::Zero, $cb, [IntPtr]::Zero)
+    return $list
+}
+
+function Get-SmWindows {
+    param([string]$ProcessName)
+    $procIds = @(Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    $found = New-Object System.Collections.Generic.List[object]
+    if ($procIds.Count -eq 0) { return $found }
+    $cb = [SmNative+EnumWindowsProc] {
+        param($h, $l)
+        $ownerId = 0
+        [void][SmNative]::GetWindowThreadProcessId($h, [ref]$ownerId)
+        if ($procIds -contains [int]$ownerId) {
+            $r = New-Object SmNative+RECT
+            [void][SmNative]::GetWindowRect($h, [ref]$r)
+            $title = New-Object System.Text.StringBuilder 512
+            [void][SmNative]::GetWindowTextW($h, $title, 512)
+            $class = New-Object System.Text.StringBuilder 256
+            [void][SmNative]::GetClassNameW($h, $class, 256)
+            $exStyle = [SmNative]::GetWindowLongPtrW($h, [SmNative]::GWL_EXSTYLE)
+            $found.Add([pscustomobject]@{
+                    Handle    = $h
+                    Title     = $title.ToString()
+                    Class     = $class.ToString()
+                    Visible   = [SmNative]::IsWindowVisible($h)
+                    Minimized = [SmNative]::IsIconic($h)
+                    TopMost   = (($exStyle.ToInt64()) -band [SmNative]::WS_EX_TOPMOST) -ne 0
+                    X         = $r.Left
+                    Y         = $r.Top
+                    Width     = $r.Right - $r.Left
+                    Height    = $r.Bottom - $r.Top
+                })
+        }
+        return $true
+    }
+    [void][SmNative]::EnumWindows($cb, [IntPtr]::Zero)
+    return $found
+}
+
+function Get-SmTopWindows {
+    # 全部顶层窗口，按 z 序自上而下（EnumWindows 的枚举顺序就是 z 序）。
+    $found = New-Object System.Collections.Generic.List[object]
+    $cb = [SmNative+EnumWindowsProc] {
+        param($h, $l)
+        $r = New-Object SmNative+RECT
+        [void][SmNative]::GetWindowRect($h, [ref]$r)
+        $title = New-Object System.Text.StringBuilder 512
+        [void][SmNative]::GetWindowTextW($h, $title, 512)
+        $class = New-Object System.Text.StringBuilder 256
+        [void][SmNative]::GetClassNameW($h, $class, 256)
+        $found.Add([pscustomobject]@{
+                Handle    = $h
+                Title     = $title.ToString()
+                Class     = $class.ToString()
+                Visible   = [SmNative]::IsWindowVisible($h)
+                X         = $r.Left
+                Y         = $r.Top
+                Width     = $r.Right - $r.Left
+                Height    = $r.Bottom - $r.Top
+            })
+        return $true
+    }
+    [void][SmNative]::EnumWindows($cb, [IntPtr]::Zero)
+    return $found
+}
+
+function Get-SmVirtualScreen {
+    return [pscustomobject]@{
+        X      = [SmNative]::GetSystemMetrics(76)
+        Y      = [SmNative]::GetSystemMetrics(77)
+        Width  = [SmNative]::GetSystemMetrics(78)
+        Height = [SmNative]::GetSystemMetrics(79)
+    }
+}
+
+function Get-SmClipRect {
+    $r = New-Object SmNative+RECT
+    if (-not [SmNative]::GetClipCursor([ref]$r)) { return $null }
+    # 解除裁剪时 Win32 返回 (-32000,-32000,-32000,-32000)。
+    if ($r.Left -le -32000 -and $r.Top -le -32000) { return $null }
+    return [pscustomobject]@{ X = $r.Left; Y = $r.Top; Width = $r.Right - $r.Left; Height = $r.Bottom - $r.Top }
+}
+
+function Test-SmClipReleased {
+    $clip = Get-SmClipRect
+    if ($null -eq $clip) { return $true }
+    $virtual = Get-SmVirtualScreen
+    return ($clip.X -eq $virtual.X -and $clip.Y -eq $virtual.Y -and
+    $clip.Width -eq $virtual.Width -and $clip.Height -eq $virtual.Height)
+}
+
+function Set-SmClipToDesktop {
+    $virtual = Get-SmVirtualScreen
+    $r = New-Object SmNative+RECT
+    $r.Left = $virtual.X
+    $r.Top = $virtual.Y
+    $r.Right = $virtual.X + $virtual.Width
+    $r.Bottom = $virtual.Y + $virtual.Height
+    return [SmNative]::ClipCursor([ref]$r)
+}
+
+function Get-SmLog {
+    # 只返回「本轮开始之后」的日志行：日志按天累积，跨轮次匹配会拿到上一轮的旧行。
+    $file = Get-ChildItem $LogDir -Filter 'screenmate-*.log' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $file) { return @() }
+    $all = @(Get-Content $file.FullName -Encoding UTF8)
+    if ($all.Count -le $script:LogOffset) { return @() }
+    return $all[$script:LogOffset..($all.Count - 1)]
+}
+
+function Reset-SmLogCursor {
+    $file = Get-ChildItem $LogDir -Filter 'screenmate-*.log' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $script:LogOffset = if ($file) { @(Get-Content $file.FullName -Encoding UTF8).Count } else { 0 }
+}
+
+function Wait-Log {
+    param([string]$Pattern, [int]$TimeoutSec = 25)
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        $hit = @(Get-SmLog | Where-Object { $_ -match $Pattern })
+        if ($hit.Count -gt 0) { return $hit[$hit.Count - 1] }
+        Start-Sleep -Milliseconds 400
+    }
+    return $null
+}
+
+# 自检日志里的 JSON 是 WebView2 返回的「JSON 编码过的字符串」，需要解两次。
+function ConvertFrom-SmJsonLog {
+    param([string]$Line)
+    if (-not $Line) { return $null }
+    $text = ($Line -split '：', 2)[-1].Trim()
+    try {
+        $outer = $text | ConvertFrom-Json
+        if ($outer -is [string]) { return ($outer | ConvertFrom-Json) }
+        return $outer
+    }
+    catch {
+        return $null
+    }
+}
+
+function Stop-SmApp {
+    Get-Process -Name 'ScreenMate.App' -ErrorAction SilentlyContinue | ForEach-Object {
+        Stop-Process -Id $_.Id -Force
+    }
+    Start-Sleep -Milliseconds 800
+}
+
+function Start-SmApp {
+    param([string[]]$Arguments = @())
+    return Start-Process -FilePath $AppExe -ArgumentList $Arguments -PassThru
+}
+
+# 启动一个全新的实例：先停旧实例、把日志游标归零（只认本次启动的日志），再等它真正起来。
+function Start-SmAppFresh {
+    param([string[]]$Arguments = @())
+    Stop-SmApp
+    Reset-SmLogCursor
+    $proc = Start-Process -FilePath $AppExe -ArgumentList $Arguments -PassThru
+    $line = Wait-Log 'ScreenMate 启动' 15
+    return [pscustomobject]@{ Proc = $proc; Started = ($null -ne $line); Line = $line }
+}
+
+function Backup-Settings {
+    if (Test-Path $SettingsFile) {
+        Copy-Item $SettingsFile $SettingsBackup -Force
+        return $true
+    }
+    return $false
+}
+
+function Restore-Settings {
+    if (Test-Path $SettingsBackup) {
+        Move-Item $SettingsBackup $SettingsFile -Force
+    }
+}
+
+function Set-SmSetting {
+    param([hashtable]$Values)
+    $json = [ordered]@{}
+    if (Test-Path $SettingsFile) {
+        $existing = Get-Content $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($prop in $existing.PSObject.Properties) { $json[$prop.Name] = $prop.Value }
+    }
+    foreach ($key in $Values.Keys) { $json[$key] = $Values[$key] }
+    ($json | ConvertTo-Json -Depth 6) | Set-Content $SettingsFile -Encoding UTF8
+}
+
+function Set-Wallpaper {
+    param([string]$Path)
+    Set-SmSetting @{ WallpaperPath = $Path }
+}
+
+function Set-HostedApp {
+    param([bool]$Enabled, [string]$ProcessName, [string]$Title, [string]$Placement)
+    Set-SmSetting @{ HostedApp = [pscustomobject]@{
+            Enabled     = $Enabled
+            ProcessName = $ProcessName
+            Title       = $Title
+            Placement   = $Placement
+        } }
+}
+
+function Send-EmergencyHotkey {
+    [SmNative]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero)   # VK_CONTROL down
+    [SmNative]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)   # VK_MENU down
+    [SmNative]::keybd_event(0x4D, 0, 0, [UIntPtr]::Zero)   # 'M' down
+    Start-Sleep -Milliseconds 80
+    [SmNative]::keybd_event(0x4D, 0, 2, [UIntPtr]::Zero)
+    [SmNative]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    [SmNative]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+}
+
+function Get-NotepadWindow {
+    $windows = Get-SmWindows -ProcessName 'Notepad'
+    $candidates = @($windows | Where-Object { $_.Visible -and -not $_.Minimized -and $_.Width -gt 100 })
+    return ($candidates | Sort-Object -Property @{ Expression = { $_.Width * $_.Height }; Descending = $true } | Select-Object -First 1)
+}
+
+function Get-ContainerWindow {
+    $windows = @(Get-SmWindows -ProcessName 'ScreenMate.App')
+    # 排除 WPF 的隐藏消息窗口（它们摆在 -32000,-32000）
+    return ($windows | Where-Object { $_.Visible -and $_.Class -like 'HwndWrapper*' -and $_.X -gt -30000 } |
+        Sort-Object -Property @{ Expression = { $_.Width * $_.Height }; Descending = $true } | Select-Object -First 1)
+}
+
+function Format-Rect {
+    param($Rect)
+    if ($null -eq $Rect) { return 'null' }
+    return "$($Rect.X),$($Rect.Y) $($Rect.Width)x$($Rect.Height)"
+}
+
+function Write-Report {
+    param([string]$Name)
+    New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+    $path = Join-Path $OutDir "$Name.md"
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add("# 回归结果：$Name")
+    $lines.Add("")
+    $lines.Add("时间：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')")
+    $lines.Add("")
+    $lines.Add("| 项目 | 期望 | 实测 | 结论 | 备注 |")
+    $lines.Add("| --- | --- | --- | --- | --- |")
+    foreach ($r in $script:Results) {
+        $lines.Add("| $($r.项目) | $($r.期望) | $($r.实测) | $($r.结论) | $($r.备注) |")
+    }
+    Set-Content -Path $path -Value ($lines -join "`n") -Encoding UTF8
+    Write-Host ""
+    Write-Host "报告已写出：$path" -ForegroundColor Cyan
+}
+
+# ── 阶段：basic ─────────────────────────────────────────────────────────────
+function Invoke-BasicPhase {
+    Write-Host "=== 阶段 basic：接管闭环真机回归 ===" -ForegroundColor Cyan
+    Stop-SmApp
+    Reset-SmLogCursor
+    Backup-Settings | Out-Null
+
+    $displays = Get-SmDisplays
+    $primary = $displays | Where-Object { $_.IsPrimary } | Select-Object -First 1
+    $secondary = $displays | Where-Object { -not $_.IsPrimary } | Select-Object -First 1
+    if (-not $secondary) {
+        Add-Result '副屏存在' '至少 1 块副屏' '未枚举到副屏' $false
+        return
+    }
+    Write-Host "主屏：$($primary.Id) $(Format-Rect $primary)  副屏：$($secondary.Id) $(Format-Rect $secondary)"
+
+    # ── 子场景 1：图片壁纸 ────────────────────────────────────────────────
+    Set-Wallpaper $ImageWallpaper
+    $app = Start-SmAppFresh @('--takeover')
+    Add-Result '应用启动（图片壁纸）' '日志出现「ScreenMate 启动」' $(if ($app.Started) { '已出现' } else { '未出现' }) $app.Started
+    $entered = Wait-Log '接管已启用' 25
+    Add-Result '接管启动' '日志出现「接管已启用」' $(if ($entered) { '已出现' } else { '未出现' }) ([bool]$entered)
+    if (-not $entered) {
+        Get-SmLog 60 | ForEach-Object { Write-Host "  | $_" -ForegroundColor DarkGray }
+        return
+    }
+    Start-Sleep -Seconds 4
+
+    # 容器窗口是否精确覆盖副屏
+    $container = Get-ContainerWindow
+    if ($container) {
+        $hit = ($container.X -eq $secondary.X -and $container.Y -eq $secondary.Y -and
+        $container.Width -eq $secondary.Width -and $container.Height -eq $secondary.Height)
+        Add-Result '容器覆盖副屏' (Format-Rect $secondary) (Format-Rect $container) $hit '物理像素精确相等'
+    }
+    else {
+        Add-Result '容器覆盖副屏' (Format-Rect $secondary) '未找到容器窗口' $false
+    }
+    Add-Result '容器置顶' 'TopMost=True' $(if ($container) { $container.TopMost } else { 'n/a' }) ([bool]($container -and $container.TopMost))
+
+    # 仪表盘自检
+    $selfCheck = Wait-Log '仪表盘自检（延迟）' 20
+    if (-not $selfCheck) { $selfCheck = Wait-Log '仪表盘自检：' 5 }
+    $data = ConvertFrom-SmJsonLog $selfCheck
+    if ($data) {
+        Add-Result '仪表盘插件渲染' 'plugins > 0' "plugins=$($data.plugins)" ([int]$data.plugins -gt 0)
+        Add-Result '时钟插件走字' 'clock 非空' "clock=$($data.clock)" (-not [string]::IsNullOrWhiteSpace($data.clock))
+        Add-Result '壁纸层有内容' '非 none' "wallpaper=$($data.wallpaper)" ($data.wallpaper -ne 'none') '图片壁纸'
+    }
+    else {
+        Add-Result '仪表盘自检可解析' 'JSON' $(if ($selfCheck) { $selfCheck } else { '日志无自检行' }) $false
+    }
+
+    $bridge = Wait-Log '数据桥自检' 5
+    $bridgeData = ConvertFrom-SmJsonLog $bridge
+    Add-Result '数据桥往返' 'state=ok' $(if ($bridgeData) { "state=$($bridgeData.state)" } else { '无数据' }) ([bool]($bridgeData -and $bridgeData.state -eq 'ok'))
+
+    # 光标裁剪
+    $clip = Get-SmClipRect
+    $clipPass = $clip -and $clip.X -eq $primary.X -and $clip.Y -eq $primary.Y -and
+    $clip.Width -eq $primary.Width -and $clip.Height -eq $primary.Height
+    Add-Result '光标裁剪到主屏' (Format-Rect $primary) (Format-Rect $clip) $clipPass
+
+    # 窗口守卫：把记事本拖到副屏 → 应被搬回主屏，且尺寸不被顺手改掉
+    $note = Start-Process -FilePath 'notepad.exe' -PassThru
+    Start-Sleep -Seconds 2
+    $noteWin = Get-NotepadWindow
+    if ($noteWin) {
+        $before = $noteWin
+        $targetX = $secondary.X + 200
+        $targetY = $secondary.Y + 100
+        $wantW = 800
+        $wantH = 600
+        [void][SmNative]::SetWindowPos($noteWin.Handle, [IntPtr]::Zero, $targetX, $targetY, $wantW, $wantH,
+        [SmNative]::SWP_NOZORDER -bor [SmNative]::SWP_NOACTIVATE)
+        Start-Sleep -Seconds 2
+        $after = Get-NotepadWindow
+        $movedBack = $after -and $after.X -lt $secondary.X
+        $expectX = $primary.X + 200
+        Add-Result '窗口守卫搬回' "X < $($secondary.X)（期望 ≈$expectX）" (Format-Rect $after) $movedBack "拖走前：$(Format-Rect $before)"
+        Add-Result '窗口守卫不改窗口尺寸' "$wantW x $wantH" $(if ($after) { "$($after.Width)x$($after.Height)" } else { 'n/a' }) `
+            ([bool]($after -and $after.Width -eq $wantW -and $after.Height -eq $wantH)) '跨 DPI 搬运不应顺手改尺寸'
+    }
+    else {
+        Add-Result '窗口守卫搬回' '记事本窗口可枚举' '未找到' $false
+    }
+
+    # 外部程序解除裁剪 → 看门狗是否重申回来；重复多轮，量出「最坏暴露窗口」
+    # （光标能跑到副屏的最长时间 = 看门狗间隔）。
+    $maxExposure = 0.0
+    $releasedSeen = $false
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $deadline) {
+        [void](Set-SmClipToDesktop)
+        $t0 = Get-Date
+        $now = Get-SmClipRect
+        if ($null -eq $now -or $now.Width -eq (Get-SmVirtualScreen).Width) { $releasedSeen = $true }
+        while ((Get-Date) -lt $deadline) {
+            $now = Get-SmClipRect
+            if ($now -and $now.X -eq $primary.X -and $now.Width -eq $primary.Width) { break }
+            Start-Sleep -Milliseconds 20
+        }
+        $exposure = ((Get-Date) - $t0).TotalSeconds
+        if ($exposure -gt $maxExposure) { $maxExposure = $exposure }
+        Start-Sleep -Milliseconds 100
+    }
+    $maxExposure = [Math]::Round($maxExposure, 2)
+    Add-Result '外部解除裁剪后看门狗重申' '裁剪自动恢复' "解除生效=$releasedSeen，最坏暴露窗口≈${maxExposure}s" $releasedSeen `
+        "暴露窗口 ≈ 看门狗间隔（当前 1s）"
+
+    # 紧急恢复热键
+    Send-EmergencyHotkey
+    $reset = Wait-Log '已执行紧急恢复' 10
+    Add-Result '紧急恢复热键' '日志出现「已执行紧急恢复」' $(if ($reset) { '已出现' } else { '未出现' }) ($null -ne $reset)
+
+    Start-Sleep -Seconds 1
+    Add-Result '紧急恢复后解除裁剪' '无裁剪' (Format-Rect (Get-SmClipRect)) (Test-SmClipReleased)
+
+    # 容器撤下（排除 WPF 隐藏消息窗口：它们摆在 -32000,-32000，不算可见容器）
+    $stillVisible = @(Get-SmWindows -ProcessName 'ScreenMate.App' |
+        Where-Object { $_.Visible -and $_.Class -like 'HwndWrapper*' -and $_.X -gt -30000 })
+    $detail = ($stillVisible | ForEach-Object { "[$($_.Class)] '$($_.Title)' $(Format-Rect $_)" }) -join '; '
+    Add-Result '退出后容器撤下' '无可见容器' "可见容器数=$($stillVisible.Count) $detail" ($stillVisible.Count -eq 0)
+
+    Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }
+
+    # ── 子场景 2：视频壁纸 + 帧率 ─────────────────────────────────────────
+    Set-Wallpaper $VideoWallpaper
+    $app2 = Start-SmAppFresh @('--takeover')
+    Add-Result '应用启动（视频壁纸）' '日志出现「ScreenMate 启动」' $(if ($app2.Started) { '已出现' } else { '未出现' }) $app2.Started
+    $entered2 = Wait-Log '接管已启用' 25
+    Add-Result '视频壁纸：接管启动' '日志出现「接管已启用」' $(if ($entered2) { '已出现' } else { '未出现' }) ([bool]$entered2)
+    if ($entered2) {
+        $videoCheck = Wait-Log '仪表盘自检（延迟）' 25
+        $videoData = ConvertFrom-SmJsonLog $videoCheck
+        Add-Result '视频壁纸层在播' 'wallpaper=video:playing' $(if ($videoData) { $videoData.wallpaper } else { '无数据' }) `
+            ([bool]($videoData -and $videoData.wallpaper -like 'video:playing*'))
+
+        $fpsLine = Wait-Log '视频壁纸帧率' 25
+        $fpsData = ConvertFrom-SmJsonLog $fpsLine
+        if ($fpsData -and $fpsData.state -eq 'ok') {
+            Add-Result '视频呈现帧率（真副屏）' '≥ 24 fps' "$($fpsData.fps) fps（$($fpsData.width)x$($fpsData.height)）" ([double]$fpsData.fps -ge 24)
+        }
+        else {
+            Add-Result '视频呈现帧率（真副屏）' '拿到帧率' $(if ($fpsLine) { $fpsLine } else { '无帧率日志' }) $false
+        }
+    }
+    Stop-SmApp
+    Restore-Settings
+}
+
+# ── 阶段：hosted ────────────────────────────────────────────────────────────
+function Invoke-HostedPhase {
+    Write-Host "=== 阶段 hosted：宿主应用窗口搬运 / 还原 ===" -ForegroundColor Cyan
+    Stop-SmApp
+    Reset-SmLogCursor
+    Backup-Settings | Out-Null
+    Set-HostedApp -Enabled $true -ProcessName 'Notepad' -Title '' -Placement 'LeftHalf'
+
+    $displays = Get-SmDisplays
+    $primary = $displays | Where-Object { $_.IsPrimary } | Select-Object -First 1
+    $secondary = $displays | Where-Object { -not $_.IsPrimary } | Select-Object -First 1
+
+    $note = Start-Process -FilePath 'notepad.exe' -PassThru
+    Start-Sleep -Seconds 2
+    $origin = Get-NotepadWindow
+    Add-Result '记事本窗口存在' '可见顶层窗口' (Format-Rect $origin) ($null -ne $origin)
+
+    $app = Start-SmApp @('--takeover')
+    $hosted = Wait-Log '已托管窗口' 20
+    Add-Result '宿主窗口被托管' '日志出现「已托管窗口」' $(if ($hosted) { '已出现' } else { '未出现' }) ($null -ne $hosted)
+
+    Start-Sleep -Seconds 2
+    $now = Get-NotepadWindow
+    $expect = [pscustomobject]@{
+        X      = $secondary.X
+        Y      = $secondary.Y
+        Width  = [int]($secondary.Width / 2)
+        Height = $secondary.Height
+    }
+    $hit = $now -and $now.X -eq $expect.X -and $now.Y -eq $expect.Y -and
+    $now.Width -eq $expect.Width -and $now.Height -eq $expect.Height
+    Add-Result '托管窗口落到副屏左半' (Format-Rect $expect) (Format-Rect $now) $hit
+    Add-Result '托管窗口置顶' 'TopMost=True' $(if ($now) { $now.TopMost } else { 'n/a' }) ([bool]($now -and $now.TopMost))
+
+    # 退出接管 → 还原
+    Send-EmergencyHotkey
+    $reset = Wait-Log '已把托管窗口还原到原位置' 10
+    Add-Result '退出接管触发还原' '日志出现还原提示' $(if ($reset) { '已出现' } else { '未出现' }) ($null -ne $reset)
+
+    Start-Sleep -Seconds 1
+    $restored = Get-NotepadWindow
+    $samePos = $restored -and $origin -and $restored.X -eq $origin.X -and $restored.Y -eq $origin.Y -and
+    $restored.Width -eq $origin.Width -and $restored.Height -eq $origin.Height
+    Add-Result '托管窗口还原到原位' (Format-Rect $origin) (Format-Rect $restored) $samePos
+    Add-Result '托管窗口退出 topmost 层' 'TopMost=False' $(if ($restored) { $restored.TopMost } else { 'n/a' }) ([bool]($restored -and -not $restored.TopMost))
+
+    Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }
+    Stop-SmApp
+    Restore-Settings
+}
+
+# ── 阶段：zorder（容器 z 序守护） ──────────────────────────────────────────
+function Invoke-ZOrderPhase {
+    Write-Host "=== 阶段 zorder：容器被盖住时能否自己重新置顶 ===" -ForegroundColor Cyan
+    Stop-SmApp
+    Reset-SmLogCursor
+    Backup-Settings | Out-Null
+
+    $app = Start-SmAppFresh @('--takeover')
+    $entered = Wait-Log '接管已启用' 25
+    Add-Result '接管启动' '日志出现「接管已启用」' $(if ($entered) { '已出现' } else { '未出现' }) ([bool]$entered)
+    if (-not $entered) { return }
+    Start-Sleep -Seconds 3
+
+    # 造一个无标题的置顶窗口盖在副屏上：
+    # 窗口守卫只搬「有标题」的窗口，所以它能一直压着容器，专门用来测 z 序守护。
+    $helper = Join-Path $OutDir 'zorder-cover.ps1'
+    New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+    @'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object System.Windows.Forms.Form
+$f.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+$f.Text = ''
+$f.TopMost = $true
+$f.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+$f.Location = New-Object System.Drawing.Point(3000, 500)
+$f.Size = New-Object System.Drawing.Size(600, 400)
+$f.BackColor = [System.Drawing.Color]::Red
+$f.Show()
+[System.Windows.Forms.Application]::Run($f)
+'@ | Set-Content $helper -Encoding UTF8
+
+    $cover = Start-Process -FilePath 'powershell' -ArgumentList '-NoProfile', '-STA', '-File', $helper -PassThru
+    Start-Sleep -Seconds 2
+
+    $all = Get-SmTopWindows
+    $coverWin = $all | Where-Object { $_.Title -eq '' -and $_.Width -eq 600 -and $_.Height -eq 400 } | Select-Object -First 1
+    $container = Get-ContainerWindow
+    if (-not $coverWin -or -not $container) {
+        Add-Result '造出盖住副屏的窗口' '找到无标题置顶窗' $(if ($coverWin) { '找到' } else { '未找到' }) $false
+    }
+    else {
+        $before = [array]::IndexOf(@($all | ForEach-Object { $_.Handle }), $container.Handle)
+        $coverIdx = [array]::IndexOf(@($all | ForEach-Object { $_.Handle }), $coverWin.Handle)
+        $overlap = $coverWin.X -lt ($container.X + $container.Width) -and
+        ($coverWin.X + $coverWin.Width) -gt $container.X -and
+        $coverWin.Y -lt ($container.Y + $container.Height) -and
+        ($coverWin.Y + $coverWin.Height) -gt $container.Y
+        Add-Result '盖窗确实压在副屏上' '盖窗与容器区域相交' "盖窗 $(Format-Rect $coverWin) / 容器 $(Format-Rect $container)" $overlap "起始 z：容器=$before 盖窗=$coverIdx"
+    }
+
+    # 等 z 序守护（3s 一轮）把容器提回去。
+    $raised = Wait-Log '副屏容器被其他窗口盖住' 20
+    Add-Result 'z 序守护生效' '日志出现「已重新置顶」' $(if ($raised) { '已出现' } else { '未出现' }) ($null -ne $raised)
+
+    Start-Sleep -Seconds 1
+    $all2 = Get-SmTopWindows
+    $container2 = Get-ContainerWindow
+    $coverWin2 = $all2 | Where-Object { $_.Title -eq '' -and $_.Width -eq 600 -and $_.Height -eq 400 } | Select-Object -First 1
+    if ($container2 -and $coverWin2) {
+        $after = [array]::IndexOf(@($all2 | ForEach-Object { $_.Handle }), $container2.Handle)
+        $coverIdx2 = [array]::IndexOf(@($all2 | ForEach-Object { $_.Handle }), $coverWin2.Handle)
+        Add-Result '容器重新回到盖窗之上' '容器 z 序更小（更靠前）' "容器 z=$after, 盖窗 z=$coverIdx2" ($after -lt $coverIdx2)
+    }
+    else {
+        Add-Result '容器重新回到盖窗之上' '两个窗口都在' '窗口缺失' $false
+    }
+
+    Stop-Process -Id $cover.Id -Force -ErrorAction SilentlyContinue
+    Stop-SmApp
+    Restore-Settings
+}
+
+# ── 阶段：hotplug-watch（后台长等：拔线 → 插线，一次跑完） ──────────────────
+function Invoke-HotplugWatchPhase {
+    Write-Host "=== 阶段 hotplug-watch：等待拔线 → 插线 ===" -ForegroundColor Cyan
+    $app = Get-Process -Name 'ScreenMate.App' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $app) {
+        Write-Host '应用未在运行，正在启动并接管……' -ForegroundColor Yellow
+        $started = Start-SmAppFresh @('--takeover')
+        if (-not $started.Started) {
+            Write-Host '应用启动失败。' -ForegroundColor Red
+            return
+        }
+    }
+
+    Reset-SmLogCursor
+    Write-Host '>>> 请现在拔掉副屏线缆（等 5 秒后再插回）。本阶段最多等 8 分钟。' -ForegroundColor Yellow
+
+    $lost = Wait-Log '副屏断开' 240
+    Add-Result '拔屏触发降级' '日志出现「副屏断开」' $(if ($lost) { '已出现' } else { '未出现' }) ($null -ne $lost)
+
+    Start-Sleep -Seconds 1
+    Add-Result '降级后解除裁剪' '无裁剪' (Format-Rect (Get-SmClipRect)) (Test-SmClipReleased)
+
+    $visible = @(Get-SmWindows -ProcessName 'ScreenMate.App' |
+        Where-Object { $_.Visible -and $_.Class -like 'HwndWrapper*' -and $_.X -gt -30000 })
+    Add-Result '降级后容器撤下' '无可见容器' "可见容器数=$($visible.Count)" ($visible.Count -eq 0)
+
+    $restored = Wait-Log '副屏已恢复' 240
+    Add-Result '插屏触发自动恢复' '日志出现「副屏已恢复」' $(if ($restored) { '已出现' } else { '未出现' }) ($null -ne $restored)
+
+    Start-Sleep -Seconds 3
+    # 副屏插回来后系统可能还要几秒才认它，这里轮询等它出现。
+    $displays = @()
+    $secondary = $null
+    $primary = $null
+    for ($i = 0; $i -lt 30; $i++) {
+        $displays = Get-SmDisplays
+        $secondary = $displays | Where-Object { -not $_.IsPrimary } | Select-Object -First 1
+        $primary = $displays | Where-Object { $_.IsPrimary } | Select-Object -First 1
+        if ($secondary) { break }
+        Start-Sleep -Seconds 1
+    }
+    $container = Get-ContainerWindow
+    $hit = $container -and $secondary -and $container.X -eq $secondary.X -and $container.Y -eq $secondary.Y -and
+    $container.Width -eq $secondary.Width -and $container.Height -eq $secondary.Height
+    Add-Result '恢复后容器仍精确覆盖副屏' (Format-Rect $secondary) (Format-Rect $container) $hit
+
+    $clip = Get-SmClipRect
+    $clipPass = $clip -and $primary -and $clip.X -eq $primary.X -and $clip.Y -eq $primary.Y -and
+    $clip.Width -eq $primary.Width -and $clip.Height -eq $primary.Height
+    Add-Result '恢复后裁剪重新生效' (Format-Rect $primary) (Format-Rect $clip) $clipPass
+
+    Write-Report -Name 'phase-hotplug-watch'
+}
+
+# ── 阶段：hotplug（拆成拔线 / 插线两步，便于非交互执行） ────────────────────
+function Invoke-HotplugUnplugPhase {
+    Write-Host "=== 阶段 hotplug-unplug：请现在拔掉副屏线缆 ===" -ForegroundColor Cyan
+    Stop-SmApp
+    Reset-SmLogCursor
+    Backup-Settings | Out-Null
+
+    $app = Start-SmAppFresh @('--takeover')
+    $entered = Wait-Log '接管已启用' 25
+    Add-Result '接管启动' '日志出现「接管已启用」' $(if ($entered) { '已出现' } else { '未出现' }) ([bool]$entered)
+    if (-not $entered) { return }
+
+    Write-Host ''
+    Write-Host '>>> 请现在拔掉副屏的线缆（HDMI/DP）。脚本会等 120 秒。' -ForegroundColor Yellow
+    $lost = Wait-Log '副屏断开' 120
+    Add-Result '拔屏触发降级' '日志出现「副屏断开」' $(if ($lost) { '已出现' } else { '未出现' }) ($null -ne $lost)
+
+    Start-Sleep -Seconds 1
+    Add-Result '降级后解除裁剪' '无裁剪' (Format-Rect (Get-SmClipRect)) (Test-SmClipReleased)
+
+    $visible = @(Get-SmWindows -ProcessName 'ScreenMate.App' |
+        Where-Object { $_.Visible -and $_.Class -like 'HwndWrapper*' -and $_.X -gt -30000 })
+    Add-Result '降级后容器撤下' '无可见容器' "可见容器数=$($visible.Count)" ($visible.Count -eq 0)
+
+    Write-Host '应用保持运行，接下来跑 hotplug-replug 阶段。' -ForegroundColor Cyan
+}
+
+function Invoke-HotplugReplugPhase {
+    Write-Host "=== 阶段 hotplug-replug：请现在插回副屏线缆 ===" -ForegroundColor Cyan
+    Reset-SmLogCursor
+
+    Write-Host ''
+    Write-Host '>>> 请现在插回副屏线缆。脚本会等 120 秒。' -ForegroundColor Yellow
+    $restored = Wait-Log '副屏已恢复' 120
+    Add-Result '插屏触发自动恢复' '日志出现「副屏已恢复」' $(if ($restored) { '已出现' } else { '未出现' }) ($null -ne $restored)
+
+    Start-Sleep -Seconds 2
+    $displays = Get-SmDisplays
+    $secondary = $displays | Where-Object { -not $_.IsPrimary } | Select-Object -First 1
+    $container = Get-ContainerWindow
+    $hit = $container -and $secondary -and $container.X -eq $secondary.X -and $container.Y -eq $secondary.Y -and
+    $container.Width -eq $secondary.Width -and $container.Height -eq $secondary.Height
+    Add-Result '恢复后容器仍精确覆盖副屏' (Format-Rect $secondary) (Format-Rect $container) $hit
+
+    $clip = Get-SmClipRect
+    $clipPass = $clip -and $secondary -and $clip.X -eq 0 -and $clip.Width -eq (Get-SmDisplays | Where-Object { $_.IsPrimary } | Select-Object -First 1).Width
+    Add-Result '恢复后裁剪重新生效' '裁剪到主屏' (Format-Rect $clip) $clipPass
+
+    Stop-SmApp
+    Restore-Settings
+}
+
+# ── 阶段：reset ─────────────────────────────────────────────────────────────
+function Invoke-ResetPhase {
+    Stop-SmApp
+    Restore-Settings
+    Write-Host '已停止 ScreenMate 并还原 settings.json。' -ForegroundColor Cyan
+}
+
+switch ($Phase) {
+    'basic' { Invoke-BasicPhase }
+    'hosted' { Invoke-HostedPhase }
+    'hotplug-unplug' { Invoke-HotplugUnplugPhase }
+    'hotplug-replug' { Invoke-HotplugReplugPhase }
+    'hotplug-watch' { Invoke-HotplugWatchPhase }
+    'zorder' { Invoke-ZOrderPhase }
+    'reset' { Invoke-ResetPhase }
+}
+
+if ($script:Results.Count -gt 0) {
+    Write-Report -Name ("phase-" + $Phase)
+}

@@ -127,6 +127,21 @@ public sealed class DashboardHost
             {
                 _log.Error("仪表盘延迟自检失败。", ex);
             }
+
+            try
+            {
+                // 视频壁纸的实际呈现帧率（真副屏掉帧复核用）。
+                // 注意：ExecuteScriptAsync 不会 await Promise（会返回 Promise 对象的 "{}"），
+                // 所以改成「页面内测量 → 结果挂在 window 上 → 主机轮询读取」。
+                await core.ExecuteScriptAsync(VideoFpsStartScript);
+                await Task.Delay(4000);
+                var fps = await core.ExecuteScriptAsync(VideoFpsReadScript);
+                _log.Info($"视频壁纸帧率：{fps}");
+            }
+            catch (Exception ex)
+            {
+                _log.Error("视频壁纸帧率探测失败。", ex);
+            }
         };
         core.ProcessFailed += (_, e) => _log.Error($"WebView2 进程崩溃：{e.ProcessFailedKind} / {e.ExitCode}");
 
@@ -173,6 +188,32 @@ public sealed class DashboardHost
         "title: document.title})";
 
     /// <summary>页面自检脚本：插件注册数与数据桥往返（验证插件确实能调到宿主）。</summary>
+    /// <summary>
+    /// 视频壁纸帧率探测（第一步）：在页内开始测量，3 秒后把结果写到 window.__smFps。
+    /// 用 requestVideoFrameCallback 统计实际呈现帧数（不是解码帧率）。
+    /// </summary>
+    private const string VideoFpsStartScript =
+    "(function(){" +
+    "var v = document.querySelector('#wallpaper-layer video');" +
+    "if (!v) { window.__smFps = {state:'no-video'}; return; }" +
+    "if (v.paused) { window.__smFps = {state:'paused', currentTime: v.currentTime}; return; }" +
+    "if (!v.requestVideoFrameCallback) { window.__smFps = {state:'unsupported', currentTime: v.currentTime}; return; }" +
+    "var frames = 0, t0 = performance.now();" +
+    "window.__smFps = {state:'pending'};" +
+    "function step(){" +
+    "  frames++;" +
+    "  var elapsed = performance.now() - t0;" +
+    "  if (elapsed < 3000) { v.requestVideoFrameCallback(step); }" +
+    "  else { window.__smFps = {state:'ok', fps: Math.round(frames / (elapsed / 1000) * 10) / 10," +
+    "    width: v.videoWidth, height: v.videoHeight, currentTime: Math.round(v.currentTime)}; }" +
+    "}" +
+    "v.requestVideoFrameCallback(step);" +
+    "})()";
+
+    /// <summary>视频壁纸帧率探测（第二步）：读回页内测量结果。</summary>
+    private const string VideoFpsReadScript =
+    "JSON.stringify(window.__smFps || {state:'missing'})";
+
     private const string BridgeSelfCheckStart =
         "window.__smBridge = { state: 'pending' };" +
         "try {" +

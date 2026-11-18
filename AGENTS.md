@@ -13,9 +13,10 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- 阶段：**实现中**（M1–M11 已完成并实测通过：接管闭环、过界手势/插件管理/壁纸层/开机自启、开发模拟模式/视频壁纸、插件导入/排序/卸载、插件生态、副屏场景、网页壁纸、场景定时切换、产品化收尾、多副屏选择器 + 宿主应用窗口搬运；v1 范围收齐并可打包；进度明细见 docs/design/01「实现进度」）
+- 阶段：**实现中**（M1–M12 已完成并实测通过：接管闭环、过界手势/插件管理/壁纸层/开机自启、开发模拟模式/视频壁纸、插件导入/排序/卸载、插件生态、副屏场景、网页壁纸、场景定时切换、产品化收尾、多副屏选择器 + 宿主应用窗口搬运、**真机回归 + 接管健壮性**；v1 范围收齐并可打包；进度明细见 docs/design/01「实现进度」）
 - 已确认决策：①双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥**视频壁纸 = 仪表盘页内 `<video>` 背景层**（系统硬解，实测见 docs/research/04-video-decode-pipeline.md），独立解码进程降为备选
-- 下一步（按优先级）：接管健壮性强化（z 序守护、裁剪被外部解除检测）→ 多副屏同时接管（v2 级）→ 真机多屏回归（需外接副屏）
+- 下一步（按优先级）：**多副屏同时接管（v2 级）** → 交互体验打磨（副屏点击/滚动）→ 发布前打磨（图标/引导/打包）
+  - 已完成：接管健壮性强化（z 序守护、裁剪被外部解除检测）+ 真机回归（混合 DPI，docs/research/05-real-screen-regression.md）
 - **发布边界**：`tools/pack.ps1` 只产本地 dist 产物；对外分发/发布必须先问用户
 - 新增依赖须先问（已授权清单见 docs/design/01「计划依赖」）
 - 关键实现约束（详见 docs/design/01「实现约束」）：
@@ -23,7 +24,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **WebView2 的 CoreWebView2 只能在 UI 线程使用**，后台线程推事件必须切回 UI 线程
   - **插件脚本必须 IIFE 包裹**（顶层 `let/const` 重名会让后加载的插件静默失败）
   - **宿主窗口的 topmost 层必须还原**：托管窗口被提到 topmost 后，退出接管要连 z 序一起还原（`GetWindowPlacement` + `HWND_NOTOPMOST`）
-- **无外接屏时用内置「开发模拟模式」**（`--dev-sim` / `--dev-preview` / 托盘「开发：模拟副屏」），方案与真屏回归清单见 docs/research/03-headless-debugging.md
+  - **跨 DPI 搬运窗口分两种**：只要挪位置（窗口守卫）→ `SWP_NOSIZE` 单次移动，尺寸原样保留；要落到指定区域（托管窗口）→ 先只移动、再设尺寸（docs/design/10-takeover-robustness.md）。一次调用同时改位置+尺寸时，尺寸会按调用方 DPI 上下文换算而失真
+  - **看门狗间隔 250ms**：光标能越过边界的最坏时间 ≈ 看门狗间隔（1s 间隔 = 近 1s 暴露窗口）
+  - **z 序守护在定时器线程跑就别碰 WPF 属性**：只读缓存的 HWND 与矩形，否则 `调用线程无法访问此对象`
+- **无外接屏时用内置「开发模拟模式」**（`--dev-sim` / `--dev-preview` / 托盘「开发：模拟副屏」），方案见 docs/research/03-headless-debugging.md
+- **有外接屏时用真机回归脚本**：`tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`，清单与结果见 docs/research/05-real-screen-regression.md
 - 后续调研任务见 `docs/research/00-research-backlog.md`
 
 ## 目录结构约定（什么放哪）
@@ -71,6 +76,7 @@ ScreenMate/
 - 测试：`dotnet test`
 - 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
 - 无外接屏时调试：`--dev-sim [n]`（模拟 n 块副屏，默认 1；容器切窗口化预览）、`--dev-preview`（只显示仪表盘预览窗口，不接管）；托盘右键「开发：模拟副屏」可随时开关。方案与验证清单见 docs/research/03-headless-debugging.md
+- **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）
 - 发版前手动冒烟清单：见 `docs/design/01-v1-architecture.md`「验证计划」与两处「实现进度 → 实测通过」
 - 每次改完必须跑构建 + 测试；涉及接管/宿主/UI 的改动补跑对应冒烟项
 

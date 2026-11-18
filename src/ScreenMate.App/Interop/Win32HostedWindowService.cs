@@ -12,6 +12,7 @@ namespace ScreenMate.App.Interop;
 public sealed class Win32HostedWindowService : IHostedWindowService
 {
     private readonly Dictionary<nint, NativeMethods.WINDOWPLACEMENT> _placements = new();
+    private readonly Dictionary<nint, ScreenRect> _rects = new();
     private readonly Dictionary<nint, bool> _wasTopMost = new();
 
     public IReadOnlyList<HostedWindowCandidate> Enumerate()
@@ -55,6 +56,19 @@ public sealed class Win32HostedWindowService : IHostedWindowService
 
     public void Move(nint handle, ScreenRect target)
     {
+        // 跨 DPI 搬运必须分两步（见 docs/design/10-takeover-robustness.md）：
+        // 一次调用同时改位置与尺寸时，尺寸会按窗口「原来所在屏」的 DPI 解释，
+        // 跨到异缩放屏后就被缩放（实测 200% 主屏 → 100% 副屏：1280x1080 变成 640x540）。
+        // 先只移动（窗口跨屏、系统切换它的 DPI 上下文），再按目标屏的像素设尺寸。
+        NativeMethods.SetWindowPos(
+            handle,
+            IntPtr.Zero,
+            target.X,
+            target.Y,
+            0,
+            0,
+            NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
+
         NativeMethods.SetWindowPos(
             handle,
             IntPtr.Zero,
@@ -89,6 +103,17 @@ public sealed class Win32HostedWindowService : IHostedWindowService
             _placements[handle] = placement;
         }
 
+        // 额外记下当前的物理矩形：SetWindowPlacement 的尺寸会被按 96dpi 虚拟化放大
+        // （实测 2160x1242 → 4320x1830），还原时要用两段式移动把尺寸精确放回去。
+        if (NativeMethods.GetWindowRect(handle, out var rect))
+        {
+            _rects[handle] = new ScreenRect(
+                rect.Left,
+                rect.Top,
+                rect.Right - rect.Left,
+                rect.Bottom - rect.Top);
+        }
+
         // 记下它原本是不是 topmost 窗口：托管时会被提到 topmost 层，还原时必须退回去，
         // 否则那个窗口会永久压在其他窗口上面。
         var exStyle = NativeMethods.GetWindowLongPtr(handle, NativeMethods.GWL_EXSTYLE);
@@ -97,12 +122,23 @@ public sealed class Win32HostedWindowService : IHostedWindowService
 
     public void RestorePlacement(nint handle)
     {
+        var wasMaximized = false;
         if (_placements.TryGetValue(handle, out var placement))
         {
             placement.length = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.WINDOWPLACEMENT>();
             NativeMethods.SetWindowPlacement(handle, ref placement);
+            wasMaximized = placement.showCmd == NativeMethods.SW_SHOWMAXIMIZED;
             _placements.Remove(handle);
         }
+
+        // 位置与尺寸用两段式移动还原（SetWindowPlacement 里的尺寸会被 DPI 虚拟化放大）。
+        // 最大化状态不插手：最大化时窗口由系统决定大小。
+        if (!wasMaximized && _rects.TryGetValue(handle, out var rect))
+        {
+            Move(handle, rect);
+        }
+
+        _rects.Remove(handle);
 
         // 原本不是 topmost 的，退回普通层（SWP_NOACTIVATE 避免抢焦点）。
         if (_wasTopMost.TryGetValue(handle, out var wasTopMost) && !wasTopMost)
