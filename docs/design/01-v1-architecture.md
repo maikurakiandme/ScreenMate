@@ -307,4 +307,15 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 方案与取舍见 docs/design/06-web-wallpaper.md（**iframe 单窗口方案**，否决双窗口分层：WPF layered 透明窗口不渲染 HwndHost/WebView2）。
 实测通过（2026-11-18）：动画 html 壁纸铺底 + 6 插件卡片叠加渲染（窗口截图确认）；5s 轮播 wall1→wall2；自检 `wallpaper: web:…`；单测 110 项。
 
+### 实现进度（2026-11-18：M8 场景定时自动切换）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 规则模型 + 调度纯逻辑 | `Core/Settings/SceneSchedule.cs`（`SceneScheduler`） | 规则 = 时间点 + 星期 + 目标场景 + 启停；触发语义 = 「今天已到点的最新启用规则」变化时切换 |
+| 轮询与执行 | `App/App.xaml.cs`（`CheckSchedule` + 20s timer） | 启动补触发（错过的时间点）；应用场景切 UI 线程（HwndSource 要消息泵） |
+| 手动优先语义 | `App/App.xaml.cs`（`SyncScheduleTrigger`） | 手动切场景/保存设置 = 用户意图：快照触发键，下一个规则时间点前不抢回；触发键持久化（重启不重复触发） |
+| 规则管理 | `App/SettingsWindow.xaml`（「定时」页签） | 列表 + 时间/场景/星期（7 勾选框，空 = 每天）/启用；添加/更新/删除 |
+
+实测通过（2026-11-18）：规则 12:12 触发 → 12:12:10 切「专注」（白名单生效）；触发后 130s 无重复触发；单测 117 项。
+
 

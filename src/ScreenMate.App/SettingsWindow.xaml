@@ -140,6 +140,56 @@
                                TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,6,0,0" />
                 </Grid>
             </TabItem>
+
+            <!-- 定时 -->
+            <TabItem Header="定时">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <ListBox Grid.Row="0" x:Name="SchedulesList" SelectionChanged="OnScheduleSelectionChanged" />
+
+                    <Grid Grid.Row="1" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="44" />
+                            <ColumnDefinition Width="76" />
+                            <ColumnDefinition Width="44" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="时间" VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" x:Name="ScheduleTimeBox" />
+                        <TextBlock Grid.Column="2" Text="场景" VerticalAlignment="Center" Margin="10,0,0,0" />
+                        <ComboBox Grid.Column="3" x:Name="ScheduleSceneBox" DisplayMemberPath="Name" Margin="0,0,10,0" />
+                        <CheckBox Grid.Column="4" x:Name="ScheduleEnabledBox" Content="启用" VerticalAlignment="Center" IsChecked="True" />
+                    </Grid>
+
+                    <WrapPanel Grid.Row="2" Margin="0,8,0,0">
+                        <CheckBox x:Name="DayBoxMon" Content="周一" Margin="0,0,6,0" />
+                        <CheckBox x:Name="DayBoxTue" Content="周二" Margin="0,0,6,0" />
+                        <CheckBox x:Name="DayBoxWed" Content="周三" Margin="0,0,6,0" />
+                        <CheckBox x:Name="DayBoxThu" Content="周四" Margin="0,0,6,0" />
+                        <CheckBox x:Name="DayBoxFri" Content="周五" Margin="0,0,6,0" />
+                        <CheckBox x:Name="DayBoxSat" Content="周六" Margin="0,0,6,0" />
+                        <CheckBox x:Name="DayBoxSun" Content="周日" Margin="0,0,10,0" />
+                        <TextBlock Text="（不勾选 = 每天）" Foreground="#666" FontSize="12" VerticalAlignment="Center" />
+                    </WrapPanel>
+
+                    <WrapPanel Grid.Row="3" Margin="0,10,0,0">
+                        <Button Content="添加" Width="72" Margin="0,0,8,6" Click="OnAddSchedule" />
+                        <Button Content="更新选中" Width="88" Margin="0,0,8,6" Click="OnUpdateSchedule" />
+                        <Button Content="删除" Width="72" Margin="0,0,0,6" Click="OnDeleteSchedule" />
+                    </WrapPanel>
+
+                    <TextBlock Grid.Row="4" x:Name="ScheduleHint"
+                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,6,0,0" />
+                </Grid>
+            </TabItem>
         </TabControl>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">

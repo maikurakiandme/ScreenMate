@@ -44,6 +44,7 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     private AppSettings _appSettings = new();
     private DateTime _lastEmergencyReset = DateTime.MinValue;
+    private System.Threading.Timer? _scheduleTimer;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -73,6 +74,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _scheduleTimer?.Dispose();
         _inputWatcher?.Dispose();
         _emergencyWatcher?.Dispose();
         _wallpaper?.Dispose();
@@ -176,6 +178,13 @@ public partial class App : Application
                 break;
             }
         }
+
+        // 场景定时切换：启动先补一次（错过的时间点触发），之后 20s 一次轻量比对。
+        _scheduleTimer = new System.Threading.Timer(
+            _ => SafeCheckSchedule(),
+            null,
+            TimeSpan.FromSeconds(3),
+            TimeSpan.FromSeconds(20));
 
         if (args.Any(arg => arg.Equals("--dev-sim", StringComparison.OrdinalIgnoreCase)))
         {
@@ -396,6 +405,66 @@ public partial class App : Application
         WritePluginManifest();
         _dashboard?.ApplyColumns(settings.DashboardColumns);
         _container?.ReloadDashboard();
+
+        // 任何生效动作 = 用户意图：快照当前调度触发键，定时规则在下个规则时间点前不抢回。
+        SyncScheduleTrigger();
+    }
+
+    /// <summary>把调度触发键快照到「截至此刻的最新已到点规则」并落盘。</summary>
+    private void SyncScheduleTrigger()
+    {
+        var now = DateTime.Now;
+        var rule = SceneScheduler.LatestElapsed(_appSettings.SceneSchedules, now);
+        _appSettings.LastScheduleTrigger = rule is null ? string.Empty : SceneScheduler.KeyOf(rule, now);
+        _settingsStore?.Save(_appSettings);
+    }
+
+    private void SafeCheckSchedule()
+    {
+        try
+        {
+            CheckSchedule();
+        }
+        catch (Exception ex)
+        {
+            _log?.Error("场景定时检查失败。", ex);
+        }
+    }
+
+    /// <summary>
+    /// 定时检查（语义见 docs/design/07-scene-schedule.md）：
+    /// 「今天已到点的最新一条启用规则」变化时触发；手动切换在下个规则时间点前保持有效。
+    /// </summary>
+    private void CheckSchedule()
+    {
+        if (_settingsStore is null)
+        {
+            return;
+        }
+
+        var now = DateTime.Now;
+        var rule = SceneScheduler.LatestElapsed(_appSettings.SceneSchedules, now);
+        var key = rule is null ? string.Empty : SceneScheduler.KeyOf(rule, now);
+        if (key == _appSettings.LastScheduleTrigger)
+        {
+            return;
+        }
+
+        // 先落触发键再动手（场景被删也不会无限重试）。
+        _appSettings.LastScheduleTrigger = key;
+        _settingsStore.Save(_appSettings);
+
+        if (rule is null || string.Equals(rule.SceneId, _appSettings.ActiveSceneId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        // 应用场景会动到热键/WebView2（HwndSource 必须在有消息泵的线程），切回 UI 线程。
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            _log?.Info($"定时规则触发：{rule.Time:hh\\:mm} → 场景 {rule.SceneId}。");
+            ApplyScene(rule.SceneId);
+        });
     }
 
     private void RegisterHotkey(string gesture)

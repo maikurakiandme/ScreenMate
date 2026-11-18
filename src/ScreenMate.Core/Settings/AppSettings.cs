@@ -64,4 +64,10 @@ public sealed class AppSettings
 
     /// <summary>当前场景 id（仅标记，供托盘勾选显示；空 = 未关联场景）。</summary>
     public string ActiveSceneId { get; set; } = string.Empty;
+
+    /// <summary>场景定时规则（到点自动切换，见 docs/design/07-scene-schedule.md）。</summary>
+    public List<SceneSchedule> SceneSchedules { get; set; } = new();
+
+    /// <summary>调度触发键（日期|规则|时间）：防重复触发，含重启；非用户编辑项。</summary>
+    public string LastScheduleTrigger { get; set; } = string.Empty;
 }
