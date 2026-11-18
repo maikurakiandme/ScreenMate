@@ -6,6 +6,7 @@ using ScreenMate.App.Tray;
 using ScreenMate.App.Windows;
 using ScreenMate.Content;
 using ScreenMate.Core.Diagnostics;
+using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Startup;
 using ScreenMate.Core.Takeover;
@@ -26,7 +27,7 @@ public partial class App : Application
     private FileAppLog? _log;
     private TrayIconController? _tray;
     private TakeoverController? _controller;
-    private Win32DisplayTopology? _topology;
+    private SimulatedDisplayTopology? _topology;
     private ScreenContainerWindow? _container;
     private HotkeyService? _hotkey;
     private DashboardHost? _dashboard;
@@ -86,7 +87,7 @@ public partial class App : Application
         var settingsStore = new SettingsStore(_paths.SettingsFile);
         _appSettings = settingsStore.Load();
 
-        _topology = new Win32DisplayTopology();
+        _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
         _log.Info($"主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens)}。");
 
         _pluginSettings = new PluginSettingsStore(_paths.PluginSettingsRoot);
@@ -100,7 +101,7 @@ public partial class App : Application
         _wallpaper = new WallpaperHost(_dashboard, _log);
         _wallpaper.Apply(ToWallpaperOptions(_appSettings));
 
-        _container = new ScreenContainerWindow(_dashboard);
+        _container = new ScreenContainerWindow(_dashboard, () => _topology?.Primary ?? default);
         var surface = new ContainerSurface(
             _container,
             () => _appSettings.DashboardColumns,
@@ -124,7 +125,8 @@ public partial class App : Application
         _controller.InputModeChanged += (_, mode) =>
             _dashboard.SendEvent("inputModeChanged", mode == InputMode.Unlocked ? "unlocked" : "locked");
 
-        _container.DisplayConfigurationChanged += (_, _) => HandleDisplayConfigurationChanged();
+        _topology.Changed += OnTopologyChanged;
+        _container.DisplayConfigurationChanged += (_, _) => _topology.Refresh();
         _container.PowerResumed += (_, _) => HandlePowerResumed();
         _dashboard.DashboardReady += (_, _) => _wallpaper?.StartRotation();
 
@@ -138,21 +140,75 @@ public partial class App : Application
             () => _controller!.ToggleAsync(),
             () => _container!.ReloadDashboard(),
             ShowSettingsWindow,
-            Shutdown);
+            Shutdown,
+            ApplySimulation);
 
         RegisterHotkey(_appSettings.EmergencyHotkey);
 
         UpdateTrayState(_controller.State);
         WritePluginManifest();
 
+        if (args.Any(arg => arg.Equals("--dev-sim", StringComparison.OrdinalIgnoreCase)))
+        {
+            ApplySimulation(true);
+        }
+
         if (args.Any(arg => arg.Equals("--takeover", StringComparison.OrdinalIgnoreCase)))
         {
             _ = EnterTakeoverAsync();
         }
 
+        if (args.Any(arg => arg.Equals("--dev-preview", StringComparison.OrdinalIgnoreCase)))
+        {
+            _ = ShowDevPreviewAsync();
+        }
+
         if (args.Any(arg => arg.Equals("--settings", StringComparison.OrdinalIgnoreCase)))
         {
             ShowSettingsWindow();
+        }
+    }
+
+    /// <summary>开发：开关「模拟副屏」（无外接屏时调试接管链路）。</summary>
+    private void ApplySimulation(bool enabled)
+    {
+        var topology = _topology;
+        if (topology is null)
+        {
+            return;
+        }
+
+        // 先切容器形态，再切拓扑：开启时预览窗口先就位，关闭时容器随降级流程撤下。
+        _container?.SetPreviewMode(enabled, topology.SimulatedSecondary);
+        topology.SetSimulation(enabled);
+        _tray?.SetSimulationState(enabled);
+        _log?.Info(enabled
+            ? $"开发模拟副屏已开启：{topology.SimulatedSecondary}（容器切窗口化预览）。"
+            : "开发模拟副屏已关闭。");
+    }
+
+    /// <summary>开发：直接显示仪表盘预览窗口（不进入接管模式）。</summary>
+    private async Task ShowDevPreviewAsync()
+    {
+        var container = _container;
+        var topology = _topology;
+        if (container is null || topology is null)
+        {
+            return;
+        }
+
+        try
+        {
+            container.SetPreviewMode(true, topology.SimulatedSecondary);
+            await container.ShowOnScreenAsync(
+                topology.SimulatedSecondary,
+                _appSettings.DashboardColumns,
+                _wallpaper?.RootFolder);
+            _log?.Info("开发预览窗口已显示（未进入接管模式）。");
+        }
+        catch (Exception ex)
+        {
+            _log?.Error("开发预览窗口显示失败。", ex);
         }
     }
 
@@ -315,7 +371,7 @@ public partial class App : Application
         _tray?.Notify("ScreenMate", "已紧急恢复到正常模式。");
     }
 
-    private void HandleDisplayConfigurationChanged()
+    private void OnTopologyChanged(object? sender, EventArgs e)
     {
         var topology = _topology;
         var controller = _controller;
@@ -325,7 +381,6 @@ public partial class App : Application
             return;
         }
 
-        topology.Refresh();
         log.Info($"显示器拓扑变化：主屏 {topology.Primary}；副屏 {string.Join(" / ", topology.SecondaryScreens)}。");
 
         if (!topology.HasSecondary)
@@ -364,7 +419,7 @@ public partial class App : Application
     private void RegisterBridgeMethods(
         BridgeDispatcher bridge,
         AppPaths paths,
-        Win32DisplayTopology topology,
+        IDisplayTopology topology,
         PluginSettingsStore pluginSettings,
         IAppLog log)
     {

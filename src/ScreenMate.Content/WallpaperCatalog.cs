@@ -12,23 +12,33 @@ public sealed record WallpaperOptions(
     public static WallpaperOptions Empty { get; } = new(string.Empty, 30, WallpaperOrder.Sequential, WallpaperFit.Cover);
 }
 
+/// <summary>壁纸素材条目：一个文件 + 它的类型（图片 / 视频）。</summary>
+public sealed record WallpaperItem(string Path, WallpaperKind Kind);
+
 /// <summary>
-/// 图片壁纸素材目录：把「单张图片 / 图片文件夹」统一成一份可轮播的列表。
+/// 壁纸素材目录：把「单文件 / 文件夹」统一成一份可轮播的列表。
+/// 支持图片与视频（mp4 / webm / m4v，Chromium 可直接解码，v1 用页内 &lt;video&gt; 背景层播放，
+/// 选型与实测见 docs/research/04-video-decode-pipeline.md）。
 /// 纯逻辑，不碰 UI 与 WebView2（便于单测）。
 /// </summary>
-public sealed class ImageWallpaperCatalog
+public sealed class WallpaperCatalog
 {
     private static readonly string[] ImageExtensions =
     {
         ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".tif", ".tiff",
     };
 
-    private readonly List<string> _files;
+    private static readonly string[] VideoExtensions =
+    {
+        ".mp4", ".webm", ".m4v",
+    };
+
+    private readonly List<WallpaperItem> _items;
     private readonly WallpaperOrder _order;
     private readonly Random _random = new();
     private int _index = -1;
 
-    public ImageWallpaperCatalog(WallpaperOptions options)
+    public WallpaperCatalog(WallpaperOptions options)
     {
         _order = options.Order;
 
@@ -37,15 +47,18 @@ public sealed class ImageWallpaperCatalog
         {
             Kind = WallpaperKind.None;
             RootFolder = string.Empty;
-            _files = new List<string>();
+            _items = new List<WallpaperItem>();
             return;
         }
 
         if (File.Exists(path))
         {
-            Kind = WallpaperKind.Image;
+            var kind = Classify(path);
+            Kind = kind;
             RootFolder = Path.GetDirectoryName(path) ?? string.Empty;
-            _files = new List<string> { path };
+            _items = kind == WallpaperKind.None
+                ? new List<WallpaperItem>()
+                : new List<WallpaperItem> { new(path, kind) };
             return;
         }
 
@@ -53,15 +66,16 @@ public sealed class ImageWallpaperCatalog
         {
             Kind = WallpaperKind.Folder;
             RootFolder = path;
-            _files = Directory
+            _items = Directory
                 .EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly)
-                .Where(f => ImageExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
-                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                .Select(f => new WallpaperItem(f, Classify(f)))
+                .Where(i => i.Kind != WallpaperKind.None)
+                .OrderBy(i => i.Path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             if (_order == WallpaperOrder.Random)
             {
-                Shuffle(_files);
+                Shuffle(_items);
             }
 
             return;
@@ -69,36 +83,37 @@ public sealed class ImageWallpaperCatalog
 
         Kind = WallpaperKind.None;
         RootFolder = string.Empty;
-        _files = new List<string>();
+        _items = new List<WallpaperItem>();
     }
 
+    /// <summary>整体类型：单文件时是文件自身的类型，文件夹时是 <see cref="WallpaperKind.Folder" />。</summary>
     public WallpaperKind Kind { get; }
 
-    /// <summary>素材根目录（虚拟主机映射到它，页面按文件名取图）。</summary>
+    /// <summary>素材根目录（虚拟主机映射到它，页面按文件名取素材）。</summary>
     public string RootFolder { get; }
 
-    public IReadOnlyList<string> Files => _files;
+    public IReadOnlyList<WallpaperItem> Items => _items;
 
-    public bool HasImages => _files.Count > 0;
+    public bool HasItems => _items.Count > 0;
 
-    /// <summary>当前壁纸文件（尚未轮播时为 null）。</summary>
-    public string? Current => _index >= 0 && _index < _files.Count ? _files[_index] : null;
+    /// <summary>当前壁纸条目（尚未轮播时为 null）。</summary>
+    public WallpaperItem? Current => _index >= 0 && _index < _items.Count ? _items[_index] : null;
 
     /// <summary>回到轮播起点（重新开始时用）。</summary>
     public void Reset() => _index = -1;
 
-    /// <summary>推进到下一张并返回；没有素材时返回 null。</summary>
-    public string? Advance()
+    /// <summary>推进到下一个并返回；没有素材时返回 null。</summary>
+    public WallpaperItem? Advance()
     {
-        if (_files.Count == 0)
+        if (_items.Count == 0)
         {
             return null;
         }
 
-        if (_files.Count == 1)
+        if (_items.Count == 1)
         {
             _index = 0;
-            return _files[0];
+            return _items[0];
         }
 
         if (_order == WallpaperOrder.Random)
@@ -106,25 +121,42 @@ public sealed class ImageWallpaperCatalog
             var next = _index;
             while (next == _index)
             {
-                next = _random.Next(_files.Count);
+                next = _random.Next(_items.Count);
             }
 
             _index = next;
         }
         else
         {
-            _index = (_index + 1) % _files.Count;
+            _index = (_index + 1) % _items.Count;
         }
 
-        return _files[_index];
+        return _items[_index];
     }
 
-    private void Shuffle(List<string> files)
+    /// <summary>按扩展名判断素材类型；不认识的一律忽略。</summary>
+    private static WallpaperKind Classify(string file)
     {
-        for (var i = files.Count - 1; i > 0; i--)
+        var extension = Path.GetExtension(file).ToLowerInvariant();
+        if (VideoExtensions.Contains(extension))
         {
-            var j = _random.Next(i + 1);
-            (files[i], files[j]) = (files[j], files[i]);
+            return WallpaperKind.Video;
+        }
+
+        if (ImageExtensions.Contains(extension))
+        {
+            return WallpaperKind.Image;
+        }
+
+        return WallpaperKind.None;
+    }
+
+    private static void Shuffle(List<WallpaperItem> items)
+    {
+        for (var i = items.Count - 1; i > 0; i--)
+        {
+            var j = Random.Shared.Next(i + 1);
+            (items[i], items[j]) = (items[j], items[i]);
         }
     }
 }

@@ -3,7 +3,7 @@ using ScreenMate.Core.Settings;
 
 namespace ScreenMate.Core.Tests;
 
-public class ImageWallpaperCatalogTests
+public class WallpaperCatalogTests
 {
     private static string CreateTempDir(params string[] files)
     {
@@ -20,21 +20,21 @@ public class ImageWallpaperCatalogTests
     [Fact]
     public void EmptyPath_YieldsNoWallpaper()
     {
-        var catalog = new ImageWallpaperCatalog(WallpaperOptions.Empty);
+        var catalog = new WallpaperCatalog(WallpaperOptions.Empty);
 
         Assert.Equal(WallpaperKind.None, catalog.Kind);
-        Assert.False(catalog.HasImages);
+        Assert.False(catalog.HasItems);
         Assert.Null(catalog.Advance());
     }
 
     [Fact]
     public void MissingPath_YieldsNoWallpaper()
     {
-        var catalog = new ImageWallpaperCatalog(
+        var catalog = new WallpaperCatalog(
             new WallpaperOptions(@"Z:\不存在的路径\图片", 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
 
         Assert.Equal(WallpaperKind.None, catalog.Kind);
-        Assert.False(catalog.HasImages);
+        Assert.False(catalog.HasItems);
     }
 
     [Fact]
@@ -44,13 +44,13 @@ public class ImageWallpaperCatalogTests
         try
         {
             var file = Path.Combine(dir, "a.png");
-            var catalog = new ImageWallpaperCatalog(
+            var catalog = new WallpaperCatalog(
                 new WallpaperOptions(file, 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
 
             Assert.Equal(WallpaperKind.Image, catalog.Kind);
-            Assert.True(catalog.HasImages);
-            Assert.Equal(file, catalog.Advance());
-            Assert.Equal(file, catalog.Advance());
+            Assert.True(catalog.HasItems);
+            Assert.Equal(WallpaperKind.Image, catalog.Advance()!.Kind);
+            Assert.Equal(file, catalog.Advance()!.Path);
         }
         finally
         {
@@ -59,23 +59,48 @@ public class ImageWallpaperCatalogTests
     }
 
     [Fact]
-    public void Folder_OnlyPicksImageFiles_AndCyclesInOrder()
+    public void SingleVideoFile_YieldsVideoKind()
     {
-        var dir = CreateTempDir("1.png", "2.jpg", "3.txt");
+        var dir = CreateTempDir("clip.mp4");
         try
         {
-            var catalog = new ImageWallpaperCatalog(
+            var file = Path.Combine(dir, "clip.mp4");
+            var catalog = new WallpaperCatalog(
+                new WallpaperOptions(file, 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
+
+            Assert.Equal(WallpaperKind.Video, catalog.Kind);
+            var item = catalog.Advance();
+            Assert.NotNull(item);
+            Assert.Equal(WallpaperKind.Video, item!.Kind);
+            Assert.Equal(file, item.Path);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void Folder_PicksImagesAndVideos_IgnoresOtherFiles_AndCyclesInOrder()
+    {
+        var dir = CreateTempDir("1.png", "2.jpg", "3.mp4", "4.txt");
+        try
+        {
+            var catalog = new WallpaperCatalog(
                 new WallpaperOptions(dir, 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
 
             Assert.Equal(WallpaperKind.Folder, catalog.Kind);
-            Assert.Equal(2, catalog.Files.Count);
+            Assert.Equal(3, catalog.Items.Count);
+            Assert.Contains(catalog.Items, i => i.Kind == WallpaperKind.Video);
+            Assert.Contains(catalog.Items, i => i.Kind == WallpaperKind.Image);
 
             var first = catalog.Advance();
             var second = catalog.Advance();
             var third = catalog.Advance();
+            var fourth = catalog.Advance();
 
-            Assert.NotEqual(first, second);
-            Assert.Equal(first, third);
+            Assert.NotEqual(first!.Path, second!.Path);
+            Assert.Equal(first.Path, fourth!.Path);
         }
         finally
         {
@@ -89,13 +114,13 @@ public class ImageWallpaperCatalogTests
         var dir = CreateTempDir("1.png", "2.png", "3.png", "4.png");
         try
         {
-            var catalog = new ImageWallpaperCatalog(
+            var catalog = new WallpaperCatalog(
                 new WallpaperOptions(dir, 30, WallpaperOrder.Random, WallpaperFit.Cover));
 
             var first = catalog.Advance();
             var second = catalog.Advance();
 
-            Assert.NotEqual(first, second);
+            Assert.NotEqual(first!.Path, second!.Path);
         }
         finally
         {

@@ -155,7 +155,9 @@ public sealed class DashboardHost
         "clock: (document.querySelector('.clock') || {}).textContent || '', " +
         "cpu: (document.querySelector('.cpu-value') || {}).textContent || '', " +
         "mem: (document.querySelector('.mem-value') || {}).textContent || '', " +
-        "wallpaper: (getComputedStyle(document.getElementById('wallpaper-layer')).backgroundImage || '').slice(0, 120), " +
+        "wallpaper: (function(){var l=document.getElementById('wallpaper-layer');var v=l.querySelector('video');" +
+        "if(v){return 'video:'+(v.currentTime>0?'playing':'paused')+':'+Math.round(v.currentTime)+'s';}" +
+        "return (getComputedStyle(l).backgroundImage || '').slice(0, 120);})(), " +
         "title: document.title})";
 
     /// <summary>重新映射一个虚拟主机目录（运行时换壁纸素材目录时用）。</summary>

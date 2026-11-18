@@ -14,13 +14,22 @@ public sealed class TrayIconController : IDisposable
     private readonly Action _onReload;
     private readonly Action _onSettings;
     private readonly Action _onExit;
+    private readonly Action<bool>? _onSimulationChanged;
+    private readonly ToolStripMenuItem _simulationItem;
 
-    public TrayIconController(string iconPath, Func<Task> onToggle, Action onReload, Action onSettings, Action onExit)
+    public TrayIconController(
+        string iconPath,
+        Func<Task> onToggle,
+        Action onReload,
+        Action onSettings,
+        Action onExit,
+        Action<bool>? onSimulationChanged = null)
     {
         _onToggle = onToggle;
         _onReload = onReload;
         _onSettings = onSettings;
         _onExit = onExit;
+        _onSimulationChanged = onSimulationChanged;
 
         var menu = new ContextMenuStrip();
         _takeoverItem = new ToolStripMenuItem("接管模式（副屏专用）")
@@ -38,11 +47,18 @@ public sealed class TrayIconController : IDisposable
         var exitItem = new ToolStripMenuItem("退出 ScreenMate");
         exitItem.Click += (_, _) => _onExit();
 
+        _simulationItem = new ToolStripMenuItem("开发：模拟副屏（无外接屏调试）")
+        {
+            CheckOnClick = true,
+        };
+        _simulationItem.Click += (_, _) => _onSimulationChanged?.Invoke(_simulationItem.Checked);
+
         menu.Items.Add(_takeoverItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(reloadItem);
         menu.Items.Add(settingsItem);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(_simulationItem);
         menu.Items.Add(exitItem);
 
         _notifyIcon = new NotifyIcon
@@ -68,6 +84,12 @@ public sealed class TrayIconController : IDisposable
         _takeoverItem.Text = active ? "接管模式（已启用）" : "接管模式（副屏专用）";
         _takeoverItem.Checked = active;
         _notifyIcon.Text = detail.Length > 63 ? detail[..63] : detail;
+    }
+
+    /// <summary>同步「模拟副屏」勾选状态（供外部切换时回写）。</summary>
+    public void SetSimulationState(bool enabled)
+    {
+        _simulationItem.Checked = enabled;
     }
 
     public void Notify(string title, string message)

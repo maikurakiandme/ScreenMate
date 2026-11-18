@@ -9,16 +9,23 @@ namespace ScreenMate.App.Windows;
 /// <summary>
 /// 副屏容器窗口：无边框、置顶、覆盖整块副屏，内嵌 WebView2 承载仪表盘。
 /// 用 Win32 SetWindowPos 按物理像素定位，避开混合 DPI 下 WPF DIP 换算的坑。
+///
+/// 开发预览模式：模拟副屏在物理上不存在，容器改以普通窗口形态摆在主屏上，
+/// 让仪表盘/插件在无外接屏时也能看见、能点。
 /// </summary>
 public partial class ScreenContainerWindow : Window
 {
     private readonly DashboardHost _dashboard;
+    private readonly Func<ScreenRect> _primaryProvider;
     private HwndSource? _source;
+    private bool _previewMode;
+    private ScreenRect _previewTarget;
 
-    public ScreenContainerWindow(DashboardHost dashboard)
+    public ScreenContainerWindow(DashboardHost dashboard, Func<ScreenRect>? primaryProvider = null)
     {
         InitializeComponent();
         _dashboard = dashboard;
+        _primaryProvider = primaryProvider ?? (() => default);
         SourceInitialized += OnSourceInitialized;
     }
 
@@ -38,14 +45,70 @@ public partial class ScreenContainerWindow : Window
             Show();
         }
 
-        PlaceOnScreen(target);
+        if (_previewMode)
+        {
+            _previewTarget = target;
+            PlacePreview(target);
+        }
+        else
+        {
+            PlaceOnScreen(target);
+        }
+
         await _dashboard.EnsureReadyAsync(Browser, columns, wallpaperFolder);
+    }
+
+    /// <summary>切换开发预览模式：容器以普通窗口形态摆在主屏上，而不是全屏盖副屏。</summary>
+    public void SetPreviewMode(bool enabled, ScreenRect simulatedTarget)
+    {
+        _previewMode = enabled;
+        _previewTarget = simulatedTarget;
+
+        if (enabled)
+        {
+            Title = $"ScreenMate（开发预览：模拟副屏 {simulatedTarget.Width}x{simulatedTarget.Height} @ {simulatedTarget.X},{simulatedTarget.Y}）";
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            ResizeMode = ResizeMode.CanResize;
+            Topmost = false;
+            ShowInTaskbar = true;
+            ShowActivated = true;
+        }
+        else
+        {
+            Title = "ScreenMate";
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            Topmost = true;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+        }
+
+        if (IsVisible)
+        {
+            if (_previewMode)
+            {
+                PlacePreview(_previewTarget);
+            }
+            else if (!_lastTarget.IsEmpty)
+            {
+                PlaceOnScreen(_lastTarget);
+            }
+        }
     }
 
     /// <summary>重新按目标区域定位（息屏恢复 / 拓扑变化后）。</summary>
     public void ReapplyPlacement()
     {
-        if (IsVisible && !_lastTarget.IsEmpty)
+        if (!IsVisible)
+        {
+            return;
+        }
+
+        if (_previewMode)
+        {
+            PlacePreview(_previewTarget);
+        }
+        else if (!_lastTarget.IsEmpty)
         {
             PlaceOnScreen(_lastTarget);
         }
@@ -65,6 +128,40 @@ public partial class ScreenContainerWindow : Window
             target.Y,
             target.Width,
             target.Height,
+            NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+    }
+
+    /// <summary>
+    /// 预览摆位：把「模拟副屏」按 1:1（放得下时）摆在主屏中央。
+    /// 1:1 保证仪表盘布局与真实副屏一致；放不下才等比缩小。
+    /// </summary>
+    private void PlacePreview(ScreenRect target)
+    {
+        var primary = _primaryProvider();
+        if (primary.IsEmpty)
+        {
+            PlaceOnScreen(target);
+            return;
+        }
+
+        var factor = Math.Min(
+            1.0,
+            Math.Min((primary.Width - 80) / (double)target.Width, (primary.Height - 80) / (double)target.Height));
+        factor = Math.Max(factor, 0.2);
+
+        var width = (int)Math.Round(target.Width * factor);
+        var height = (int)Math.Round(target.Height * factor);
+        var x = primary.X + (primary.Width - width) / 2;
+        var y = primary.Y + (primary.Height - height) / 2;
+
+        var handle = new WindowInteropHelper(this).Handle;
+        NativeMethods.SetWindowPos(
+            handle,
+            NativeMethods.HWND_TOP,
+            x,
+            y,
+            width,
+            height,
             NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
     }
 

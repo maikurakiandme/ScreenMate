@@ -17,6 +17,9 @@ public sealed class Win32DisplayTopology : IDisplayTopology
 
     public bool HasSecondary => SecondaryScreens.Count > 0;
 
+    /// <summary>拓扑变化事件（热插拔后由 <see cref="Refresh" /> 触发）。</summary>
+    public event EventHandler? Changed;
+
     public Win32DisplayTopology()
     {
         Refresh();
@@ -56,5 +59,7 @@ public sealed class Win32DisplayTopology : IDisplayTopology
             .Where(m => !m.IsPrimary && !m.Rect.IsEmpty)
             .Select(m => m.Rect)
             .ToList();
+
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 }

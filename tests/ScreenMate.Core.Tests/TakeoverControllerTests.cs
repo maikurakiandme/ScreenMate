@@ -10,6 +10,16 @@ public class TakeoverControllerTests
         public ScreenRect Primary { get; init; } = new(0, 0, 1920, 1080);
 
         public IReadOnlyList<ScreenRect> SecondaryScreens { get; init; } = Array.Empty<ScreenRect>();
+
+        public void Refresh()
+        {
+        }
+
+        public event EventHandler? Changed
+        {
+            add { }
+            remove { }
+        }
     }
 
     private sealed class FakeEngine : IDisplayEngine

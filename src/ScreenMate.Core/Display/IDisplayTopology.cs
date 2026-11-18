@@ -12,4 +12,10 @@ public interface IDisplayTopology
     IReadOnlyList<ScreenRect> SecondaryScreens { get; }
 
     bool HasSecondary => SecondaryScreens.Count > 0;
+
+    /// <summary>重新枚举显示器（热插拔后调用）。</summary>
+    void Refresh();
+
+    /// <summary>拓扑发生变化时触发（含开发模拟模式的虚拟插拔）。</summary>
+    event EventHandler? Changed;
 }

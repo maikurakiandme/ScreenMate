@@ -14,8 +14,8 @@ public enum WallpaperKind
 
 /// <summary>
 /// 壁纸内容引擎：内容类型 → 引擎映射。
-/// 引擎渲染到「内容表面」，与显示器引擎解耦；视频壁纸由独立子进程承载
-/// （解码管线 Media Foundation vs libmpv 待 spike，设计决议：图片/网页先行、视频紧随）。
+/// 引擎渲染到「内容表面」，与显示器引擎解耦；视频壁纸当前为仪表盘页内 &lt;video&gt; 背景层
+/// （系统硬解，选型与实测见 docs/research/04-video-decode-pipeline.md）。
 /// </summary>
 public interface IContentEngine
 {

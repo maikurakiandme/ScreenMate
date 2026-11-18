@@ -63,14 +63,45 @@
     });
   });
 
-  // 壁纸层（图片/文件夹轮播，宿主推事件）
+  // 壁纸层（图片/视频，宿主推事件）
   const wallpaper = document.getElementById("wallpaper-layer");
+  let wallpaperVideo = null;
+
+  function clearWallpaperVideo() {
+    if (!wallpaperVideo) return;
+    wallpaperVideo.pause();
+    wallpaperVideo.remove();
+    wallpaperVideo = null;
+  }
+
   window.ScreenMate.on("wallpaperChanged", function (payload) {
     if (!payload || !payload.url) return;
+    if (payload.kind === "video") {
+      // 视频壁纸：页内 <video> 背景层（系统硬解，选型见 docs/research/04-video-decode-pipeline.md）
+      clearWallpaperVideo();
+      wallpaper.style.backgroundImage = "";
+      const video = document.createElement("video");
+      video.src = payload.url;
+      video.loop = true;
+      video.muted = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.style.objectFit = payload.fit === "contain" ? "contain" : "cover";
+      video.addEventListener("canplay", function () {
+        const p = video.play();
+        if (p && p.catch) p.catch(function () { /* 自动播放被拒时忽略 */ });
+      });
+      wallpaper.appendChild(video);
+      wallpaperVideo = video;
+      return;
+    }
+    clearWallpaperVideo();
     wallpaper.style.backgroundImage = 'url("' + payload.url + '")';
     wallpaper.style.backgroundSize = payload.fit === "contain" ? "contain" : "cover";
   });
   window.ScreenMate.on("wallpaperCleared", function () {
+    clearWallpaperVideo();
     wallpaper.style.backgroundImage = "";
   });
 

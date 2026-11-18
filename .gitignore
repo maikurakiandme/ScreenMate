@@ -22,3 +22,7 @@ bin/
 obj/
 dist/
 build/
+
+# spike 生成物（测试素材、采样 CSV）
+tools/VideoSpike/media/
+tools/VideoSpike/*.csv

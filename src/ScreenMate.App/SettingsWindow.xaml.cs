@@ -174,8 +174,8 @@ public partial class SettingsWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "选择壁纸图片",
-            Filter = "图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff|所有文件|*.*",
+            Title = "选择壁纸图片或视频",
+            Filter = "图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff|视频文件|*.mp4;*.webm;*.m4v|所有文件|*.*",
             CheckFileExists = true,
         };
 
@@ -213,20 +213,29 @@ public partial class SettingsWindow : Window
 
         if (File.Exists(path))
         {
-            WallpaperHint.Text = $"单图：{Path.GetFileName(path)}";
+            var extension = Path.GetExtension(path).ToLowerInvariant();
+            var isVideo = extension is ".mp4" or ".webm" or ".m4v";
+            WallpaperHint.Text = isVideo
+                ? $"单视频：{Path.GetFileName(path)}（循环播放，页内硬解）"
+                : $"单图：{Path.GetFileName(path)}";
             return;
         }
 
         if (Directory.Exists(path))
         {
-            var count = Directory
+            var images = Directory
                 .EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly)
                 .Count(f => f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
                     || f.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
                     || f.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
                     || f.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
                     || f.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase));
-            WallpaperHint.Text = $"文件夹轮播：{count} 张图片。";
+            var videos = Directory
+                .EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly)
+                .Count(f => f.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
+                    || f.EndsWith(".webm", StringComparison.OrdinalIgnoreCase)
+                    || f.EndsWith(".m4v", StringComparison.OrdinalIgnoreCase));
+            WallpaperHint.Text = $"文件夹轮播：{images} 张图片、{videos} 个视频。";
             return;
         }
 

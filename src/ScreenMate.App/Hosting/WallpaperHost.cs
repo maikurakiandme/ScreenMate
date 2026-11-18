@@ -5,8 +5,9 @@ using ScreenMate.Core.Settings;
 namespace ScreenMate.App.Hosting;
 
 /// <summary>
-/// 壁纸宿主：把「本地图片 / 图片文件夹」变成副屏背景层。
-/// 图片通过 WebView2 虚拟主机 <c>screenmate.wall.local</c> 提供，页面只管换背景图 URL。
+/// 壁纸宿主：把「本地图片 / 视频 / 图片文件夹」变成副屏背景层。
+/// 素材通过 WebView2 虚拟主机 <c>screenmate.wall.local</c> 提供，页面只管换背景图 / 换 &lt;video&gt;。
+/// 视频走页内 &lt;video&gt; 背景层（系统硬解，选型见 docs/research/04-video-decode-pipeline.md）。
 /// </summary>
 public sealed class WallpaperHost : IDisposable
 {
@@ -14,7 +15,7 @@ public sealed class WallpaperHost : IDisposable
 
     private readonly DashboardHost _dashboard;
     private readonly IAppLog _log;
-    private ImageWallpaperCatalog? _catalog;
+    private WallpaperCatalog? _catalog;
     private WallpaperOptions _options = WallpaperOptions.Empty;
     private System.Threading.Timer? _timer;
     private bool _rotating;
@@ -29,7 +30,7 @@ public sealed class WallpaperHost : IDisposable
     /// <summary>素材根目录（空 = 无壁纸）。</summary>
     public string RootFolder => _catalog?.RootFolder ?? string.Empty;
 
-    public bool HasWallpaper => _catalog?.HasImages == true;
+    public bool HasWallpaper => _catalog?.HasItems == true;
 
     /// <summary>按新设置重建素材目录（设置保存后调用）。</summary>
     public void Apply(WallpaperOptions options)
@@ -37,10 +38,10 @@ public sealed class WallpaperHost : IDisposable
         StopRotation();
 
         _options = options;
-        _catalog = new ImageWallpaperCatalog(options);
+        _catalog = new WallpaperCatalog(options);
         _currentFile = null;
 
-        if (!_catalog.HasImages)
+        if (!_catalog.HasItems)
         {
             _dashboard.SendEvent("wallpaperCleared", new { });
             _log.Info("壁纸：无。");
@@ -48,7 +49,7 @@ public sealed class WallpaperHost : IDisposable
         }
 
         _dashboard.MapVirtualFolder(VirtualHost, _catalog.RootFolder);
-        _log.Info($"壁纸：{_catalog.Kind}，素材 {_catalog.Files.Count} 张（{_catalog.RootFolder}）。");
+        _log.Info($"壁纸：{_catalog.Kind}，素材 {_catalog.Items.Count} 个（{_catalog.RootFolder}）。");
 
         // 原来在轮播就按新设置继续轮播。
         if (_rotating)
@@ -61,7 +62,7 @@ public sealed class WallpaperHost : IDisposable
     public void StartRotation()
     {
         _rotating = true;
-        if (_catalog is null || !_catalog.HasImages)
+        if (_catalog is null || !_catalog.HasItems)
         {
             return;
         }
@@ -70,6 +71,12 @@ public sealed class WallpaperHost : IDisposable
         _catalog.Reset();
         _currentFile = null;
         Push();
+
+        // 只有一项时不轮播（单个视频在页面里循环播放）。
+        if (_catalog.Items.Count <= 1)
+        {
+            return;
+        }
 
         var interval = TimeSpan.FromSeconds(Math.Clamp(_options.IntervalSeconds, 5, 3600));
         _timer = new System.Threading.Timer(_ => SafePush(), null, interval, interval);
@@ -99,22 +106,23 @@ public sealed class WallpaperHost : IDisposable
     private void Push()
     {
         var catalog = _catalog;
-        if (catalog is null || !catalog.HasImages)
+        if (catalog is null || !catalog.HasItems)
         {
             return;
         }
 
-        var file = catalog.Advance();
-        if (file is null || file == _currentFile)
+        var item = catalog.Advance();
+        if (item is null || item.Path == _currentFile)
         {
             return;
         }
 
-        _currentFile = file;
-        var name = Path.GetFileName(file);
+        _currentFile = item.Path;
+        var name = Path.GetFileName(item.Path);
         var url = $"https://{VirtualHost}/{Uri.EscapeDataString(name)}";
         var fit = _options.Fit == WallpaperFit.Contain ? "contain" : "cover";
-        _dashboard.SendEvent("wallpaperChanged", new { url, name, fit });
-        _log.Info($"壁纸切换：{name}");
+        var kind = item.Kind == WallpaperKind.Video ? "video" : "image";
+        _dashboard.SendEvent("wallpaperChanged", new { url, name, fit, kind });
+        _log.Info($"壁纸切换：{name}（{kind}）");
     }
 }
