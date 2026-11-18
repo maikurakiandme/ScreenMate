@@ -141,6 +141,55 @@
                 </Grid>
             </TabItem>
 
+            <!-- 副屏与宿主应用 -->
+            <TabItem Header="副屏">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="接管副屏" VerticalAlignment="Center" />
+                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="SecondaryScreenBox" Margin="0,2" />
+                    <Button Grid.Row="0" Grid.Column="2" Content="刷新" Width="56" Margin="6,2,0,0" Click="OnRefreshDisplays" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="1" x:Name="SecondaryScreenHint"
+                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,10,0,0" />
+
+                    <Separator Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,14,0,8" />
+
+                    <CheckBox Grid.Row="3" Grid.Column="1" x:Name="HostedEnabledBox"
+                              Content="在副屏上托管一个应用窗口" Margin="0,4,0,0" />
+
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="目标应用" VerticalAlignment="Center" Margin="0,10,0,0" />
+                    <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,12,0,0">
+                        <TextBox x:Name="HostedProcessBox" Width="180" />
+                        <Button Content="捕获当前窗口" Width="104" Margin="8,0,0,0" Click="OnCaptureHostedWindow" />
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="窗口标题包含" VerticalAlignment="Center" Margin="0,10,0,0" />
+                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="HostedTitleBox" Margin="0,12,0,0" />
+
+                    <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="摆放位置" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <ComboBox x:Name="HostedPlacementBox" Width="140" />
+                        </StackPanel>
+                        <TextBlock x:Name="HostedHint" TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,10,0,0" />
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
             <!-- 定时 -->
             <TabItem Header="定时">
                 <Grid Margin="16">

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
 using ScreenMate.App.Hosting;
+using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Startup;
 using ScreenMate.Plugins;
@@ -39,6 +40,12 @@ public sealed class SettingsContext
 
     public required string ExecutablePath { get; init; }
 
+    /// <summary>当前可用的副屏列表（供副屏选择器使用）。</summary>
+    public required Func<IReadOnlyList<DisplayInfo>> SecondaryScreens { get; init; }
+
+    /// <summary>捕获当前前台窗口（返回进程名与标题；无前台窗口返回 null）。</summary>
+    public required Func<(string ProcessName, string Title)?> CaptureForegroundWindow { get; init; }
+
     /// <summary>设置保存后由组合根执行（热键重注册、壁纸重载、仪表盘重载）。</summary>
     public required Action<AppSettings> OnSaved { get; init; }
 }
@@ -72,6 +79,12 @@ public partial class SettingsWindow : Window
         WallpaperFitBox.Items.Add("填满（裁切）");
         WallpaperFitBox.Items.Add("完整（留边）");
 
+        HostedPlacementBox.Items.Add("铺满副屏");
+        HostedPlacementBox.Items.Add("左半屏");
+        HostedPlacementBox.Items.Add("右半屏");
+        HostedPlacementBox.Items.Add("上半屏");
+        HostedPlacementBox.Items.Add("下半屏");
+
         LoadSettings();
         BuildPluginPanel();
         RefreshSceneList();
@@ -104,6 +117,87 @@ public partial class SettingsWindow : Window
         HintText.Text = "过界手势：按住修饰键解锁光标，松开立即裁回主屏。"
             + "紧急恢复热键在任何状态下强制回到正常模式。";
         UpdateWallpaperHint();
+        RefreshSecondaryScreens();
+        RefreshHostedApp();
+    }
+
+    // ---- 副屏选择器与宿主应用（docs/design/09-multi-display-and-hosted-app.md）----
+
+    /// <summary>刷新副屏列表（设置窗口可能被反复打开，显示器拓扑会变）。</summary>
+    public void RefreshSecondaryScreens()
+    {
+        var current = _context.Settings.SecondaryScreenId;
+        SecondaryScreenBox.Items.Clear();
+        SecondaryScreenBox.Items.Add(new ComboBoxItem { Content = "自动（第一块副屏）", Tag = string.Empty });
+
+        foreach (var screen in _context.SecondaryScreens())
+        {
+            SecondaryScreenBox.Items.Add(new ComboBoxItem
+            {
+                Content = screen.Label,
+                Tag = screen.Id,
+            });
+        }
+
+        var match = SecondaryScreenBox.Items
+            .OfType<ComboBoxItem>()
+            .FirstOrDefault(i => string.Equals(i.Tag as string, current, StringComparison.OrdinalIgnoreCase));
+        SecondaryScreenBox.SelectedItem = match ?? SecondaryScreenBox.Items[0];
+
+        var count = _context.SecondaryScreens().Count;
+        SecondaryScreenHint.Text = count == 0
+            ? "当前没有检测到副屏（开发模式下可用托盘「开发：模拟副屏」）。"
+            : $"检测到 {count} 块副屏。接管模式只接管选中的这一块，其余副屏保持正常桌面。";
+    }
+
+    private void OnRefreshDisplays(object sender, RoutedEventArgs e) => RefreshSecondaryScreens();
+
+    private void RefreshHostedApp()
+    {
+        var hosted = _context.Settings.HostedApp;
+        HostedEnabledBox.IsChecked = hosted.Enabled;
+        HostedProcessBox.Text = hosted.ProcessName;
+        HostedTitleBox.Text = hosted.Title;
+        HostedPlacementBox.SelectedIndex = (int)hosted.Placement;
+
+        UpdateHostedHint();
+    }
+
+    private void UpdateHostedHint()
+    {
+        var hosted = _context.Settings.HostedApp;
+        if (string.IsNullOrWhiteSpace(hosted.ProcessName))
+        {
+            HostedHint.Text = "还没选目标应用：先切到那个应用的窗口，再点「捕获当前窗口」。";
+            return;
+        }
+
+        var name = hosted.ProcessName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? hosted.ProcessName
+            : hosted.ProcessName + ".exe";
+        HostedHint.Text = $"接管模式启用时，把 {name}"
+            + (string.IsNullOrWhiteSpace(hosted.Title) ? string.Empty : $"（标题包含「{hosted.Title}」）")
+            + " 的窗口搬到副屏；退出接管后自动还原。副屏上的应用需要长按过界手势键才能点击。";
+    }
+
+    private void OnCaptureHostedWindow(object sender, RoutedEventArgs e)
+    {
+        var captured = _context.CaptureForegroundWindow();
+        if (captured is null)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                "没抓到前台窗口。请先切到目标应用的窗口（不要停在设置窗口上），再点一次「捕获当前窗口」。",
+                "捕获窗口",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        HostedEnabledBox.IsChecked = true;
+        HostedProcessBox.Text = captured.Value.ProcessName;
+        HostedTitleBox.Text = captured.Value.Title;
+        UpdateHostedHint();
     }
 
     private void BuildPluginPanel()
@@ -515,6 +609,20 @@ public partial class SettingsWindow : Window
 
         settings.DisabledPlugins = disabled;
         settings.PluginOrder = _pluginControls.Select(c => c.Descriptor.Id).ToList();
+
+        // 副屏选择（空 = 自动取第一块副屏）。
+        settings.SecondaryScreenId = SecondaryScreenBox.SelectedItem is ComboBoxItem screen
+            ? screen.Tag as string ?? string.Empty
+            : string.Empty;
+
+        // 宿主应用。
+        settings.HostedApp = new HostedAppSettings
+        {
+            Enabled = HostedEnabledBox.IsChecked == true,
+            ProcessName = HostedProcessBox.Text.Trim(),
+            Title = HostedTitleBox.Text.Trim(),
+            Placement = (HostedAppPlacement)Math.Max(0, HostedPlacementBox.SelectedIndex),
+        };
     }
 
     /// <summary>插件设置项的值（表单字段 → 插件设置存储）。</summary>

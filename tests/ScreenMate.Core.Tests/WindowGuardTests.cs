@@ -8,23 +8,6 @@ public class WindowGuardTests
     private static readonly ScreenRect Primary = new(0, 0, 1920, 1080);
     private static readonly ScreenRect Secondary = new(1920, 0, 2560, 1440);
 
-    private sealed class FakeTopology : IDisplayTopology
-    {
-        public ScreenRect Primary { get; init; } = new(0, 0, 1920, 1080);
-
-        public IReadOnlyList<ScreenRect> SecondaryScreens { get; init; } = Array.Empty<ScreenRect>();
-
-        public void Refresh()
-        {
-        }
-
-        public event EventHandler? Changed
-        {
-            add { }
-            remove { }
-        }
-    }
-
     private sealed class FakeEnumerator(params WindowInfo[] windows) : IWindowEnumerator
     {
         public IReadOnlyList<WindowInfo> EnumerateTopLevelWindows() => windows;
@@ -51,7 +34,7 @@ public class WindowGuardTests
     {
         var mover = new RecordingMover();
         var guard = new WindowGuard(
-            new FakeTopology { SecondaryScreens = new[] { Secondary } },
+            FakeTopology.WithSecondary(Secondary),
             new FakeEnumerator(Window(pid: 100)),
             mover,
             ownProcessId: 999);
@@ -68,7 +51,7 @@ public class WindowGuardTests
     {
         var mover = new RecordingMover();
         var guard = new WindowGuard(
-            new FakeTopology { SecondaryScreens = new[] { Secondary } },
+            FakeTopology.WithSecondary(Secondary),
             new FakeEnumerator(Window(rect: new ScreenRect(100, 100, 800, 600))),
             mover,
             ownProcessId: 100);
@@ -85,7 +68,7 @@ public class WindowGuardTests
     {
         var mover = new RecordingMover();
         var guard = new WindowGuard(
-            new FakeTopology { SecondaryScreens = new[] { Secondary } },
+            FakeTopology.WithSecondary(Secondary),
             new FakeEnumerator(Window(visible: visible, minimized: minimized, hasTitle: hasTitle)),
             mover,
             ownProcessId: 100);
@@ -98,10 +81,25 @@ public class WindowGuardTests
     {
         var mover = new RecordingMover();
         var guard = new WindowGuard(
-            new FakeTopology { SecondaryScreens = new[] { Secondary } },
+            FakeTopology.WithSecondary(Secondary),
             new FakeEnumerator(Window(pid: 42)),
             mover,
             ownProcessId: 42);
+
+        Assert.Equal(0, guard.Sweep());
+        Assert.Empty(mover.Moves);
+    }
+
+    [Fact]
+    public void ExemptWindow_IsNotMoved()
+    {
+        var mover = new RecordingMover();
+        var guard = new WindowGuard(
+            FakeTopology.WithSecondary(Secondary),
+            new FakeEnumerator(Window(handle: 42)),
+            mover,
+            ownProcessId: 999,
+            exempt: handle => handle == 42);
 
         Assert.Equal(0, guard.Sweep());
         Assert.Empty(mover.Moves);

@@ -33,17 +33,20 @@ public sealed class WindowGuard
     private readonly IWindowEnumerator _enumerator;
     private readonly IWindowMover _mover;
     private readonly int _ownProcessId;
+    private readonly Func<nint, bool>? _exempt;
 
     public WindowGuard(
         IDisplayTopology topology,
         IWindowEnumerator enumerator,
         IWindowMover mover,
-        int ownProcessId)
+        int ownProcessId,
+        Func<nint, bool>? exempt = null)
     {
         _topology = topology;
         _enumerator = enumerator;
         _mover = mover;
         _ownProcessId = ownProcessId;
+        _exempt = exempt;
     }
 
     /// <summary>扫描一次并搬运越界窗口，返回搬运数量。</summary>
@@ -79,12 +82,18 @@ public sealed class WindowGuard
             return false;
         }
 
+        // 宿主应用窗口被托管在副屏上，不能搬（否则会被拉回主屏）。
+        if (_exempt?.Invoke(window.Handle) == true)
+        {
+            return false;
+        }
+
         ScreenRect? hit = null;
         foreach (var screen in _topology.SecondaryScreens)
         {
-            if (screen.IntersectsWith(window.Rect))
+            if (screen.Rect.IntersectsWith(window.Rect))
             {
-                hit = screen;
+                hit = screen.Rect;
                 break;
             }
         }

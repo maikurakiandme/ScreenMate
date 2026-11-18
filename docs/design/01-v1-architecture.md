@@ -330,4 +330,30 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 
 实测通过（2026-11-18）：首次运行欢迎窗截图确认；打包版独立运行冒烟全绿；单测 117 项。备注：含中文的 .ps1 必须 UTF-8 with BOM。
 
+### 实现进度（2026-11-19：M10 宿主应用窗口搬运 + M11 副屏选择器）
+
+方案见 docs/design/09-multi-display-and-hosted-app.md。
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 显示器身份 | `Core/Display/DisplayInfo.cs`、`App/Interop/Win32DisplayTopology.cs` | 每块屏带 id（Win32 设备名 `\\.\\DISPLAY2`）+ 友好描述（显示器型号）；`IDisplayTopology.SecondaryScreens` 改为 `IReadOnlyList<DisplayInfo>` |
+| 副屏选择器 | `Core/Display/SecondaryScreenProvider.cs` | 按 id 记忆选择；id 不存在（拔屏）→ 回退第一块并告警；`TakeoverController` 改依赖它，不再硬编码 `SecondaryScreens[0]` |
+| 设置项 | `Core/Settings/AppSettings.cs` | `SecondaryScreenId`（空 = 自动）+ `HostedApp`（启用/进程名/标题/摆放） |
+| 宿主应用管理器 | `Content/Hosting/HostedAppManager.cs` | 选窗（进程名→标题→可见→面积最大）、目标矩形计算、Attach/Detach、守卫豁免判定；纯逻辑可单测 |
+| Win32 实现 | `App/Interop/Win32HostedWindowService.cs` | 枚举窗口（含进程名/标题）、移动、置顶、`GetWindowPlacement` 记录与还原（含 topmost 层还原） |
+| 守卫豁免 | `Core/Takeover/WindowGuard.cs` | 构造函数加 `exempt` 谓词：托管中的窗口不被搬回主屏 |
+| 设置界面 | `App/SettingsWindow.xaml`（「副屏」页签） | 副屏下拉选择 + 刷新；宿主应用开关 / 「捕获当前窗口」/ 标题片段 / 摆放位置 |
+| 托盘快捷切换 | `App/Tray/TrayIconController.cs` | 多于一块副屏时出现「接管副屏」子菜单，勾选当前项 |
+| dev-sim 多屏 | `Core/Display/SimulatedDisplayTopology.cs` | `SetSimulation(enabled, count)` 可模拟 N 块副屏；CLI `--dev-sim [n]` |
+
+实测通过（2026-11-19，开发模拟环境，本机仅一块物理屏 1440x900；单测 139 项）：
+
+1. **副屏选择器**：`--dev-sim 2` 模拟两块副屏 → 日志列出 SIMULATED-1 / SIMULATED-2；`SecondaryScreenId=SIMULATED-2` → 接管日志「接管已启用：副屏 模拟副屏 2（4800,0 1920x1080）」，容器预览窗标题同步显示 @ 4800,0；
+2. **拔屏回退**：只模拟 1 块但仍选 SIMULATED-2 → 日志「选中的副屏已不可用，回退到：模拟副屏 1」并继续接管（不报错、不阻断）；
+3. **宿主应用托管**：捕获 Notepad → 接管后日志「已托管窗口「notepad - Notepad」（Notepad）」；实测窗口物理矩形 = 预览区左半屏（虚拟 240,180 480x540，与计算值完全一致），z 序在容器之上（截图确认）；
+4. **还原**：紧急恢复热键 Ctrl+Alt+M → 日志「已把托管窗口还原到原位置」；实测窗口回到 25,25 1080x621 原位、topmost=False（z 序层已退出，不会永久压在最前）；
+5. **托管 + 多副屏同时开**：`--dev-sim 2` + 宿主应用启用 → 托管与选屏互不干扰。
+
+本轮明确不做（记录理由）：多副屏同时接管（一块主 + 多块内容屏，需要多容器 + z 序仲裁，v2 再做）、宿主窗口去边框/最大化、托管应用的输入转发（靠既有长按 Alt 过界手势解决）、托管窗口拖拽调整大小。
+
 

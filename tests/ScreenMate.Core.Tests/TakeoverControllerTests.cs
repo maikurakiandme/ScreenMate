@@ -5,23 +5,6 @@ namespace ScreenMate.Core.Tests;
 
 public class TakeoverControllerTests
 {
-    private sealed class FakeTopology : IDisplayTopology
-    {
-        public ScreenRect Primary { get; init; } = new(0, 0, 1920, 1080);
-
-        public IReadOnlyList<ScreenRect> SecondaryScreens { get; init; } = Array.Empty<ScreenRect>();
-
-        public void Refresh()
-        {
-        }
-
-        public event EventHandler? Changed
-        {
-            add { }
-            remove { }
-        }
-    }
-
     private sealed class FakeEngine : IDisplayEngine
     {
         public bool IsAvailable => true;
@@ -108,10 +91,9 @@ public class TakeoverControllerTests
         var engine = new FakeEngine { FailOnEnter = failOnEnter };
         var watchdog = new FakeTimer();
         var guard = new FakeGuard();
-        var topology = new FakeTopology
-        {
-            SecondaryScreens = hasSecondary ? new[] { new ScreenRect(1920, 0, 2560, 1440) } : Array.Empty<ScreenRect>(),
-        };
+        var topology = hasSecondary
+            ? FakeTopology.WithSecondary(new ScreenRect(1920, 0, 2560, 1440))
+            : new FakeTopology();
 
         var controller = new TakeoverController(topology, engine, watchdog, guard, new NullLog());
         return (controller, engine, watchdog, guard);

@@ -5,6 +5,7 @@ using ScreenMate.App.Interop;
 using ScreenMate.App.Tray;
 using ScreenMate.App.Windows;
 using ScreenMate.Content;
+using ScreenMate.Content.Hosting;
 using ScreenMate.Core.Bridge;
 using ScreenMate.Core.Diagnostics;
 using ScreenMate.Core.Display;
@@ -43,6 +44,8 @@ public partial class App : Application
     private StartupService? _startup;
     private SettingsWindow? _settingsWindow;
     private AppSettings _appSettings = new();
+    private SecondaryScreenProvider? _secondaryProvider;
+    private HostedAppManager? _hostedApp;
     private DateTime _lastEmergencyReset = DateTime.MinValue;
     private System.Threading.Timer? _scheduleTimer;
     private Windows.WelcomeWindow? _welcomeWindow;
@@ -76,6 +79,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // 退出前把托管窗口还原到原位置（否则用户找不到那个窗口）。
+        _hostedApp?.Detach();
         _scheduleTimer?.Dispose();
         _inputWatcher?.Dispose();
         _emergencyWatcher?.Dispose();
@@ -98,7 +103,15 @@ public partial class App : Application
         _appSettings = settingsStore.Load();
 
         _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
-        _log.Info($"主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens)}。");
+        _log.Info($"主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens.Select(s => $"{s.DisplayName} {s.Rect}"))}。");
+
+        // 副屏选择器：按用户选的 id 记忆，拔屏后自动回退第一块。
+        _secondaryProvider = new SecondaryScreenProvider(_topology)
+        {
+            PreferredId = _appSettings.SecondaryScreenId,
+        };
+        _secondaryProvider.Fallback += (_, screen) =>
+            _log.Warn($"选中的副屏已不可用，回退到：{screen.DisplayName} {screen.Rect}。");
 
         _pluginSettings = new PluginSettingsStore(_paths.PluginSettingsRoot);
         _startup = new StartupService();
@@ -130,16 +143,25 @@ public partial class App : Application
         var clipper = new Win32CursorClipper();
         var engine = new CompatDisplayEngine(clipper, surface, message => _log.Warn(message));
 
-        var guard = new WindowGuard(_topology, new Win32WindowEnumerator(), new Win32WindowMover(), Environment.ProcessId);
+        // 宿主应用：把第三方窗口托管到副屏（窗口守卫对它豁免）。
+        _hostedApp = new HostedAppManager(new Win32HostedWindowService());
+
+        var guard = new WindowGuard(
+            _topology,
+            new Win32WindowEnumerator(),
+            new Win32WindowMover(),
+            Environment.ProcessId,
+            _hostedApp.IsExempt);
         var guardRunner = new WindowGuardRunner(guard, _log);
 
         var watchdogTimer = new SystemPeriodicTimer(() => _controller?.ReassertCursorClip());
 
-        _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log);
+        _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log, _secondaryProvider);
         _controller.StateChanged += (_, state) =>
         {
             UpdateTrayState(state);
             _inputWatcher?.Resync();
+            ApplyHostedApp(state);
         };
 
         _controller.InputModeChanged += (_, mode) =>
@@ -161,12 +183,15 @@ public partial class App : Application
             () => _container!.ReloadDashboard(),
             ShowSettingsWindow,
             Shutdown,
-            ApplySimulation,
+            enabled => ApplySimulation(enabled),
             ImportPluginFromDialog,
             () => _appSettings.Scenes,
             () => _appSettings.ActiveSceneId,
             ApplyScene,
-            OpenLogDirectory);
+            OpenLogDirectory,
+            () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
+            () => _appSettings.SecondaryScreenId,
+            SelectSecondaryScreen);
 
         RegisterHotkey(_appSettings.EmergencyHotkey);
 
@@ -199,7 +224,15 @@ public partial class App : Application
 
         if (args.Any(arg => arg.Equals("--dev-sim", StringComparison.OrdinalIgnoreCase)))
         {
-            ApplySimulation(true);
+            // --dev-sim [n]：n = 模拟副屏数量（默认 1），用于验证多副屏选择器。
+            var count = 1;
+            var index = Array.FindIndex(args, arg => arg.Equals("--dev-sim", StringComparison.OrdinalIgnoreCase));
+            if (index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out var parsed) && parsed > 0)
+            {
+                count = parsed;
+            }
+
+            ApplySimulation(true, count);
         }
 
         if (args.Any(arg => arg.Equals("--takeover", StringComparison.OrdinalIgnoreCase)))
@@ -219,7 +252,7 @@ public partial class App : Application
     }
 
     /// <summary>开发：开关「模拟副屏」（无外接屏时调试接管链路）。</summary>
-    private void ApplySimulation(bool enabled)
+    private void ApplySimulation(bool enabled, int screenCount = 1)
     {
         var topology = _topology;
         if (topology is null)
@@ -227,13 +260,36 @@ public partial class App : Application
             return;
         }
 
-        // 先切容器形态，再切拓扑：开启时预览窗口先就位，关闭时容器随降级流程撤下。
-        _container?.SetPreviewMode(enabled, topology.SimulatedSecondary);
-        topology.SetSimulation(enabled);
+        // 开启：先插上模拟屏，再把容器切到预览形态并落在「当前选中的那块」模拟屏上。
+        // 关闭：先把容器切回全屏形态，再拔模拟屏（否则容器会停留在预览状态）。
+        if (enabled)
+        {
+            topology.SetSimulation(true, screenCount);
+            _container?.SetPreviewMode(true, SelectedSecondaryRect(topology));
+        }
+        else
+        {
+            _container?.SetPreviewMode(false, topology.SimulatedSecondary);
+            topology.SetSimulation(false, screenCount);
+        }
+
         _tray?.SetSimulationState(enabled);
         _log?.Info(enabled
-            ? $"开发模拟副屏已开启：{topology.SimulatedSecondary}（容器切窗口化预览）。"
+            ? $"开发模拟副屏已开启（{screenCount} 块）：{topology.SimulatedSecondary}（容器切窗口化预览）。"
             : "开发模拟副屏已关闭。");
+    }
+
+    /// <summary>当前选中的副屏矩形（优先用选择器；没有则回退到第一块副屏）。</summary>
+    private ScreenRect SelectedSecondaryRect(IDisplayTopology topology)
+    {
+        var selected = _secondaryProvider?.Current;
+        if (selected is not null)
+        {
+            return selected.Rect;
+        }
+
+        var first = topology.SecondaryScreens.FirstOrDefault();
+        return first?.Rect ?? default;
     }
 
     /// <summary>开发：直接显示仪表盘预览窗口（不进入接管模式）。</summary>
@@ -465,6 +521,8 @@ public partial class App : Application
                 PluginStore = _pluginSettings,
                 Startup = _startup,
                 ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,
+                SecondaryScreens = () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
+                CaptureForegroundWindow = CaptureForegroundWindow,
                 OnSaved = ApplySettings,
             };
 
@@ -476,11 +534,43 @@ public partial class App : Application
         _settingsWindow.Activate();
     }
 
+    /// <summary>托盘：切换接管的副屏（多副屏时的快捷入口）。</summary>
+    private void SelectSecondaryScreen(string id)
+    {
+        if (_settingsStore is null)
+        {
+            return;
+        }
+
+        _appSettings.SecondaryScreenId = id;
+        _settingsStore.Save(_appSettings);
+
+        if (_secondaryProvider is not null)
+        {
+            _secondaryProvider.PreferredId = id;
+        }
+
+        _log?.Info($"已选择接管副屏：{id}。");
+        _tray?.Notify("ScreenMate", "已切换接管副屏。");
+        RestartTakeoverForScreenChange();
+    }
+
     /// <summary>设置保存后的生效：热键重注册 + 壁纸重载 + 仪表盘重载。</summary>
     private void ApplySettings(AppSettings settings)
     {
+        var screenChanged = !string.Equals(
+            _appSettings.SecondaryScreenId,
+            settings.SecondaryScreenId,
+            StringComparison.OrdinalIgnoreCase);
+
         _appSettings = settings;
         _log?.Info($"设置已保存：列数 {settings.DashboardColumns}，手势 {settings.GestureModifier}，热键 {settings.EmergencyHotkey}，壁纸「{settings.WallpaperPath}」。");
+
+        // 副屏选择变化 → 选择器立即生效；若正在接管，需要重新定位容器。
+        if (_secondaryProvider is not null)
+        {
+            _secondaryProvider.PreferredId = settings.SecondaryScreenId;
+        }
 
         RegisterHotkey(settings.EmergencyHotkey);
         _wallpaper?.Apply(ToWallpaperOptions(settings));
@@ -488,8 +578,58 @@ public partial class App : Application
         _dashboard?.ApplyColumns(settings.DashboardColumns);
         _container?.ReloadDashboard();
 
+        if (screenChanged)
+        {
+            RestartTakeoverForScreenChange();
+        }
+
         // 任何生效动作 = 用户意图：快照当前调度触发键，定时规则在下个规则时间点前不抢回。
         SyncScheduleTrigger();
+    }
+
+    /// <summary>换副屏时重新接管（退出 → 进入），让容器落到新副屏上。</summary>
+    private void RestartTakeoverForScreenChange()
+    {
+        var controller = _controller;
+        var topology = _topology;
+
+        // 开发模拟模式下，容器预览也要跟着换到新选中的模拟屏。
+        if (topology is { SimulationEnabled: true })
+        {
+            _container?.SetPreviewMode(true, SelectedSecondaryRect(topology));
+        }
+
+        if (controller is null || !controller.IsActive)
+        {
+            return;
+        }
+
+        _log?.Info("副屏选择已变更，重新接管。");
+        _ = Task.Run(async () =>
+        {
+            await controller.ExitAsync();
+            await controller.EnterAsync();
+        });
+    }
+
+    /// <summary>捕获当前前台窗口（设置页「捕获当前窗口」用）。</summary>
+    private (string ProcessName, string Title)? CaptureForegroundWindow()
+    {
+        try
+        {
+            var foreground = new Win32HostedWindowService().GetForeground();
+            if (foreground is null || string.IsNullOrWhiteSpace(foreground.Value.ProcessName))
+            {
+                return null;
+            }
+
+            return (foreground.Value.ProcessName, foreground.Value.Title);
+        }
+        catch (Exception ex)
+        {
+            _log?.Warn($"捕获前台窗口失败：{ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>把调度触发键快照到「截至此刻的最新已到点规则」并落盘。</summary>
@@ -648,6 +788,50 @@ public partial class App : Application
         _topology?.Refresh();
         _container?.ReapplyPlacement();
         _controller?.ReassertCursorClip();
+
+        // 容器重新置顶会盖住宿主窗口，需要把它再提一次。
+        if (_hostedApp?.IsAttached == true)
+        {
+            _hostedApp.RaiseTop();
+        }
+    }
+
+    /// <summary>
+    /// 接管状态变化时处理宿主应用窗口：
+    /// 进入接管 → 把匹配的第三方窗口托管到副屏；离开接管 → 还原到原位置。
+    /// </summary>
+    private void ApplyHostedApp(TakeoverState state)
+    {
+        var hosted = _hostedApp;
+        var container = _container;
+        if (hosted is null || container is null)
+        {
+            return;
+        }
+
+        if (state != TakeoverState.TakeoverActive)
+        {
+            if (hosted.IsAttached)
+            {
+                hosted.Detach();
+                _log?.Info("已把托管窗口还原到原位置。");
+            }
+
+            return;
+        }
+
+        // 目标矩形用容器的实际屏幕区域：正常模式 = 整块副屏；开发预览模式 = 预览窗位置（这样能看见）。
+        var surface = container.SurfaceRect;
+        if (surface.IsEmpty)
+        {
+            return;
+        }
+
+        var matched = hosted.Attach(_appSettings.HostedApp, surface);
+        if (matched is not null)
+        {
+            _log?.Info($"已托管窗口「{matched.Value.Title}」（{matched.Value.ProcessName}）→ {surface}。");
+        }
     }
 
     /// <summary>查插件声明的权限（桥调用按权限校验）。</summary>

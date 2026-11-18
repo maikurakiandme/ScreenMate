@@ -137,11 +137,34 @@ public partial class ScreenContainerWindow : Window
     /// </summary>
     private void PlacePreview(ScreenRect target)
     {
-        var primary = _primaryProvider();
-        if (primary.IsEmpty)
+        var preview = ComputePreviewRect(target);
+        if (preview.IsEmpty)
         {
             PlaceOnScreen(target);
             return;
+        }
+
+        var handle = new WindowInteropHelper(this).Handle;
+        NativeMethods.SetWindowPos(
+            handle,
+            NativeMethods.HWND_TOP,
+            preview.X,
+            preview.Y,
+            preview.Width,
+            preview.Height,
+            NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+    }
+
+    /// <summary>
+    /// 预览摆位计算：把「模拟副屏」按 1:1（放得下时）摆在主屏中央；放不下才等比缩小。
+    /// 抽成纯函数，宿主应用在开发模式下要跟着这个矩形走（这样才能看见）。
+    /// </summary>
+    public ScreenRect ComputePreviewRect(ScreenRect target)
+    {
+        var primary = _primaryProvider();
+        if (primary.IsEmpty)
+        {
+            return default;
         }
 
         var factor = Math.Min(
@@ -151,19 +174,19 @@ public partial class ScreenContainerWindow : Window
 
         var width = (int)Math.Round(target.Width * factor);
         var height = (int)Math.Round(target.Height * factor);
-        var x = primary.X + (primary.Width - width) / 2;
-        var y = primary.Y + (primary.Height - height) / 2;
+        var x = primary.X + ((primary.Width - width) / 2);
+        var y = primary.Y + ((primary.Height - height) / 2);
 
-        var handle = new WindowInteropHelper(this).Handle;
-        NativeMethods.SetWindowPos(
-            handle,
-            NativeMethods.HWND_TOP,
-            x,
-            y,
-            width,
-            height,
-            NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+        return new ScreenRect(x, y, width, height);
     }
+
+    /// <summary>
+    /// 容器当前实际占据的屏幕矩形（预览模式 = 预览窗位置；正常模式 = 整块副屏）。
+    /// 宿主应用窗口要贴在容器之上，所以它得知道这块矩形。
+    /// </summary>
+    public ScreenRect SurfaceRect => _previewMode
+        ? ComputePreviewRect(_previewTarget)
+        : _lastTarget;
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {

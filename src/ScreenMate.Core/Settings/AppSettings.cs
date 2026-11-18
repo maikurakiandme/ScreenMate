@@ -70,4 +70,10 @@ public sealed class AppSettings
 
     /// <summary>调度触发键（日期|规则|时间）：防重复触发，含重启；非用户编辑项。</summary>
     public string LastScheduleTrigger { get; set; } = string.Empty;
+
+    /// <summary>接管的副屏 id（Win32 设备名，如 \\.\DISPLAY2；空 = 自动取第一块副屏）。</summary>
+    public string SecondaryScreenId { get; set; } = string.Empty;
+
+    /// <summary>宿主应用（被托管到副屏的第三方窗口）。</summary>
+    public HostedAppSettings HostedApp { get; set; } = new();
 }

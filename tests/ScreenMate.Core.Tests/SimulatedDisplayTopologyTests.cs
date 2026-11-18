@@ -9,7 +9,9 @@ public class SimulatedDisplayTopologyTests
     {
         public ScreenRect Primary { get; set; } = new(0, 0, 2880, 1800);
 
-        public IReadOnlyList<ScreenRect> SecondaryScreens { get; set; } = Array.Empty<ScreenRect>();
+        public IReadOnlyList<DisplayInfo> SecondaryScreens { get; set; } = Array.Empty<DisplayInfo>();
+
+        public IReadOnlyList<DisplayInfo> Screens { get; set; } = Array.Empty<DisplayInfo>();
 
         public int RefreshCount { get; private set; }
 
@@ -25,12 +27,15 @@ public class SimulatedDisplayTopologyTests
     [Fact]
     public void SimulationDisabled_KeepsRealSecondaryScreens()
     {
-        var inner = new FakeTopology { SecondaryScreens = new[] { new ScreenRect(2880, 0, 2560, 1080) } };
+        var inner = new FakeTopology
+        {
+            SecondaryScreens = new[] { new DisplayInfo("DISPLAY-2", "副屏", new ScreenRect(2880, 0, 2560, 1080), false) },
+        };
         var topology = new SimulatedDisplayTopology(inner);
 
         Assert.False(topology.SimulationEnabled);
         Assert.True(topology.HasSecondary);
-        Assert.Equal(new ScreenRect(2880, 0, 2560, 1080), topology.SecondaryScreens[0]);
+        Assert.Equal(new ScreenRect(2880, 0, 2560, 1080), topology.SecondaryScreens[0].Rect);
     }
 
     [Fact]
@@ -42,7 +47,7 @@ public class SimulatedDisplayTopologyTests
 
         Assert.True(topology.SimulationEnabled);
         Assert.True(topology.HasSecondary);
-        Assert.Equal(new ScreenRect(2880, 0, 1920, 1080), topology.SecondaryScreens[0]);
+        Assert.Equal(new ScreenRect(2880, 0, 1920, 1080), topology.SecondaryScreens[0].Rect);
         Assert.Equal(new ScreenRect(2880, 0, 1920, 1080), topology.SimulatedSecondary);
     }
 
@@ -72,6 +77,19 @@ public class SimulatedDisplayTopologyTests
 
         Assert.Equal(1, inner.RefreshCount);
         Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public void SetSimulation_MultipleScreens_AreLaidOutSideBySide()
+    {
+        var topology = new SimulatedDisplayTopology(new FakeTopology());
+
+        topology.SetSimulation(true, 2);
+
+        Assert.Equal(2, topology.SecondaryScreens.Count);
+        Assert.Equal(new ScreenRect(2880, 0, 1920, 1080), topology.SecondaryScreens[0].Rect);
+        Assert.Equal(new ScreenRect(4800, 0, 1920, 1080), topology.SecondaryScreens[1].Rect);
+        Assert.Equal("SIMULATED-2", topology.SecondaryScreens[1].Id);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
 
 namespace ScreenMate.App.Tray;
@@ -29,6 +30,9 @@ public sealed class TrayIconController : IDisposable
     private readonly Action<string>? _onSceneSelected;
     private readonly Action? _onOpenLogDirectory;
     private readonly ToolStripMenuItem _logItem;
+    private readonly Func<IReadOnlyList<DisplayInfo>>? _displayProvider;
+    private readonly Func<string>? _selectedDisplayId;
+    private readonly Action<string>? _onDisplaySelected;
 
     public TrayIconController(
         string iconPath,
@@ -41,7 +45,10 @@ public sealed class TrayIconController : IDisposable
         Func<IReadOnlyList<Scene>>? sceneProvider = null,
         Func<string>? activeSceneId = null,
         Action<string>? onSceneSelected = null,
-        Action? onOpenLogDirectory = null)
+        Action? onOpenLogDirectory = null,
+        Func<IReadOnlyList<DisplayInfo>>? displayProvider = null,
+        Func<string>? selectedDisplayId = null,
+        Action<string>? onDisplaySelected = null)
     {
         _onToggle = onToggle;
         _onReload = onReload;
@@ -53,6 +60,9 @@ public sealed class TrayIconController : IDisposable
         _activeSceneId = activeSceneId;
         _onSceneSelected = onSceneSelected;
         _onOpenLogDirectory = onOpenLogDirectory;
+        _displayProvider = displayProvider;
+        _selectedDisplayId = selectedDisplayId;
+        _onDisplaySelected = onDisplaySelected;
 
         _takeoverItem = new ToolStripMenuItem("接管模式（副屏专用）")
         {
@@ -131,6 +141,26 @@ public sealed class TrayIconController : IDisposable
             }
 
             _menu.Items.Add(sceneMenu);
+        }
+
+        var displays = _displayProvider?.Invoke() ?? Array.Empty<DisplayInfo>();
+        if (displays.Count > 1)
+        {
+            var selected = _selectedDisplayId?.Invoke() ?? string.Empty;
+            var displayMenu = new ToolStripMenuItem("接管副屏");
+
+            foreach (var display in displays)
+            {
+                var id = display.Id;
+                var item = new ToolStripMenuItem(display.Label)
+                {
+                    Checked = string.Equals(id, selected, StringComparison.OrdinalIgnoreCase),
+                };
+                item.Click += (_, _) => _onDisplaySelected?.Invoke(id);
+                displayMenu.DropDownItems.Add(item);
+            }
+
+            _menu.Items.Add(displayMenu);
         }
 
         _menu.Items.Add(new ToolStripSeparator());

@@ -32,6 +32,7 @@ public sealed class TakeoverController
 
     private readonly TakeoverStateMachine _state = new();
     private readonly IDisplayTopology _topology;
+    private readonly ISecondaryScreenProvider _secondary;
     private readonly IDisplayEngine _engine;
     private readonly IPeriodicTimer _watchdogTimer;
     private readonly ITakeoverWindowGuard _guard;
@@ -42,9 +43,11 @@ public sealed class TakeoverController
         IDisplayEngine engine,
         IPeriodicTimer watchdogTimer,
         ITakeoverWindowGuard guard,
-        IAppLog log)
+        IAppLog log,
+        ISecondaryScreenProvider? secondary = null)
     {
         _topology = topology;
+        _secondary = secondary ?? new SecondaryScreenProvider(topology);
         _engine = engine;
         _watchdogTimer = watchdogTimer;
         _guard = guard;
@@ -106,7 +109,8 @@ public sealed class TakeoverController
 
     public async Task<bool> EnterAsync()
     {
-        if (!_topology.HasSecondary)
+        var secondary = _secondary.Current;
+        if (secondary is null)
         {
             _log.Warn("未检测到副屏，接管未启动。");
             return false;
@@ -117,13 +121,13 @@ public sealed class TakeoverController
             return false;
         }
 
-        var context = new TakeoverContext(_topology.Primary, _topology.SecondaryScreens[0]);
+        var context = new TakeoverContext(_topology.Primary, secondary.Rect);
         try
         {
             await _engine.EnterTakeoverAsync(context);
             _watchdogTimer.Start(WatchdogInterval);
             _guard.Start();
-            _log.Info($"接管已启用：副屏 {context.SecondaryScreen}，光标裁剪至 {context.PrimaryScreen}。");
+            _log.Info($"接管已启用：副屏 {secondary.DisplayName}（{secondary.Rect}），光标裁剪至 {_topology.Primary}。");
         }
         catch (Exception ex)
         {
@@ -191,13 +195,14 @@ public sealed class TakeoverController
             return;
         }
 
-        if (!_topology.HasSecondary)
+        var secondary = _secondary.Current;
+        if (secondary is null)
         {
             return;
         }
 
         _state.TryFire(TakeoverEvent.DisplayRestored);
-        var context = new TakeoverContext(_topology.Primary, _topology.SecondaryScreens[0]);
+        var context = new TakeoverContext(_topology.Primary, secondary.Rect);
         try
         {
             await _engine.EnterTakeoverAsync(context);
