@@ -112,6 +112,7 @@ ScreenMate/
 | 包 | 用途 | 备注 |
 |---|---|---|
 | Microsoft.Web.WebView2 | 仪表盘宿主 | 核心（已引入 1.0.4314.35） |
+| Velopack | 应用内自动更新（检查/下载/覆盖安装重启） | 已引入 1.2.161（见 docs/design/11-auto-update.md）；配套需全局工具 vpk（待授权安装） |
 | Microsoft.Windows.SDK.NET.Ref / Windows TFM | WinRT（v2 Display Core 预留，v1 仅用 Win32 互操作） | .NET Windows TFM 自带 |
 | Vortice.Windows（或等价 D3D 封装） | v2 合成器渲染 | **v1 不引**，仅记录 |
 | xunit | 单元测试 | 测试项目 |

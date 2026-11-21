@@ -13,7 +13,10 @@ using ScreenMate.Core.Net;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Startup;
 using ScreenMate.Core.Takeover;
+using ScreenMate.Core.Update;
 using ScreenMate.Plugins;
+using ScreenMate.App.Update;
+using Velopack;
 using Application = System.Windows.Application; // WPF/WinForms 双开时的类名消歧
 
 namespace ScreenMate.App;
@@ -52,6 +55,42 @@ public partial class App : Application
     private bool _clipTamperNotified;
     private Windows.WelcomeWindow? _welcomeWindow;
     private bool _environmentErrorShown;
+    private VelopackUpdateService? _updateService;
+
+    /// <summary>入口阶段就建好的日志（Velopack 启动钩子需要，早于 App 实例）。</summary>
+    private static FileAppLog? _bootstrapLog;
+
+    /// <summary>
+    /// 应用入口。WPF 默认会自己生成 Program.Main，但更新框架要求 VelopackApp 的启动钩子
+    /// 必须跑在所有其它启动逻辑之前，所以这里接管入口（csproj 里用 StartupObject 指定本类）。
+    /// </summary>
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        try
+        {
+            _bootstrapLog = new FileAppLog(new AppPaths().LogDirectory);
+        }
+        catch (Exception)
+        {
+            // 日志目录不可写时不阻塞启动。
+        }
+
+        try
+        {
+            VelopackApp.Build()
+                .SetLogger(new VelopackLogAdapter(_bootstrapLog))
+                .Run();
+        }
+        catch (Exception ex)
+        {
+            _bootstrapLog?.Error("Velopack 启动钩子异常", ex);
+        }
+
+        var app = new App();
+        app.InitializeComponent();
+        app.Run();
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -81,7 +120,16 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        // 退出前把托管窗口还原到原位置（否则用户找不到那个窗口）。
+        PrepareForExit();
+        base.OnExit(e);
+    }
+
+    /// <summary>
+    /// 退出前的清理：把托管窗口还原到原位置（否则用户找不到那个窗口）、停掉后台定时器。
+    /// 更新重启走的是进程直接退出（不经过 OnExit），所以那里也要显式调一次。
+    /// </summary>
+    private void PrepareForExit()
+    {
         _hostedApp?.Detach();
         _scheduleTimer?.Dispose();
         _zOrderTimer?.Dispose();
@@ -91,14 +139,24 @@ public partial class App : Application
         _hotkey?.Dispose();
         _tray?.Dispose();
         _instanceMutex?.Dispose();
-        base.OnExit(e);
     }
 
     private void BuildApplication(string[] args)
     {
         _paths = new AppPaths();
-        _log = new FileAppLog(_paths.LogDirectory);
+        _log = _bootstrapLog ?? new FileAppLog(_paths.LogDirectory);
         _log.Info($"ScreenMate 启动（程序目录 {AppContext.BaseDirectory}）。");
+
+        _updateService = CreateUpdateService(args);
+        _updateService.BeforeApply = PrepareForExit;
+
+        // --update-now：命令行直接跑「检查 → 下载 → 应用更新」全流程（联调/自动化验证用）。
+        // 与 --update-source <路径或URL> 配合使用，可以对着本地目录验证整条更新链路。
+        if (args.Any(arg => arg.Equals("--update-now", StringComparison.OrdinalIgnoreCase)))
+        {
+            _ = RunUpdateNowAsync();
+            return;
+        }
 
         var settingsStore = new SettingsStore(_paths.SettingsFile);
         _settingsStore = settingsStore;
@@ -266,6 +324,60 @@ public partial class App : Application
         if (args.Any(arg => arg.Equals("--settings", StringComparison.OrdinalIgnoreCase)))
         {
             ShowSettingsWindow();
+        }
+    }
+
+    /// <summary>
+    /// 创建更新服务。
+    /// 默认走 GitHub 仓库；<c>--update-source &lt;路径或URL&gt;</c> 可临时指向本地目录 / 自建源，
+    /// 用于不依赖 GitHub 的联调（见 docs/design/11-auto-update.md）。
+    /// </summary>
+    private VelopackUpdateService CreateUpdateService(string[] args)
+    {
+        Core.Diagnostics.IAppLog log = _log ?? (Core.Diagnostics.IAppLog)new Core.Diagnostics.ConsoleAppLog();
+        var index = Array.FindIndex(args, arg => arg.Equals("--update-source", StringComparison.OrdinalIgnoreCase));
+        if (index >= 0 && index + 1 < args.Length)
+        {
+            var source = args[index + 1];
+            log.Info($"使用自定义更新源：{source}");
+            return VelopackUpdateService.ForFeed(source, log);
+        }
+
+        return VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, log);
+    }
+
+    /// <summary>命令行跑一遍完整更新流程（检查 → 下载 → 应用并重启），全程写日志。</summary>
+    private async Task RunUpdateNowAsync()
+    {
+        var service = _updateService;
+        if (service is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var check = await service.CheckAsync();
+            _log?.Info($"[自更新] 检查：{check.Stage} / {check.Message}");
+            if (check.Stage != UpdateStage.UpdateAvailable)
+            {
+                return;
+            }
+
+            var progress = new Progress<int>(percent => _log?.Info($"[自更新] 下载进度 {percent}%"));
+            var download = await service.DownloadAsync(progress);
+            _log?.Info($"[自更新] 下载：{download.Stage} / {download.Message}");
+            if (download.Stage != UpdateStage.ReadyToInstall)
+            {
+                return;
+            }
+
+            _log?.Info("[自更新] 应用更新并重启。");
+            service.ApplyAndRestart();
+        }
+        catch (Exception ex)
+        {
+            _log?.Error("[自更新] 失败", ex);
         }
     }
 
@@ -541,6 +653,7 @@ public partial class App : Application
                 ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,
                 SecondaryScreens = () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
                 CaptureForegroundWindow = CaptureForegroundWindow,
+                Update = _updateService ?? VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, new Core.Diagnostics.ConsoleAppLog()),
                 OnSaved = ApplySettings,
             };
 

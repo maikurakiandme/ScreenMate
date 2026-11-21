@@ -8,6 +8,20 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <!-- 自动更新框架（Velopack）。应用内「检查更新」的实现依赖它，详见 docs/design/11-auto-update.md。 -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+
+  <!-- WPF 会自动生成 Program.Main；Velopack 要求把 VelopackApp.Build().Run() 放在启动最前面，
+       所以要接管入口，自己写 Main（见 App.xaml.cs）。同时把 App.xaml 从 ApplicationDefinition
+       降级为 Page，避免 WPF 再生成一份带 Main 的 App.g.cs。 -->
+  <PropertyGroup>
+    <StartupObject>ScreenMate.App.App</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
   </ItemGroup>
 
   <!-- 随包资源：仪表盘前端 → web\，内置插件 → web\plugins\，插件模板 → templates\，托盘图标 → tray.ico -->

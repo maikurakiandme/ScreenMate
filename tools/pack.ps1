@@ -1,7 +1,13 @@
-﻿# 打包 ScreenMate 内部可用版：自包含 win-x64 目录 + zip。
-# 只产本地构建产物（dist\），不自动分发；对外发布需另行确认。
-# 用法：powershell -ExecutionPolicy Bypass -File tools\pack.ps1 [-SkipSmoke]
+﻿# 打包 ScreenMate：自包含 win-x64 发布目录 + Velopack 更新产物（installer / nupkg / releases 索引）。
+# 产物只落在本地 dist\，不自动分发；对外发布需另行确认（见 AGENTS.md「发布边界」）。
+#
+# 用法：
+#   powershell -ExecutionPolicy Bypass -File tools\pack.ps1 [-Version 1.0.0] [-ReleaseNotes notes.md] [-SkipSmoke]
+#
+# 依赖：全局工具 vpk（dotnet tool install -g vpk --version 1.2.161，版本需与 Velopack 包一致）。
 param(
+    [string]$Version,
+    [string]$ReleaseNotes,
     [switch]$SkipSmoke
 )
 
@@ -10,7 +16,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $project = Join-Path $root 'src\ScreenMate.App\ScreenMate.App.csproj'
 $out = Join-Path $root 'dist\ScreenMate'
-$zip = Join-Path $root 'dist\ScreenMate-win-x64.zip'
+$vpkOut = Join-Path $root 'dist\vp'
+$packId = 'ScreenMate'
+$channel = 'win-x64'
+$mainExe = 'ScreenMate.App.exe'
 
 function Test-WebView2Runtime {
     # WebView2 Runtime 的注册表客户端 ID
@@ -29,20 +38,51 @@ function Test-WebView2Runtime {
     return $null
 }
 
-Write-Host '== 1/4 发布 =='
+function Resolve-Vpk {
+    # vpk 是全局 dotnet 工具，默认不在 PATH 里（PATH 未刷新时），所以显式找一次。
+    $cmd = Get-Command 'vpk' -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidate = Join-Path $env:USERPROFILE ".dotnet\tools\vpk.exe"
+    if (Test-Path $candidate) { return $candidate }
+    throw '找不到 vpk。请先执行：dotnet tool install -g vpk --version 1.2.161'
+}
+
+function Get-DefaultVersion {
+    $csproj = Get-Content $project -Raw
+    $m = [regex]::Match($csproj, '<Version>([^<]+)</Version>')
+    if ($m.Success) { return $m.Groups[1].Value.Trim() }
+    return '0.0.0'
+}
+
+Write-Host '== 1/5 版本号 =='
+if (-not $Version) {
+    $Version = Get-DefaultVersion
+}
+# Velopack 的包版本必须是 semver2 且不支持四段（1.0.0.0）。
+if ($Version -notmatch '^\d+(\.\d+){0,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$') {
+    throw "版本号不符合 semver2（Velopack 不支持四段）：$Version"
+}
+Write-Host "版本号：$Version"
+
+Write-Host '== 2/5 发布 =='
 if (Test-Path $out) {
     Remove-Item $out -Recurse -Force
 }
 
 # 自包含 = 拿去就能跑（不装 .NET 运行时）；WebView2 运行时 Win10/11 一般自带。
-dotnet publish $project -c Release -r win-x64 --self-contained true -o $out
+dotnet publish $project -c Release -r win-x64 --self-contained true -o $out -p:Version=$Version
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish 失败（exit $LASTEXITCODE）"
 }
 
-Write-Host '== 2/4 随包说明与资源 =='
-# 产物自带使用说明：别人拿到 zip 不需要再问开发者。
-Copy-Item (Join-Path $root 'README.md') (Join-Path $out '使用说明.md') -Force
+# version.json：排障时一眼看出装的是哪个版本（跟产物一起走）。
+$versionJson = [ordered]@{
+    version   = $Version
+    channel   = $channel
+    builtAt   = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ssK')
+    product   = 'ScreenMate'
+} | ConvertTo-Json
+Set-Content -Path (Join-Path $out 'version.json') -Value $versionJson -Encoding UTF8
 
 $runtime = Test-WebView2Runtime
 if ($runtime) {
@@ -53,33 +93,87 @@ else {
     Write-Host '      下载地址：https://developer.microsoft.com/microsoft-edge/webview2/'
 }
 
-Write-Host '== 3/4 压缩 =='
-if (Test-Path $zip) {
-    Remove-Item $zip -Force
+Write-Host '== 3/5 生成更新包（Velopack） =='
+$vpk = Resolve-Vpk
+Write-Host "使用 vpk：$vpk"
+
+if (-not (Test-Path $vpkOut)) {
+    New-Item -ItemType Directory -Path $vpkOut | Out-Null
 }
-Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip
-# 用 .NET 直接算 SHA256（Get-FileHash 在部分 PowerShell 环境不可用）
-$sha = [System.Security.Cryptography.SHA256]::Create()
-$stream = [System.IO.File]::OpenRead($zip)
-try {
-    $hash = ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '')
+# 不清空 dist\vp：保留上一版的 nupkg，vpk 才能生成 delta 包（差异包）。
+# 发布到 GitHub 时只上传当前版本的那几个文件（脚本末尾会列出来）。
+
+$icon = Join-Path $root 'assets\tray.ico'
+$vpkArgs = @(
+    'pack',
+    '--packId', $packId,
+    '--packVersion', $Version,
+    '--packDir', $out,
+    '--mainExe', $mainExe,
+    '--outputDir', $vpkOut,
+    '--channel', $channel,
+    '--runtime', 'win-x64',
+    '--packTitle', 'ScreenMate',
+    '--packAuthors', 'ScreenMate',
+    '--noPortable'
+)
+if (Test-Path $icon) {
+    $vpkArgs += @('--icon', $icon)
 }
-finally {
-    $stream.Dispose()
-    $sha.Dispose()
+if ($ReleaseNotes -and (Test-Path $ReleaseNotes)) {
+    $vpkArgs += @('--releaseNotes', (Resolve-Path $ReleaseNotes).Path)
 }
 
-Write-Host '== 4/4 打包产物自检 =='
+& $vpk @vpkArgs
+if ($LASTEXITCODE -ne 0) {
+    throw "vpk pack 失败（exit $LASTEXITCODE）"
+}
+
+Write-Host '== 4/5 产物校验与索引裁剪 =='
+# vpk 每次都写同名 Setup.exe，这里再存一份带版本号的，便于保留历史版本安装包。
+$setup = Get-ChildItem $vpkOut -Filter '*Setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($setup) {
+    Copy-Item $setup.FullName (Join-Path $vpkOut "$packId-$Version-win-x64-Setup.exe") -Force
+}
+# 上传到 GitHub Release 时必须是这三件套，缺一个客户端就查不到新版本。
+$index = Join-Path $vpkOut "releases.$channel.json"
+$full = Get-ChildItem $vpkOut -Filter "$packId-$Version-*-full.nupkg" -ErrorAction SilentlyContinue | Select-Object -First 1
+$delta = Get-ChildItem $vpkOut -Filter "$packId-$Version-*-delta.nupkg" -ErrorAction SilentlyContinue | Select-Object -First 1
+
+$missing = @()
+if (-not (Test-Path $index)) { $missing += "releases.$channel.json" }
+if (-not $full) { $missing += "$packId-$Version-*-full.nupkg" }
+if (-not $setup) { $missing += "$packId-*-Setup.exe" }
+if ($missing.Count -gt 0) {
+    throw "更新产物缺失：$($missing -join ', ')"
+}
+
+# vpk 写的索引是累积的（会把历史版本的 nupkg 也列进去）。
+# 但 GitHub 的读法是：每个 Release 里的索引只能列本 Release 实际存在的附件，
+# 否则客户端会把旧 nupkg 绑定到新 Release 上 → 下载 404。
+# 所以这里把索引裁剪成“只含当前版本”。
+$feed = Get-Content $index -Raw -Encoding UTF8 | ConvertFrom-Json
+$feed.Assets = @($feed.Assets | Where-Object { $_.Version -eq $Version })
+# 不用 Set-Content（PS 5.1 会写 BOM），客户端解析 JSON 时不该依赖 BOM 兼容性。
+$feedJson = $feed | ConvertTo-Json -Depth 5 -Compress
+[System.IO.File]::WriteAllText($index, $feedJson, (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "索引已裁剪为当前版本 $Version（资产数：$(@($feed.Assets).Count)）"
+
+Get-ChildItem $vpkOut | ForEach-Object {
+    Write-Host ("    {0}  ({1:N1} MB)" -f $_.Name, ($_.Length / 1MB))
+}
+
+Write-Host '== 5/5 打包产物自检 =='
 $smoke = '跳过（-SkipSmoke）'
 if (-not $SkipSmoke) {
-    # 启动打包产物 → 等仪表盘自检出现在日志里 → 关掉。
+    # 启动发布产物 → 等仪表盘自检出现在日志里 → 关掉。
     # 验证的是「发布产物能真跑起来」，不是 Debug 目录。
     $logDir = Join-Path $env:APPDATA 'ScreenMate\logs'
     $before = @(Get-ChildItem $logDir -Filter 'screenmate-*.log' -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1)
     $beforeLines = if ($before) { @(Get-Content $before.FullName -Encoding UTF8).Count } else { 0 }
 
-    $exe = Join-Path $out 'ScreenMate.App.exe'
+    $exe = Join-Path $out $mainExe
     $proc = Start-Process $exe -ArgumentList '--takeover' -PassThru
     $ok = $false
     for ($i = 0; $i -lt 30; $i++) {
@@ -111,7 +205,13 @@ if (-not $SkipSmoke) {
 
 Write-Host ''
 Write-Host '打包完成：'
-Write-Host "  目录: $out"
-Write-Host "  压缩包: $zip"
-Write-Host "  SHA256: $hash"
+Write-Host "  发布目录: $out"
+Write-Host "  更新产物: $vpkOut"
+Write-Host "  版本/通道: $Version / $channel"
 Write-Host "  自检: $smoke"
+Write-Host ''
+Write-Host '发布到 GitHub Release 时请上传这几件：'
+Write-Host "    $($setup.Name)"
+Write-Host "    $($full.Name)"
+if ($delta) { Write-Host "    $($delta.Name)   （差异包，可选）" }
+Write-Host "    releases.$channel.json"

@@ -6,6 +6,7 @@ using ScreenMate.App.Hosting;
 using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Startup;
+using ScreenMate.Core.Update;
 using ScreenMate.Plugins;
 using CheckBox = System.Windows.Controls.CheckBox;
 using Button = System.Windows.Controls.Button;
@@ -48,6 +49,9 @@ public sealed class SettingsContext
 
     /// <summary>设置保存后由组合根执行（热键重注册、壁纸重载、仪表盘重载）。</summary>
     public required Action<AppSettings> OnSaved { get; init; }
+
+    /// <summary>更新服务（供「关于」页签的检查更新使用）。</summary>
+    public required IUpdateService Update { get; init; }
 }
 
 /// <summary>
@@ -93,6 +97,12 @@ public partial class SettingsWindow : Window
             "把当前窗口里的设置存成场景后，托盘右键「场景」一键切换；「应用此场景」会保存并关闭本窗口。";
         ScheduleHint.Text = "到点自动切换场景（如 09:00 工作、18:00 休息）。" +
             "改动保存后立即生效；手动切换的场景在下一个规则时间点前保持有效（不会被抢回）。";
+
+        VersionText.Text = _context.Update.CurrentVersion;
+        UpdateSourceText.Text = _context.Update.SourceDescription;
+        UpdateStatusText.Text = _context.Update.CanCheckForUpdates
+            ? "点击「检查更新」查询最新版本。"
+            : "当前不是安装版（例如从目录直接运行），无法检查更新。";
     }
 
     private void LoadSettings()
@@ -1007,6 +1017,76 @@ public partial class SettingsWindow : Window
         _context.Store.Save(_context.Settings);
         RefreshScheduleList();
         ScheduleHint.Text = "已删除定时规则。";
+    }
+
+    private async void OnCheckUpdate(object sender, RoutedEventArgs e)
+    {
+        var service = _context.Update;
+        InstallUpdateButton.IsEnabled = false;
+        ReleaseNotesText.Text = string.Empty;
+        UpdateProgressBar.Visibility = Visibility.Collapsed;
+        UpdateProgressBar.Value = 0;
+        UpdateStatusText.Text = "正在检查更新…";
+
+        UpdateResult result;
+        try
+        {
+            result = await service.CheckAsync();
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = $"检查失败：{ex.Message}";
+            return;
+        }
+
+        UpdateStatusText.Text = result.Message;
+        if (result.Stage == UpdateStage.UpdateAvailable)
+        {
+            ReleaseNotesText.Text = string.IsNullOrWhiteSpace(result.ReleaseNotes)
+                ? "（该版本没有更新说明）"
+                : result.ReleaseNotes;
+            InstallUpdateButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnInstallUpdate(object sender, RoutedEventArgs e)
+    {
+        var service = _context.Update;
+        InstallUpdateButton.IsEnabled = false;
+        UpdateProgressBar.Visibility = Visibility.Visible;
+        UpdateProgressBar.Value = 0;
+        UpdateStatusText.Text = "正在下载更新包…";
+
+        var progress = new Progress<int>(percent => UpdateProgressBar.Value = percent);
+        UpdateResult result;
+        try
+        {
+            result = await service.DownloadAsync(progress);
+        }
+        catch (Exception ex)
+        {
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            UpdateStatusText.Text = $"下载失败：{ex.Message}";
+            return;
+        }
+
+        if (result.Stage != UpdateStage.ReadyToInstall)
+        {
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            UpdateStatusText.Text = result.Message;
+            return;
+        }
+
+        UpdateStatusText.Text = "下载完成，正在重启安装…";
+        try
+        {
+            service.ApplyAndRestart();
+        }
+        catch (Exception ex)
+        {
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            UpdateStatusText.Text = $"应用更新失败：{ex.Message}";
+        }
     }
 
     private static JsonElement ToJson(Control control, PluginSetting setting)

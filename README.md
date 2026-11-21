@@ -11,12 +11,14 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 
 ## 快速开始
 
-1. 解压 `ScreenMate-win-x64.zip` 到任意目录（免安装，不写注册表也能用）。
-2. 双击 `ScreenMate.App.exe`。托盘出现一个图标，右键能看到全部功能。
+1. 下载 `ScreenMate-win-x64-Setup.exe`，双击安装（装到 `%LOCALAPPDATA%\ScreenMate\`，不需要管理员权限）。
+2. 从开始菜单（或桌面快捷方式）启动 ScreenMate。托盘出现一个图标，右键能看到全部功能。
 3. **左键单击托盘图标** = 接管模式 ⇄ 正常模式。
 
-> 需要 Windows 10/11 + .NET 无需安装（包里自带运行时）。
+> 需要 Windows 10/11；.NET 运行时已内置，无需另装。
 > 副屏内容需要 **Microsoft Edge WebView2 运行时**（Win10/11 一般自带；缺失时会弹窗提示并给下载链接）。
+>
+> **Windows 提示「已保护你的电脑」？** 安装包未做代码签名，这是正常现象：点「更多信息」→「仍要运行」即可。
 
 ---
 
@@ -76,6 +78,14 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 
 设置 → 常规 → 开机自启（写当前用户的启动项，不装服务、不改系统配置）。
 
+### 检查更新
+
+设置 →「关于」→「检查更新」。有新版本时会显示版本号和更新日志，点「下载并重启」即可完成升级。
+
+- 更新走 GitHub Releases，只在你**手动点击**时才会联网，不会后台悄悄下载；
+- 采用差分包，小版本通常只下载几百 KB；
+- 你的设置、插件、数据都在 `%APPDATA%\ScreenMate\`，升级不会丢。
+
 ### 鼠标被别的程序抢走
 
 如果接管中光标不听话（其他软件也在裁剪鼠标），ScreenMate 会自动抢回来，并在托盘弹一次提示；
@@ -101,7 +111,8 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 托盘右键 →「打开日志目录」（`%APPDATA%\ScreenMate\logs\`）。
 
 **怎么卸载？**
-关掉 ScreenMate，删掉程序目录即可。设置和插件在 `%APPDATA%\ScreenMate\`，需要时一并删除。
+关掉 ScreenMate，在 Windows「设置 → 应用 → 已安装的应用」里卸载 ScreenMate 即可（程序目录 `%LOCALAPPDATA%\ScreenMate\`）。
+设置和插件在 `%APPDATA%\ScreenMate\`，需要时一并删除。
 
 ---
 
@@ -110,8 +121,13 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 ```
 构建：dotnet build ScreenMate.slnx
 测试：dotnet test
-打包：powershell -ExecutionPolicy Bypass -File tools\pack.ps1   → dist\ScreenMate\ + zip
+打包：powershell -ExecutionPolicy Bypass -File tools\pack.ps1 -Version 1.0.0
+      → dist\ScreenMate\（发布目录）+ dist\vp\（安装包 / 更新包 / 版本索引）
 ```
+
+打包需要全局工具 `vpk`（版本需与 Velopack 包一致）：`dotnet tool install -g vpk --version 1.2.161`。
+
+更新相关的设计见 [docs/design/11-auto-update.md](docs/design/11-auto-update.md)。
 
 没有外接屏时用内置模拟模式开发：`ScreenMate.App.exe --dev-sim`（模拟一块副屏，容器窗口化预览）、
 `--dev-preview`（只开仪表盘预览）。有外接屏时用真机回归脚本：
@@ -124,6 +140,7 @@ powershell -ExecutionPolicy Bypass -File tools\regression\real-screen-regression
 
 - [架构与实现进度](docs/design/01-v1-architecture.md)
 - [插件 API v1](docs/design/02-plugin-api-v1.md)
+- [自动更新（Velopack + GitHub Releases）](docs/design/11-auto-update.md)
 - [接管健壮性（混合 DPI / 裁剪自检 / z 序守护）](docs/design/10-takeover-robustness.md)
 - [真机回归记录](docs/research/05-real-screen-regression.md)
 - [调研笔记目录](docs/research/00-research-backlog.md)
