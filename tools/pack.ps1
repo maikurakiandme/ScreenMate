@@ -20,6 +20,8 @@ $vpkOut = Join-Path $root 'dist\vp'
 $packId = 'ScreenMate'
 $channel = 'win-x64'
 $mainExe = 'ScreenMate.App.exe'
+# 发布者（写进卸载信息与 winget manifest 的 Publisher）
+$publisher = 'yumess'
 
 function Test-WebView2Runtime {
     # WebView2 Runtime 的注册表客户端 ID
@@ -114,7 +116,7 @@ $vpkArgs = @(
     '--channel', $channel,
     '--runtime', 'win-x64',
     '--packTitle', 'ScreenMate',
-    '--packAuthors', 'ScreenMate',
+    '--packAuthors', $publisher,
     '--noPortable'
 )
 if (Test-Path $icon) {
