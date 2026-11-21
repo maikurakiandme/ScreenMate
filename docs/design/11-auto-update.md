@@ -236,11 +236,11 @@ M6 是关键闸门：更新链路必须在**不依赖 GitHub** 的情况下先�
 
 ## 九、待确认项
 
-- **仓库 owner / 仓库名**：客户端里要写死更新源地址（`GithubSource("owner/repo")`），定下来才能填
-- **winget PackageIdentifier**：一般形如 `Yumees.ScreenMate`
-- **`vpk` 全局工具授权**：`dotnet tool install -g vpk` 属于 AGENTS.md 红线里的「安装新的全局依赖」，实施前需你明确同意
-- **Velopack NuGet 版本**：实施时锁定最新稳定版，写进 csproj
-- **delta 包何时启用**：建议第二个版本起（需要保留上一版 nupkg）
+- **仓库地址**：已确认 = `https://github.com/maikurakiandme/ScreenMate`（客户端里写死在 `UpdateConfiguration.Repository`）
+- **winget PackageIdentifier**：已定 = `Yumees.ScreenMate`（Publisher = `yumess`，与安装包 ARP 里的 Publisher 一致）
+- **`vpk` 全局工具授权**：已授权并安装（`dotnet tool install -g vpk --version 1.2.161`）
+- **Velopack NuGet 版本**：已锁定 1.2.161（与 vpk 版本一致）
+- **delta 包**：第二个版本起自动生效（需保留上一版 nupkg，`pack.ps1` 不清空 `dist\vp`）
 
 ---
 

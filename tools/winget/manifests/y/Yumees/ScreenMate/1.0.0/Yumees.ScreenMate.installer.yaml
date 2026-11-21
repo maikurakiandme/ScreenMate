@@ -8,8 +8,8 @@ UpgradeBehavior: install
 ReleaseDate: 2026-11-21
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/yumess/ScreenMate/releases/download/v1.0.0/ScreenMate-win-x64-Setup.exe
-  InstallerSha256: 6c8e5a8426cadcbbb0a4f2ac44b27d7b1b9ced6031507c54c6ad025cdd7c7e06
+  InstallerUrl: https://github.com/maikurakiandme/ScreenMate/releases/download/v1.0.0/ScreenMate-win-x64-Setup.exe
+  InstallerSha256: 733189eadd16cbf6f91ceaf08bb8b7dde7d784bb9cd1ed4218cff6f22ea93a7c
   ProductCode: ScreenMate
   AppsAndFeaturesEntries:
   - DisplayName: ScreenMate

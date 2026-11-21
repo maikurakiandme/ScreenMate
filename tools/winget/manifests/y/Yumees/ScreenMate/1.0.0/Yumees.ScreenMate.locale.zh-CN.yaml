@@ -6,7 +6,7 @@ PackageLocale: zh-CN
 Publisher: yumess
 Author: yumess
 PackageName: ScreenMate
-PackageUrl: https://github.com/yumess/ScreenMate
+PackageUrl: https://github.com/maikurakiandme/ScreenMate
 License: MIT
 Copyright: Copyright (c) 2026 yumess
 ShortDescription: 让副屏专用、主屏干净：外接屏时锁住光标，别的窗口不会越界。

@@ -9,7 +9,7 @@ public static class UpdateConfiguration
     /// GitHub 仓库地址（完整 URL），客户端据此查更新。
     /// 注意：仓库地址需在正式发布前确认（见 docs/design/11-auto-update.md「待确认项」）。
     /// </summary>
-    public const string Repository = "https://github.com/yumess/ScreenMate";
+    public const string Repository = "https://github.com/maikurakiandme/ScreenMate";
 
     /// <summary>两次检查之间的最小间隔（GitHub API 未认证限流 60 次/小时/IP）。</summary>
     public static readonly TimeSpan MinimumCheckInterval = TimeSpan.FromMinutes(10);
