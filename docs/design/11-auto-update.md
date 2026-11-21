@@ -206,7 +206,7 @@ pack.ps1 -Version 1.0.0
 | M5 | `pack.ps1` 改 vpk 流程 | 产出三件套 — **已完成** |
 | M6 | **本地闭环验证**：`vpk` 本地目录当更新源（`--update-source <目录>`），装 v1.0.0 → 打 v1.1.0 → 应用内检查 → 更新 → 重启后版本号变化 | 闭环跑通 — **已完成**（实测：检查→下载 delta 178KB→打补丁→替换→重启，版本 1.0.0→1.1.0） |
 | M7 | README / AGENTS.md 更新 | 文档与实际流程一致 — **已完成** |
-| M8 | 建仓库 + 发第一个 Release + winget manifest | **需用户确认后再做** |
+| M8 | 建仓库 + 发第一个 Release + winget manifest | **已完成（发布部分）**：公开仓库 `maikurakiandme/ScreenMate` + Release `v1.0.0`（三件套已上传）；**winget manifest 待提 PR**（清单已备好，步骤见 tools/winget/README.md） |
 
 M6 是关键闸门：更新链路必须在**不依赖 GitHub** 的情况下先验证通过，再接真实源。
 
@@ -255,6 +255,28 @@ M6 是关键闸门：更新链路必须在**不依赖 GitHub** 的情况下先�
 5. **vpk 产物名带 runtime 后缀**：`ScreenMate-<版本>-win-x64-full.nupkg`、`ScreenMate-<版本>-win-x64-delta.nupkg`、`ScreenMate-win-x64-Setup.exe`；索引名 `releases.win-x64.json`。打包时必须带 `--runtime win-x64`，否则 vpk 警告“defaulting to x86”。
 6. **vpk 生成的索引是累积的**（会把历史版本的 nupkg 也列进去）。但 GitHub 的读法是每个 Release 里的索引只能列本 Release 实际存在的附件，否则客户端会把旧 nupkg 绑定到新 Release → 下载 404。→ `pack.ps1` 在打包后把索引裁剪为“只含当前版本”。
 7. **vpk 会在打包时校验入口**：`Verified VelopackApp.Run() in 'System.Void ScreenMate.App.App::Main(System.String)'`——入口改造写错会当场暴露，不用等到运行时。
+
+### M8 真实 GitHub 链路验证结果（实测）
+
+线上仓库：`https://github.com/maikurakiandme/ScreenMate`（公开，MIT），Release `v1.0.0` 含三件套：
+
+```
+ScreenMate-win-x64-Setup.exe          82.8 MB   sha256:733189ea…
+ScreenMate-1.0.0-win-x64-full.nupkg    75.6 MB   sha256:cec6d170…
+releases.win-x64.json                   260 B    sha256:8a09d9a0…
+```
+
+验证方式：装 1.0.0 → 临时发一个 v1.0.1（带 180KB delta）→ 让客户端对着**线上仓库**检查更新 → 验证完删掉临时版本。实测：
+
+```
+[自更新] 检查：UpdateAvailable / 发现新版本 1.0.1
+velopack: Found 1 delta release(s) between 1.0.0 and 1.0.1 → Downloading delta 1.0.1
+          All delta patches applied → Package version 1.0.1 applied successfully
+安装目录 version.json = 1.0.1
+删除 v1.0.1 后再查：UpToDate / 已是最新版本（1.0.0）
+```
+
+**即：GitHub API 读索引 → 从 CDN 下载 delta → 校验 → 打补丁 → 替换安装目录 → 自动重启，全链路跑通。**
 
 ### M6 闭环验证结果（实测）
 
