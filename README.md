@@ -12,6 +12,7 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 ## 快速开始
 
 1. 下载 `ScreenMate-win-x64-Setup.exe`，双击安装（装到 `%LOCALAPPDATA%\ScreenMate\`，不需要管理员权限）。
+   - 或用包管理器：`winget install Yumees.ScreenMate`
 2. 从开始菜单（或桌面快捷方式）启动 ScreenMate。托盘出现一个图标，右键能看到全部功能。
 3. **左键单击托盘图标** = 接管模式 ⇄ 正常模式。
 
