@@ -1,10 +1,27 @@
-// 仪表盘：插件加载与生命周期调度（v1 固定 4 列网格，决议见 docs/design/01-v1-architecture.md）。
-// 插件清单由宿主（ScreenMate.App/Hosting/DashboardHost）经 WebMessage 在文档创建时注入。
+// 仪表盘：插件加载与生命周期调度 + 副屏布局（拖拽/缩放/保存）。
+//
+// 布局模型（docs/design/13-cursor-boundary-and-layout.md）：
+// - 默认是固定网格（列数由宿主以 URL 参数传入）；
+// - 用户在副屏上拖拽过之后进入「自由布局」：每张卡片的位置尺寸按比例（0..1）记录，
+//   存到 settings.json，页面从 web-data/layout.json 读回。
 (function () {
   "use strict";
 
   const grid = document.getElementById("grid");
+  const wallpaperEl = document.getElementById("wallpaper-layer");
   const instances = [];
+  const cards = new Map(); // pluginId -> 卡片元素
+
+  // 壁纸层也参与布局（默认铺满副屏；自由布局下可拖动/缩放）。
+  const WALLPAPER_ID = "wallpaper";
+
+  let layout = { mode: "grid", items: [] };
+  let editMode = false;
+  let layoutBar = null;
+  // 编辑模式可能在页面加载完成前就已开启（宿主先发了事件），这里记下来等插件齐了再量位置。
+  let pendingMeasure = false;
+  let expectedPlugins = 0;
+  let loadedPlugins = 0;
 
   // Alt+点击在 Chromium 里等于「下载链接」。副屏上必须按住 Alt 才能操作，
   // 用户很容易误触下载，所以这里在捕获阶段拦掉（阻止默认行为 + 阻止冒泡）。
@@ -27,6 +44,7 @@
 
   // 插件清单由宿主写到 web-data/plugins.json，页面自己拉取（启用/禁用变化后重写即可）。
   const MANIFEST_URL = "https://screenmate.data.local/plugins.json";
+  const LAYOUT_URL = "https://screenmate.data.local/layout.json";
 
   function loadPlugin(meta) {
     const root = document.createElement("section");
@@ -34,6 +52,7 @@
     root.id = "plugin-" + meta.id;
     root.style.gridColumn = "span " + Math.min((meta.size && meta.size.w) || 2, 4);
     grid.appendChild(root);
+    cards.set(meta.id, root);
 
     if (meta.style) {
       const link = document.createElement("link");
@@ -46,6 +65,7 @@
     script.src = meta.entry;
     script.onload = function () {
       const def = window.ScreenMate.plugins.find(function (p) { return p.__script === script; });
+      loadedPlugins++;
       if (!def) return;
       const ctx = {
         root: root,
@@ -56,12 +76,338 @@
       if (def.init) def.init(ctx);
       if (def.start) def.start();
       instances.push({ id: meta.id, def: def, ctx: ctx });
+      applyCardLayout(meta.id);
+      if (editMode) makeEditable(root);
+      maybeFinishMeasure();
     };
     script.onerror = function () {
+      loadedPlugins++;
       root.textContent = "插件加载失败：" + meta.id;
+      maybeFinishMeasure();
     };
     document.body.appendChild(script);
   }
+
+  // ---- 布局（拖拽 / 缩放 / 保存）------------------------------------------------
+
+  function surfaceWidth() {
+    return window.innerWidth || 1;
+  }
+
+  function surfaceHeight() {
+    return window.innerHeight || 1;
+  }
+
+  function layoutItemFor(id) {
+    for (let i = 0; i < layout.items.length; i++) {
+      if (layout.items[i].id === id) return layout.items[i];
+    }
+    return null;
+  }
+
+  /// 所有可布局的元素（插件卡片 + 壁纸层）。
+  function layoutElements() {
+    const map = new Map();
+    cards.forEach(function (el, id) {
+      map.set(id, el);
+    });
+    if (wallpaperEl) {
+      map.set(WALLPAPER_ID, wallpaperEl);
+    }
+    return map;
+  }
+
+  /// 把某张卡片按布局定位（自由布局下用；网格模式下清掉内联定位）。
+  function applyCardLayout(id) {
+    const el = id === WALLPAPER_ID ? wallpaperEl : cards.get(id);
+    if (!el) return;
+
+    const item = layout.mode === "free" ? layoutItemFor(id) : null;
+    if (!item) {
+      el.style.left = "";
+      el.style.top = "";
+      el.style.width = "";
+      el.style.height = "";
+      return;
+    }
+
+    el.style.left = item.x * surfaceWidth() + "px";
+    el.style.top = item.y * surfaceHeight() + "px";
+    el.style.width = item.w * surfaceWidth() + "px";
+    el.style.height = item.h * surfaceHeight() + "px";
+  }
+
+  function applyLayout() {
+    const free = layout.mode === "free" && layout.items.length > 0;
+    grid.classList.toggle("free", free);
+    layoutElements().forEach(function (_el, id) {
+      applyCardLayout(id);
+    });
+  }
+
+  /// 量出当前网格里每张卡片（与壁纸）的实际矩形，转成比例（进编辑模式时的初始布局）。
+  function measureCards() {
+    const items = [];
+    layoutElements().forEach(function (el, id) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const w = Math.min(rect.width / surfaceWidth(), 1);
+      const h = Math.min(rect.height / surfaceHeight(), 1);
+      items.push({
+        id: id,
+        x: Math.min(Math.max(0, rect.left / surfaceWidth()), 1 - w),
+        y: Math.min(Math.max(0, rect.top / surfaceHeight()), 1 - h),
+        w: w,
+        h: h,
+      });
+    });
+    return items;
+  }
+
+  function loadLayoutData() {
+    return fetch(LAYOUT_URL)
+      .then(function (r) {
+        return r.ok ? r.json() : null;
+      })
+      .then(function (data) {
+        if (data && data.mode) {
+          layout = { mode: data.mode, items: data.items || [] };
+        }
+        applyLayout();
+      })
+      .catch(function () {
+        // 没有布局文件 = 用默认网格，不影响使用。
+      });
+  }
+
+  function clampPosition(left, top, width, height) {
+    return {
+      left: Math.min(Math.max(0, left), Math.max(0, surfaceWidth() - width)),
+      top: Math.min(Math.max(0, top), Math.max(0, surfaceHeight() - height)),
+    };
+  }
+
+  /// 让一张卡片可拖动 + 可缩放（编辑模式）。
+  function makeEditable(el) {
+    if (el.classList.contains("sm-editable")) return;
+    el.classList.add("sm-editable");
+
+    const handle = document.createElement("div");
+    handle.className = "sm-resize";
+    handle.title = "拖动可调整大小";
+    el.appendChild(handle);
+
+    el.addEventListener(
+      "pointerdown",
+      function (e) {
+        if (!editMode) return;
+        // 缩放手柄走自己的逻辑。
+        if (e.target === handle) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const rect = el.getBoundingClientRect();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const originLeft = rect.left;
+        const originTop = rect.top;
+
+        const onMove = function (ev) {
+          const pos = clampPosition(
+            originLeft + (ev.clientX - startX),
+            originTop + (ev.clientY - startY),
+            el.offsetWidth,
+            el.offsetHeight
+          );
+          el.style.left = pos.left + "px";
+          el.style.top = pos.top + "px";
+        };
+
+        const onUp = function () {
+          el.removeEventListener("pointermove", onMove);
+          el.removeEventListener("pointerup", onUp);
+          el.removeEventListener("pointercancel", onUp);
+        };
+
+        el.addEventListener("pointermove", onMove);
+        el.addEventListener("pointerup", onUp);
+        el.addEventListener("pointercancel", onUp);
+      },
+      true
+    );
+
+    handle.addEventListener(
+      "pointerdown",
+      function (e) {
+        if (!editMode) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const rect = el.getBoundingClientRect();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const originW = rect.width;
+        const originH = rect.height;
+
+        const onMove = function (ev) {
+          const width = Math.min(
+            Math.max(80, originW + (ev.clientX - startX)),
+            surfaceWidth() - rect.left
+          );
+          const height = Math.min(
+            Math.max(60, originH + (ev.clientY - startY)),
+            surfaceHeight() - rect.top
+          );
+          el.style.width = width + "px";
+          el.style.height = height + "px";
+        };
+
+        const onUp = function () {
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onUp);
+          handle.removeEventListener("pointercancel", onUp);
+        };
+
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onUp);
+        handle.addEventListener("pointercancel", onUp);
+      },
+      true
+    );
+  }
+
+  function makeNotEditable(el) {
+    el.classList.remove("sm-editable");
+    const handle = el.querySelector(".sm-resize");
+    if (handle) handle.remove();
+  }
+
+  function buildLayoutBar() {
+    if (layoutBar) return;
+
+    layoutBar = document.createElement("div");
+    layoutBar.className = "sm-layout-bar";
+
+    const buttons = [
+      { act: "save", text: "保存布局" },
+      { act: "cancel", text: "取消" },
+      { act: "reset", text: "重置为网格" },
+    ];
+
+    buttons.forEach(function (item) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = item.text;
+      button.addEventListener("click", function () {
+        if (item.act === "save") saveLayout();
+        else if (item.act === "cancel") window.ScreenMate.bridge.call("layout.cancel", {});
+        else window.ScreenMate.bridge.call("layout.reset", {});
+      });
+      layoutBar.appendChild(button);
+    });
+
+    const hint = document.createElement("span");
+    hint.className = "sm-layout-hint";
+    hint.textContent = "拖动卡片移动，右下角手柄调整大小";
+    layoutBar.appendChild(hint);
+
+    document.body.appendChild(layoutBar);
+  }
+
+  function removeLayoutBar() {
+    if (layoutBar && layoutBar.parentNode) layoutBar.parentNode.removeChild(layoutBar);
+    layoutBar = null;
+  }
+
+  function collectLayoutItems() {
+    const items = [];
+    layoutElements().forEach(function (el, id) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const w = Math.min(rect.width / surfaceWidth(), 1);
+      const h = Math.min(rect.height / surfaceHeight(), 1);
+      items.push({
+        id: id,
+        x: Math.min(Math.max(0, rect.left / surfaceWidth()), 1 - w),
+        y: Math.min(Math.max(0, rect.top / surfaceHeight()), 1 - h),
+        w: w,
+        h: h,
+      });
+    });
+    return items;
+  }
+
+  function saveLayout() {
+    const items = collectLayoutItems();
+    window.ScreenMate.bridge.call("layout.save", { items: items });
+  }
+
+  function enterEditMode() {
+    if (editMode) return;
+    editMode = true;
+
+    // 没有自由布局时，先把当前网格的实测矩形当作初始布局（所见即所得）。
+    // 插件还没加载完就先记着，等齐了再量（否则量到的是半成品网格）。
+    if (layout.mode !== "free" || !layout.items.length) {
+      layout.mode = "free";
+      if (loadedPlugins >= expectedPlugins && expectedPlugins > 0) {
+        layout.items = measureCards();
+        applyLayout();
+      } else {
+        pendingMeasure = true;
+      }
+    } else {
+      applyLayout();
+    }
+
+    cards.forEach(function (el) {
+      makeEditable(el);
+    });
+    if (wallpaperEl) {
+      makeEditable(wallpaperEl);
+    }
+    buildLayoutBar();
+  }
+
+  // 插件全部加载完 && 在等量位置 → 量出网格矩形并切到自由布局。
+  function maybeFinishMeasure() {
+    if (!editMode || !pendingMeasure) return;
+    if (expectedPlugins <= 0 || loadedPlugins < expectedPlugins) return;
+
+    pendingMeasure = false;
+    layout.items = measureCards();
+    applyLayout();
+    layoutElements().forEach(function (el) {
+      makeEditable(el);
+    });
+  }
+
+  function exitEditMode() {
+    if (!editMode) return;
+    editMode = false;
+
+    cards.forEach(function (el) {
+      makeNotEditable(el);
+    });
+    if (wallpaperEl) {
+      makeNotEditable(wallpaperEl);
+    }
+    removeLayoutBar();
+
+    // 回到宿主保存的那份布局（保存 / 取消 / 重置之后由宿主重写 layout.json）。
+    loadLayoutData();
+  }
+
+  window.ScreenMate.on("layoutEditMode", function (payload) {
+    const enabled = !!(payload && payload.enabled);
+    if (enabled) enterEditMode();
+    else exitEditMode();
+  });
+
+  // 副屏分辨率/缩放变化后按比例重新落位。
+  window.addEventListener("resize", function () {
+    if (!editMode) applyLayout();
+  });
 
   // 输入模式变化（过界手势）转发给插件
   window.ScreenMate.on("inputModeChanged", function (mode) {
@@ -78,7 +424,7 @@
   });
 
   // 壁纸层（图片/视频/网页，宿主推事件）。网页壁纸 = 页内 <iframe>（见 docs/design/06-web-wallpaper.md）。
-  const wallpaper = document.getElementById("wallpaper-layer");
+  const wallpaper = wallpaperEl;
   let wallpaperVideo = null;
   let wallpaperFrame = null;
   let inputUnlocked = false;
@@ -164,9 +510,13 @@
     });
   });
 
-  fetch(MANIFEST_URL)
-    .then(function (r) { return r.json(); })
+  // 先把布局读回来，再加载插件（卡片创建时才能直接按布局落位）。
+  loadLayoutData()
+    .then(function () {
+      return fetch(MANIFEST_URL).then(function (r) { return r.json(); });
+    })
     .then(function (manifest) {
+      expectedPlugins = manifest.length;
       manifest.forEach(loadPlugin);
     })
     .catch(function (err) {

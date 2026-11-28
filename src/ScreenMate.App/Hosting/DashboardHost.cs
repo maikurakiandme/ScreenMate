@@ -179,9 +179,37 @@ public sealed class DashboardHost
         File.WriteAllText(Path.Combine(_paths.WebDataRoot, "plugins.json"), json);
     }
 
+    /// <summary>
+    /// 写出布局文件（%APPDATA%\ScreenMate\web-data\layout.json）。
+    /// 页面自己 fetch 这个文件；用户拖拽后宿主重写，页面重新拉取即可生效。
+    /// </summary>
+    public void WriteLayout(string mode, IReadOnlyList<Core.Settings.LayoutItem> items)
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            mode = mode,
+            items = items.Select(i => new
+            {
+                id = i.PluginId,
+                x = i.X,
+                y = i.Y,
+                w = i.W,
+                h = i.H,
+            }),
+        }, new JsonSerializerOptions { WriteIndented = true });
+
+        Directory.CreateDirectory(_paths.WebDataRoot);
+        File.WriteAllText(Path.Combine(_paths.WebDataRoot, "layout.json"), json);
+    }
+
     /// <summary>页面自检脚本：插件数量、时钟内容、壁纸背景、各内置插件的关键值。</summary>
     private const string SelfCheckScript =
         "JSON.stringify({plugins: document.querySelectorAll('.plugin').length, " +
+        "layout: (function(){var g=document.getElementById('grid');" +
+        "var first=document.querySelector('.plugin');" +
+        "return {mode: g ? g.className : '', editable: document.querySelectorAll('.plugin.sm-editable').length, " +
+        "bar: !!document.querySelector('.sm-layout-bar'), " +
+        "first: first ? (Math.round(first.getBoundingClientRect().left) + ',' + Math.round(first.getBoundingClientRect().top) + ' ' + Math.round(first.getBoundingClientRect().width) + 'x' + Math.round(first.getBoundingClientRect().height)) : ''};})(), " +
         "clock: (document.querySelector('.clock') || {}).textContent || '', " +
         "cpu: (document.querySelector('.cpu-value') || {}).textContent || '', " +
         "mem: (document.querySelector('.mem-value') || {}).textContent || '', " +
@@ -255,6 +283,25 @@ public sealed class DashboardHost
 
     private const string BridgeSelfCheckRead =
         "JSON.stringify(window.__smBridge || { state: 'missing' })";
+
+    /// <summary>立即跑一次页面自检并返回结果（调试用：看页面此刻的真实状态）。</summary>
+    public async Task<string> RunSelfCheckAsync()
+    {
+        var core = _core;
+        if (core is null)
+        {
+            return "{\"state\":\"no-webview\"}";
+        }
+
+        try
+        {
+            return await core.ExecuteScriptAsync(SelfCheckScript);
+        }
+        catch (Exception ex)
+        {
+            return $"{{\"state\":\"error\",\"message\":\"{ex.Message.Replace("\"", "'")}\"}}";
+        }
+    }
 
     /// <summary>重新映射一个虚拟主机目录（运行时换壁纸素材目录时用）。</summary>
     public void MapVirtualFolder(string host, string folder)

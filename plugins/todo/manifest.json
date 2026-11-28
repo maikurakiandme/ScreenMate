@@ -1,10 +1,15 @@
 {
   "id": "todo",
   "name": "待办",
+  "icon": "✅",
+  "description": "待办清单，可直接勾选",
   "version": "1.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
-  "size": { "w": 2, "h": 2 },
+  "size": {
+    "w": 2,
+    "h": 2
+  },
   "permissions": []
 }

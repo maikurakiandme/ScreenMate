@@ -221,11 +221,17 @@ public partial class App : Application
             () => _wallpaper?.RootFolder);
 
         var clipper = new Win32CursorClipper();
+
+        // 光标度量：用来算「光标位图会不会画到副屏上」→ 裁剪矩形在相邻边内缩一个光标尺寸。
+        // 见 docs/design/13-cursor-boundary-and-layout.md。
+        var cursorMetrics = new Win32CursorMetrics(DpiAt);
+
         var engine = new CompatDisplayEngine(
             clipper,
             surface,
             message => _log.Warn(message),
-            message => NotifyClipTampered(message));
+            message => NotifyClipTampered(message),
+            cursorMetrics);
 
         // 宿主应用：把第三方窗口托管到副屏（窗口守卫对它豁免）。
         _hostedApp = new HostedAppManager(new Win32HostedWindowService());
@@ -255,10 +261,27 @@ public partial class App : Application
         _controller.InputModeChanged += (_, mode) =>
             _dashboard.SendEvent("inputModeChanged", mode == InputMode.Unlocked ? "unlocked" : "locked");
 
+        // 布局编辑模式：页面显示拖拽把手，工具条在副屏底部。
+        _controller.LayoutEditModeChanged += (_, enabled) =>
+        {
+            _dashboard.SendEvent("layoutEditMode", new { enabled });
+            _tray?.SetLayoutEditModeState(enabled);
+            _ = LogLayoutStateAsync(enabled);
+        };
+
         _topology.Changed += OnTopologyChanged;
         _container.DisplayConfigurationChanged += (_, _) => _topology.Refresh();
         _container.PowerResumed += (_, _) => HandlePowerResumed();
-        _dashboard.DashboardReady += (_, _) => _wallpaper?.StartRotation();
+        _dashboard.DashboardReady += (_, _) =>
+        {
+            _wallpaper?.StartRotation();
+
+            // 页面刚就绪：若此刻已在布局编辑模式，补发一次状态（页面可能错过了早先的事件）。
+            if (_controller?.LayoutEditMode == true)
+            {
+                _dashboard.SendEvent("layoutEditMode", new { enabled = true });
+            }
+        };
 
         // 前台窗口变化 → 立刻补回光标裁剪（Windows 切换前台窗口时会清掉裁剪矩形）。
         _foregroundWatcher = new ForegroundWatcher(() => _controller?.ReassertCursorClip());
@@ -287,12 +310,14 @@ public partial class App : Application
             () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
             () => _appSettings.SecondaryScreenId,
             SelectSecondaryScreen,
+            onLayoutEdit: ToggleLayoutEditMode,
             activeIconPath: Path.Combine(AppContext.BaseDirectory, "tray-active.ico"));
 
         RegisterHotkey(_appSettings.EmergencyHotkey);
 
         UpdateTrayState(_controller.State);
         WritePluginManifest();
+        WriteLayoutFile();
 
         // --scene <名称或id>：按场景拉起（开机自启参数 / 桌面快捷方式）。放在接管之前，先切内容再上屏。
         for (var i = 0; i < args.Length - 1; i++)
@@ -343,6 +368,12 @@ public partial class App : Application
             _ = EnterTakeoverAsync();
         }
 
+        // --edit-layout：启动后直接进入「编辑副屏布局」模式（调试 / 自动化验证用）。
+        if (args.Any(arg => arg.Equals("--edit-layout", StringComparison.OrdinalIgnoreCase)))
+        {
+            _ = EnterLayoutEditAsync();
+        }
+
         if (args.Any(arg => arg.Equals("--dev-preview", StringComparison.OrdinalIgnoreCase)))
         {
             _ = ShowDevPreviewAsync();
@@ -352,6 +383,27 @@ public partial class App : Application
         {
             ShowSettingsWindow();
         }
+    }
+
+    /// <summary>某个坐标所在显示器的 DPI（取不到按 96 处理）。</summary>
+    private int DpiAt(int x, int y)
+    {
+        var screens = _topology?.Screens;
+        if (screens is null)
+        {
+            return 96;
+        }
+
+        foreach (var screen in screens)
+        {
+            var rect = screen.Rect;
+            if (x >= rect.X && x < rect.Right && y >= rect.Y && y < rect.Bottom)
+            {
+                return screen.Dpi > 0 ? screen.Dpi : 96;
+            }
+        }
+
+        return 96;
     }
 
     /// <summary>
@@ -557,6 +609,22 @@ public partial class App : Application
         ShowEnvironmentError(reason);
     }
 
+    /// <summary>启动后进入布局编辑模式（先接管，再解锁光标）。</summary>
+    private async Task EnterLayoutEditAsync()
+    {
+        if (_controller is null)
+        {
+            return;
+        }
+
+        if (!_controller.IsActive)
+        {
+            await _controller.EnterAsync();
+        }
+
+        SetLayoutEditMode(true);
+    }
+
     /// <summary>应用场景：把场景快照写回当前设置 → 走 ApplySettings（壁纸重载 + 清单重写 + 仪表盘重载）。</summary>
     private void ApplyScene(string idOrName)
     {
@@ -661,6 +729,76 @@ public partial class App : Application
         _dashboard.WritePluginManifest(loader.Load(PluginSources()));
     }
 
+    /// <summary>布局编辑模式变化后跑一次页面自检（看页面是不是真的进入了编辑态）。</summary>
+    private async Task LogLayoutStateAsync(bool enabled)
+    {
+        try
+        {
+            await Task.Delay(2500);
+
+            var dashboard = _dashboard;
+            if (dashboard is null)
+            {
+                return;
+            }
+
+            var report = await dashboard.RunSelfCheckAsync();
+            _log?.Info($"布局编辑模式 {(enabled ? "开启" : "关闭")}，页面状态：{report}");
+        }
+        catch (Exception ex)
+        {
+            _log?.Warn($"布局状态自检失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>重写布局文件（页面下次加载 / 退出编辑模式时读取）。</summary>
+    private void WriteLayoutFile()
+        => _dashboard?.WriteLayout(_appSettings.LayoutMode, _appSettings.Layout);
+
+    /// <summary>当前启用的插件 id（按副屏显示顺序；场景快照用）。</summary>
+    private List<string> EnabledPluginIdsInUiOrder()
+    {
+        var installed = _pluginService?.ListAll().Select(p => p.Id).ToList() ?? new List<string>();
+        var order = _appSettings.PluginOrder;
+        var disabled = new HashSet<string>(_appSettings.DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+
+        return installed
+            .OrderBy(id =>
+            {
+                var index = order.FindIndex(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+                return index < 0 ? int.MaxValue : index;
+            })
+            .ThenBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .Where(id => !disabled.Contains(id))
+            .ToList();
+    }
+
+    /// <summary>托盘：进入 / 退出「编辑副屏布局」模式。</summary>
+    private void ToggleLayoutEditMode()
+        => SetLayoutEditMode(!(_controller?.LayoutEditMode ?? false));
+
+    /// <summary>
+    /// 进入 / 退出布局编辑模式。
+    /// 编辑副屏布局必须能操作副屏，而接管模式下光标被裁在主屏 → 编辑期间挂起裁剪
+    /// （见 docs/design/13-cursor-boundary-and-layout.md）。
+    /// </summary>
+    private void SetLayoutEditMode(bool enabled)
+    {
+        var controller = _controller;
+        if (controller is null)
+        {
+            return;
+        }
+
+        if (enabled && !controller.IsActive)
+        {
+            _tray?.Notify("ScreenMate", "请先启用接管模式，再编辑副屏布局。");
+            return;
+        }
+
+        controller.SetLayoutEditMode(enabled);
+    }
+
     private void UpdateTrayState(TakeoverState state)
     {
         if (_tray is null)
@@ -698,6 +836,9 @@ public partial class App : Application
                 CaptureForegroundWindow = CaptureForegroundWindow,
                 Update = _updateService ?? VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, new Core.Diagnostics.ConsoleAppLog()),
                 OnSaved = ApplySettings,
+                EditLayout = () => SetLayoutEditMode(true),
+                EnabledPluginIds = () => EnabledPluginIdsInUiOrder(),
+                CloseWindow = () => _settingsWindow?.Close(),
             };
 
             _settingsWindow = new SettingsWindow(context);
@@ -749,6 +890,7 @@ public partial class App : Application
         RegisterHotkey(settings.EmergencyHotkey);
         _wallpaper?.Apply(ToWallpaperOptions(settings));
         WritePluginManifest();
+        WriteLayoutFile();
         _dashboard?.ApplyColumns(settings.DashboardColumns);
         _container?.ReloadDashboard();
 
@@ -1126,6 +1268,39 @@ public partial class App : Application
 
         bridge.Register("ui.setSize", _ => true);
 
+        // ---- 副屏布局（docs/design/13-cursor-boundary-and-layout.md）----
+        // 页面在编辑模式下把卡片的位置尺寸回传（比例 0..1）；宿主落盘并重写 layout.json。
+
+        bridge.Register("layout.save", parameters =>
+        {
+            var items = ParseLayoutItems(parameters);
+            _appSettings.LayoutMode = LayoutModes.Free;
+            _appSettings.Layout = items;
+            _settingsStore?.Save(_appSettings);
+            WriteLayoutFile();
+            log.Info($"副屏布局已保存（{items.Count} 张卡片）。");
+            SetLayoutEditMode(false);
+            return true;
+        });
+
+        bridge.Register("layout.cancel", _ =>
+        {
+            log.Info("已取消副屏布局编辑。");
+            SetLayoutEditMode(false);
+            return true;
+        });
+
+        bridge.Register("layout.reset", _ =>
+        {
+            _appSettings.LayoutMode = LayoutModes.Grid;
+            _appSettings.Layout = new List<LayoutItem>();
+            _settingsStore?.Save(_appSettings);
+            WriteLayoutFile();
+            log.Info("副屏布局已重置为网格。");
+            SetLayoutEditMode(false);
+            return true;
+        });
+
         bridge.Register("log", parameters =>
         {
             var pluginId = ReadPluginId(parameters) ?? "unknown";
@@ -1342,5 +1517,59 @@ public partial class App : Application
         }
 
         return string.Empty;
+    }
+
+    /// <summary>
+    /// 解析页面回传的布局（比例 0..1）并夹到合法范围。
+    /// 页面是不可信输入源（第三方插件与页面同源），这里必须自己兜底。
+    /// </summary>
+    private static List<LayoutItem> ParseLayoutItems(System.Text.Json.JsonElement parameters)
+    {
+        var result = new List<LayoutItem>();
+        if (parameters.ValueKind != System.Text.Json.JsonValueKind.Object
+            || !parameters.TryGetProperty("items", out var items)
+            || items.ValueKind != System.Text.Json.JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (var element in items.EnumerateArray())
+        {
+            if (element.ValueKind != System.Text.Json.JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var id = element.TryGetProperty("id", out var idElement)
+                && idElement.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? idElement.GetString()
+                    : null;
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                continue;
+            }
+
+            var width = Math.Clamp(ReadDouble(element, "w"), 0.02, 1);
+            var height = Math.Clamp(ReadDouble(element, "h"), 0.02, 1);
+
+            result.Add(new LayoutItem
+            {
+                PluginId = id!,
+                X = Math.Clamp(ReadDouble(element, "x"), 0, 1 - width),
+                Y = Math.Clamp(ReadDouble(element, "y"), 0, 1 - height),
+                W = width,
+                H = height,
+            });
+        }
+
+        return result;
+    }
+
+    private static double ReadDouble(System.Text.Json.JsonElement element, string name)
+    {
+        return element.TryGetProperty(name, out var value)
+            && value.ValueKind == System.Text.Json.JsonValueKind.Number
+                ? value.GetDouble()
+                : 0;
     }
 }

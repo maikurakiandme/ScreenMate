@@ -45,7 +45,9 @@ public sealed record PluginManifest(
     int Height,
     IReadOnlyList<string> Permissions,
     IReadOnlyList<PluginSetting> Settings,
-    IReadOnlyList<PluginSecret> Secrets);
+    IReadOnlyList<PluginSecret> Secrets,
+    string? Description = null,
+    string? Icon = null);
 public sealed class PluginManifestException(string message) : Exception(message);
 
 public static class PluginManifestParser
@@ -205,7 +207,28 @@ public static class PluginManifestParser
             ? st.GetString()
             : null;
 
-        return new PluginManifest(id, name, version, apiVersion, entry, style, width, height, permissions, settings, secrets);
+        // 可选字段：给插件列表做区分用（没有也能正常加载）。
+        var description = root.TryGetProperty("description", out var desc) && desc.ValueKind == JsonValueKind.String
+            ? desc.GetString()
+            : null;
+        var icon = root.TryGetProperty("icon", out var iconEl) && iconEl.ValueKind == JsonValueKind.String
+            ? iconEl.GetString()
+            : null;
+
+        return new PluginManifest(
+            id,
+            name,
+            version,
+            apiVersion,
+            entry,
+            style,
+            width,
+            height,
+            permissions,
+            settings,
+            secrets,
+            description,
+            icon);
     }
 
     private static string RequiredString(JsonElement root, string name)

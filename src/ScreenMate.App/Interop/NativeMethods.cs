@@ -105,6 +105,62 @@ internal static class NativeMethods
 
     public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdc, IntPtr lRect, IntPtr lParam);
 
+    /// <summary>GetCursorInfo 的结构（注意 fScreenSave 是 BOOL，4 字节）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CURSORINFO
+    {
+        public int cbSize;
+        public IntPtr hCursor;
+        public POINT ptPos;
+
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fScreenSave;
+    }
+
+    /// <summary>GetIconInfo 的结构：热点位置 + AND 掩码位图。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ICONINFO
+    {
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fIcon;
+        public int xHotspot;
+        public int yHotspot;
+        public IntPtr hbmMask;
+        public IntPtr hbmColor;
+    }
+
+    /// <summary>GetObject 取到的位图信息（用来读光标位图尺寸）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BITMAP
+    {
+        public int bmType;
+        public int bmWidth;
+        public int bmHeight;
+        public int bmWidthBytes;
+        public ushort bmPlanes;
+        public ushort bmBitsPixel;
+        public IntPtr bmBits;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetCursorInfo(out CURSORINFO info);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetIconInfo(IntPtr hIcon, out ICONINFO info);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    public static extern IntPtr GetObject(IntPtr hObject, int nBytes, out BITMAP pv);
+
+    /// <summary>系统 DPI（主屏的缩放；多屏异缩放时以主屏为准）。</summary>
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForSystem();
+
+    /// <summary>某块显示器的有效 DPI（shcore；MDT_EFFECTIVE_DPI = 0）。</summary>
+    [DllImport("shcore.dll")]
+    public static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ClipCursor(ref RECT rect);

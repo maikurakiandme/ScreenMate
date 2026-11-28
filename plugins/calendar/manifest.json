@@ -1,10 +1,15 @@
 {
   "id": "calendar",
   "name": "月历",
+  "icon": "📅",
+  "description": "月历：当前月份与今天高亮",
   "version": "1.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
-  "size": { "w": 2, "h": 2 },
+  "size": {
+    "w": 2,
+    "h": 2
+  },
   "permissions": []
 }

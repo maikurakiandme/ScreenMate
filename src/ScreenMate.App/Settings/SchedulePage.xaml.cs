@@ -1,0 +1,199 @@
+using System.Windows;
+using System.Windows.Controls;
+using ScreenMate.Core.Settings;
+using UserControl = System.Windows.Controls.UserControl;
+using CheckBox = System.Windows.Controls.CheckBox;
+
+namespace ScreenMate.App.Settings;
+
+/// <summary>场景定时：到点自动切换场景。</summary>
+public partial class SchedulePage : UserControl, ISettingsPage
+{
+    private static readonly DayOfWeek[] DayOrder =
+    {
+        DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday,
+        DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday,
+    };
+
+    private readonly SettingsContext _context;
+
+    public SchedulePage(SettingsContext context)
+    {
+        InitializeComponent();
+        _context = context;
+
+        ScheduleHint.Text = "到点自动切换场景（如 09:00 工作、18:00 休息）。"
+            + "改动保存后立即生效；手动切换的场景在下一个规则时间点前保持有效（不会被抢回）。";
+    }
+
+    public string Title => "定时";
+
+    public void Load(AppSettings settings)
+    {
+        RefreshScheduleList();
+    }
+
+    public void Capture(AppSettings settings)
+    {
+        // 定时规则当场生效（增删改时直接落盘）。
+    }
+
+    public void OnShown()
+    {
+        RefreshScheduleList();
+    }
+
+    private CheckBox[] DayBoxes => new[] { DayBoxMon, DayBoxTue, DayBoxWed, DayBoxThu, DayBoxFri, DayBoxSat, DayBoxSun };
+
+    private static string DayLabel(DayOfWeek day) => day switch
+    {
+        DayOfWeek.Monday => "周一",
+        DayOfWeek.Tuesday => "周二",
+        DayOfWeek.Wednesday => "周三",
+        DayOfWeek.Thursday => "周四",
+        DayOfWeek.Friday => "周五",
+        DayOfWeek.Saturday => "周六",
+        _ => "周日",
+    };
+
+    private void RefreshScheduleList()
+    {
+        SchedulesList.Items.Clear();
+        foreach (var schedule in _context.Settings.SceneSchedules)
+        {
+            SchedulesList.Items.Add(new ListBoxItem
+            {
+                Content = DescribeSchedule(schedule),
+                Tag = schedule,
+            });
+        }
+
+        ScheduleSceneBox.ItemsSource = null;
+        ScheduleSceneBox.ItemsSource = _context.Settings.Scenes;
+    }
+
+    private string DescribeSchedule(SceneSchedule schedule)
+    {
+        var scene = _context.Settings.Scenes.FirstOrDefault(s => s.Id == schedule.SceneId);
+        var sceneName = scene?.Name ?? "（场景已删）";
+        var days = schedule.Days.Count == 0 ? "每天" : string.Join(" ", schedule.Days.Select(DayLabel));
+        var suffix = schedule.Enabled ? string.Empty : " 已停用";
+        return $"{schedule.Time:hh\\:mm} → {sceneName}（{days}）{suffix}";
+    }
+
+    private void OnScheduleSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SchedulesList.SelectedItem is not ListBoxItem { Tag: SceneSchedule schedule })
+        {
+            return;
+        }
+
+        ScheduleTimeBox.Text = schedule.Time.ToString("hh\\:mm");
+        ScheduleSceneBox.SelectedValue = schedule.SceneId;
+        ScheduleEnabledBox.IsChecked = schedule.Enabled;
+
+        var boxes = DayBoxes;
+        for (var i = 0; i < boxes.Length; i++)
+        {
+            boxes[i].IsChecked = schedule.Days.Contains(DayOrder[i]);
+        }
+    }
+
+    private bool TryReadScheduleEditor(out TimeSpan time, out Scene scene, out List<DayOfWeek> days, out bool enabled)
+    {
+        time = default;
+        scene = null!;
+        days = new List<DayOfWeek>();
+        enabled = ScheduleEnabledBox.IsChecked == true;
+
+        if (!TimeSpan.TryParse(ScheduleTimeBox.Text.Trim(), out time) || time.TotalHours >= 24)
+        {
+            Dialogs.Warn(this, "时间格式不对，请用 24 小时制，如 09:00。", "定时");
+            return false;
+        }
+
+        if (ScheduleSceneBox.SelectedItem is not Scene picked)
+        {
+            Dialogs.Warn(this, "先选一个目标场景（没有场景就先去「场景」页创建）。", "定时");
+            return false;
+        }
+
+        scene = picked;
+        var boxes = DayBoxes;
+        for (var i = 0; i < boxes.Length; i++)
+        {
+            if (boxes[i].IsChecked == true)
+            {
+                days.Add(DayOrder[i]);
+            }
+        }
+
+        return true;
+    }
+
+    private void OnAddSchedule(object sender, RoutedEventArgs e)
+    {
+        if (!TryReadScheduleEditor(out var time, out var scene, out var days, out var enabled))
+        {
+            return;
+        }
+
+        var schedule = new SceneSchedule
+        {
+            SceneId = scene.Id,
+            Time = time,
+            Days = days,
+            Enabled = enabled,
+        };
+        _context.Settings.SceneSchedules.Add(schedule);
+        _context.Store.Save(_context.Settings);
+
+        RefreshScheduleList();
+        SchedulesList.SelectedItem = SchedulesList.Items[^1];
+        ScheduleHint.Text = $"已添加定时：{time:hh\\:mm} → {scene.Name}。";
+    }
+
+    private void OnUpdateSchedule(object sender, RoutedEventArgs e)
+    {
+        if (SchedulesList.SelectedItem is not ListBoxItem { Tag: SceneSchedule schedule })
+        {
+            Dialogs.Info(this, "先在列表里选一条规则。", "定时");
+            return;
+        }
+
+        if (!TryReadScheduleEditor(out var time, out var scene, out var days, out var enabled))
+        {
+            return;
+        }
+
+        schedule.SceneId = scene.Id;
+        schedule.Time = time;
+        schedule.Days = days;
+        schedule.Enabled = enabled;
+        _context.Store.Save(_context.Settings);
+
+        RefreshScheduleList();
+        ScheduleHint.Text = $"已更新定时：{time:hh\\:mm} → {scene.Name}。";
+    }
+
+    private void OnDeleteSchedule(object sender, RoutedEventArgs e)
+    {
+        if (SchedulesList.SelectedItem is not ListBoxItem { Tag: SceneSchedule schedule })
+        {
+            Dialogs.Info(this, "先在列表里选一条规则。", "定时");
+            return;
+        }
+
+        var answer = Dialogs.Confirm(this, "确定删除这条定时规则？", "删除定时");
+
+        if (!answer)
+        {
+            return;
+        }
+
+        _context.Settings.SceneSchedules.Remove(schedule);
+        _context.Store.Save(_context.Settings);
+        RefreshScheduleList();
+        ScheduleHint.Text = "已删除定时规则。";
+    }
+}

@@ -6,10 +6,13 @@ namespace ScreenMate.Core.Takeover;
 /// 兼容引擎（v1）：光标裁剪 + 置顶容器。跨所有 Windows 版本可用，不改显示拓扑。
 /// 局限：窗口仍可能被系统放到副屏 → 由 WindowGuard 兜底搬回（假象而非物理隔离）。
 ///
-/// 光标约束分三层（详见 docs/design/10-takeover-robustness.md）：
-/// 1. ClipCursor 裁剪（主机制）：光标被系统限制在主屏矩形内；
+/// 光标约束分四层（详见 docs/design/10-takeover-robustness.md 与 docs/design/13-cursor-boundary-and-layout.md）：
+/// 1. ClipCursor 裁剪（主机制）：光标被系统限制在**光标可活动矩形**内；
 /// 2. 焦点切换钩子：Windows 切换前台窗口时会**清掉裁剪矩形**，钩子立刻补上；
-/// 3. 位置硬约束（<see cref="ContainCursor"/>）：裁剪失效期间光标越界就立刻拉回来。
+/// 3. 位置硬约束（<see cref="ContainCursor"/>）：裁剪失效期间光标越界就立刻拉回来；
+/// 4. 边界内缩（<see cref="CursorConfinement"/>）：裁剪矩形在「与其它显示器相邻的边」上
+///    按光标图像尺寸内缩 —— 前三层都只管**位置**，管不到**位图绘制范围**，
+///    光标贴边时整张位图会画到副屏上（这一层才是根治）。
 /// </summary>
 public sealed class CompatDisplayEngine : IDisplayEngine
 {
@@ -23,7 +26,26 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     private readonly ITakeoverSurface _surface;
     private readonly Action<string> _log;
     private readonly Action<string>? _onTampered;
+    private readonly ICursorMetricsProvider? _cursorMetrics;
+
+    /// <summary>主屏真实矩形（裁剪与内缩的基准）。</summary>
+    private ScreenRect _primaryRect;
+
+    /// <summary>全部显示器（含主屏），用来判断哪条边与其它屏相邻。</summary>
+    private IReadOnlyList<MonitorBounds> _monitors = Array.Empty<MonitorBounds>();
+
+    /// <summary>除主屏外的显示器（提前算好，避免 16ms 轮询里反复分配）。</summary>
+    private IReadOnlyList<MonitorBounds> _otherMonitors = Array.Empty<MonitorBounds>();
+
+    /// <summary>主屏 DPI（光标按主屏 DPI 绘制，内缩量按它换算）。</summary>
+    private int _primaryDpi = CursorConfinement.DefaultDpi;
+
+    /// <summary>光标可活动矩形（主屏按光标尺寸内缩后的结果 = 实际裁剪矩形）。</summary>
     private ScreenRect? _clipRect;
+
+    /// <summary>上次真正写进系统的裁剪矩形（用来区分「被改写」与「我们自己的旧值」）。</summary>
+    private ScreenRect? _appliedRect;
+
     private bool _suspended;
     private DateTime _lastTamperReport = DateTime.MinValue;
     private DateTime _lastContainReport = DateTime.MinValue;
@@ -32,12 +54,14 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         ICursorClipper clipper,
         ITakeoverSurface surface,
         Action<string>? log = null,
-        Action<string>? onTampered = null)
+        Action<string>? onTampered = null,
+        ICursorMetricsProvider? cursorMetrics = null)
     {
         _clipper = clipper;
         _surface = surface;
         _log = log ?? (_ => { });
         _onTampered = onTampered;
+        _cursorMetrics = cursorMetrics;
     }
 
     public bool IsAvailable => true;
@@ -45,35 +69,39 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     public async Task EnterTakeoverAsync(TakeoverContext context, CancellationToken cancellationToken = default)
     {
         await _surface.ShowAsync(context.SecondaryScreen, cancellationToken);
-        _clipRect = context.PrimaryScreen;
+        _primaryRect = context.PrimaryScreen;
+        _monitors = context.Monitors ?? Array.Empty<MonitorBounds>();
+        _otherMonitors = _monitors.Where(m => !m.Rect.Equals(_primaryRect)).ToList();
+        _primaryDpi = context.PrimaryDpi > 0 ? context.PrimaryDpi : CursorConfinement.DefaultDpi;
         _suspended = false;
-        if (!_clipper.ClipTo(context.PrimaryScreen))
+        _clipRect = ComputeClipRect();
+        _appliedRect = null;
+        if (!_clipper.ClipTo(_clipRect.Value))
         {
             _log("警告：光标裁剪失败（ClipCursor 未生效）。");
+        }
+        else
+        {
+            _appliedRect = _clipRect;
         }
     }
 
     public void ReassertCursorClip()
     {
-        // 过界手势解锁期间不重裁，否则光标会被拉回主屏。
+        // 过界手势解锁 / 编辑布局期间不重裁，否则光标会被拉回主屏。
         if (_suspended || _clipRect is null)
         {
             return;
         }
 
-        // 先看当前裁剪是不是还 ours：被别的程序改写/解除时，光标是可以跑到副屏的。
-        var current = _clipper.GetCurrentClip();
-        if (current is null || !current.Value.Equals(_clipRect.Value))
-        {
-            ReportTampered(current);
-        }
-
-        _clipper.ClipTo(_clipRect.Value);
+        _clipRect = ComputeClipRect();
+        EnsureClip(_clipRect.Value);
     }
+
     /// <summary>
     /// 光标硬约束（高频调用，16ms 一轮）：
     /// 1. 裁剪矩形不对（被清掉/被改写）→ 立刻补上（不走上报路径，避免刷屏）；
-    /// 2. 光标已经越出主屏 → 立刻拉回主屏边界内。
+    /// 2. 光标已经越出可活动矩形 → 立刻拉回边界内。
     ///
     /// 第 2 步是「精准只在主屏内」的保证：裁剪矩形只是**限制光标位置**，
     /// 它被清掉的瞬间光标是自由的，等看门狗补上之前已经能跑到副屏上。
@@ -85,15 +113,11 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             return;
         }
 
-        var rect = _clipRect.Value;
+        var rect = ComputeClipRect();
+        _clipRect = rect;
 
         // 1) 裁剪补齐（焦点切换 / 外部程序清掉后第一时间恢复）。
-        var current = _clipper.GetCurrentClip();
-        if (current is null || !current.Value.Equals(rect))
-        {
-            _clipper.ClipTo(rect);
-            ReportTampered(current);
-        }
+        EnsureClip(rect);
 
         // 2) 位置硬约束：越界就拉回。
         if (!_clipper.TryGetCursorPosition(out var x, out var y))
@@ -129,9 +153,12 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         }
 
         // 恢复：立即重新裁剪，不等看门狗。
+        // 这里不走 EnsureClip：挂起期间裁剪本来就被我们主动解除了，不该报成「被外部程序篡改」。
         if (_clipRect is not null)
         {
+            _clipRect = ComputeClipRect();
             _clipper.ClipTo(_clipRect.Value);
+            _appliedRect = _clipRect;
         }
     }
 
@@ -139,36 +166,78 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     {
         _clipper.Release();
         _clipRect = null;
+        _appliedRect = null;
         await _surface.HideAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// 保证系统里的裁剪矩形就是我们要的那个。
+    ///
+    /// 分三种情况：
+    /// - 已经是我们的矩形 → 什么都不做；
+    /// - 被清掉 / 被重置为更大范围（Windows 切前台窗口的默认行为）→ 静默恢复；
+    /// - 被改写成别的区域 → 恢复并上报（有第三方程序在动光标）。
+    /// </summary>
+    private void EnsureClip(ScreenRect rect)
+    {
+        var current = _clipper.GetCurrentClip();
+        if (current is not null && current.Value.Equals(rect))
+        {
+            return;
+        }
+
+        // 「是我们自己刚写过的旧值」也算良性：只是内缩量微调，不必惊动用户。
+        var benign = current is not null
+            && (current.Value.Equals(_appliedRect) || current.Value.Contains(rect));
+
+        _clipper.ClipTo(rect);
+        _appliedRect = rect;
+
+        if (!benign)
+        {
+            ReportTampered(current);
+        }
+    }
+
+    /// <summary>
+    /// 计算当前应当生效的裁剪矩形 = 主屏按光标图像尺寸在相邻边上的内缩结果。
+    ///
+    /// 没有光标度量来源时退回「主屏原矩形」（= 旧行为，只管位置不管图像）。
+    /// </summary>
+    private ScreenRect ComputeClipRect()
+    {
+        if (_cursorMetrics is null || _primaryRect.IsEmpty)
+        {
+            return _primaryRect;
+        }
+
+        try
+        {
+            var metrics = _cursorMetrics.GetMetrics();
+            var rect = CursorConfinement.Compute(_primaryRect, _otherMonitors, metrics, _primaryDpi);
+
+            // 内缩过头（屏太小）时退回主屏原矩形，别把光标关死在框里。
+            return rect.IsEmpty ? _primaryRect : rect;
+        }
+        catch (Exception ex)
+        {
+            _log($"计算光标边界失败，按主屏原矩形裁剪：{ex.Message}");
+            return _primaryRect;
+        }
     }
 
     /// <summary>
     /// 裁剪被改写/清空：记日志 + 上报（节流）。
     ///
-    /// 分两种情况：
-    /// - **被清空**（矩形为空，或被重置为整个虚拟桌面）→ 这是 Windows 切换前台窗口时的默认行为，
-    ///   属于正常现象，静默恢复即可，不惊动用户；
-    /// - **被改写成别的区域** → 真的有第三方程序在管光标裁剪，要让用户知道。
+    /// 调用方（<see cref="EnsureClip"/>）已经排除了良性情况：
+    /// 被 Windows 重置为更大范围、或只是我们自己的旧值，都不会走到这里。
+    /// 走到这里 = 真的有第三方程序在管光标裁剪，必须让用户知道。
     /// </summary>
     private void ReportTampered(ScreenRect? current)
     {
         var now = DateTime.UtcNow;
         if (now - _lastTamperReport < TamperReportInterval)
         {
-            return;
-        }
-
-        var expected = _clipRect;
-
-        // 「被重置为整个虚拟桌面」= Windows 切换前台窗口时的默认行为（良性，静默恢复）。
-        // 矩形为空（完全没有裁剪）或被改成别的区域 → 有第三方程序在动手，要让用户知道。
-        var clearedByWindows = expected is not null
-            && current is not null
-            && current.Value.Contains(expected.Value);
-
-        if (clearedByWindows)
-        {
-            // 不记日志：Windows 每次切前台窗口都会清掉裁剪，记日志等于刷屏。
             return;
         }
 

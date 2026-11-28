@@ -1,24 +1,60 @@
 {
   "id": "token-usage",
   "name": "Token 用量",
+  "icon": "📈",
+  "description": "AI 订阅额度用量（MiniMax / MiMo）",
   "version": "1.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
-  "size": { "w": 2, "h": 2 },
-  "permissions": ["net"],
+  "size": {
+    "w": 2,
+    "h": 2
+  },
+  "permissions": [
+    "net"
+  ],
   "settings": [
-    { "key": "refreshMinutes", "type": "number", "label": "刷新间隔（分钟）", "default": 5 },
-    { "key": "minimaxRegion", "type": "select", "label": "MiniMax 账号区域", "options": ["国内", "国际"], "default": "国内" },
-    { "key": "mimoRegion", "type": "select", "label": "MiMo 账号区域", "options": ["中国", "新加坡"], "default": "中国" }
+    {
+      "key": "refreshMinutes",
+      "type": "number",
+      "label": "刷新间隔（分钟）",
+      "default": 5
+    },
+    {
+      "key": "minimaxRegion",
+      "type": "select",
+      "label": "MiniMax 账号区域",
+      "options": [
+        "国内",
+        "国际"
+      ],
+      "default": "国内"
+    },
+    {
+      "key": "mimoRegion",
+      "type": "select",
+      "label": "MiMo 账号区域",
+      "options": [
+        "中国",
+        "新加坡"
+      ],
+      "default": "中国"
+    }
   ],
   "secrets": [
     {
       "key": "minimaxKey",
       "label": "MiniMax 订阅 Key（M Plan 套餐详情页里的订阅 Key，不是按量付费的 API Key）",
       "consoleUrls": [
-        { "label": "国内控制台", "url": "https://platform.minimax.cn/console/plan" },
-        { "label": "国际控制台", "url": "https://platform.minimax.io/console/plan" }
+        {
+          "label": "国内控制台",
+          "url": "https://platform.minimax.cn/console/plan"
+        },
+        {
+          "label": "国际控制台",
+          "url": "https://platform.minimax.io/console/plan"
+        }
       ],
       "probeUrl": "https://www.minimax.cn/v1/token_plan/remains",
       "hosts": [
@@ -34,7 +70,10 @@
       "key": "mimoKey",
       "label": "MiMo Token Plan Key（tp- 开头，Token Plan 页面里的专属 API Key）",
       "consoleUrls": [
-        { "label": "控制台", "url": "https://platform.xiaomimimo.com/#/console/plan-manage" }
+        {
+          "label": "控制台",
+          "url": "https://platform.xiaomimimo.com/#/console/plan-manage"
+        }
       ],
       "probeUrl": "https://token-plan-cn.xiaomimimo.com/v1/platform/token_plan",
       "hosts": [

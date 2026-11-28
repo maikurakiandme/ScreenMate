@@ -17,6 +17,7 @@ public sealed class TrayIconController : IDisposable
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _takeoverItem;
     private readonly ToolStripMenuItem _reloadItem;
+    private readonly ToolStripMenuItem _layoutEditItem;
     private readonly ToolStripMenuItem _importItem;
     private readonly ToolStripMenuItem _settingsItem;
     private readonly ToolStripMenuItem _simulationItem;
@@ -35,6 +36,7 @@ public sealed class TrayIconController : IDisposable
     private readonly Func<IReadOnlyList<DisplayInfo>>? _displayProvider;
     private readonly Func<string>? _selectedDisplayId;
     private readonly Action<string>? _onDisplaySelected;
+    private readonly Action? _onLayoutEdit;
 
     public TrayIconController(
         string iconPath,
@@ -51,7 +53,8 @@ public sealed class TrayIconController : IDisposable
         Func<IReadOnlyList<DisplayInfo>>? displayProvider = null,
         Func<string>? selectedDisplayId = null,
         Action<string>? onDisplaySelected = null,
-        string? activeIconPath = null)
+        string? activeIconPath = null,
+        Action? onLayoutEdit = null)
     {
         _onToggle = onToggle;
         _onReload = onReload;
@@ -66,6 +69,7 @@ public sealed class TrayIconController : IDisposable
         _displayProvider = displayProvider;
         _selectedDisplayId = selectedDisplayId;
         _onDisplaySelected = onDisplaySelected;
+        _onLayoutEdit = onLayoutEdit;
 
         _takeoverItem = new ToolStripMenuItem("接管模式（副屏专用）")
         {
@@ -75,6 +79,12 @@ public sealed class TrayIconController : IDisposable
 
         _reloadItem = new ToolStripMenuItem("重新加载副屏内容");
         _reloadItem.Click += (_, _) => _onReload();
+
+        _layoutEditItem = new ToolStripMenuItem("编辑副屏布局…")
+        {
+            CheckOnClick = false,
+        };
+        _layoutEditItem.Click += (_, _) => _onLayoutEdit?.Invoke();
 
         _importItem = new ToolStripMenuItem("导入插件…");
         _importItem.Click += (_, _) => _onImportPlugin?.Invoke();
@@ -130,6 +140,7 @@ public sealed class TrayIconController : IDisposable
         _menu.Items.Add(_takeoverItem);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(_reloadItem);
+        _menu.Items.Add(_layoutEditItem);
         _menu.Items.Add(_importItem);
         _menu.Items.Add(_settingsItem);
         _menu.Items.Add(_logItem);
@@ -197,6 +208,13 @@ public sealed class TrayIconController : IDisposable
     public void SetSimulationState(bool enabled)
     {
         _simulationItem.Checked = enabled;
+    }
+
+    /// <summary>同步「编辑副屏布局」勾选状态（编辑模式开启时打勾）。</summary>
+    public void SetLayoutEditModeState(bool enabled)
+    {
+        _layoutEditItem.Checked = enabled;
+        _layoutEditItem.Text = enabled ? "退出布局编辑" : "编辑副屏布局…";
     }
 
     public void Notify(string title, string message)

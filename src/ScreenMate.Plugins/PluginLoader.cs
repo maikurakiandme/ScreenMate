@@ -16,7 +16,15 @@ public sealed record PluginDescriptor(
     IReadOnlyList<string> Permissions,
     IReadOnlyList<PluginSetting> Schema,
     IReadOnlyList<PluginSecret> Secrets,
-    bool IsBuiltIn);
+    bool IsBuiltIn,
+    string? Description = null,
+    string? Icon = null)
+{
+    /// <summary>列表里显示的标识（图标优先，否则用名字首字）。</summary>
+    public string Badge => string.IsNullOrWhiteSpace(Icon)
+        ? (string.IsNullOrWhiteSpace(Name) ? "?" : Name[..1])
+        : Icon!;
+}
 
 /// <summary>插件来源：一个目录 + 该目录下插件的 URL 前缀。</summary>
 public sealed record PluginSource(string BaseUrl, string Directory, bool IsBuiltIn = false);
@@ -146,6 +154,8 @@ public sealed class PluginLoader
             manifest.Permissions,
             manifest.Settings,
             manifest.Secrets,
-            source.IsBuiltIn);
+            source.IsBuiltIn,
+            manifest.Description,
+            manifest.Icon);
     }
 }

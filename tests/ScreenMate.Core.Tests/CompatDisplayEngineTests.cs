@@ -295,4 +295,22 @@ public class CompatDisplayEngineTests
         Assert.Null(clipper.LastMove);
         Assert.Null(clipper.Current);
     }
+
+    [Fact]
+    public async Task UnlockedGesture_ResumeDoesNotReportFalseTamper()
+    {
+        // 挂起裁剪是我们主动解除的，恢复时不该报成「被外部程序篡改」，
+        // 否则每次用过界手势都会弹一次假告警。
+        var clipper = new FakeClipper();
+        var reports = new List<string>();
+        var engine = Create(clipper, reports, new());
+
+        await engine.EnterTakeoverAsync(new TakeoverContext(Primary, Secondary));
+
+        engine.SetCursorClipSuspended(true);
+        engine.SetCursorClipSuspended(false);
+
+        Assert.Equal(Primary, clipper.Current);
+        Assert.Empty(reports);
+    }
 }

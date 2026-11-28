@@ -13,14 +13,14 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- 阶段：**v1 已完成**（M1–M14 已完成并实测通过：接管闭环、过界手势/插件管理/壁纸层/开机自启、开发模拟模式/视频壁纸、插件导入/排序/卸载、插件生态、副屏场景、网页壁纸、场景定时切换、产品化收尾、多副屏选择器 + 宿主应用窗口搬运、真机回归 + 接管健壮性、副屏交互去误触、**发布收尾（两态图标/使用说明/打包自检）**；进度明细见 docs/design/01「实现进度」）；**M15 Token 用量插件已完成并发布 v1.1.0（2026-11-28，见 docs/design/12）**；**v1.2.0 已发布**（2026-11-28：设置保存崩溃 + 光标越界漏进副屏 + 任务栏空白窗口；Release `v1.2.0` 已上传，本机已通过更新器升级实测）
+- 阶段：**v1 已完成**（M1–M14 已完成并实测通过：接管闭环、过界手势/插件管理/壁纸层/开机自启、开发模拟模式/视频壁纸、插件导入/排序/卸载、插件生态、副屏场景、网页壁纸、场景定时切换、产品化收尾、多副屏选择器 + 宿主应用窗口搬运、真机回归 + 接管健壮性、副屏交互去误触、**发布收尾（两态图标/使用说明/打包自检）**；进度明细见 docs/design/01「实现进度」）；**M15 Token 用量插件已完成并发布 v1.1.0（2026-11-28，见 docs/design/12）**；**v1.2.0 已发布**（2026-11-28：设置保存崩溃 + 光标越界漏进副屏 + 任务栏空白窗口；Release `v1.2.0` 已上传，本机已通过更新器升级实测）；**v1.3.0 已发布**（2026-11-29：光标图像越界的根因修复 + 副屏自由布局（拖拽/缩放）+ 设置窗口重构，方案见 docs/design/13-cursor-boundary-and-layout.md）
 - 已确认决策：①双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥**视频壁纸 = 仪表盘页内 `<video>` 背景层**（系统硬解，实测见 docs/research/04-video-decode-pipeline.md），独立解码进程降为备选；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**，原 v2 计划作废）
 - 下一步：**等 winget 维护者审核 PR**（已提：https://github.com/microsoft/winget-pkgs/pull/491687 ；新包 PR 需要维护者 approve 才会跑完整校验，合并后 `winget install Yumees.ScreenMate` 可用）
   - **待办（风险）**：插件共享页面导致 `pluginId` 可伪造 → 第三方插件能读到用量数据（读不到密钥）。
     方案与现状见 docs/research/00 的 **R8 插件隔离与凭据边界**；在开放第三方插件市场前应先做「每插件独立 WebView2」
   - 已完成：接管健壮性强化 + 真机回归（混合 DPI）+ 副屏交互去误触 + 发布收尾（图标/说明/打包自检）、**自动更新链路（Velopack + GitHub Releases，M1–M8 全部完成，真实 GitHub 链路实测通过）**、**v1.0.0 已公开发布**（https://github.com/maikurakiandme/ScreenMate ）
   - **不做**：多副屏同时接管（产品边界：只做一块外屏）
-- **发布边界**：已授权发布 v1.0.0 / v1.1.0 / v1.2.0（公开仓库 + GitHub Release）；**后续版本发版前仍需先问用户**
+- **发布边界**：已授权发布 v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0（公开仓库 + GitHub Release）；**后续版本发版前仍需先问用户**
   - 发版流程已工具化：`tools/pack.ps1` 打包 → `tools/publish_github_release.py` 走 GitHub API 建 release + 传附件（凭据取自 git credential manager，不落盘）
   - winget 清单也工具化了：`tools/submit_winget_manifest.py`（fork + contents API + 建 PR，免克隆大仓库）
 - 新增依赖须先问（已授权清单见 docs/design/01「计划依赖」）
@@ -35,13 +35,29 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **宿主窗口的 topmost 层必须还原**：托管窗口被提到 topmost 后，退出接管要连 z 序一起还原（`GetWindowPlacement` + `HWND_NOTOPMOST`）
   - **跨 DPI 搬运窗口分两种**：只要挪位置（窗口守卫）→ `SWP_NOSIZE` 单次移动，尺寸原样保留；要落到指定区域（托管窗口）→ 先只移动、再设尺寸（docs/design/10-takeover-robustness.md）。一次调用同时改位置+尺寸时，尺寸会按调用方 DPI 上下文换算而失真
   - **看门狗间隔 250ms**：光标能越过边界的最坏时间 ≈ 看门狗间隔（1s 间隔 = 近 1s 暴露窗口）
-  - **光标约束是三层，不是单靠裁剪**（详见 docs/design/10-takeover-robustness.md §2.1）：
+  - **光标约束是四层，不是单靠裁剪**（详见 docs/design/10-takeover-robustness.md §2.1 与 docs/design/13-cursor-boundary-and-layout.md）：
     ① Windows **切换前台窗口时会清掉裁剪矩形**（不是被第三方程序改坏的，旧日志的告警是误判）；
     ② 焦点变化钩子（`ForegroundWatcher`，WinEvent）→ ~2ms 补回裁剪；
     ③ **16ms 光标硬约束循环** → 裁剪不对就补、光标越界就 `SetCursorPos` 拉回主屏边界（“精准只在主屏内”的硬保证）；
-    ④ 良性清空（被重置为整个虚拟桌面）不记日志、不弹托盘，否则每次切窗口都刷屏
+    ④ 良性清空（被重置为整个虚拟桌面）不记日志、不弹托盘，否则每次切窗口都刷屏；
+    ⑤ **光标图像边界内缩**（`CursorConfinement`）：前三层都只管**位置**，
+       而 `ClipCursor` 也只管位置 —— 光标贴边时整张位图会画到隔壁屏上（用户看到的「副屏左边缘一块鼠标大小的光标」）。
+       所以裁剪矩形要在**与其它显示器相邻的边**上按光标位图尺寸内缩（按主屏 DPI 换算），
+       判定用几何：光标最坏情况的溢出矩形与那块屏有交集才算相邻。代价：相邻那条边最后一个光标宽度不可达。
+       实测：主屏 2880×1800@200% + 副屏在右 → 裁剪矩形 = 0,0–2816,1800（右边内缩 64px）
+  - **副屏布局是自由拖拽的**（docs/design/13-cursor-boundary-and-layout.md）：
+    - 布局存**比例**（0..1，`settings.json` 的 `LayoutMode` + `Layout`），换分辨率不跑偏；
+    - 页面从 `web-data/layout.json` 读布局，宿主拖拽保存后重写该文件；
+    - 编辑模式 = 托盘「编辑副屏布局…」→ **挂起光标裁剪**（不然够不到副屏），
+      页面显示拖拽把手 + 底部工具条；编辑模式与「过界手势解锁」是两条独立的轴，谁生效谁解锁；
+    - 页面加载完成前就要开编辑模式 → 宿主在 `DashboardReady` 时补发一次状态，页面也要能接住
   - **非模态窗口不能赋 `DialogResult`**：WPF 只允许给 `ShowDialog` 打开的窗口赋 `DialogResult`，
     否则抛 `InvalidOperationException` → 未处理异常**直接带崩整个进程**（真机事故：点「保存」→ 界面卡住 → 进程消失）
+  - **设置窗口是左侧菜单 + 右侧内容**（docs/design/13-cursor-boundary-and-layout.md）：
+    每个插件一个独立设置页（图标/名称/id/版本/说明区分）；页面自己 `Load`/`Capture`，
+    窗口只管导航与保存；设置窗口是**非模态**的 → **不能赋 `DialogResult`**
+  - **插件 manifest 可选字段**：`icon`（emoji/图标文字）与 `description`（一句话说明），
+    用来在设置菜单里区分插件；缺省也能正常加载（插件 API 版本不变）
   - **托盘应用不能在任务栏留空白窗口条目**：后台用的 `HwndSource`（热键接收窗口等）默认是普通顶层窗口，
     即使摆在 (-32000,-32000) 也会占一个任务栏位置 → 必须加 `WS_EX_TOOLWINDOW`（工具窗口不进任务栏/Alt+Tab）。
     真窗口（设置/欢迎引导/容器）该出现就出现
@@ -50,6 +66,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **Velopack 启动钩子必须在启动第一行**：`App.xaml.cs` 里自写 `Main`（csproj 用 `<StartupObject>` 指定，`App.xaml` 降级为 `Page`），`VelopackApp.Build().Run()` 必须在任何其它启动逻辑之前——Velopack 靠它接管安装/更新/卸载钩子
   - **更新走「本地目录 / GitHub Releases」两套源**：客户端源码里的更新源地址是占位值，发布前必须确认（见 docs/design/11-auto-update.md）
 - **无外接屏时用内置「开发模拟模式」**（`--dev-sim` / `--dev-preview` / 托盘「开发：模拟副屏」），方案见 docs/research/03-headless-debugging.md
+  - **`--edit-layout`**：启动后直接进入「编辑副屏布局」模式（调试 / 自动化验证布局链路用）
 - **有外接屏时用真机回归脚本**：`tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|interact`（可加 `-Exe dist\ScreenMate\ScreenMate.App.exe` 验发布版），清单与结果见 docs/research/05-real-screen-regression.md
 - **自动更新**：`tools/pack.ps1 -Version x.y.z` 产出安装包 + 更新包 + 版本索引（需全局工具 `vpk`，版本与 Velopack 包一致）；不依赖 GitHub 的闭环验证用 `--update-now --update-source <目录>`，详见 docs/design/11-auto-update.md
 - 后续调研任务见 `docs/research/00-research-backlog.md`

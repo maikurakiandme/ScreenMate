@@ -106,13 +106,45 @@ public sealed class TakeoverController
         }
 
         InputMode = mode;
-        _engine.SetCursorClipSuspended(mode == InputMode.Unlocked);
+        ApplyClipSuspension();
         _log.Info(mode == InputMode.Unlocked
             ? "过界手势：光标已解锁，可移入副屏。"
             : "过界手势：光标已裁回主屏。");
         InputModeChanged?.Invoke(this, mode);
         return true;
     }
+
+    /// <summary>是否处于「编辑副屏布局」模式。</summary>
+    public bool LayoutEditMode { get; private set; }
+
+    /// <summary>布局编辑模式变化（宿主据此通知页面显示拖拽把手）。</summary>
+    public event EventHandler<bool>? LayoutEditModeChanged;
+
+    /// <summary>
+    /// 进入 / 退出「编辑副屏布局」模式。
+    ///
+    /// 编辑副屏布局必须能操作副屏，而接管模式下光标被裁在主屏 → 编辑期间挂起裁剪。
+    /// 这与「过界手势解锁」是两条独立的轴：谁在起作用就解锁，两者都不在才裁回。
+    /// </summary>
+    public bool SetLayoutEditMode(bool enabled)
+    {
+        if (LayoutEditMode == enabled)
+        {
+            return false;
+        }
+
+        LayoutEditMode = enabled;
+        ApplyClipSuspension();
+        _log.Info(enabled
+            ? "进入布局编辑模式：光标已解锁，可在副屏上拖动卡片。"
+            : "退出布局编辑模式：光标已裁回主屏。");
+        LayoutEditModeChanged?.Invoke(this, enabled);
+        return true;
+    }
+
+    /// <summary>光标是否应当被裁住（编辑模式与过界手势都要求解锁）。</summary>
+    private void ApplyClipSuspension()
+        => _engine.SetCursorClipSuspended(LayoutEditMode || InputMode == InputMode.Unlocked);
 
     /// <summary>托盘左键 / 快捷键：接管 ⇄ 正常。</summary>
     public async Task ToggleAsync()
@@ -141,14 +173,18 @@ public sealed class TakeoverController
             return false;
         }
 
-        var context = new TakeoverContext(_topology.Primary, secondary.Rect);
+        var context = BuildContext(secondary.Rect);
         try
         {
             await _engine.EnterTakeoverAsync(context);
             _watchdogTimer.Start(WatchdogInterval);
             _containmentTimer?.Start(ContainmentInterval);
             _guard.Start();
-            _log.Info($"接管已启用：副屏 {secondary.DisplayName}（{secondary.Rect}），光标裁剪至 {_topology.Primary}。");
+
+            // 引擎刚进场时裁剪是生效的；按当前状态恢复（编辑布局 / 过界手势解锁时不该裁）。
+            ApplyClipSuspension();
+
+            _log.Info($"接管已启用：副屏 {secondary.DisplayName}（{secondary.Rect}），光标裁剪至 {_topology.Primary}（相邻边按光标尺寸内缩，见 docs/design/13）。");
         }
         catch (Exception ex)
         {
@@ -223,13 +259,14 @@ public sealed class TakeoverController
         }
 
         _state.TryFire(TakeoverEvent.DisplayRestored);
-        var context = new TakeoverContext(_topology.Primary, secondary.Rect);
+        var context = BuildContext(secondary.Rect);
         try
         {
             await _engine.EnterTakeoverAsync(context);
             _watchdogTimer.Start(WatchdogInterval);
             _containmentTimer?.Start(ContainmentInterval);
             _guard.Start();
+            ApplyClipSuspension();
             _log.Info("副屏已恢复，接管重新启用。");
         }
         catch (Exception ex)
@@ -242,9 +279,32 @@ public sealed class TakeoverController
         NotifyStateChanged();
     }
 
+    /// <summary>
+    /// 组装接管上下文：带上全部显示器（含 DPI）与主屏 DPI。
+    /// 引擎据此判断主屏哪条边与其它显示器相邻，并在那条边上按光标尺寸内缩裁剪矩形
+    /// （根治「光标位图画到副屏上」，见 docs/design/13-cursor-boundary-and-layout.md）。
+    /// </summary>
+    private TakeoverContext BuildContext(ScreenRect secondary)
+    {
+        var screens = _topology.Screens;
+        var monitors = screens
+            .Select(s => new MonitorBounds(s.Rect, s.Dpi > 0 ? s.Dpi : CursorConfinement.DefaultDpi))
+            .ToList();
+
+        var primaryDpi = screens.FirstOrDefault(s => s.IsPrimary)?.Dpi ?? CursorConfinement.DefaultDpi;
+
+        return new TakeoverContext(_topology.Primary, secondary, monitors, primaryDpi);
+    }
+
     /// <summary>退出顺序（任一步失败不阻塞其余步骤）。</summary>
     private async Task SafeExitAsync()
     {
+        // 退出接管前先关掉布局编辑模式（否则页面会一直停在编辑态、光标也不会裁回）。
+        if (LayoutEditMode)
+        {
+            SetLayoutEditMode(false);
+        }
+
         SetInputMode(InputMode.Locked);
         TryStep(() => _guard.Stop(), "停止窗口守卫");
         TryStep(() => _watchdogTimer.Stop(), "停止看门狗");

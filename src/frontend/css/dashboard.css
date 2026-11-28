@@ -8,8 +8,15 @@ body {
   overflow: hidden;
 }
 
-#wallpaper-layer {
+/* 舞台：壁纸层与插件网格的共同容器（自由布局时两者都相对它定位） */
+#stage {
   position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+#wallpaper-layer {
+  position: absolute;
   inset: 0;
   z-index: 0;
   background-size: cover;
@@ -28,7 +35,8 @@ body {
 }
 
 .grid {
-  position: relative;
+  position: absolute;
+  inset: 0;
   z-index: 1;
   display: grid;
   grid-template-columns: repeat(var(--columns, 4), 1fr);
@@ -41,9 +49,97 @@ body {
   pointer-events: none;
 }
 
+/* 自由布局：卡片绝对定位（位置尺寸由 layout.json 给出，见 docs/design/13）。 */
+.grid.free {
+  display: block;
+  padding: 0;
+}
+
+.grid.free .plugin {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
 .plugin {
+  position: relative;
   background: rgba(255, 255, 255, 0.06);
   border-radius: 12px;
   padding: 16px;
   pointer-events: auto;
+}
+
+/* 编辑布局模式：可拖动 + 右下角缩放手柄 */
+.plugin.sm-editable {
+  outline: 1px dashed rgba(120, 200, 255, 0.9);
+  outline-offset: -1px;
+  cursor: move;
+}
+
+.plugin.sm-editable .sm-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  cursor: nwse-resize;
+  background: rgba(120, 200, 255, 0.35);
+  border-top-left-radius: 10px;
+}
+
+/* 壁纸层也参与布局：编辑时可拖动/缩放（默认铺满副屏） */
+#wallpaper-layer.sm-editable {
+  outline: 1px dashed rgba(120, 200, 255, 0.55);
+  outline-offset: -1px;
+  cursor: move;
+  pointer-events: auto;
+}
+
+#wallpaper-layer.sm-editable .sm-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  cursor: nwse-resize;
+  background: rgba(120, 200, 255, 0.35);
+  border-top-left-radius: 10px;
+  z-index: 2;
+}
+
+/* 编辑模式的浮动工具条 */
+.sm-layout-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(18, 20, 26, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+
+.sm-layout-bar button {
+  font: inherit;
+  color: #eee;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.sm-layout-bar button:hover {
+  background: rgba(120, 200, 255, 0.28);
+}
+
+.sm-layout-hint {
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 12px;
+  margin-left: 6px;
 }

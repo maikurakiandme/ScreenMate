@@ -59,6 +59,17 @@ public sealed class AppSettings
     /// <summary>插件显示顺序（插件 id 列表；未列出的插件按 id 字母序排在后面）。</summary>
     public List<string> PluginOrder { get; set; } = new();
 
+    /// <summary>
+    /// 副屏布局模式：
+    /// - <c>grid</c>：固定网格（默认，列数见 <see cref="DashboardColumns" />）；
+    /// - <c>free</c>：用户拖拽出来的自由布局（位置尺寸见 <see cref="Layout" />）。
+    /// 见 docs/design/13-cursor-boundary-and-layout.md。
+    /// </summary>
+    public string LayoutMode { get; set; } = LayoutModes.Grid;
+
+    /// <summary>自由布局：卡片 id → 位置尺寸（比例，0..1）。</summary>
+    public List<LayoutItem> Layout { get; set; } = new();
+
     /// <summary>副屏场景预设（显示哪些插件 + 壁纸 + 列数，一键切换；见 docs/design/05-dashboard-scenes.md）。</summary>
     public List<Scene> Scenes { get; set; } = new();
 

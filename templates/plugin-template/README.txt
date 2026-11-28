@@ -7,6 +7,9 @@ ScreenMate 插件模板（4 步变成你自己的插件）
 第 2 步：打开 manifest.json，改这两行——id 必须是小写字母/数字/横线，不能和别的插件重名：
             "id":   "my-weather",
             "name": "我的天气"
+        顺便填两个可选字段（设置菜单里靠它们区分插件，建议填）：
+            "icon":        "🌤",          一个 emoji 或图标文字
+            "description": "显示当前天气与温度"   一句话说明
 
 第 3 步：打开 index.js，把里面的内容换成你要显示的东西。
         注意三点：
@@ -15,9 +18,10 @@ ScreenMate 插件模板（4 步变成你自己的插件）
           · 用 setInterval 做定时刷新时，要在 onVisibilityChanged(false) 时 clearInterval
           · 用户在 ScreenMate 设置界面改的选项，从 ctx.settings 里取
 
-第 4 步：回到 ScreenMate → 托盘右键「设置…」→「插件」页 →「从目录安装…」→ 选中你改好的文件夹 → 完成。
+第 4 步：回到 ScreenMate → 托盘右键「设置…」→「插件」→ 选中你的插件 →「从目录安装…」→ 选中你改好的文件夹 → 完成。
 
-装好后插件会出现在副屏仪表盘上；想调整位置用「上移 / 下移」，不想用了点「卸载」。
+装好后插件会出现在副屏仪表盘上；想调整位置用托盘「编辑副屏布局…」（直接在副屏上拖卡片），
+不想用了在设置里点「卸载」。
 
 可用能力（数据桥，详见 docs/design/02-plugin-api-v1.md）：
   ctx.bridge.call("time.now")        当前时间（需要 manifest 里声明 "permissions": ["time"]）

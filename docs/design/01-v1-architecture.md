@@ -430,3 +430,34 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 winget 清单已更新到 1.1.0（`tools/winget/manifests/.../1.1.0/`，含新 SHA256），待提 PR。
 
 
+
+### 实现进度（2026-11-29：v1.3.0 开发中 —— 光标图像越界根治 + 副屏自由布局 + 设置窗口重构）
+
+方案与根因分析见 **docs/design/13-cursor-boundary-and-layout.md**。
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 光标边界内缩 | `Core/Takeover/CursorConfinement.cs`、`Core/Display/MonitorBounds.cs` | 裁剪矩形在「与其它显示器相邻的边」上按光标位图尺寸内缩；相邻判定用几何（溢出矩形求交） |
+| 光标度量 | `App/Interop/Win32CursorMetrics.cs` | `GetCursorInfo` + `GetIconInfo` 读位图尺寸与热点，按 96 DPI 归一化并取历史最大值 |
+| 显示器 DPI | `App/Interop/Win32DisplayTopology.cs` | `GetDpiForMonitor`（主屏再与 `GetDpiForSystem` 取大值）；`DisplayInfo` 增加 `Dpi` |
+| 硬约束复用 | `Core/Takeover/CompatDisplayEngine.cs` | 裁剪与位置拉回都改用「可活动矩形」；裁剪恢复区分良性（Windows 重置为更大范围）与真篡改 |
+| 自由布局模型 | `Core/Settings/LayoutItem.cs`、`LayoutModes.cs` | 位置尺寸存比例（0..1）；`AppSettings.LayoutMode` + `Layout` |
+| 布局数据通路 | `App/Hosting/DashboardHost.cs`（`WriteLayout`）、`web-data/layout.json` | 页面 fetch 布局；宿主拖拽保存后重写 |
+| 页面拖拽/缩放 | `src/frontend/js/dashboard.js`、`css/dashboard.css`、`index.html` | 编辑模式下卡片**与壁纸层**可拖动、右下角手柄缩放，底部「保存/取消/重置」工具条 |
+| 编辑模式 | `Core/Takeover/TakeoverController.cs`（`SetLayoutEditMode`）、托盘「编辑副屏布局…」 | 编辑期间挂起光标裁剪；与「过界手势解锁」是两条独立轴；页面未就绪时在 `DashboardReady` 补发状态 |
+| 设置窗口重构 | `App/SettingsWindow.xaml(.cs)`、`App/Settings/*Page.xaml(.cs)` | 左侧菜单 + 右侧内容；每个插件一个独立设置页（图标/名称/id/版本/说明区分） |
+| 插件可区分 | `Plugins/PluginManifest.cs`（`icon`/`description`）、`plugins/*/manifest.json` | manifest 新增两个可选字段，缺省照常加载 |
+| 调试开关 | `--edit-layout` | 启动即进布局编辑模式（配合 `--dev-sim` 可无外接屏验证布局链路） |
+
+实测（本机：主屏 2880×1800@200%，副屏在右 2560×1080@100%）：
+
+1. **光标越界根治**：接管后 `GetClipCursor` = `0,0–2816,1800`（物理像素；右边正好内缩一个光标宽度 64px@200%），
+   左/上/下三边不内缩；光标位图不再可能画到副屏；
+2. **布局闭环**：进编辑模式 → 页面 7 张卡片全部可编辑 + 工具条出现（自检 `mode=grid free, editable=7, bar=true`）；
+   拖动卡片 → 「保存布局」→ `layout.json` 与 `settings.json` 落盘 → 编辑模式退出、光标裁回；
+   重启后按比例还原（自检卡片位置与保存前一致）；
+3. **壁纸也参与布局**：编辑模式把壁纸缩到半屏 → 保存 → 重启后仍是半屏（layout.json 含 `wallpaper` 条目）；
+4. **设置窗口**：16 个菜单项（8 个分类 + 7 个插件子项）逐个选中，无未处理异常；
+5. 单测 211 项全过（新增 `CursorConfinementTests` 10 项 + 过界手势恢复不误报 1 项）。
+
+> 发布前提醒：v1.3.0 尚未发版；发版前需问用户（见 AGENTS.md「发布边界」）。

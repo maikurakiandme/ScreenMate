@@ -1,13 +1,25 @@
 {
   "id": "clock",
   "name": "时钟",
+  "icon": "🕒",
+  "description": "副屏时钟，可切换 12 / 24 小时制",
   "version": "1.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
-  "size": { "w": 2, "h": 1 },
+  "size": {
+    "w": 2,
+    "h": 1
+  },
   "settings": [
-    { "key": "format24h", "type": "boolean", "label": "24 小时制", "default": true }
+    {
+      "key": "format24h",
+      "type": "boolean",
+      "label": "24 小时制",
+      "default": true
+    }
   ],
-  "permissions": ["time"]
+  "permissions": [
+    "time"
+  ]
 }

@@ -2,290 +2,46 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ScreenMate 设置"
-        Height="520"
-        Width="560"
-        MinHeight="420"
-        MinWidth="520"
+        Height="640"
+        Width="900"
+        MinHeight="480"
+        MinWidth="780"
         WindowStartupLocation="CenterScreen">
-    <Grid Margin="16">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="236" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TabControl Grid.Row="0" x:Name="Tabs">
+        <!-- 左侧：设置菜单（分类 + 每个插件一个子项） -->
+        <Border Grid.Row="0" Grid.Column="0" Background="#F6F7F9" BorderBrush="#E3E6EB" BorderThickness="0,0,1,0">
+            <TreeView x:Name="NavTree"
+                      Margin="6,10,6,10"
+                      BorderThickness="0"
+                      Background="Transparent"
+                      SelectedItemChanged="OnNavSelectionChanged" />
+        </Border>
 
-            <!-- 常规 -->
-            <TabItem Header="常规">
-                <Grid Margin="16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="140" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
+        <!-- 右侧：当前页面的内容 -->
+        <Grid Grid.Row="0" Grid.Column="1" Margin="24,20,24,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="PageTitle" FontSize="19" FontWeight="SemiBold" />
+            <ContentControl x:Name="PageHost" Grid.Row="1" Margin="0,14,0,0" />
+        </Grid>
 
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="仪表盘列数" VerticalAlignment="Center" />
-                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="ColumnsBox" Margin="0,2" />
-
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="过界手势修饰键" VerticalAlignment="Center" Margin="0,10,0,0" />
-                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="GestureBox" Margin="0,14,0,0" />
-
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="紧急恢复热键" VerticalAlignment="Center" Margin="0,10,0,0" />
-                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="HotkeyBox" Margin="0,14,0,0" />
-
-                    <CheckBox Grid.Row="3" Grid.Column="1" x:Name="StartupBox" Content="开机自启（写入当前用户的启动项）" Margin="0,16,0,0" />
-
-                    <TextBlock Grid.Row="4" Grid.Column="1" x:Name="HintText"
-                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,16,0,0" />
-                </Grid>
-            </TabItem>
-
-            <!-- 副屏内容 -->
-            <TabItem Header="副屏内容">
-                <Grid Margin="16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="140" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="壁纸" VerticalAlignment="Center" />
-                    <TextBox Grid.Row="0" Grid.Column="1" x:Name="WallpaperPathBox" Margin="0,2,6,0" />
-                    <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal">
-                        <Button Content="图片…" Width="64" Margin="0,0,6,0" Click="OnPickWallpaperFile" />
-                        <Button Content="文件夹…" Width="72" Click="OnPickWallpaperFolder" />
-                    </StackPanel>
-
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="轮播间隔" VerticalAlignment="Center" Margin="0,10,0,0" />
-                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="WallpaperIntervalBox" Margin="0,14,0,0" />
-
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="轮播顺序" VerticalAlignment="Center" Margin="0,10,0,0" />
-                    <ComboBox Grid.Row="2" Grid.Column="1" x:Name="WallpaperOrderBox" Margin="0,14,0,0" />
-
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="填充方式" VerticalAlignment="Center" Margin="0,10,0,0" />
-                    <ComboBox Grid.Row="3" Grid.Column="1" x:Name="WallpaperFitBox" Margin="0,14,0,0" />
-
-                    <TextBlock Grid.Row="4" Grid.Column="1" x:Name="WallpaperHint"
-                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,16,0,0" />
-                </Grid>
-            </TabItem>
-
-            <!-- 插件 -->
-            <TabItem Header="插件">
-                <Grid Margin="16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
-                        <Button Content="导入插件（zip）…" Width="120" Margin="0,0,8,0" Click="OnImportPluginZip" />
-                        <Button Content="从目录安装…" Width="100" Margin="0,0,8,0" Click="OnImportPluginDirectory" />
-                        <Button Content="打开模板目录" Width="100" Click="OnOpenTemplateFolder" />
-                    </StackPanel>
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
-                        <StackPanel x:Name="PluginsPanel" />
-                    </ScrollViewer>
-                    <TextBlock Grid.Row="2" x:Name="PluginHint"
-                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,10,0,0" />
-                </Grid>
-            </TabItem>
-
-            <!-- 场景 -->
-            <TabItem Header="场景">
-                <Grid Margin="16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <ListBox Grid.Row="0" x:Name="ScenesList" DisplayMemberPath="Name"
-                             SelectionChanged="OnSceneSelectionChanged" />
-
-                    <Grid Grid.Row="1" Margin="0,10,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="56" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="名称" VerticalAlignment="Center" />
-                        <TextBox Grid.Column="1" x:Name="SceneNameBox" />
-                    </Grid>
-
-                    <WrapPanel Grid.Row="2" Margin="0,10,0,0">
-                        <Button Content="从当前设置创建" Width="112" Margin="0,0,8,6" Click="OnCreateScene" />
-                        <Button Content="更新为当前设置" Width="112" Margin="0,0,8,6" Click="OnUpdateScene" />
-                        <Button Content="重命名" Width="72" Margin="0,0,8,6" Click="OnRenameScene" />
-                        <Button Content="删除" Width="72" Margin="0,0,8,6" Click="OnDeleteScene" />
-                        <Button Content="应用此场景" Width="96" Margin="0,0,0,6" Click="OnApplyScene" />
-                    </WrapPanel>
-
-                    <TextBlock Grid.Row="3" x:Name="SceneHint"
-                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,6,0,0" />
-                </Grid>
-            </TabItem>
-
-            <!-- 副屏与宿主应用 -->
-            <TabItem Header="副屏">
-                <Grid Margin="16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="140" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="接管副屏" VerticalAlignment="Center" />
-                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="SecondaryScreenBox" Margin="0,2" />
-                    <Button Grid.Row="0" Grid.Column="2" Content="刷新" Width="56" Margin="6,2,0,0" Click="OnRefreshDisplays" />
-
-                    <TextBlock Grid.Row="1" Grid.Column="1" x:Name="SecondaryScreenHint"
-                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,10,0,0" />
-
-                    <Separator Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,14,0,8" />
-
-                    <CheckBox Grid.Row="3" Grid.Column="1" x:Name="HostedEnabledBox"
-                              Content="在副屏上托管一个应用窗口" Margin="0,4,0,0" />
-
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="目标应用" VerticalAlignment="Center" Margin="0,10,0,0" />
-                    <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,12,0,0">
-                        <TextBox x:Name="HostedProcessBox" Width="180" />
-                        <Button Content="捕获当前窗口" Width="104" Margin="8,0,0,0" Click="OnCaptureHostedWindow" />
-                    </StackPanel>
-
-                    <TextBlock Grid.Row="5" Grid.Column="0" Text="窗口标题包含" VerticalAlignment="Center" Margin="0,10,0,0" />
-                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="HostedTitleBox" Margin="0,12,0,0" />
-
-                    <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,10,0,0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="摆放位置" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <ComboBox x:Name="HostedPlacementBox" Width="140" />
-                        </StackPanel>
-                        <TextBlock x:Name="HostedHint" TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,10,0,0" />
-                    </StackPanel>
-                </Grid>
-            </TabItem>
-
-            <!-- 定时 -->
-            <TabItem Header="定时">
-                <Grid Margin="16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <ListBox Grid.Row="0" x:Name="SchedulesList" SelectionChanged="OnScheduleSelectionChanged" />
-
-                    <Grid Grid.Row="1" Margin="0,10,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="44" />
-                            <ColumnDefinition Width="76" />
-                            <ColumnDefinition Width="44" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="时间" VerticalAlignment="Center" />
-                        <TextBox Grid.Column="1" x:Name="ScheduleTimeBox" />
-                        <TextBlock Grid.Column="2" Text="场景" VerticalAlignment="Center" Margin="10,0,0,0" />
-                        <ComboBox Grid.Column="3" x:Name="ScheduleSceneBox" DisplayMemberPath="Name" Margin="0,0,10,0" />
-                        <CheckBox Grid.Column="4" x:Name="ScheduleEnabledBox" Content="启用" VerticalAlignment="Center" IsChecked="True" />
-                    </Grid>
-
-                    <WrapPanel Grid.Row="2" Margin="0,8,0,0">
-                        <CheckBox x:Name="DayBoxMon" Content="周一" Margin="0,0,6,0" />
-                        <CheckBox x:Name="DayBoxTue" Content="周二" Margin="0,0,6,0" />
-                        <CheckBox x:Name="DayBoxWed" Content="周三" Margin="0,0,6,0" />
-                        <CheckBox x:Name="DayBoxThu" Content="周四" Margin="0,0,6,0" />
-                        <CheckBox x:Name="DayBoxFri" Content="周五" Margin="0,0,6,0" />
-                        <CheckBox x:Name="DayBoxSat" Content="周六" Margin="0,0,6,0" />
-                        <CheckBox x:Name="DayBoxSun" Content="周日" Margin="0,0,10,0" />
-                        <TextBlock Text="（不勾选 = 每天）" Foreground="#666" FontSize="12" VerticalAlignment="Center" />
-                    </WrapPanel>
-
-                    <WrapPanel Grid.Row="3" Margin="0,10,0,0">
-                        <Button Content="添加" Width="72" Margin="0,0,8,6" Click="OnAddSchedule" />
-                        <Button Content="更新选中" Width="88" Margin="0,0,8,6" Click="OnUpdateSchedule" />
-                        <Button Content="删除" Width="72" Margin="0,0,0,6" Click="OnDeleteSchedule" />
-                    </WrapPanel>
-
-                    <TextBlock Grid.Row="4" x:Name="ScheduleHint"
-                               TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,6,0,0" />
-                </Grid>
-            </TabItem>
-            <!-- 关于 -->
-            <TabItem Header="关于">
-                <Grid Margin="16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="100" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="当前版本" VerticalAlignment="Center" />
-                    <TextBlock Grid.Row="0" Grid.Column="1" x:Name="VersionText" VerticalAlignment="Center" />
-
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="更新源" VerticalAlignment="Center" Margin="0,10,0,0" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" x:Name="UpdateSourceText"
-                               TextWrapping="Wrap" Margin="0,14,0,0" Foreground="#666" />
-
-                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,14,0,0">
-                        <Button Content="检查更新" Width="96" Margin="0,0,8,0" Click="OnCheckUpdate" />
-                        <Button Content="下载并重启" Width="110" x:Name="InstallUpdateButton"
-                                IsEnabled="False" Click="OnInstallUpdate" />
-                    </StackPanel>
-
-                    <ProgressBar Grid.Row="3" Grid.Column="1" x:Name="UpdateProgressBar"
-                                 Height="6" Margin="0,14,0,0" Minimum="0" Maximum="100"
-                                 Visibility="Collapsed" />
-
-                    <TextBlock Grid.Row="4" Grid.Column="1" x:Name="UpdateStatusText"
-                               TextWrapping="Wrap" Margin="0,12,0,0" />
-
-                    <ScrollViewer Grid.Row="5" Grid.Column="1" Margin="0,12,0,0"
-                                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                        <TextBlock x:Name="ReleaseNotesText" TextWrapping="Wrap" Foreground="#444" />
-                    </ScrollViewer>
-                </Grid>
-            </TabItem>
-        </TabControl>
-
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="保存" Width="88" Margin="0,0,8,0" Click="OnSave" IsDefault="True" />
-            <Button Content="取消" Width="88" Click="OnCancel" IsCancel="True" />
-        </StackPanel>
+        <!-- 底部：保存 / 取消 -->
+        <Border Grid.Row="1" Grid.ColumnSpan="2" BorderBrush="#E3E6EB" BorderThickness="0,1,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,24,12">
+                <Button Content="保存" Width="88" Margin="0,0,8,0" Click="OnSave" IsDefault="True" />
+                <Button Content="取消" Width="88" Click="OnCancel" IsCancel="True" />
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

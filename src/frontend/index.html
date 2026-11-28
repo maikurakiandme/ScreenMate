@@ -6,11 +6,14 @@
   <link rel="stylesheet" href="css/dashboard.css" />
 </head>
 <body>
-  <!-- 壁纸图层（图片/网页壁纸在此渲染；视频壁纸由独立子进程承载） -->
-  <div id="wallpaper-layer"></div>
+  <!-- 舞台：壁纸层与插件网格的共同容器（自由布局时两者都相对它定位） -->
+  <div id="stage">
+    <!-- 壁纸图层（图片/网页壁纸在此渲染；视频壁纸由独立子进程承载） -->
+    <div id="wallpaper-layer"></div>
 
-  <!-- 插件网格（v1 固定 4 列，见 docs/design/01-v1-architecture.md） -->
-  <main id="grid" class="grid"></main>
+    <!-- 插件网格（默认固定列数；自由布局下卡片绝对定位，见 docs/design/13） -->
+    <main id="grid" class="grid"></main>
+  </div>
 
   <script src="js/screenmate.js"></script>
   <script src="js/dashboard.js"></script>
