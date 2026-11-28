@@ -24,12 +24,18 @@ public sealed class PluginInstaller
     private readonly string _userPluginsRoot;
     private readonly string _stagingRoot;
     private readonly Action<string>? _log;
+    private readonly HashSet<string> _reservedIds;
 
-    public PluginInstaller(string userPluginsRoot, string stagingRoot, Action<string>? log = null)
+    public PluginInstaller(
+        string userPluginsRoot,
+        string stagingRoot,
+        Action<string>? log = null,
+        IEnumerable<string>? reservedIds = null)
     {
         _userPluginsRoot = userPluginsRoot;
         _stagingRoot = stagingRoot;
         _log = log;
+        _reservedIds = new HashSet<string>(reservedIds ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>插件 id 是否合法（同时用于目录名与卸载路径校验）。</summary>
@@ -157,6 +163,12 @@ public sealed class PluginInstaller
         if (!IsValidPluginId(manifest.Id))
         {
             return Fail(manifest.Id, $"插件 id 非法：{manifest.Id}（只允许小写字母、数字、点、横线、下划线）。");
+        }
+
+        if (_reservedIds.Contains(manifest.Id))
+        {
+            // 内置插件 id 保留：用户插件不能同名覆盖（否则会顶掉内置插件的密钥声明与设置）。
+            return Fail(manifest.Id, $"插件 id {manifest.Id} 是内置插件保留 id，请换一个 id。");
         }
 
         var entry = ResolveInside(packageRoot, manifest.Entry);

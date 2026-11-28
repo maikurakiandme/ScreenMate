@@ -2,6 +2,22 @@ using System.Text.Json;
 
 namespace ScreenMate.Plugins;
 
+/// <summary>manifest 里声明的一个控制台入口（设置窗口的「打开控制台」按钮）。</summary>
+public sealed record PluginConsoleLink(string Label, string Url);
+
+/// <summary>manifest 里声明的一个密钥项（值由宿主代持，插件永远拿不到明文）。</summary>
+/// <param name="Key">密钥名（插件用它向宿主请求「带密钥的请求」）。</param>
+/// <param name="Label">设置窗口里显示的名字。</param>
+/// <param name="ConsoleLinks">去哪里拿这个密钥（国内/国际账号的页面不同，可给多个入口）。</param>
+/// <param name="ProbeUrl">「测试连接」用的探测地址（可空）。</param>
+/// <param name="Hosts">允许带这个密钥请求的域名白名单（精确匹配，忽略大小写）。</param>
+public sealed record PluginSecret(
+    string Key,
+    string Label,
+    IReadOnlyList<PluginConsoleLink> ConsoleLinks,
+    string? ProbeUrl,
+    IReadOnlyList<string> Hosts);
+
 /// <summary>manifest 中声明的单个设置项。</summary>
 public sealed record PluginSetting(
     string Key,
@@ -28,7 +44,8 @@ public sealed record PluginManifest(
     int Width,
     int Height,
     IReadOnlyList<string> Permissions,
-    IReadOnlyList<PluginSetting> Settings);
+    IReadOnlyList<PluginSetting> Settings,
+    IReadOnlyList<PluginSecret> Secrets);
 public sealed class PluginManifestException(string message) : Exception(message);
 
 public static class PluginManifestParser
@@ -113,11 +130,82 @@ public static class PluginManifestParser
             }
         }
 
+        var secrets = new List<PluginSecret>();
+        if (root.TryGetProperty("secrets", out var secretsEl) && secretsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in secretsEl.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var key = item.TryGetProperty("key", out var sk) && sk.ValueKind == JsonValueKind.String
+                    ? sk.GetString()
+                    : null;
+                if (string.IsNullOrEmpty(key))
+                {
+                    continue;
+                }
+
+                var label = item.TryGetProperty("label", out var sl) && sl.ValueKind == JsonValueKind.String
+                    ? sl.GetString()!
+                    : key;
+                var consoleLinks = new List<PluginConsoleLink>();
+                if (item.TryGetProperty("consoleUrl", out var cu) && cu.ValueKind == JsonValueKind.String)
+                {
+                    var url = cu.GetString();
+                    if (!string.IsNullOrWhiteSpace(url))
+                    {
+                        consoleLinks.Add(new PluginConsoleLink("打开控制台", url));
+                    }
+                }
+
+                if (item.TryGetProperty("consoleUrls", out var cul) && cul.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var link in cul.EnumerateArray())
+                    {
+                        if (link.ValueKind != JsonValueKind.Object)
+                        {
+                            continue;
+                        }
+
+                        var url = link.TryGetProperty("url", out var lu) && lu.ValueKind == JsonValueKind.String
+                            ? lu.GetString()
+                            : null;
+                        if (string.IsNullOrWhiteSpace(url))
+                        {
+                            continue;
+                        }
+
+                        var linkLabel = link.TryGetProperty("label", out var ll) && ll.ValueKind == JsonValueKind.String
+                            ? ll.GetString()!
+                            : "打开控制台";
+                        consoleLinks.Add(new PluginConsoleLink(linkLabel, url));
+                    }
+                }
+
+                var probeUrl = item.TryGetProperty("probeUrl", out var pu) && pu.ValueKind == JsonValueKind.String
+                    ? pu.GetString()
+                    : null;
+
+                var hosts = new List<string>();
+                if (item.TryGetProperty("hosts", out var hostsEl) && hostsEl.ValueKind == JsonValueKind.Array)
+                {
+                    hosts.AddRange(hostsEl.EnumerateArray()
+                        .Select(h => h.GetString() ?? string.Empty)
+                        .Where(h => !string.IsNullOrWhiteSpace(h)));
+                }
+
+                secrets.Add(new PluginSecret(key, label, consoleLinks, probeUrl, hosts));
+            }
+        }
+
         var style = root.TryGetProperty("style", out var st) && st.ValueKind == JsonValueKind.String
             ? st.GetString()
             : null;
 
-        return new PluginManifest(id, name, version, apiVersion, entry, style, width, height, permissions, settings);
+        return new PluginManifest(id, name, version, apiVersion, entry, style, width, height, permissions, settings, secrets);
     }
 
     private static string RequiredString(JsonElement root, string name)

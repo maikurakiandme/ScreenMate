@@ -15,6 +15,7 @@ public sealed record PluginDescriptor(
     IReadOnlyDictionary<string, JsonElement> Settings,
     IReadOnlyList<string> Permissions,
     IReadOnlyList<PluginSetting> Schema,
+    IReadOnlyList<PluginSecret> Secrets,
     bool IsBuiltIn);
 
 /// <summary>插件来源：一个目录 + 该目录下插件的 URL 前缀。</summary>
@@ -144,6 +145,7 @@ public sealed class PluginLoader
             settings,
             manifest.Permissions,
             manifest.Settings,
+            manifest.Secrets,
             source.IsBuiltIn);
     }
 }

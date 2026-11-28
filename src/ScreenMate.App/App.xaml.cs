@@ -10,6 +10,7 @@ using ScreenMate.Core.Bridge;
 using ScreenMate.Core.Diagnostics;
 using ScreenMate.Core.Display;
 using ScreenMate.Core.Net;
+using ScreenMate.Core.Secrets;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Startup;
 using ScreenMate.Core.Takeover;
@@ -39,6 +40,7 @@ public partial class App : Application
     private DashboardHost? _dashboard;
     private BridgeDispatcher? _bridge;
     private PluginSettingsStore? _pluginSettings;
+    private SecretStore? _secrets;
     private PluginService? _pluginService;
     private SettingsStore? _settingsStore;
     private WallpaperHost? _wallpaper;
@@ -175,6 +177,7 @@ public partial class App : Application
             _log.Warn($"选中的副屏已不可用，回退到：{screen.DisplayName} {screen.Rect}。");
 
         _pluginSettings = new PluginSettingsStore(_paths.PluginSettingsRoot);
+        _secrets = new SecretStore(_paths.SecretsRoot);
         _startup = new StartupService();
 
         _pluginService = new PluginService(
@@ -185,11 +188,13 @@ public partial class App : Application
             _pluginSettings,
             PluginSources,
             message => _log?.Info(message),
-            RefreshPlugins);
+            RefreshPlugins,
+            _secrets,
+            BuiltInPluginIds());
 
         _bridge = new BridgeDispatcher(_log);
         _bridge.PermissionResolver = pluginId => ResolvePermissions(pluginId);
-        RegisterBridgeMethods(_bridge, _paths, _topology, _pluginSettings, _log);
+        RegisterBridgeMethods(_bridge, _paths, _topology, _pluginSettings, _secrets, _log);
 
         _dashboard = new DashboardHost(_paths, CreatePluginLoader, _bridge, _log, Dispatcher);
         _wallpaper = new WallpaperHost(_dashboard, _log);
@@ -596,6 +601,21 @@ public partial class App : Application
             result.Success ? result.Message : $"导入失败：{result.Message}");
     }
 
+    /// <summary>内置插件 id 清单（用户插件不得同名覆盖）。</summary>
+    private IEnumerable<string> BuiltInPluginIds()
+    {
+        if (_paths is null || !Directory.Exists(_paths.BuiltInPluginsRoot))
+        {
+            return Array.Empty<string>();
+        }
+
+        return Directory.EnumerateDirectories(_paths.BuiltInPluginsRoot)
+            .Select(Path.GetFileName)
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Select(name => name!)
+            .ToList();
+    }
+
     private IEnumerable<PluginSource> PluginSources()
     {
         if (_paths is null)
@@ -649,6 +669,7 @@ public partial class App : Application
                 PluginTemplatePath = _paths.PluginTemplateRoot,
                 LogDirectory = _paths.LogDirectory,
                 PluginStore = _pluginSettings,
+                Secrets = _secrets!,
                 Startup = _startup,
                 ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,
                 SecondaryScreens = () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
@@ -1024,6 +1045,7 @@ public partial class App : Application
         AppPaths paths,
         IDisplayTopology topology,
         PluginSettingsStore pluginSettings,
+        SecretStore secrets,
         IAppLog log)
     {
         bridge.Register("time.now", _ => DateTimeOffset.UtcNow.ToString("O"), "time");
@@ -1130,6 +1152,126 @@ public partial class App : Application
                 error = response.Error,
             };
         }, "net");
+
+        // secrets.list：只返回密钥的元信息（有没有配、什么时候配的）——**永不含明文**。
+        bridge.Register("secrets.list", parameters =>
+        {
+            var pluginId = ReadPluginId(parameters);
+            if (string.IsNullOrEmpty(pluginId))
+            {
+                return Array.Empty<object>();
+            }
+
+            var descriptor = CreatePluginLoader().LoadAll(PluginSources())
+                .FirstOrDefault(p => string.Equals(p.Id, pluginId, StringComparison.OrdinalIgnoreCase));
+            if (descriptor is null || descriptor.Secrets.Count == 0)
+            {
+                return Array.Empty<object>();
+            }
+
+            var metadata = secrets.GetMetadata(pluginId, descriptor.Secrets.Select(s => s.Key));
+            return metadata
+                .Select(m =>
+                {
+                    var declared = descriptor.Secrets.First(s => string.Equals(s.Key, m.Key, StringComparison.OrdinalIgnoreCase));
+                    return new
+                    {
+                        key = m.Key,
+                        label = declared.Label,
+                        configured = m.Configured,
+                        updatedAt = m.UpdatedAt,
+                    };
+                })
+                .ToArray();
+        }, "net");
+
+        // net.fetchSecret：宿主代持密钥发请求——插件拿不到密钥，只能拿到响应体。
+        // 约束见 docs/design/12-token-usage-plugin.md：内置插件限定 + 域名白名单 + 必须 https。
+        bridge.RegisterAsync("net.fetchSecret", async parameters =>
+        {
+            if (!_appSettings.NetProxyEnabled)
+            {
+                throw new InvalidOperationException("网络代理已关闭（可在设置里开启）。");
+            }
+
+            var pluginId = ReadPluginId(parameters);
+            var secretKey = ReadString(parameters, "secret");
+            var url = ReadString(parameters, "url");
+            if (string.IsNullOrEmpty(pluginId))
+            {
+                throw new InvalidOperationException("net.fetchSecret 缺少 pluginId。");
+            }
+
+            var descriptor = CreatePluginLoader().LoadAll(PluginSources())
+                .FirstOrDefault(p => string.Equals(p.Id, pluginId, StringComparison.OrdinalIgnoreCase));
+            if (descriptor is null)
+            {
+                throw new InvalidOperationException($"找不到插件 {pluginId}。");
+            }
+
+            if (!descriptor.IsBuiltIn)
+            {
+                throw new InvalidOperationException("密钥桥只对内置插件开放。");
+            }
+
+            var secretDef = descriptor.Secrets
+                .FirstOrDefault(s => string.Equals(s.Key, secretKey, StringComparison.OrdinalIgnoreCase));
+            if (secretDef is null)
+            {
+                throw new InvalidOperationException($"插件未声明密钥 {secretKey}。");
+            }
+
+            if (!secrets.TryGet(pluginId, secretDef.Key, out var secretValue))
+            {
+                throw new InvalidOperationException($"尚未配置密钥「{secretDef.Label}」（到设置 → 插件里填）。");
+            }
+
+            if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            {
+                throw new InvalidOperationException("带密钥的请求必须是 https。");
+            }
+
+            if (!secretDef.Hosts.Any(h => string.Equals(h, uri.Host, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException($"域名不在「{secretDef.Label}」的允许列表里：{uri.Host}。");
+            }
+
+            var method = ReadString(parameters, "method") is { Length: > 0 } m2 ? m2 : "GET";
+            var body = parameters.TryGetProperty("body", out var bodyEl2) && bodyEl2.ValueKind == System.Text.Json.JsonValueKind.String
+                ? bodyEl2.GetString()
+                : null;
+            var timeout = parameters.TryGetProperty("timeoutMs", out var timeoutEl2) && timeoutEl2.ValueKind == System.Text.Json.JsonValueKind.Number
+                ? timeoutEl2.GetInt32()
+                : NetProxy.DefaultTimeoutMs;
+
+            var secretHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (parameters.TryGetProperty("headers", out var headersEl2) && headersEl2.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                foreach (var prop in headersEl2.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        secretHeaders[prop.Name] = prop.Value.GetString() ?? string.Empty;
+                    }
+                }
+            }
+
+            // 鉴权头由宿主注入，插件传同名头也会被覆盖。
+            var authHeader = ReadOptionalString(parameters, "authHeader") ?? "Authorization";
+            var authPrefix = ReadOptionalString(parameters, "authPrefix") ?? "Bearer ";
+            secretHeaders[authHeader] = authPrefix + secretValue;
+
+            var secretResponse = await netProxy.FetchAsync(new NetFetchRequest(url, method, secretHeaders, body, timeout));
+            log.Info($"[net.fetchSecret] {method} {url} → {secretResponse.Status} {secretResponse.Error}");
+            return new
+            {
+                ok = secretResponse.Ok,
+                status = secretResponse.Status,
+                contentType = secretResponse.ContentType,
+                body = secretResponse.Body,
+                error = secretResponse.Error,
+            };
+        }, "net");
     }
 
     private static string ReadString(System.Text.Json.JsonElement parameters, string name)
@@ -1142,6 +1284,18 @@ public partial class App : Application
         }
 
         return string.Empty;
+    }
+
+    private static string? ReadOptionalString(System.Text.Json.JsonElement parameters, string name)
+    {
+        if (parameters.ValueKind == System.Text.Json.JsonValueKind.Object
+            && parameters.TryGetProperty(name, out var value)
+            && value.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            return value.GetString() ?? string.Empty;
+        }
+
+        return null;
     }
 
     private static string? ReadPluginId(System.Text.Json.JsonElement parameters)

@@ -96,6 +96,94 @@ public class PluginLoaderTests
     }
 
     [Fact]
+    public void Manifest_ParsesDeclaredSecrets()
+    {
+        const string json = """
+        {
+          "id": "token-usage",
+          "name": "Token 用量",
+          "version": "1.0.0",
+          "apiVersion": 1,
+          "entry": "index.js",
+          "permissions": ["net"],
+          "secrets": [
+            {
+              "key": "minimaxKey",
+              "label": "MiniMax 订阅 Key",
+              "consoleUrl": "https://platform.minimax.cn/console/plan",
+              "probeUrl": "https://www.minimax.cn/v1/token_plan/remains",
+              "hosts": ["www.minimax.cn", "api.minimax.cn"]
+            },
+            {
+              "key": "mimoKey",
+              "label": "MiMo Key",
+              "consoleUrls": [
+                { "label": "控制台", "url": "https://platform.xiaomimimo.com/#/console/plan-manage" }
+              ],
+              "hosts": ["token-plan-cn.xiaomimimo.com"]
+            }
+          ]
+        }
+        """;
+
+        var manifest = PluginManifestParser.Parse(json);
+
+        Assert.Equal(2, manifest.Secrets.Count);
+
+        var minimax = manifest.Secrets[0];
+        Assert.Equal("minimaxKey", minimax.Key);
+        Assert.Equal("MiniMax 订阅 Key", minimax.Label);
+        Assert.Equal("https://www.minimax.cn/v1/token_plan/remains", minimax.ProbeUrl);
+        Assert.Equal(new[] { "www.minimax.cn", "api.minimax.cn" }, minimax.Hosts);
+        Assert.Equal("https://platform.minimax.cn/console/plan", Assert.Single(minimax.ConsoleLinks).Url);
+
+        var mimo = manifest.Secrets[1];
+        Assert.Equal("控制台", Assert.Single(mimo.ConsoleLinks).Label);
+        Assert.Null(mimo.ProbeUrl);
+    }
+
+    [Fact]
+    public void Manifest_WithoutSecrets_ParsesEmptyList()
+    {
+        const string json = """
+        { "id": "clock", "name": "时钟", "version": "1.0.0", "apiVersion": 1, "entry": "index.js" }
+        """;
+
+        var manifest = PluginManifestParser.Parse(json);
+
+        Assert.Empty(manifest.Secrets);
+    }
+
+    [Fact]
+    public void Loader_ExposesDeclaredSecrets()
+    {
+        var root = CreateTempDir();
+        try
+        {
+            WritePlugin(root, "token-usage", """
+            {
+              "id": "token-usage", "name": "Token 用量", "version": "1.0.0", "apiVersion": 1, "entry": "index.js",
+              "permissions": ["net"],
+              "secrets": [{ "key": "minimaxKey", "label": "MiniMax 订阅 Key", "hosts": ["www.minimax.cn"] }]
+            }
+            """);
+
+            var loader = new PluginLoader(new PluginSettingsStore(Path.Combine(root, "settings")));
+
+            var plugins = loader.Load(new[] { new PluginSource("https://screenmate.local/plugins", root) });
+
+            var plugin = Assert.Single(plugins);
+            var secret = Assert.Single(plugin.Secrets);
+            Assert.Equal("minimaxKey", secret.Key);
+            Assert.Equal(new[] { "www.minimax.cn" }, secret.Hosts);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void Loader_SkipsPluginWithBrokenManifest()
     {
         var root = CreateTempDir();

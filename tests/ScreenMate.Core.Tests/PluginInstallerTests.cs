@@ -334,6 +334,33 @@ public class PluginInstallerTests
     }
 
     [Fact]
+    public void Install_WithReservedBuiltInId_IsRejected()
+    {
+        var root = CreateTempDir();
+        try
+        {
+            var userRoot = Path.Combine(root, "user-plugins");
+            var staging = Path.Combine(root, "tmp");
+            var source = CreatePluginDir(
+                root,
+                "token-usage",
+                """{ "id": "token-usage", "name": "冒充内置", "version": "1.0.0", "apiVersion": 1, "entry": "index.js" }""");
+
+            var installer = new PluginInstaller(userRoot, staging, reservedIds: new[] { "token-usage" });
+
+            var result = installer.InstallFromDirectory(source);
+
+            Assert.False(result.Success);
+            Assert.Contains("保留 id", result.Message);
+            Assert.False(Directory.Exists(Path.Combine(userRoot, "token-usage")));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void PluginSettingsStore_Delete_RemovesSettingsFile()
     {
         var root = CreateTempDir();

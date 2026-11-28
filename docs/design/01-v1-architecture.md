@@ -408,4 +408,20 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 
 发布版产物回归：basic 19/19、hosted 7/7、zorder 4/4、interact 7/7 全过；单测 152 项全过。
 
+### 实现进度（2026-11-28：M15 Token Plan 用量插件）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 密钥存储 | `Core/Secrets/SecretStore.cs`、`SecretProtector.cs` | DPAPI（CurrentUser）加密，落 `%APPDATA%\ScreenMate\secrets\<pluginId>.json`；只有密文，明文不进日志/不进插件 JS/不进 plugin-settings |
+| manifest 扩展 | `Plugins/PluginManifest.cs` | 新增 `secrets[]`（key / label / consoleUrls / probeUrl / hosts）；`PluginDescriptor` 带出密钥声明 |
+| 密钥桥 | `App/App.xaml.cs` | `secrets.list`（只回元数据）、`net.fetchSecret`（宿主带密钥发请求）；约束：仅内置插件 + 域名白名单 + 必须 https |
+| 设置界面 | `App/SettingsWindow.xaml.cs` | 掩码输入 + 显示/隐藏 + 打开控制台 + 测试连接 + 清除；保存时写 DPAPI 密文（留空 = 不改动） |
+| 内置插件 | `plugins/token-usage/` | 单插件多 provider 分块：MiniMax（M Plan 5h/周两个窗口）+ MiMo（Token Plan 月度 Credits）；用量条用官方主题色；带倒计时与剩余 <10% 预警徽标 |
+| 内置 id 保留 | `Plugins/PluginInstaller.cs` | 用户插件不得与内置插件同名（防止顶掉内置插件的密钥声明与设置） |
+
+实测：单测 187 项全过；`--dev-preview` 加载 7 个插件，token-usage 自检文本正确；
+假 Key 走通「保存 → DPAPI 落盘（文件内无明文）→ 插件 `net.fetchSecret` → 宿主带密钥请求 → 业务错误正确翻译」全链路。
+
+详见 docs/design/12-token-usage-plugin.md。
+
 

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using Microsoft.Win32;
 using ScreenMate.App.Hosting;
 using ScreenMate.Core.Display;
+using ScreenMate.Core.Net;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Startup;
 using ScreenMate.Core.Update;
@@ -36,6 +37,9 @@ public sealed class SettingsContext
     public required string LogDirectory { get; init; }
 
     public required PluginSettingsStore PluginStore { get; init; }
+
+    /// <summary>插件密钥存储（DPAPI 密文；宿主代持，插件拿不到明文）。</summary>
+    public required Core.Secrets.SecretStore Secrets { get; init; }
 
     public required Core.Startup.StartupService Startup { get; init; }
 
@@ -286,13 +290,19 @@ public partial class SettingsWindow : Window
                 panel.Children.Add(BuildField(setting, value, controls));
             }
 
+            foreach (var secret in plugin.Secrets)
+            {
+                panel.Children.Add(BuildSecretField(plugin, secret, controls));
+            }
+
             group.Content = panel;
             PluginsPanel.Children.Add(group);
             _pluginControls.Add(controls);
         }
 
         UpdateOrderButtons();
-        PluginHint.Text = "取消勾选「启用」即可停用插件；上移/下移调整副屏上的顺序；设置改动保存后立即重载副屏内容。";
+        PluginHint.Text = "取消勾选「启用」即可停用插件；上移/下移调整副屏上的顺序；设置改动保存后立即重载副屏内容。"
+            + "需要 API Key 的插件在下方填写：Key 由本机 DPAPI 加密保存，插件本身拿不到明文（只拿得到查询结果）。";
     }
 
     /// <summary>上移/下移：交换相邻插件的位置（保留各插件已填好的设置）。</summary>
@@ -459,6 +469,201 @@ public partial class SettingsWindow : Window
         }
 
         BuildPluginPanel();
+    }
+
+    /// <summary>
+    /// 密钥输入块：掩码输入 + 显示/隐藏 + 打开控制台 + 测试连接 + 清除。
+    /// 明文只在用户粘贴的那一瞬间存在输入框里；保存时进 DPAPI 密文文件，不进 plugin-settings。
+    /// </summary>
+    private UIElement BuildSecretField(PluginDescriptor plugin, PluginSecret secret, PluginControls controls)
+    {
+        var stack = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
+        stack.Children.Add(new TextBlock { Text = secret.Label, FontWeight = FontWeights.SemiBold });
+
+        var status = new TextBlock
+        {
+            Foreground = System.Windows.Media.Brushes.Gray,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 0),
+        };
+
+        var passwordBox = new PasswordBox { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center };
+        var plainBox = new TextBox { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+        var showBox = new CheckBox { Content = "显示", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+
+        var showing = false;
+        passwordBox.PasswordChanged += (_, _) =>
+        {
+            if (!showing)
+            {
+                plainBox.Text = passwordBox.Password;
+            }
+        };
+
+        plainBox.TextChanged += (_, _) =>
+        {
+            if (showing)
+            {
+                passwordBox.Password = plainBox.Text;
+            }
+        };
+
+        showBox.Checked += (_, _) =>
+        {
+            showing = true;
+            plainBox.Text = passwordBox.Password;
+            passwordBox.Visibility = Visibility.Collapsed;
+            plainBox.Visibility = Visibility.Visible;
+        };
+
+        showBox.Unchecked += (_, _) =>
+        {
+            showing = false;
+            passwordBox.Password = plainBox.Text;
+            plainBox.Visibility = Visibility.Collapsed;
+            passwordBox.Visibility = Visibility.Visible;
+        };
+
+        var inputRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        inputRow.Children.Add(passwordBox);
+        inputRow.Children.Add(plainBox);
+        inputRow.Children.Add(showBox);
+        stack.Children.Add(inputRow);
+
+        var buttonRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+
+        foreach (var link in secret.ConsoleLinks)
+        {
+            var consoleButton = new Button { Content = link.Label, Width = 92, Margin = new Thickness(0, 0, 6, 0) };
+            consoleButton.Click += (_, _) => OpenConsole(link, status);
+            buttonRow.Children.Add(consoleButton);
+        }
+
+        var testButton = new Button { Content = "测试连接", Width = 80, Margin = new Thickness(0, 0, 6, 0) };
+        testButton.Click += async (_, _) => await TestSecretAsync(plugin, secret, passwordBox.Password, status);
+        buttonRow.Children.Add(testButton);
+
+        var clearButton = new Button { Content = "清除", Width = 56 };
+        clearButton.Click += (_, _) => ClearSecret(plugin, secret, passwordBox, plainBox, status);
+        buttonRow.Children.Add(clearButton);
+
+        stack.Children.Add(buttonRow);
+        stack.Children.Add(status);
+
+        RefreshSecretStatus(plugin, secret, status);
+
+        controls.Secrets[secret.Key] = new SecretControls
+        {
+            Secret = secret,
+            PasswordBox = passwordBox,
+            PlainBox = plainBox,
+            Status = status,
+        };
+
+        return stack;
+    }
+
+    private void RefreshSecretStatus(PluginDescriptor plugin, PluginSecret secret, TextBlock status)
+    {
+        var metadata = _context.Secrets.GetMetadata(plugin.Id, new[] { secret.Key });
+        var meta = metadata.FirstOrDefault();
+        status.Text = meta is { Configured: true }
+            ? $"已配置（{meta.UpdatedAt?.ToLocalTime():yyyy-MM-dd HH:mm} 保存，本机 DPAPI 加密）。留空输入框 = 不改动。"
+            : "未配置。到控制台复制 Key 粘贴到这里，点「保存」生效。";
+    }
+
+    private void OpenConsole(PluginConsoleLink link, TextBlock status)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = link.Url,
+                UseShellExecute = true,
+            });
+            status.Text = "已在浏览器打开控制台。登录后复制 Key 粘贴到输入框，再点「保存」。";
+        }
+        catch (Exception ex)
+        {
+            status.Text = $"打开控制台失败：{ex.Message}";
+        }
+    }
+
+    private void ClearSecret(PluginDescriptor plugin, PluginSecret secret, PasswordBox passwordBox, TextBox plainBox, TextBlock status)
+    {
+        try
+        {
+            _context.Secrets.Delete(plugin.Id, secret.Key);
+            passwordBox.Password = string.Empty;
+            plainBox.Text = string.Empty;
+            RefreshSecretStatus(plugin, secret, status);
+        }
+        catch (Exception ex)
+        {
+            status.Text = $"清除失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>测试连接：用该密钥请求 manifest 里的探测地址（宿主直接发，不经过插件）。</summary>
+    private async Task TestSecretAsync(PluginDescriptor plugin, PluginSecret secret, string typed, TextBlock status)
+    {
+        if (!_context.Settings.NetProxyEnabled)
+        {
+            status.Text = "网络代理已关闭（设置 → 常规里可开启），无法测试。";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(secret.ProbeUrl))
+        {
+            status.Text = "这个密钥没有配置测试地址。";
+            return;
+        }
+
+        var value = typed;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            if (!_context.Secrets.TryGet(plugin.Id, secret.Key, out value))
+            {
+                status.Text = "还没填 Key，也没有已保存的密钥。";
+                return;
+            }
+        }
+
+        status.Text = "测试中…";
+
+        try
+        {
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Authorization"] = "Bearer " + value,
+            };
+
+            var proxy = new NetProxy();
+            var response = await proxy.FetchAsync(new NetFetchRequest(secret.ProbeUrl!, "GET", headers, null, 15000));
+
+            if (response.Ok)
+            {
+                // 业务错误：MiniMax 对无效 Key 返回 HTTP 200 + base_resp.status_code=1004，
+                // 不看响应体就会把假 Key 判成「测试通过」。
+                var businessError = ReadBusinessError(response.Body);
+                status.Text = businessError is null
+                    ? "测试通过：服务端已接受这个 Key。"
+                    : "Key 无效或与区域不匹配：" + businessError;
+                return;
+            }
+
+            status.Text = response.Status switch
+            {
+                401 or 403 => "Key 无效或与地区不匹配（检查 Key 和区域设置）。",
+                404 => "接口地址不存在（该厂商可能改了地址）。",
+                _ => $"测试失败：HTTP {response.Status} {response.Error}",
+            };
+        }
+        catch (Exception ex)
+        {
+            status.Text = $"测试失败：{ex.Message}";
+        }
     }
 
     private static UIElement BuildField(PluginSetting setting, JsonElement value, PluginControls controls)
@@ -635,6 +840,61 @@ public partial class SettingsWindow : Window
         };
     }
 
+    /// <summary>
+    /// 从响应体里找业务层错误（HTTP 200 但其实失败）。
+    /// MiniMax：{"base_resp":{"status_code":1004,"status_msg":"login fail: ..."}}；
+    /// MiMo：{"error":{"message":"Invalid API key.","code":"invalid_api_key"}}。
+    /// </summary>
+    private static string? ReadBusinessError(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            var root = doc.RootElement;
+
+            if (root.TryGetProperty("base_resp", out var baseResp)
+                && baseResp.TryGetProperty("status_code", out var code)
+                && code.ValueKind == System.Text.Json.JsonValueKind.Number
+                && code.GetInt32() != 0)
+            {
+                var message = baseResp.TryGetProperty("status_msg", out var msg)
+                    ? msg.GetString()
+                    : null;
+                return string.IsNullOrWhiteSpace(message) ? $"status_code={code.GetInt32()}" : message;
+            }
+
+            if (root.TryGetProperty("error", out var error) && error.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                var message = error.TryGetProperty("message", out var em) ? em.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(message))
+                {
+                    return message;
+                }
+            }
+
+            if (root.TryGetProperty("success", out var success)
+                && success.ValueKind == System.Text.Json.JsonValueKind.False)
+            {
+                var message = root.TryGetProperty("message", out var sm)
+                    ? sm.GetString()
+                    : root.TryGetProperty("msg", out var msg2) ? msg2.GetString() : null;
+                return string.IsNullOrWhiteSpace(message) ? "服务端返回失败。" : message;
+            }
+
+            return null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // 不是 JSON：视为无法判定，不阻断测试。
+            return null;
+        }
+    }
+
     /// <summary>插件设置项的值（表单字段 → 插件设置存储）。</summary>
     private void SavePluginSettingValues()
     {
@@ -647,6 +907,30 @@ public partial class SettingsWindow : Window
             }
 
             _context.PluginStore.Save(plugin.Descriptor.Id, values);
+        }
+    }
+
+    /// <summary>
+    /// 写入插件密钥：只有输入框里**有内容**才写（留空 = 不改动已保存的密钥）。
+    /// 写入走 DPAPI 加密，落在 %APPDATA%\ScreenMate\secrets\，不进 plugin-settings。
+    /// </summary>
+    private void SavePluginSecrets()
+    {
+        foreach (var plugin in _pluginControls)
+        {
+            foreach (var (key, secret) in plugin.Secrets)
+            {
+                var value = secret.PasswordBox.Password;
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    continue;
+                }
+
+                _context.Secrets.Set(plugin.Descriptor.Id, key, value);
+                secret.PasswordBox.Password = string.Empty;
+                secret.PlainBox.Text = string.Empty;
+                RefreshSecretStatus(plugin.Descriptor, secret.Secret, secret.Status);
+            }
         }
     }
 
@@ -663,6 +947,7 @@ public partial class SettingsWindow : Window
 
         CaptureSettingsFromUi();
         SavePluginSettingValues();
+        SavePluginSecrets();
 
         // 开机自启
         try
@@ -1110,6 +1395,17 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private sealed class SecretControls
+    {
+        public required PluginSecret Secret { get; init; }
+
+        public required PasswordBox PasswordBox { get; init; }
+
+        public required TextBox PlainBox { get; init; }
+
+        public required TextBlock Status { get; init; }
+    }
+
     private sealed class PluginControls
     {
         public required PluginDescriptor Descriptor { get; init; }
@@ -1123,5 +1419,7 @@ public partial class SettingsWindow : Window
         public required Button DownButton { get; init; }
 
         public Dictionary<string, (Control Control, PluginSetting Setting)> Fields { get; } = new();
+
+        public Dictionary<string, SecretControls> Secrets { get; } = new();
     }
 }

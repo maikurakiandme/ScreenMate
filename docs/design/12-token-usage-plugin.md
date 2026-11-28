@@ -1,0 +1,232 @@
+# 12 Token Plan 用量插件（宿主代持密钥 + 多 provider 分块）
+
+> 状态：**已确认**（2026-11-28，用户拍板：宿主代持密钥 / 仅 API Key / 单插件多 provider / 显示倒计时与阈值预警）。
+> 目标：新增内置插件 `token-usage`，在副屏显示 MiniMax（M Plan）与小米 MiMo（Token Plan）的当前用量与余量。
+
+## 结论
+
+- **新内置插件 `token-usage`（2×2）**，内含 MiniMax、MiMo 两个 provider 分块；未配置密钥的 provider 不显示。
+- **密钥由宿主代持**：DPAPI(CurrentUser) 加密存 `%APPDATA%\ScreenMate\secrets\<pluginId>.json`，**永不进入插件 JS**。
+  插件只通过新桥方法 `net.fetchSecret` 让宿主「带着密钥发请求」，拿回的是响应体，不是密钥。
+- **鉴权只用 API Key**：MiniMax 订阅 Key（`sk-…`）、MiMo Token Plan Key（`tp-`/`ttp-`）。
+  设置窗口提供「打开控制台」按钮 + 复制指引文案；不做 OAuth、不做 Cookie 网页登录（理由见「鉴权方式取舍」）。
+- **用量条用官方主题色**：MiniMax 渐变 `#FF6452 → #9A0010`；MiMo `#FB8147`。
+- **卡片显示**：已用百分比 + 剩余量 + 重置/到期倒计时；剩余 < 10% 加预警徽标（条本身保持品牌色）。
+- 不做：按量付费余额、日/周趋势图、网页登录。
+
+## 为什么密钥必须放宿主侧
+
+插件全部跑在**同一个 WebView2 页面**里，且 `pluginId` 由插件自己声明（`bridge.call` 的 params 里带）：
+
+- 任何导入的第三方插件只要伪造 `pluginId` 就能 `settings.get` 读走别的插件的设置——若把 Key 放插件设置，Key 等于公开给任何插件；
+- 即使 Key 只在插件 JS 里用一次，同页插件可以包一层 `ScreenMate.bridge.call` 拦截带 `Authorization` 头的请求。
+
+结论：v1 信任模型（本地即信任）不足以覆盖「用户会导入别人做的插件」这一产品事实。**宿主代持 + 域名白名单**是唯一能让 Key 不落进页面的做法。
+
+## 宿主新增能力
+
+### 1. 密钥存储（`ScreenMate.Core/Secrets/SecretStore.cs`）
+
+| 项 | 取值 |
+|---|---|
+| 位置 | `%APPDATA%\ScreenMate\secrets\<pluginId>.json`（按插件分文件，卸载插件即删） |
+| 加密 | `ProtectedData.Protect(..., DataProtectionScope.CurrentUser)`（net10.0-windows 内置，**不引新依赖**） |
+| 存的内容 | 只有密文 + `updatedAt`，**没有明文** |
+| 读 | `TryGet(pluginId, key)` → 明文只在宿主进程内短命存在，用完即弃 |
+| 元数据 | `GetMetadata(pluginId)` → `[{key, label, configured, updatedAt}]`，**不含明文、不含掩码片段**（掩码片段会泄漏长度与前后缀） |
+
+### 2. manifest 扩展：`secrets[]` + `hosts`
+
+```json
+"secrets": [
+  {
+    "key": "minimaxKey",
+    "label": "MiniMax 订阅 Key（M Plan）",
+    "consoleUrls": [
+      { "label": "国内控制台", "url": "https://platform.minimax.cn/console/plan" },
+      { "label": "国际控制台", "url": "https://platform.minimax.io/console/plan" }
+    ],
+    "probeUrl": "https://www.minimax.cn/v1/token_plan/remains",
+    "hosts": ["www.minimax.cn", "api.minimax.cn", "www.minimaxi.com", "api.minimaxi.com", "www.minimax.io", "api.minimax.io"]
+  }
+]
+```
+
+- `hosts`：**带密钥请求的域名白名单**（精确匹配，忽略大小写）。不在名单里的域名 → 宿主直接拒绝，避免插件把 Key 外传。
+- `probeUrl`：设置窗口「测试连接」用的探测地址（可省）。
+- 向后兼容：老 manifest 没有 `secrets` 字段照常加载（解析器给空列表）。
+
+### 3. 新桥方法
+
+| 方法 | 权限 | 参数 | 返回 |
+|---|---|---|---|
+| `secrets.list` | `net` | 无 | `[{key,label,configured,updatedAt}]`（只读元数据） |
+| `net.fetchSecret` | `net` | `{secret, url, method?, headers?, body?, timeoutMs?}` | `{ok,status,contentType,body,error}` |
+
+`net.fetchSecret` 的宿主侧约束（在 `NetProxy` 之上再加）：
+
+1. 目标 URL 的 host 必须在**该插件 manifest 为该 secret 声明的 `hosts`** 里，否则拒绝；
+2. 必须 https；
+3. 密钥以 `Authorization: Bearer <secret>` 注入（可在参数里换 header 名/前缀，默认 Bearer）；
+4. 其余边界沿用 `NetProxy`（禁内网、超时 ≤30s、响应 ≤2MB、URL 不带凭据）；
+5. **响应体回传前不记录任何含密钥的请求头**（日志只记 URL + 状态码）。
+
+### 4. 设置窗口 UI（设置 → 插件 → Token 用量）
+
+每个 secret 渲染成：
+
+```
+MiniMax 订阅 Key（M Plan）
+[••••••••••••••••••••]  [显示/隐藏]   ← PasswordBox
+[打开控制台] [测试连接] [清除]
+提示：登录 platform.minimaxi.com → 订阅管理 → 复制「订阅 Key」
+```
+
+- 明文**不进** `plugin-settings\*.json`（那是明文 JSON，只放非敏感设置）；
+- 保存时机：点设置窗口「保存」时统一写盘（DPAPI 加密）；
+- 「测试连接」= 宿主用该 secret 请求 `probeUrl`，回显状态码与解析后的错误（401 → 「Key 无效或地区不匹配」）；
+- 「清除」= 删掉该条密文。
+
+## 数据契约（两家不同结构，插件侧各自解析）
+
+### MiniMax（M Plan）
+
+- 接口：`GET {base}/v1/token_plan/remains`，`Authorization: Bearer <订阅Key>`
+  - base：国内 `https://www.minimax.cn`（官方文档示例）或 `https://api.minimaxi.com`；国际 `https://www.minimax.io`
+  - 旧地址 `https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains` 仍可用 → 作为备选依次重试
+- 响应（2026-06-01 后的形态）：
+
+```jsonc
+{
+  "model_remains": [
+    {
+      "model_name": "general",              // 只取 general；video 等条目是别的模型
+      "current_interval_remaining_percent": 58,   // 5 小时窗口「剩余」百分比
+      "end_time": 1764320000000,                  // 毫秒时间戳
+      "current_weekly_remaining_percent": 82,     // 周窗口剩余百分比
+      "weekly_end_time": 1764900000000,
+      "current_weekly_status": 1                 // 1=正常计时 2=周额度已耗尽 3=无周限额（不展示）
+    }
+  ],
+  "base_resp": { "status_code": 0, "status_msg": "success" }
+}
+```
+
+- **已用% = 100 − remaining_percent**。
+- 坑（不做就会算错）：
+  1. 旧字段 `current_interval_total_count` / `current_interval_usage_count` 在 2026-06-01 后恒为 0 → 优先用 percent；
+  2. `current_interval_usage_count` 这个名字是误导的，它表示**剩余**不是已用；
+  3. `model_remains` 里混着 `video` 条目，必须过滤 `model_name == "general"`；
+  4. `base_resp.status_code != 0` 是业务错误（HTTP 仍 200），要单独判；
+  5. 该接口**未在官方文档公开**（官方只公开控制台页面与 `mmx quota` CLI），存在变更风险 → 解析逻辑放插件侧、出错降级。
+
+### 小米 MiMo（Token Plan）
+
+- 接口（**官方文档化**）：`GET https://token-plan-{cn|sgp}.xiaomimimo.com/v1/platform/token_plan`
+  - header：`api-key: <tp- key>` 或 `Authorization: Bearer <tp- key>`（用 Bearer）
+- 响应：
+
+```jsonc
+{
+  "object": "token_plan",
+  "plan_code": "lite",
+  "period": { "start_at": "2026-11-03 00:00:00", "end_at": "2026-12-03 00:00:00" },  // UTC，无 T 无时区
+  "quota": { "total_credits": 4100000000, "used_credits": 2255000000, "remaining_credits": 1845000000 },
+  "auto_renew": true,
+  "claw_enabled": false
+}
+```
+
+- 已用% = used / total；余量显示 credits（整数，用「万/亿」缩写）。
+- 坑：period 时间是 **UTC 的 `YYYY-MM-DD HH:mm:ss`**，JS `new Date("2026-12-03 00:00:00")` 会当成本地时间 → 必须显式 `+ "Z"` 再解析。
+
+### 统一卡片模型
+
+```
+● MiniMax            国内
+5h  ████████░░░░  已用 42%  · 剩 58%
+周  ███░░░░░░░░░  已用 18%  · 剩 82%
+4h12m 后重置 · 2d3h 后重置
+─────────────────────────────
+● MiMo               Lite
+月  ████████░░░░  已用 55%  · 剩 1.8B Credits
+11 天后到期（12-03）
+```
+
+- provider 标题行：色点（品牌色）+ 名称 + 区域/档位 + 预警徽标（剩余 < 10%）。
+- 每家一个「窗口块」：MiniMax 两个（5h / 周），MiMo 一个（月度 Credits）。
+- 底部一行：`上次更新 hh:mm`；请求失败时显示上次成功的缓存并标注「（上次更新）」，不空屏。
+
+## 主题色
+
+| 品牌 | 取值 | 来源 |
+|---|---|---|
+| MiniMax | `#FF6452 → #9A0010` 渐变 | 官方 brand-vi（minimax.cn/brand-vi） |
+| MiMo | `#FB8147` | MiMo 官方文档站主强调色（备选：小米品牌橙 `#FF6900`） |
+
+预警不用红色覆盖品牌色，改为角标徽标（避免与「已用」的填充色语义打架）。
+
+## 刷新策略
+
+- 刷新间隔：默认 5 分钟（插件设置 `refreshMinutes` 可调，1–60）。
+- 首次加载立刻拉一次；`onVisibilityChanged(false)` → 停表；恢复可见 → 立刻拉一次再起表（对齐天气插件的写法）。
+- 并发保护：`inFlight` 标志位，避免慢请求叠加。
+- 缓存：`localStorage` 存最后一次成功结果 + 时间戳，仅用于失败降级。
+
+## 鉴权方式取舍
+
+| 方式 | 结论 | 理由 |
+|---|---|---|
+| API Key 粘贴 | **采用** | 两家都支持、长期有效、合法、实现简单 |
+| MiniMax 官方 OAuth 设备码（RFC 8628 + PKCE，scope `coding_plan`） | 不做 | 需复用 MiniMax CLI 的 `client_id`，等于冒名；可能被限流/失效；且只覆盖 MiniMax 一家 |
+| 控制台 Cookie 网页登录 | 不做 | MiMo 控制台 cookie 约 1 天过期 → 副屏天天要重登；内部接口无文档、易变 |
+
+## 落地清单
+
+宿主：
+
+1. `Core/Secrets/SecretStore.cs`（DPAPI 存取 + 元数据）；
+2. `Plugins/PluginManifest.cs`：`secrets[]` 解析；`PluginDescriptor` 加 `Secrets`；
+3. `App/AppPaths.cs`：`SecretsRoot`；
+4. `App/App.xaml.cs`：注册 `secrets.list` / `net.fetchSecret`（含域名白名单与 https 校验）；
+5. `App/SettingsWindow.xaml.cs`：secret 字段 UI（PasswordBox / 显示切换 / 打开控制台 / 测试连接 / 清除），随「保存」写盘。
+
+插件：
+
+6. `plugins/token-usage/{manifest.json,index.js,style.css}`。
+
+测试与文档：
+
+7. 单测：SecretStore 往返 / 插件隔离 / 元数据不含明文；manifest `secrets` 解析；域名白名单拒绝。
+8. 文档：本文；`02-plugin-api-v1.md` 补 `secrets[]` 与新桥方法；`01-v1-architecture.md` 实现进度；README 插件清单。
+
+## 未做 / 后续
+
+- 不做按量付费余额（MiMo `/v1/platform/balance`、MiniMax `/account/query_balance`）——用户已确认不需要。
+- 不做趋势图（MiMo 有 `/v1/platform/usage/daily`，MiniMax 无等价接口 → 两家不对称）。
+- 不做多 provider 插件市场化配置（每家一套端点，接入新家需改插件）。
+
+## 实测结果（2026-11-28）
+
+1. **单测 187 项全过**（新增：SecretStore 往返 / 插件隔离 / 元数据无明文 / 文件损坏容错、manifest `secrets` 解析、
+   loader 透传密钥声明、内置 id 保留拦截）。
+2. **DPAPI 落盘**：设置窗口保存后 `%APPDATA%\ScreenMate\secrets\token-usage.json` 只有密文，
+   `grep` 不到明文 Key。
+3. **全链路（假 Key）**：设置窗口填 Key → 保存 → 插件 `secrets.list` 拿到 `configured=true` →
+   `net.fetchSecret` → 宿主带密钥请求 `https://www.minimax.cn/v1/token_plan/remains` →
+   副屏显示「MiniMax：Key 无效或与所选区域不匹配」。
+4. **⚠ 发现并修复的坑**：MiniMax 对无效 Key 返回 **HTTP 200 + `base_resp.status_code=1004`**，
+   只看 HTTP 状态码会把假 Key 判成「测试通过」。现在设置窗口与插件都会解析业务错误码
+   （MiniMax `base_resp.status_code` / MiMo `error.message`），并把 `login fail` 翻译成「Key 无效或区域不匹配」。
+5. **插件解析**（离线样本）：新形态（`remaining_percent`）与旧形态（`usage_count` 实为剩余）都算对；
+   `current_weekly_status=3`（无周限额）时不显示周窗口；MiMo 的 UTC `YYYY-MM-DD HH:mm:ss` 解析正确。
+6. **UI**：设置 → 插件 → Token 用量 渲染正常（掩码输入 / 显示切换 / 国内·国际控制台 / 测试连接 / 清除）。
+
+## 已知风险
+
+- **MiniMax 的额度接口未在官方文档公开**（官方只公开控制台页面与 `mmx quota` CLI），2026-06-01 刚改过一次字段；
+  解析逻辑放在插件侧（随应用更新即可修），但仍存在接口再变的可能 → 已做多地址重试与优雅降级（缓存 + 错误提示）。
+- **共享页面带来的残留风险**：v1 所有插件跑在同一个 WebView 页面，`pluginId` 由插件自己声明，
+  第三方插件可伪造 id 调 `net.fetchSecret` → **读不到密钥，但能读到你的用量数据**。
+  彻底解决需要 iframe 沙箱或每插件独立 WebView（v2 议题）。当前缓解：密钥桥仅对内置插件开放 + 内置 id 保留。
+

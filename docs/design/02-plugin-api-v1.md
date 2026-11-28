@@ -44,6 +44,7 @@ clock/
 - `size`：网格占用（见「布局」）。`settings`：宿主据此渲染设置表单并持久化。
 - `permissions` v1 能力白名单：`time` / `system-stats` / `net`（网络代理）/ `none`。
   宿主按此校验桥调用：无权调用直接返回错误（`插件缺少权限：xxx`）。
+- `secrets`（可选）：插件需要的密钥声明（详见「密钥与宿主代持」）。老 manifest 没有这个字段照常加载。
 
 ## 注册与生命周期
 
@@ -77,6 +78,8 @@ v1 方法表（宿主实现）：
 | `system.info()` | system-stats | 主机名、OS 版本、显示器列表 |
 | `system.stats()` | system-stats | CPU / 内存 / 磁盘 / 网络速率快照 |
 | `net.fetch(url, opts)` | net | 受控网络代理（用户可在全局设置禁用）；协议/内网/超时/体积边界见 docs/design/04-plugin-ecosystem.md |
+| `secrets.list()` | net | 本插件声明的密钥的**元信息**（是否已配置、更新时间）；**永不含明文** |
+| `net.fetchSecret(opts)` | net | 宿主带密钥发请求（`{secret, url, method?, headers?, body?, timeoutMs?, authHeader?, authPrefix?}`）；插件拿不到密钥本身 |
 | `settings.get()` / `settings.set(patch)` | 无 | 读写本插件设置（触发 onSettingsChanged） |
 | `ui.setSize(w, h)` | 无 | 运行时申请调整网格占用 |
 | `log(...)` | 无 | 进插件日志 |
@@ -85,6 +88,50 @@ v1 方法表（宿主实现）：
   插件自己用 `ScreenMate.bridge.call` 时请自行带上 `pluginId`，否则权限与设置读写拿不到身份。
 
 宿主 → 插件事件：`settingsChanged` / `inputModeChanged` / `visibilityChanged` / `tick`（低频心跳，默认 1s）。插件自己的高频刷新用 `setTimer` 自管，但须在 `onVisibilityChanged(false)` 时降频或暂停（后台不空转）。
+
+## 密钥与宿主代持（v1.1 新增）
+
+插件需要用户填 API Key 时，**不要**把 Key 存进插件设置（那是明文 JSON），也不要自己带着 Key 调 `net.fetch`
+（插件跑在同一个 WebView 页面里，`pluginId` 由插件自己声明，别的插件能伪造它读走你的 Key）。
+
+正确做法：manifest 里声明 `secrets[]`，宿主代持，插件只拿得到查询结果。
+
+```json
+"secrets": [
+  {
+    "key": "minimaxKey",
+    "label": "MiniMax 订阅 Key",
+    "consoleUrls": [{ "label": "国内控制台", "url": "https://platform.minimax.cn/console/plan" }],
+    "probeUrl": "https://www.minimax.cn/v1/token_plan/remains",
+    "hosts": ["www.minimax.cn", "api.minimax.cn"]
+  }
+]
+```
+
+- `key`：插件用它向宿主请求「带密钥的请求」；
+- `label`：设置窗口里显示的名字；
+- `consoleUrls` / `consoleUrl`：去哪拿这个密钥（设置窗口的「打开控制台」按钮）；
+- `probeUrl`：「测试连接」用的探测地址（可省）；
+- `hosts`：**带密钥请求的域名白名单**（精确匹配，忽略大小写）——不在名单里的域名宿主直接拒绝，
+  防止插件把 Key 外传到自己的服务器。
+
+宿主侧行为（详见 docs/design/12-token-usage-plugin.md）：
+
+- 密钥用 DPAPI(CurrentUser) 加密，存 `%APPDATA%\ScreenMate\secrets\<pluginId>.json`；
+- 设置窗口渲染掩码输入框（显示/隐藏 + 打开控制台 + 测试连接 + 清除）；
+- `secrets.list` 只回 `{key, label, configured, updatedAt}`；
+- `net.fetchSecret` 由宿主注入 `Authorization: Bearer <secret>`（可用 `authHeader`/`authPrefix` 换），
+  并强制 https + 域名白名单 + 仅内置插件可用。
+
+```js
+const secrets = await ctx.bridge.call("secrets.list");
+if (secrets.some((s) => s.key === "minimaxKey" && s.configured)) {
+  const res = await ctx.bridge.call("net.fetchSecret", {
+    secret: "minimaxKey",
+    url: "https://www.minimax.cn/v1/token_plan/remains",
+  });
+}
+```
 
 ## 布局
 

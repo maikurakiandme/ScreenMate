@@ -16,6 +16,7 @@ public sealed class PluginService
     private readonly Func<IEnumerable<PluginSource>> _sources;
     private readonly Action<string> _log;
     private readonly Action _refresh;
+    private readonly Core.Secrets.SecretStore? _secrets;
 
     public PluginService(
         string userPluginsRoot,
@@ -25,7 +26,9 @@ public sealed class PluginService
         PluginSettingsStore pluginStore,
         Func<IEnumerable<PluginSource>> sources,
         Action<string> log,
-        Action refresh)
+        Action refresh,
+        Core.Secrets.SecretStore? secrets = null,
+        IEnumerable<string>? reservedPluginIds = null)
     {
         _settingsStore = settingsStore;
         _settings = settings;
@@ -33,7 +36,8 @@ public sealed class PluginService
         _sources = sources;
         _log = log;
         _refresh = refresh;
-        _installer = new PluginInstaller(userPluginsRoot, tempRoot, log);
+        _secrets = secrets;
+        _installer = new PluginInstaller(userPluginsRoot, tempRoot, log, reservedPluginIds);
     }
 
     /// <summary>全部插件（含被禁用的），按当前顺序排列，供设置界面展示。</summary>
@@ -65,6 +69,7 @@ public sealed class PluginService
         }
 
         _pluginStore.Delete(pluginId);
+        _secrets?.DeletePlugin(pluginId);
         _settings.DisabledPlugins.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));
         _settings.PluginOrder.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));
         _settingsStore.Save(_settings);

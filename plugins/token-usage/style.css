@@ -1,0 +1,111 @@
+/* Token 用量插件样式：用量条用各家官方主题色（MiniMax 渐变 / MiMo 暖橙）。 */
+.tu {
+  height: 100%;
+  font-size: 13px;
+  color: #eee;
+}
+
+.tu-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+
+.tu-empty {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.tu-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tu-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tu-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.tu-name {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.tu-tag {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  padding: 0 6px;
+  line-height: 15px;
+}
+
+.tu-warn {
+  font-size: 11px;
+  color: #ffc857;
+  margin-left: auto;
+}
+
+.tu-window {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tu-wlabel {
+  flex: 0 0 22px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.tu-bar {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.tu-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+
+.tu-pct {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.75);
+  font-variant-numeric: tabular-nums;
+  min-width: 52px;
+  text-align: right;
+}
+
+.tu-pct.warn {
+  color: #ffc857;
+}
+
+.tu-meta {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+  padding-left: 30px;
+}
+
+.tu-foot {
+  margin-top: auto;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+}
