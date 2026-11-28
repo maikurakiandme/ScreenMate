@@ -431,7 +431,7 @@ winget 清单已更新到 1.1.0（`tools/winget/manifests/.../1.1.0/`，含新 S
 
 
 
-### 实现进度（2026-11-29：v1.3.0 开发中 —— 光标图像越界根治 + 副屏自由布局 + 设置窗口重构）
+### 实现进度（2026-11-28：v1.3.0 —— 光标图像越界根治 + 副屏自由布局 + 设置窗口重构）
 
 方案与根因分析见 **docs/design/13-cursor-boundary-and-layout.md**。
 
@@ -460,4 +460,7 @@ winget 清单已更新到 1.1.0（`tools/winget/manifests/.../1.1.0/`，含新 S
 4. **设置窗口**：16 个菜单项（8 个分类 + 7 个插件子项）逐个选中，无未处理异常；
 5. 单测 211 项全过（新增 `CursorConfinementTests` 10 项 + 过界手势恢复不误报 1 项）。
 
-> 发布前提醒：v1.3.0 尚未发版；发版前需问用户（见 AGENTS.md「发布边界」）。
+**v1.3.0 已公开发布**（2026-11-28）：Release `v1.3.0` 四件套已上传
+（Setup.exe / full.nupkg / delta.nupkg / releases.win-x64.json，安装包 SHA256 `f9a66f9f…f8803`）；
+本机用已安装的 v1.2.0 跑 `--update-now` → 日志「[自更新] 下载进度 100%」→ 装到 1.3.0 → 实测接管/裁剪/布局全部正常。
+winget 清单已更新到 1.3.0（`tools/winget/manifests/.../1.3.0/`），PR 已提交待维护者审核。
