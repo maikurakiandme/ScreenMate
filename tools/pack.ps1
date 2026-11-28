@@ -56,6 +56,19 @@ function Get-DefaultVersion {
     return '0.0.0'
 }
 
+function Get-SmSha256([string]$path) {
+    # 不用 Get-FileHash：部分环境下这个 cmdlet 不可用（模块路径被改过）。
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($path)
+        try {
+            return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+        }
+        finally { $stream.Dispose() }
+    }
+    finally { $sha.Dispose() }
+}
+
 Write-Host '== 1/5 版本号 =='
 if (-not $Version) {
     $Version = Get-DefaultVersion
@@ -105,6 +118,25 @@ if (-not (Test-Path $vpkOut)) {
 # 不清空 dist\vp：保留上一版的 nupkg，vpk 才能生成 delta 包（差异包）。
 # 发布到 GitHub 时只上传当前版本的那几个文件（脚本末尾会列出来）。
 
+# 同版本重打：先把该版本在索引里的条目和 nupkg 清掉，
+# 否则 vpk 会报「equal or greater to the current version」直接失败。
+$indexPath = Join-Path $vpkOut "releases.$channel.json"
+if (Test-Path $indexPath) {
+    $existing = Get-Content $indexPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $stale = @($existing.Assets | Where-Object { $_.Version -eq $Version })
+    if ($stale.Count -gt 0) {
+        $existing.Assets = @($existing.Assets | Where-Object { $_.Version -ne $Version })
+        [System.IO.File]::WriteAllText(
+            $indexPath,
+            ($existing | ConvertTo-Json -Depth 5 -Compress),
+            (New-Object System.Text.UTF8Encoding($false)))
+        foreach ($asset in $stale) {
+            Remove-Item (Join-Path $vpkOut $asset.FileName) -Force -ErrorAction SilentlyContinue
+        }
+        Write-Host "已清理 $Version 的旧产物（重打前）。"
+    }
+}
+
 $icon = Join-Path $root 'assets\tray.ico'
 $vpkArgs = @(
     'pack',
@@ -133,7 +165,10 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host '== 4/5 产物校验与索引裁剪 =='
 # vpk 每次都写同名 Setup.exe，这里再存一份带版本号的，便于保留历史版本安装包。
-$setup = Get-ChildItem $vpkOut -Filter '*Setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+# 注意：必须取**刚写出来**的那个（按修改时间最新），不能按名字取第一个 ——
+# dist\vp 里堆着历史版本，按名字取会把 1.0.0 的安装包当成当前版本传出去。
+$setup = Get-ChildItem $vpkOut -Filter '*Setup.exe' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if ($setup) {
     Copy-Item $setup.FullName (Join-Path $vpkOut "$packId-$Version-win-x64-Setup.exe") -Force
 }
@@ -149,6 +184,18 @@ if (-not $setup) { $missing += "$packId-*-Setup.exe" }
 if ($missing.Count -gt 0) {
     throw "更新产物缺失：$($missing -join ', ')"
 }
+
+# 版本化的安装包必须和 vpk 刚写出来的那个一致（否则传出去的是旧版本安装包）。
+$versionedSetup = Join-Path $vpkOut "$packId-$Version-win-x64-Setup.exe"
+if (-not (Test-Path $versionedSetup)) {
+    throw "版本化安装包缺失：$versionedSetup"
+}
+$setupHash = Get-SmSha256 $setup.FullName
+$versionedHash = Get-SmSha256 $versionedSetup
+if ($setupHash -ne $versionedHash) {
+    throw "版本化安装包与 vpk 产物不一致（可能拷贝到了历史版本）：$versionedSetup"
+}
+Write-Host "安装包校验一致：$versionedSetup（SHA256 $($setupHash.ToLower())）"
 
 # vpk 写的索引是累积的（会把历史版本的 nupkg 也列进去）。
 # 但 GitHub 的读法是：每个 Release 里的索引只能列本 Release 实际存在的附件，
@@ -212,8 +259,9 @@ Write-Host "  更新产物: $vpkOut"
 Write-Host "  版本/通道: $Version / $channel"
 Write-Host "  自检: $smoke"
 Write-Host ''
-Write-Host '发布到 GitHub Release 时请上传这几件：'
-Write-Host "    $($setup.Name)"
+Write-Host '发布到 GitHub Release 时请上传这几件（缺一客户端就查不到新版本）：'
+# 只列**当前版本**的文件：dist\vp 里堆着历史版本，列全了容易传错。
+Write-Host "    $packId-$Version-win-x64-Setup.exe"
 Write-Host "    $($full.Name)"
-if ($delta) { Write-Host "    $($delta.Name)   （差异包，可选）" }
+if ($delta) { Write-Host "    $($delta.Name)   （差异包；索引里列了它，建议一起传）" }
 Write-Host "    releases.$channel.json"

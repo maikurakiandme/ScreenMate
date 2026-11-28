@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: Yumees.ScreenMate
+PackageVersion: 1.2.0
+InstallerType: burn
+Scope: user
+UpgradeBehavior: install
+ReleaseDate: 2026-11-28
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/maikurakiandme/ScreenMate/releases/download/v1.2.0/ScreenMate-1.2.0-win-x64-Setup.exe
+  InstallerSha256: b7d757b8d5836519977404fcf457522d5cccc9e8d1b4946483af3d214504dae0
+  ProductCode: ScreenMate
+  AppsAndFeaturesEntries:
+  - DisplayName: ScreenMate
+    Publisher: yumess
+    ProductCode: ScreenMate
+    UpgradeCode: ScreenMate
+ManifestType: installer
+ManifestVersion: 1.28.0
