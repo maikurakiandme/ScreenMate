@@ -4,7 +4,8 @@
 路径结构与上游一致：`manifests/<首字母>/<Publisher>/<Package>/<版本>/`。
 
 当前已备好的版本目录：`manifests/y/Yumees/ScreenMate/` 下的 `1.0.0/`、`1.1.0/`、`1.2.0/`
-（**都还没提交到 winget-pkgs**，PR 待提）。
+（**1.2.0 已提 PR**：https://github.com/microsoft/winget-pkgs/pull/491687 ，等待维护者审核；
+`1.0.0/` 与 `1.1.0/` 是历史留存——它们从未真正提交到 winget，PR 里只放最新的 `1.2.0/`）。
 
 | 文件 | 作用 |
 |---|---|
@@ -26,6 +27,10 @@
 4. 在 winget-pkgs 上提 PR，同时把旧版本目录删掉（默认版本只保留最新的那个版本目录）
 
 ## 提交步骤（winget-pkgs 是 PR 制，不接受直接推送）
+
+已有脚本：`python tools/submit_winget_manifest.py --version 1.2.0`
+（走 GitHub API：fork → 建分支 → contents API 写清单 → 建 PR，不用克隆那个大仓库；
+凭据取自 git credential manager，不落盘）。下面是手工流程：
 
 1. Fork `microsoft/winget-pkgs` 到自己账号
 2. 在 fork 里新建分支，例如 `packages/yumees-screenmate-1.2.0`
