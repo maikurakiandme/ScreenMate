@@ -280,6 +280,33 @@ releases.win-x64.json                        6.8 KB   （只含 1.1.0 的 full/d
 ⚠ 注意：**索引里列了什么，就必须把什么传上去**（本次索引含 full + delta 两个 nupkg，就两个都传了）。
 只传 full 而索引里留着 delta 条目 → 客户端选 delta 时 404。
 
+### v1.2.0 发布结果（2026-11-28）
+
+Release `v1.2.0`（https://github.com/maikurakiandme/ScreenMate/releases/tag/v1.2.0，tag → commit `c6dcbbd`）含四个附件：
+
+```
+ScreenMate-1.2.0-win-x64-Setup.exe        82.8 MB   sha256:1547f561…
+ScreenMate-1.2.0-win-x64-full.nupkg      75.6 MB
+ScreenMate-1.2.0-win-x64-delta.nupkg     0.2 MB
+releases.win-x64.json                     5.4 KB   （只含 1.2.0 的 full/delta 两条）
+```
+
+**发布方式**：这次用 `tools/publish_github_release.py` 直接走 GitHub API（凭据取自 git credential manager，不落盘、不进日志），
+创建 release + 上传附件 + 校验 tag 指向。脚本可重复执行（已存在的附件会跳过），发布中途断网也能续传。
+
+**真实更新链路实测**（本机装的是 v1.1.0，直接跑已安装程序的 `--update-now`）：
+
+```
+[自更新] 下载进度 100%
+[自更新] 下载：ReadyToInstall / 下载完成，重启后生效。
+[自更新] 应用更新并重启。
+→ %LOCALAPPDATA%\ScreenMate\current\version.json = 1.2.0（builtAt 15:34）
+→ 应用自动重启后正常启动
+```
+
+⚠ 网络前提：这台机器到 `github.com` 时通时不通，到 `api.github.com` / `uploads.github.com` / `objects.githubusercontent.com` 直连正常。
+所以**走 API 发布比走 git push 稳**（git push 偶尔要重试几次）。
+
 ### M8 真实 GitHub 链路验证结果（实测）
 
 线上仓库：`https://github.com/maikurakiandme/ScreenMate`（公开，MIT），Release `v1.0.0` 含三件套：
