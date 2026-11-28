@@ -90,6 +90,10 @@
 
   // ---- 布局（拖拽 / 缩放 / 保存）------------------------------------------------
 
+  // 卡片最小尺寸（CSS 像素）。
+  const MIN_CARD_WIDTH = 80;
+  const MIN_CARD_HEIGHT = 60;
+
   function surfaceWidth() {
     return window.innerWidth || 1;
   }
@@ -187,6 +191,111 @@
     };
   }
 
+  /// 拖拽 / 缩放过程中的临时遮罩。
+  ///
+  /// 为什么需要它：卡片里可能有网页插件（iframe）、视频等**独立文档**，
+  /// 指针移进去以后事件就归了那个文档，页面收不到 pointermove → 拖拽“卡住”。
+  /// 遮罩盖在整块副屏上，事件全落到它身上，拖拽就不会断；
+  /// 顺带也解决了「指针移出窗口后松手」的情况。
+  function createDragOverlay() {
+    const overlay = document.createElement("div");
+    overlay.className = "sm-drag-overlay";
+    document.body.appendChild(overlay);
+    return overlay;
+  }
+
+  /// 统一的拖拽 / 缩放实现。
+  /// mode: "move" | "resize"
+  function beginDrag(el, event, mode) {
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const rect = el.getBoundingClientRect();
+    const originLeft = rect.left;
+    const originTop = rect.top;
+    const originWidth = rect.width;
+    const originHeight = rect.height;
+
+    const overlay = createDragOverlay();
+    const badge = mode === "resize" ? createSizeBadge(el) : null;
+    let width = originWidth;
+    let height = originHeight;
+
+    const onMove = function (ev) {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+
+      if (mode === "resize") {
+        width = Math.min(
+          Math.max(MIN_CARD_WIDTH, originWidth + dx),
+          Math.max(MIN_CARD_WIDTH, surfaceWidth() - originLeft)
+        );
+        height = Math.min(
+          Math.max(MIN_CARD_HEIGHT, originHeight + dy),
+          Math.max(MIN_CARD_HEIGHT, surfaceHeight() - originTop)
+        );
+        el.style.width = width + "px";
+        el.style.height = height + "px";
+        updateSizeBadge(badge, el, width, height);
+      } else {
+        const pos = clampPosition(
+          originLeft + dx,
+          originTop + dy,
+          el.offsetWidth,
+          el.offsetHeight
+        );
+        el.style.left = pos.left + "px";
+        el.style.top = pos.top + "px";
+      }
+
+      if (ev.cancelable) {
+        ev.preventDefault();
+      }
+    };
+
+    const onUp = function () {
+      overlay.removeEventListener("pointermove", onMove);
+      overlay.removeEventListener("pointerup", onUp);
+      overlay.removeEventListener("pointercancel", onUp);
+      if (overlay.parentNode) {
+        overlay.parentNode.removeChild(overlay);
+      }
+      if (badge && badge.parentNode) {
+        badge.parentNode.removeChild(badge);
+      }
+      el.style.zIndex = "";
+      document.body.classList.remove("sm-dragging");
+    };
+
+    overlay.addEventListener("pointermove", onMove);
+    overlay.addEventListener("pointerup", onUp);
+    overlay.addEventListener("pointercancel", onUp);
+
+    // 把后续事件全部交给遮罩（即使指针跑出窗口或进了 iframe）。
+    try {
+      overlay.setPointerCapture(event.pointerId);
+    } catch (err) {
+      // 合成事件 / 某些环境不支持指针捕获：忽略，事件仍然会在遮罩上触发。
+    }
+
+    document.body.classList.add("sm-dragging");
+    el.style.zIndex = "1000";
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  /// 缩放时显示当前尺寸（调大小有了数字反馈，不再是盲调）。
+  function createSizeBadge(el) {
+    const badge = document.createElement("div");
+    badge.className = "sm-size-badge";
+    el.appendChild(badge);
+    return badge;
+  }
+
+  function updateSizeBadge(badge, el, width, height) {
+    if (!badge) return;
+    badge.textContent = Math.round(width) + " × " + Math.round(height);
+  }
+
   /// 让一张卡片可拖动 + 可缩放（编辑模式）。
   function makeEditable(el) {
     if (el.classList.contains("sm-editable")) return;
@@ -205,33 +314,7 @@
         if (e.target === handle) return;
         e.preventDefault();
         e.stopPropagation();
-
-        const rect = el.getBoundingClientRect();
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const originLeft = rect.left;
-        const originTop = rect.top;
-
-        const onMove = function (ev) {
-          const pos = clampPosition(
-            originLeft + (ev.clientX - startX),
-            originTop + (ev.clientY - startY),
-            el.offsetWidth,
-            el.offsetHeight
-          );
-          el.style.left = pos.left + "px";
-          el.style.top = pos.top + "px";
-        };
-
-        const onUp = function () {
-          el.removeEventListener("pointermove", onMove);
-          el.removeEventListener("pointerup", onUp);
-          el.removeEventListener("pointercancel", onUp);
-        };
-
-        el.addEventListener("pointermove", onMove);
-        el.addEventListener("pointerup", onUp);
-        el.addEventListener("pointercancel", onUp);
+        beginDrag(el, e, "move");
       },
       true
     );
@@ -242,35 +325,7 @@
         if (!editMode) return;
         e.preventDefault();
         e.stopPropagation();
-
-        const rect = el.getBoundingClientRect();
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const originW = rect.width;
-        const originH = rect.height;
-
-        const onMove = function (ev) {
-          const width = Math.min(
-            Math.max(80, originW + (ev.clientX - startX)),
-            surfaceWidth() - rect.left
-          );
-          const height = Math.min(
-            Math.max(60, originH + (ev.clientY - startY)),
-            surfaceHeight() - rect.top
-          );
-          el.style.width = width + "px";
-          el.style.height = height + "px";
-        };
-
-        const onUp = function () {
-          handle.removeEventListener("pointermove", onMove);
-          handle.removeEventListener("pointerup", onUp);
-          handle.removeEventListener("pointercancel", onUp);
-        };
-
-        handle.addEventListener("pointermove", onMove);
-        handle.addEventListener("pointerup", onUp);
-        handle.addEventListener("pointercancel", onUp);
+        beginDrag(el, e, "resize");
       },
       true
     );
@@ -345,6 +400,7 @@
   function enterEditMode() {
     if (editMode) return;
     editMode = true;
+    document.body.classList.add("sm-editing");
 
     // 没有自由布局时，先把当前网格的实测矩形当作初始布局（所见即所得）。
     // 插件还没加载完就先记着，等齐了再量（否则量到的是半成品网格）。
@@ -385,6 +441,7 @@
   function exitEditMode() {
     if (!editMode) return;
     editMode = false;
+    document.body.classList.remove("sm-editing");
 
     cards.forEach(function (el) {
       makeNotEditable(el);

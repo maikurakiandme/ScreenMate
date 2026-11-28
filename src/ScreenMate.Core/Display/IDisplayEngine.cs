@@ -44,12 +44,12 @@ public interface IDisplayEngine
 /// <param name="SecondaryScreen">被接管的副屏矩形。</param>
 /// <param name="Monitors">
 /// 全部显示器（含主屏，带 DPI）。
-/// 用来判断主屏哪条边与其它显示器相邻 —— 光标位图会画到边界外，必须在这条边上内缩
-/// （见 docs/design/13-cursor-boundary-and-layout.md）。
+/// 用来判断主屏哪条边与其它显示器相邻 —— 光标位图会画到边界外，
+/// 这条边上的光标绘制交给自绘光标接管（见 docs/design/14-cursor-software-render.md）。
 /// </param>
-/// <param name="PrimaryDpi">主屏 DPI（光标按主屏 DPI 绘制，内缩量按它换算）。</param>
+/// <param name="PrimaryDpi">主屏 DPI（光标按主屏 DPI 绘制，墨迹范围按它换算）。</param>
 public sealed record TakeoverContext(
     ScreenRect PrimaryScreen,
     ScreenRect SecondaryScreen,
     IReadOnlyList<MonitorBounds>? Monitors = null,
-    int PrimaryDpi = CursorConfinement.DefaultDpi);
+    int PrimaryDpi = CursorBoundary.DefaultDpi);

@@ -74,17 +74,69 @@ body {
   outline: 1px dashed rgba(120, 200, 255, 0.9);
   outline-offset: -1px;
   cursor: move;
+  touch-action: none;
 }
 
 .plugin.sm-editable .sm-resize {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   cursor: nwse-resize;
   background: rgba(120, 200, 255, 0.35);
-  border-top-left-radius: 10px;
+  border-top-left-radius: 12px;
+  z-index: 3;
+}
+
+/* 缩放手柄的握把纹路（看得见才抓得住） */
+.plugin.sm-editable .sm-resize::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 12px;
+  height: 12px;
+  background:
+    linear-gradient(135deg, transparent 0 45%, rgba(255, 255, 255, 0.85) 45% 55%, transparent 55%),
+    linear-gradient(135deg, transparent 0 70%, rgba(255, 255, 255, 0.85) 70% 80%, transparent 80%);
+}
+
+/* 缩放时显示的尺寸提示 */
+.sm-size-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 4;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #cfe8ff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* 拖拽遮罩：接管整个副屏的指针事件（卡片里有 iframe 时也不会断） */
+.sm-drag-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  cursor: move;
+  touch-action: none;
+  background: transparent;
+}
+
+/* 编辑模式下：禁止选中文字 / 拖拽图片，避免干扰拖卡片 */
+body.sm-editing {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.sm-editing .plugin img,
+body.sm-editing #wallpaper-layer img {
+  pointer-events: none;
+  -webkit-user-drag: none;
 }
 
 /* 壁纸层也参与布局：编辑时可拖动/缩放（默认铺满副屏） */
@@ -93,17 +145,18 @@ body {
   outline-offset: -1px;
   cursor: move;
   pointer-events: auto;
+  touch-action: none;
 }
 
 #wallpaper-layer.sm-editable .sm-resize {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   cursor: nwse-resize;
   background: rgba(120, 200, 255, 0.35);
-  border-top-left-radius: 10px;
+  border-top-left-radius: 12px;
   z-index: 2;
 }
 

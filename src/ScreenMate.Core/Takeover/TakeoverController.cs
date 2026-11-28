@@ -184,7 +184,7 @@ public sealed class TakeoverController
             // 引擎刚进场时裁剪是生效的；按当前状态恢复（编辑布局 / 过界手势解锁时不该裁）。
             ApplyClipSuspension();
 
-            _log.Info($"接管已启用：副屏 {secondary.DisplayName}（{secondary.Rect}），光标裁剪至 {_topology.Primary}（相邻边按光标尺寸内缩，见 docs/design/13）。");
+            _log.Info($"接管已启用：副屏 {secondary.DisplayName}（{secondary.Rect}），光标裁剪至 {_topology.Primary}。");
         }
         catch (Exception ex)
         {
@@ -288,10 +288,10 @@ public sealed class TakeoverController
     {
         var screens = _topology.Screens;
         var monitors = screens
-            .Select(s => new MonitorBounds(s.Rect, s.Dpi > 0 ? s.Dpi : CursorConfinement.DefaultDpi))
+            .Select(s => new MonitorBounds(s.Rect, s.Dpi > 0 ? s.Dpi : CursorBoundary.DefaultDpi))
             .ToList();
 
-        var primaryDpi = screens.FirstOrDefault(s => s.IsPrimary)?.Dpi ?? CursorConfinement.DefaultDpi;
+        var primaryDpi = screens.FirstOrDefault(s => s.IsPrimary)?.Dpi ?? CursorBoundary.DefaultDpi;
 
         return new TakeoverContext(_topology.Primary, secondary, monitors, primaryDpi);
     }

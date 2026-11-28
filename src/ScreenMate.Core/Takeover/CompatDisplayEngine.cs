@@ -6,13 +6,16 @@ namespace ScreenMate.Core.Takeover;
 /// 兼容引擎（v1）：光标裁剪 + 置顶容器。跨所有 Windows 版本可用，不改显示拓扑。
 /// 局限：窗口仍可能被系统放到副屏 → 由 WindowGuard 兜底搬回（假象而非物理隔离）。
 ///
-/// 光标约束分四层（详见 docs/design/10-takeover-robustness.md 与 docs/design/13-cursor-boundary-and-layout.md）：
+/// 光标约束分四层（详见 docs/design/10-takeover-robustness.md 与 docs/design/14-cursor-boundary-and-layout-fix.md）：
 /// 1. ClipCursor 裁剪（主机制）：光标被系统限制在**光标可活动矩形**内；
 /// 2. 焦点切换钩子：Windows 切换前台窗口时会**清掉裁剪矩形**，钩子立刻补上；
 /// 3. 位置硬约束（<see cref="ContainCursor"/>）：裁剪失效期间光标越界就立刻拉回来；
-/// 4. 边界内缩（<see cref="CursorConfinement"/>）：裁剪矩形在「与其它显示器相邻的边」上
-///    按光标图像尺寸内缩 —— 前三层都只管**位置**，管不到**位图绘制范围**，
-///    光标贴边时整张位图会画到副屏上（这一层才是根治）。
+/// 4. 图像边界：前三层都只管**位置**，管不到**位图绘制范围**。
+///    - 精确模式（默认）：裁剪矩形 = 主屏完整矩形 → 热点精确到屏幕边缘（与单屏一致），
+///      代价是光标图像可能有一小截画到旁边的显示器上；
+///    - 保守模式：裁剪矩形在相邻边按墨迹范围内缩 → 图像绝不越界，
+///      代价是那一条边差一个光标宽度够不到。
+///    （为什么不能两全：系统光标归「鼠标下方那个窗口的线程」管，托盘程序改不了 —— 详见设计文档。）
 /// </summary>
 public sealed class CompatDisplayEngine : IDisplayEngine
 {
@@ -28,7 +31,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     private readonly Action<string>? _onTampered;
     private readonly ICursorMetricsProvider? _cursorMetrics;
 
-    /// <summary>主屏真实矩形（裁剪与内缩的基准）。</summary>
+    /// <summary>主屏真实矩形（裁剪与热区的基准）。</summary>
     private ScreenRect _primaryRect;
 
     /// <summary>全部显示器（含主屏），用来判断哪条边与其它屏相邻。</summary>
@@ -37,11 +40,14 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// <summary>除主屏外的显示器（提前算好，避免 16ms 轮询里反复分配）。</summary>
     private IReadOnlyList<MonitorBounds> _otherMonitors = Array.Empty<MonitorBounds>();
 
-    /// <summary>主屏 DPI（光标按主屏 DPI 绘制，内缩量按它换算）。</summary>
-    private int _primaryDpi = CursorConfinement.DefaultDpi;
+    /// <summary>主屏 DPI（光标按主屏 DPI 绘制，墨迹范围按它换算）。</summary>
+    private int _primaryDpi = CursorBoundary.DefaultDpi;
 
-    /// <summary>光标可活动矩形（主屏按光标尺寸内缩后的结果 = 实际裁剪矩形）。</summary>
+    /// <summary>光标可活动矩形（实际裁剪矩形）。</summary>
     private ScreenRect? _clipRect;
+
+    /// <summary>保守模式：裁剪矩形在相邻边内缩，图像绝不越界（代价：边缘够不到）。</summary>
+    private bool _conservativeBoundary;
 
     /// <summary>上次真正写进系统的裁剪矩形（用来区分「被改写」与「我们自己的旧值」）。</summary>
     private ScreenRect? _appliedRect;
@@ -55,13 +61,32 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         ITakeoverSurface surface,
         Action<string>? log = null,
         Action<string>? onTampered = null,
-        ICursorMetricsProvider? cursorMetrics = null)
+        ICursorMetricsProvider? cursorMetrics = null,
+        bool conservativeBoundary = false)
     {
         _clipper = clipper;
         _surface = surface;
         _log = log ?? (_ => { });
         _onTampered = onTampered;
         _cursorMetrics = cursorMetrics;
+        _conservativeBoundary = conservativeBoundary;
+    }
+
+    /// <summary>切换光标边界模式（设置保存后立即生效，无需重启接管）。</summary>
+    public void SetConservativeBoundary(bool conservative)
+    {
+        if (_conservativeBoundary == conservative)
+        {
+            return;
+        }
+
+        _conservativeBoundary = conservative;
+        RefreshBoundary();
+        if (_clipRect is not null && !_suspended)
+        {
+            _clipper.ClipTo(_clipRect.Value);
+            _appliedRect = _clipRect;
+        }
     }
 
     public bool IsAvailable => true;
@@ -72,11 +97,11 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         _primaryRect = context.PrimaryScreen;
         _monitors = context.Monitors ?? Array.Empty<MonitorBounds>();
         _otherMonitors = _monitors.Where(m => !m.Rect.Equals(_primaryRect)).ToList();
-        _primaryDpi = context.PrimaryDpi > 0 ? context.PrimaryDpi : CursorConfinement.DefaultDpi;
+        _primaryDpi = context.PrimaryDpi > 0 ? context.PrimaryDpi : CursorBoundary.DefaultDpi;
         _suspended = false;
-        _clipRect = ComputeClipRect();
+        RefreshBoundary();
         _appliedRect = null;
-        if (!_clipper.ClipTo(_clipRect.Value))
+        if (_clipRect is not null && !_clipper.ClipTo(_clipRect.Value))
         {
             _log("警告：光标裁剪失败（ClipCursor 未生效）。");
         }
@@ -84,6 +109,10 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         {
             _appliedRect = _clipRect;
         }
+
+        _log(_conservativeBoundary
+            ? "光标边界：保守模式（相邻边按光标墨迹范围内缩 → 图像绝不越界，代价是那一条边差一点够不到）。"
+            : "光标边界：精确模式（裁剪矩形=主屏完整矩形 → 光标能到屏幕最边缘，代价是副屏左缘可能出现一小截光标碎片）。");
     }
 
     public void ReassertCursorClip()
@@ -94,8 +123,8 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             return;
         }
 
-        _clipRect = ComputeClipRect();
-        EnsureClip(_clipRect.Value);
+        RefreshBoundary();
+        EnsureClip(_clipRect!.Value);
     }
 
     /// <summary>
@@ -113,8 +142,8 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             return;
         }
 
-        var rect = ComputeClipRect();
-        _clipRect = rect;
+        RefreshBoundary();
+        var rect = _clipRect.Value;
 
         // 1) 裁剪补齐（焦点切换 / 外部程序清掉后第一时间恢复）。
         EnsureClip(rect);
@@ -154,9 +183,9 @@ public sealed class CompatDisplayEngine : IDisplayEngine
 
         // 恢复：立即重新裁剪，不等看门狗。
         // 这里不走 EnsureClip：挂起期间裁剪本来就被我们主动解除了，不该报成「被外部程序篡改」。
+        RefreshBoundary();
         if (_clipRect is not null)
         {
-            _clipRect = ComputeClipRect();
             _clipper.ClipTo(_clipRect.Value);
             _appliedRect = _clipRect;
         }
@@ -173,7 +202,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// <summary>
     /// 保证系统里的裁剪矩形就是我们要的那个。
     ///
-    /// 分三种情况：
+    /// 三种情况：
     /// - 已经是我们的矩形 → 什么都不做；
     /// - 被清掉 / 被重置为更大范围（Windows 切前台窗口的默认行为）→ 静默恢复；
     /// - 被改写成别的区域 → 恢复并上报（有第三方程序在动光标）。
@@ -186,7 +215,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             return;
         }
 
-        // 「是我们自己刚写过的旧值」也算良性：只是内缩量微调，不必惊动用户。
+        // 「是我们自己刚写过的旧值」也算良性：只是边界微调，不必惊动用户。
         var benign = current is not null
             && (current.Value.Equals(_appliedRect) || current.Value.Contains(rect));
 
@@ -200,30 +229,29 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     }
 
     /// <summary>
-    /// 计算当前应当生效的裁剪矩形 = 主屏按光标图像尺寸在相邻边上的内缩结果。
+    /// 重算光标边界（裁剪矩形）。
     ///
-    /// 没有光标度量来源时退回「主屏原矩形」（= 旧行为，只管位置不管图像）。
+    /// 精确模式（默认）：裁剪矩形 = 主屏完整矩形 —— 热点能到屏幕最边缘，和单屏一模一样。
+    /// 保守模式：在相邻边按墨迹范围内缩 —— 光标图像绝不越界，代价是那一条边差一点够不到。
     /// </summary>
-    private ScreenRect ComputeClipRect()
+    private void RefreshBoundary()
     {
-        if (_cursorMetrics is null || _primaryRect.IsEmpty)
+        if (_primaryRect.IsEmpty)
         {
-            return _primaryRect;
+            return;
         }
 
-        try
+        if (!_conservativeBoundary)
         {
-            var metrics = _cursorMetrics.GetMetrics();
-            var rect = CursorConfinement.Compute(_primaryRect, _otherMonitors, metrics, _primaryDpi);
+            _clipRect = _primaryRect;
+            return;
+        }
 
-            // 内缩过头（屏太小）时退回主屏原矩形，别把光标关死在框里。
-            return rect.IsEmpty ? _primaryRect : rect;
-        }
-        catch (Exception ex)
-        {
-            _log($"计算光标边界失败，按主屏原矩形裁剪：{ex.Message}");
-            return _primaryRect;
-        }
+        var metrics = _cursorMetrics?.GetMetrics() ?? CursorMetrics.Default;
+        var rect = CursorBoundary.ComputeInsetRect(_primaryRect, _otherMonitors, metrics, _primaryDpi);
+
+        // 内缩过头（屏太小）时退回主屏原矩形，别把光标关死在框里。
+        _clipRect = rect.IsEmpty ? _primaryRect : rect;
     }
 
     /// <summary>

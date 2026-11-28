@@ -55,6 +55,7 @@ public partial class App : Application
     private System.Threading.Timer? _scheduleTimer;
     private System.Threading.Timer? _zOrderTimer;
     private ForegroundWatcher? _foregroundWatcher;
+    private CompatDisplayEngine? _engine;
     private bool _clipTamperNotified;
     private Windows.WelcomeWindow? _welcomeWindow;
     private bool _environmentErrorShown;
@@ -222,8 +223,7 @@ public partial class App : Application
 
         var clipper = new Win32CursorClipper();
 
-        // 光标度量：用来算「光标位图会不会画到副屏上」→ 裁剪矩形在相邻边内缩一个光标尺寸。
-        // 见 docs/design/13-cursor-boundary-and-layout.md。
+        // 光标度量：算出「光标图像会画到副屏上」的范围 → 保守模式下的内缩量（见 docs/design/14）。
         var cursorMetrics = new Win32CursorMetrics(DpiAt);
 
         var engine = new CompatDisplayEngine(
@@ -231,7 +231,9 @@ public partial class App : Application
             surface,
             message => _log.Warn(message),
             message => NotifyClipTampered(message),
-            cursorMetrics);
+            cursorMetrics,
+            CursorBoundaryModes.IsConservative(_appSettings.CursorBoundaryMode));
+        _engine = engine;
 
         // 宿主应用：把第三方窗口托管到副屏（窗口守卫对它豁免）。
         _hostedApp = new HostedAppManager(new Win32HostedWindowService());
@@ -889,6 +891,7 @@ public partial class App : Application
 
         RegisterHotkey(settings.EmergencyHotkey);
         _wallpaper?.Apply(ToWallpaperOptions(settings));
+        _engine?.SetConservativeBoundary(CursorBoundaryModes.IsConservative(settings.CursorBoundaryMode));
         WritePluginManifest();
         WriteLayoutFile();
         _dashboard?.ApplyColumns(settings.DashboardColumns);

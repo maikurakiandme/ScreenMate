@@ -105,16 +105,44 @@ internal static class NativeMethods
 
     public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdc, IntPtr lRect, IntPtr lParam);
 
-    /// <summary>GetCursorInfo 的结构（注意 fScreenSave 是 BOOL，4 字节）。</summary>
+    /// <summary>
+    /// GetCursorInfo 的结构。
+    ///
+    /// 注意：原生 <c>sizeof(CURSORINFO)</c> = 24（int cbSize + 填充 + HCURSOR + POINT），
+    /// 并没有文档里写的 fScreenSave 字段 —— 多写一个字段会让 cbSize 变成 32，
+    /// GetCursorInfo 直接返回 ERROR_INVALID_PARAMETER（静默失败，真机实测过）。
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct CURSORINFO
     {
         public int cbSize;
         public IntPtr hCursor;
         public POINT ptPos;
+    }
 
-        [MarshalAs(UnmanagedType.Bool)]
-        public bool fScreenSave;
+    /// <summary>BITMAPINFOHEADER（GetDIBits 用）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BITMAPINFOHEADER
+    {
+        public int biSize;
+        public int biWidth;
+        public int biHeight;
+        public short biPlanes;
+        public short biBitCount;
+        public int biCompression;
+        public int biSizeImage;
+        public int biXPelsPerMeter;
+        public int biYPelsPerMeter;
+        public int biClrUsed;
+        public int biClrImportant;
+    }
+
+    /// <summary>BITMAPINFO（BI_RGB 时不需要调色板，带一个占位色即可）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BITMAPINFO
+    {
+        public BITMAPINFOHEADER bmiHeader;
+        public int bmiColors;
     }
 
     /// <summary>GetIconInfo 的结构：热点位置 + AND 掩码位图。</summary>
@@ -152,6 +180,36 @@ internal static class NativeMethods
 
     [DllImport("gdi32.dll", SetLastError = true)]
     public static extern IntPtr GetObject(IntPtr hObject, int nBytes, out BITMAP pv);
+
+    /// <summary>
+    /// 取当前显示的光标句柄。
+    ///
+    /// 为什么不用 <c>GetCursorInfo</c> 的 hCursor：它给的是**调用线程**的光标，
+    /// 我们这种「不自己设置光标」的进程拿到的是空句柄；<c>GetCursor</c> 拿到的才是屏幕上那个。
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetCursor();
+
+    /// <summary>取屏幕 DC（读位图用）。</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    /// <summary>
+    /// 读位图的像素。
+    /// <paramref name="biBitCount"/> 给 1 就是读 AND 掩码（形状），给 32 就是读颜色位图。
+    /// </summary>
+    [DllImport("gdi32.dll", SetLastError = true)]
+    public static extern int GetDIBits(
+        IntPtr hdc,
+        IntPtr hbm,
+        uint uStartScan,
+        uint cLines,
+        byte[] lpvBits,
+        ref BITMAPINFO lpbmi,
+        uint biUsage);
 
     /// <summary>系统 DPI（主屏的缩放；多屏异缩放时以主屏为准）。</summary>
     [DllImport("user32.dll")]

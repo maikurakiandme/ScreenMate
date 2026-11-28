@@ -3,10 +3,11 @@ using ScreenMate.Core.Takeover;
 namespace ScreenMate.App.Interop;
 
 /// <summary>
-/// 光标度量：读当前光标的**位图尺寸**与热点。
+/// 光标度量：读当前光标的**位图尺寸**、**热点**与**墨迹范围**。
 ///
 /// 为什么需要它：<c>ClipCursor</c> 只约束热点位置，光标贴到屏幕边缘时整张位图仍会画到边界外
-/// （用户看到的「副屏左边缘一块鼠标大小的光标」）。要知道图像会不会越界，必须知道位图多大。
+/// （用户看到的「副屏左边缘一块鼠标大小的光标」）。要知道图像会不会越界，必须知道位图多大、
+/// 墨迹在哪里 —— 见 docs/design/14-cursor-software-render.md。
 ///
 /// 尺寸按 **96 DPI 归一化**后返回（记录历史最大值），这样：
 /// - 光标形状变化（箭头 ↔ I-beam ↔ 手型）导致尺寸差异时，留白不会突然变小；
@@ -24,6 +25,12 @@ public sealed class Win32CursorMetrics : ICursorMetricsProvider
     private readonly object _gate = new();
     private int _baseWidth;
     private int _baseHeight;
+    private int _baseHotspotX;
+    private int _baseHotspotY;
+    private int _baseInkLeft;
+    private int _baseInkRight;
+    private int _baseInkUp;
+    private int _baseInkDown;
     private CursorMetrics _cached = CursorMetrics.Default;
     private DateTime _lastSample = DateTime.MinValue;
 
@@ -51,39 +58,15 @@ public sealed class Win32CursorMetrics : ICursorMetricsProvider
 
     private void Sample()
     {
-        if (!NativeMethods.GetCursorInfo(out var info))
+        var image = SystemCursorReader.ReadCurrent();
+        if (image is null)
         {
             // 读不到就沿用上一次的值（宁可留白大一点，也不能突然变小）。
             return;
         }
 
-        var width = 0;
-        var height = 0;
-        var hotspotX = 0;
-        var hotspotY = 0;
-
-        if (NativeMethods.GetIconInfo(info.hCursor, out var icon))
-        {
-            hotspotX = icon.xHotspot;
-            hotspotY = icon.yHotspot;
-
-            if (icon.hbmMask != IntPtr.Zero
-                && NativeMethods.GetObject(icon.hbmMask, System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.BITMAP>(), out var bitmap) != IntPtr.Zero)
-            {
-                width = Math.Abs(bitmap.bmWidth);
-                height = Math.Abs(bitmap.bmHeight);
-            }
-        }
-
-        if (width <= 0 || height <= 0)
-        {
-            // 兜底：系统光标尺寸（当前显示器的缩放下）。
-            width = NativeMethods.GetSystemMetrics(32 /* SM_CXCURSOR */);
-            height = NativeMethods.GetSystemMetrics(33 /* SM_CYCURSOR */);
-            hotspotX = 0;
-            hotspotY = 0;
-        }
-
+        var width = image.Width;
+        var height = image.Height;
         if (width <= 0 || height <= 0)
         {
             return;
@@ -92,7 +75,10 @@ public sealed class Win32CursorMetrics : ICursorMetricsProvider
         var dpi = 96;
         try
         {
-            dpi = Math.Max(1, _dpiAt(info.ptPos.X, info.ptPos.Y));
+            if (NativeMethods.GetCursorPos(out var position))
+            {
+                dpi = Math.Max(1, _dpiAt(position.X, position.Y));
+            }
         }
         catch (Exception)
         {
@@ -104,7 +90,34 @@ public sealed class Win32CursorMetrics : ICursorMetricsProvider
         var baseHeight = (int)Math.Ceiling(height * (double)NormalizeDpi / dpi);
         _baseWidth = Math.Max(_baseWidth, baseWidth);
         _baseHeight = Math.Max(_baseHeight, baseHeight);
+        _baseHotspotX = image.HotspotX;
+        _baseHotspotY = image.HotspotY;
 
-        _cached = new CursorMetrics(_baseWidth, _baseHeight, hotspotX, hotspotY, NormalizeDpi);
+        // 墨迹范围（相对热点的距离）同样归一化，并保留历史最大值。
+        _baseInkLeft = Math.Max(_baseInkLeft, Normalize(image.InkLeft, dpi));
+        _baseInkRight = Math.Max(_baseInkRight, Normalize(image.InkRight, dpi));
+        _baseInkUp = Math.Max(_baseInkUp, Normalize(image.InkUp, dpi));
+        _baseInkDown = Math.Max(_baseInkDown, Normalize(image.InkDown, dpi));
+
+        _cached = new CursorMetrics(
+            _baseWidth,
+            _baseHeight,
+            _baseHotspotX,
+            _baseHotspotY,
+            NormalizeDpi,
+            _baseInkLeft,
+            _baseInkRight,
+            _baseInkUp,
+            _baseInkDown);
+    }
+
+    private static int Normalize(int length, int dpi)
+    {
+        if (length <= 0)
+        {
+            return 0;
+        }
+
+        return (int)Math.Ceiling(length * (double)NormalizeDpi / dpi);
     }
 }

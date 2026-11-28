@@ -21,6 +21,9 @@ public partial class SecondaryPage : UserControl, ISettingsPage
         HostedPlacementBox.Items.Add("右半屏");
         HostedPlacementBox.Items.Add("上半屏");
         HostedPlacementBox.Items.Add("下半屏");
+
+        CursorBoundaryBox.Items.Add(new ComboBoxItem { Content = "精确：光标能到屏幕最边缘", Tag = CursorBoundaryModes.Exact });
+        CursorBoundaryBox.Items.Add(new ComboBoxItem { Content = "保守：光标图像绝不越界", Tag = CursorBoundaryModes.Conservative });
     }
 
     public string Title => "副屏";
@@ -29,6 +32,7 @@ public partial class SecondaryPage : UserControl, ISettingsPage
     {
         RefreshSecondaryScreens();
         RefreshHostedApp();
+        RefreshCursorBoundary(settings);
     }
 
     public void Capture(AppSettings settings)
@@ -44,6 +48,10 @@ public partial class SecondaryPage : UserControl, ISettingsPage
             Title = HostedTitleBox.Text.Trim(),
             Placement = (HostedAppPlacement)Math.Max(0, HostedPlacementBox.SelectedIndex),
         };
+
+        settings.CursorBoundaryMode = CursorBoundaryBox.SelectedItem is ComboBoxItem item
+            ? item.Tag as string ?? CursorBoundaryModes.Exact
+            : CursorBoundaryModes.Exact;
     }
 
     public void OnShown()
@@ -79,6 +87,31 @@ public partial class SecondaryPage : UserControl, ISettingsPage
     }
 
     private void OnRefreshDisplays(object sender, RoutedEventArgs e) => RefreshSecondaryScreens();
+
+    private void OnCursorBoundaryChanged(object sender, SelectionChangedEventArgs e) => UpdateCursorBoundaryHint();
+
+    /// <summary>光标边界模式（精确 / 保守）。</summary>
+    private void RefreshCursorBoundary(AppSettings settings)
+    {
+        var current = settings.CursorBoundaryMode;
+        var match = CursorBoundaryBox.Items
+            .OfType<ComboBoxItem>()
+            .FirstOrDefault(i => string.Equals(i.Tag as string, current, StringComparison.OrdinalIgnoreCase));
+        CursorBoundaryBox.SelectedItem = match ?? CursorBoundaryBox.Items[0];
+
+        UpdateCursorBoundaryHint();
+    }
+
+    private void UpdateCursorBoundaryHint()
+    {        var conservative = CursorBoundaryBox.SelectedItem is ComboBoxItem item
+            && string.Equals(item.Tag as string, CursorBoundaryModes.Conservative, StringComparison.OrdinalIgnoreCase);
+
+        CursorBoundaryHint.Text = conservative
+            ? "保守：裁剪矩形在相邻边按光标墨迹范围（200% 缩放下 24 像素左右）内缩，"
+              + "所以光标图像绝不会画到副屏上；代价是主屏贴着副屏的那条边差一个光标宽度够不到。"
+            : "精确：裁剪矩形就是主屏完整矩形，光标能到屏幕最边缘（和单屏一样）；"
+              + "代价是光标贴着边缘时，图像可能有一小截画到副屏左缘（一个箭头尖大小的碎片）。";
+    }
 
     private void RefreshHostedApp()
     {
