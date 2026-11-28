@@ -256,6 +256,30 @@ M6 是关键闸门：更新链路必须在**不依赖 GitHub** 的情况下先�
 6. **vpk 生成的索引是累积的**（会把历史版本的 nupkg 也列进去）。但 GitHub 的读法是每个 Release 里的索引只能列本 Release 实际存在的附件，否则客户端会把旧 nupkg 绑定到新 Release → 下载 404。→ `pack.ps1` 在打包后把索引裁剪为“只含当前版本”。
 7. **vpk 会在打包时校验入口**：`Verified VelopackApp.Run() in 'System.Void ScreenMate.App.App::Main(System.String)'`——入口改造写错会当场暴露，不用等到运行时。
 
+### v1.1.0 发布结果（2026-11-28）
+
+Release `v1.1.0`（https://github.com/maikurakiandme/ScreenMate/releases/tag/v1.1.0）含四个附件：
+
+```
+ScreenMate-win-x64-Setup.exe               82.8 MB   sha256:f0e5eb9d…
+ScreenMate-1.1.0-win-x64-full.nupkg         75.6 MB   sha256:3839624d…
+ScreenMate-1.1.0-win-x64-delta.nupkg        0.2 MB   sha256:2e56731c…
+releases.win-x64.json                        6.8 KB   （只含 1.1.0 的 full/delta 两条）
+```
+
+**真实更新链路实测**（本机装的是 v1.0.0，直接跑已安装程序的 `--update-now`）：
+
+```
+[自更新] 下载进度 100%
+[自更新] 下载：ReadyToInstall / 下载完成，重启后生效。
+[自更新] 应用更新并重启。
+→ %LOCALAPPDATA%\ScreenMate\current\version.json = 1.1.0
+→ 发布版启动自检：plugins=7，token-usage 占位提示正常
+```
+
+⚠ 注意：**索引里列了什么，就必须把什么传上去**（本次索引含 full + delta 两个 nupkg，就两个都传了）。
+只传 full 而索引里留着 delta 条目 → 客户端选 delta 时 404。
+
 ### M8 真实 GitHub 链路验证结果（实测）
 
 线上仓库：`https://github.com/maikurakiandme/ScreenMate`（公开，MIT），Release `v1.0.0` 含三件套：

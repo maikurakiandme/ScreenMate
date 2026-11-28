@@ -424,4 +424,9 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 
 详见 docs/design/12-token-usage-plugin.md。
 
+**v1.1.0 已公开发布**（2026-11-28）：Release `v1.1.0` 四件套已上传；
+本机装 v1.0.0 跑 `--update-now` → 日志「[自更新] 下载进度 100%」→ 安装目录 version.json = 1.1.0 →
+发布版启动自检 plugins=7、token-usage 正常（真实 GitHub 链路实测通过，详见 docs/design/11）。
+winget 清单已更新到 1.1.0（`tools/winget/manifests/.../1.1.0/`，含新 SHA256），待提 PR。
+
 
