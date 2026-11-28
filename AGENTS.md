@@ -33,6 +33,13 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **宿主窗口的 topmost 层必须还原**：托管窗口被提到 topmost 后，退出接管要连 z 序一起还原（`GetWindowPlacement` + `HWND_NOTOPMOST`）
   - **跨 DPI 搬运窗口分两种**：只要挪位置（窗口守卫）→ `SWP_NOSIZE` 单次移动，尺寸原样保留；要落到指定区域（托管窗口）→ 先只移动、再设尺寸（docs/design/10-takeover-robustness.md）。一次调用同时改位置+尺寸时，尺寸会按调用方 DPI 上下文换算而失真
   - **看门狗间隔 250ms**：光标能越过边界的最坏时间 ≈ 看门狗间隔（1s 间隔 = 近 1s 暴露窗口）
+  - **光标约束是三层，不是单靠裁剪**（详见 docs/design/10-takeover-robustness.md §2.1）：
+    ① Windows **切换前台窗口时会清掉裁剪矩形**（不是被第三方程序改坏的，旧日志的告警是误判）；
+    ② 焦点变化钩子（`ForegroundWatcher`，WinEvent）→ ~2ms 补回裁剪；
+    ③ **16ms 光标硬约束循环** → 裁剪不对就补、光标越界就 `SetCursorPos` 拉回主屏边界（“精准只在主屏内”的硬保证）；
+    ④ 良性清空（被重置为整个虚拟桌面）不记日志、不弹托盘，否则每次切窗口都刷屏
+  - **非模态窗口不能赋 `DialogResult`**：WPF 只允许给 `ShowDialog` 打开的窗口赋 `DialogResult`，
+    否则抛 `InvalidOperationException` → 未处理异常**直接带崩整个进程**（真机事故：点「保存」→ 界面卡住 → 进程消失）
   - **z 序守护在定时器线程跑就别碰 WPF 属性**：只读缓存的 HWND 与矩形，否则 `调用线程无法访问此对象`
   - **鼠标按住时不裁回光标**：否则副屏上的点击会落到主屏窗口上（`InputModeWatcher` 推迟锁定）
   - **Velopack 启动钩子必须在启动第一行**：`App.xaml.cs` 里自写 `Main`（csproj 用 `<StartupObject>` 指定，`App.xaml` 降级为 `Page`），`VelopackApp.Build().Run()` 必须在任何其它启动逻辑之前——Velopack 靠它接管安装/更新/卸载钩子

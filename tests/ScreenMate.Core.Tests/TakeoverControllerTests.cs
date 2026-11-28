@@ -15,6 +15,8 @@ public class TakeoverControllerTests
 
         public int ReassertCount { get; private set; }
 
+        public int ContainCount { get; private set; }
+
         public bool ClipSuspended { get; private set; }
 
         public bool FailOnEnter { get; init; }
@@ -31,6 +33,8 @@ public class TakeoverControllerTests
         }
 
         public void ReassertCursorClip() => ReassertCount++;
+
+        public void ContainCursor() => ContainCount++;
 
         public void SetCursorClipSuspended(bool suspended) => ClipSuspended = suspended;
 
@@ -84,25 +88,26 @@ public class TakeoverControllerTests
         }
     }
 
-    private static (TakeoverController Controller, FakeEngine Engine, FakeTimer Watchdog, FakeGuard Guard) Build(
+    private static (TakeoverController Controller, FakeEngine Engine, FakeTimer Watchdog, FakeTimer Containment, FakeGuard Guard) Build(
         bool hasSecondary = true,
         bool failOnEnter = false)
     {
         var engine = new FakeEngine { FailOnEnter = failOnEnter };
         var watchdog = new FakeTimer();
+        var containment = new FakeTimer();
         var guard = new FakeGuard();
         var topology = hasSecondary
             ? FakeTopology.WithSecondary(new ScreenRect(1920, 0, 2560, 1440))
             : new FakeTopology();
 
-        var controller = new TakeoverController(topology, engine, watchdog, guard, new NullLog());
-        return (controller, engine, watchdog, guard);
+        var controller = new TakeoverController(topology, engine, watchdog, guard, new NullLog(), null, containment);
+        return (controller, engine, watchdog, containment, guard);
     }
 
     [Fact]
     public async Task Enter_WithoutSecondary_Fails()
     {
-        var (controller, engine, _, _) = Build(hasSecondary: false);
+        var (controller, engine, _, _, _) = Build(hasSecondary: false);
 
         var entered = await controller.EnterAsync();
 
@@ -114,7 +119,7 @@ public class TakeoverControllerTests
     [Fact]
     public async Task Enter_StartsEngineWatchdogAndGuard()
     {
-        var (controller, engine, watchdog, guard) = Build();
+        var (controller, engine, watchdog, _, guard) = Build();
 
         var entered = await controller.EnterAsync();
 
@@ -128,7 +133,7 @@ public class TakeoverControllerTests
     [Fact]
     public async Task Exit_StopsWatchdogAndGuardAndReleasesEngine()
     {
-        var (controller, engine, watchdog, guard) = Build();
+        var (controller, engine, watchdog, _, guard) = Build();
         await controller.EnterAsync();
 
         await controller.ExitAsync();
@@ -140,9 +145,25 @@ public class TakeoverControllerTests
     }
 
     [Fact]
+    public async Task Enter_StartsContainmentTimer_AndExitStopsIt()
+    {
+        var (controller, _, _, containment, _) = Build();
+
+        await controller.EnterAsync();
+
+        // 光标硬约束必须跟接管同生共死：接管中一直转，退出就停。
+        Assert.True(containment.Running);
+        Assert.Equal(TakeoverController.ContainmentInterval, containment.Interval);
+
+        await controller.ExitAsync();
+
+        Assert.False(containment.Running);
+    }
+
+    [Fact]
     public async Task EnterFailure_FallsBackToNormal()
     {
-        var (controller, engine, watchdog, guard) = Build(failOnEnter: true);
+        var (controller, engine, watchdog, _, guard) = Build(failOnEnter: true);
 
         var entered = await controller.EnterAsync();
 
@@ -156,7 +177,7 @@ public class TakeoverControllerTests
     [Fact]
     public async Task DisplayLost_EntersDegradedAndReleasesResources()
     {
-        var (controller, engine, watchdog, guard) = Build();
+        var (controller, engine, watchdog, _, guard) = Build();
         await controller.EnterAsync();
 
         await controller.HandleDisplayLostAsync();
@@ -170,7 +191,7 @@ public class TakeoverControllerTests
     [Fact]
     public async Task EmergencyReset_ForcesNormalFromActive()
     {
-        var (controller, engine, _, _) = Build();
+        var (controller, engine, _, _, _) = Build();
         await controller.EnterAsync();
 
         await controller.EmergencyResetAsync();
@@ -182,7 +203,7 @@ public class TakeoverControllerTests
     [Fact]
     public async Task Toggle_TogglesBetweenStates()
     {
-        var (controller, _, _, _) = Build();
+        var (controller, _, _, _, _) = Build();
 
         await controller.ToggleAsync();
         Assert.Equal(TakeoverState.TakeoverActive, controller.State);

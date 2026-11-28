@@ -58,4 +58,22 @@ public sealed class Win32CursorClipper : ICursorClipper
             rect.Right - rect.Left,
             rect.Bottom - rect.Top);
     }
+
+    /// <summary>当前光标位置（虚拟桌面物理像素）。</summary>
+    public bool TryGetCursorPosition(out int x, out int y)
+    {
+        if (!NativeMethods.GetCursorPos(out var point))
+        {
+            x = 0;
+            y = 0;
+            return false;
+        }
+
+        x = point.X;
+        y = point.Y;
+        return true;
+    }
+
+    /// <summary>把光标移到指定位置（虚拟桌面物理像素）。</summary>
+    public bool MoveCursorTo(int x, int y) => NativeMethods.SetCursorPos(x, y);
 }

@@ -945,9 +945,22 @@ public partial class SettingsWindow : Window
     {
         var settings = _context.Settings;
 
-        CaptureSettingsFromUi();
-        SavePluginSettingValues();
-        SavePluginSecrets();
+        try
+        {
+            CaptureSettingsFromUi();
+            SavePluginSettingValues();
+            SavePluginSecrets();
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                $"保存失败：{ex.Message}\n\n日志目录：{_context.LogDirectory}",
+                "ScreenMate",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return;
+        }
 
         // 开机自启
         try
@@ -991,15 +1004,22 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        DialogResult = true;
-        Close();
+        CloseWindow();
     }
 
     private void OnCancel(object sender, RoutedEventArgs e)
     {
-        DialogResult = false;
-        Close();
+        CloseWindow();
     }
+
+    /// <summary>
+    /// 关闭设置窗口。
+    ///
+    /// 注意：**不能**给 DialogResult 赋值——设置窗口是非模态打开的（<c>Show()</c>），
+    /// WPF 只允许给 ShowDialog 打开的窗口设 DialogResult，否则抛 InvalidOperationException，
+    /// 未处理异常会直接带崩整个进程（真机事故：点「保存」→ 界面卡住几秒 → 进程消失）。
+    /// </summary>
+    private void CloseWindow() => Close();
 
     // ---- 场景管理（docs/design/05-dashboard-scenes.md）----
 

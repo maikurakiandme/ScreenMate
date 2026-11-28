@@ -54,6 +54,7 @@ public partial class App : Application
     private DateTime _lastEmergencyReset = DateTime.MinValue;
     private System.Threading.Timer? _scheduleTimer;
     private System.Threading.Timer? _zOrderTimer;
+    private ForegroundWatcher? _foregroundWatcher;
     private bool _clipTamperNotified;
     private Windows.WelcomeWindow? _welcomeWindow;
     private bool _environmentErrorShown;
@@ -98,6 +99,10 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // UI 线程的未处理异常不再直接带崩进程：接管模式死掉 = 光标被裁在主屏里出不来，
+        // 比带着一个 UI 小毛病继续跑更糟糕。记日志 + 托盘提示，然后继续。
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+
         _instanceMutex = new Mutex(true, _instanceMutexName, out var isFirstInstance);
         if (!isFirstInstance)
         {
@@ -126,6 +131,14 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    /// <summary>UI 线程未处理异常：记录后继续运行，不让整个程序（含接管模式）死掉。</summary>
+    private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        _log?.Error("UI 线程未处理异常（已拦截，程序继续运行）。", e.Exception);
+        _tray?.Notify("ScreenMate", $"出现了一个未处理的错误（已记录到日志）：{e.Exception.Message}");
+        e.Handled = true;
+    }
+
     /// <summary>
     /// 退出前的清理：把托管窗口还原到原位置（否则用户找不到那个窗口）、停掉后台定时器。
     /// 更新重启走的是进程直接退出（不经过 OnExit），所以那里也要显式调一次。
@@ -139,6 +152,7 @@ public partial class App : Application
         _emergencyWatcher?.Dispose();
         _wallpaper?.Dispose();
         _hotkey?.Dispose();
+        _foregroundWatcher?.Dispose();
         _tray?.Dispose();
         _instanceMutex?.Dispose();
     }
@@ -226,7 +240,11 @@ public partial class App : Application
 
         var watchdogTimer = new SystemPeriodicTimer(() => _controller?.ReassertCursorClip());
 
-        _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log, _secondaryProvider);
+        // 光标硬约束：裁剪被清掉时立刻补上、光标越界就拉回（16ms 一轮）。
+        // 起因：Windows 切换前台窗口时会清掉裁剪矩形，只靠 250ms 看门狗，光标能跑到副屏上。
+        var containmentTimer = new SystemPeriodicTimer(() => _controller?.ContainCursor());
+
+        _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log, _secondaryProvider, containmentTimer);
         _controller.StateChanged += (_, state) =>
         {
             UpdateTrayState(state);
@@ -241,6 +259,10 @@ public partial class App : Application
         _container.DisplayConfigurationChanged += (_, _) => _topology.Refresh();
         _container.PowerResumed += (_, _) => HandlePowerResumed();
         _dashboard.DashboardReady += (_, _) => _wallpaper?.StartRotation();
+
+        // 前台窗口变化 → 立刻补回光标裁剪（Windows 切换前台窗口时会清掉裁剪矩形）。
+        _foregroundWatcher = new ForegroundWatcher(() => _controller?.ReassertCursorClip());
+        _foregroundWatcher.Start();
 
         // 过界手势：按住 Alt 解锁光标，松开裁回
         // 鼠标还按着时不裁回（否则用户的点击会落到主屏），见 InputModeWatcher 的说明。

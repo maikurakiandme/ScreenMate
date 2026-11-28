@@ -17,6 +17,15 @@ public interface IDisplayEngine
     void ReassertCursorClip();
 
     /// <summary>
+    /// 光标硬约束（高频调用）：
+    /// 裁剪矩形被清掉时立刻补上；光标已经跑到主屏外时直接拉回边界内。
+    ///
+    /// 存在的理由：Windows 在**焦点切换**时会清掉裁剪矩形（见 docs/design/10-takeover-robustness.md），
+    /// 只靠 250ms 的看门狗，中间有近 0.25s 光标不受约束、能跑到副屏上。
+    /// </summary>
+    void ContainCursor();
+
+    /// <summary>
     /// 临时挂起 / 恢复光标裁剪（过界手势用）。
     /// 挂起期间看门狗不再重申裁剪；恢复时立即重新裁剪。
     /// </summary>

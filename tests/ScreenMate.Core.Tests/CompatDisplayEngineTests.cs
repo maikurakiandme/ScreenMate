@@ -20,6 +20,14 @@ public class CompatDisplayEngineTests
 
         public int ReleaseCalls { get; private set; }
 
+        /// <summary>当前光标位置（测试里手动摆）。</summary>
+        public int CursorX { get; set; }
+
+        public int CursorY { get; set; }
+
+        /// <summary>拉回光标的位置记录（最后一次）。</summary>
+        public (int X, int Y)? LastMove { get; private set; }
+
         public bool ClipTo(ScreenRect rect)
         {
             Current = rect;
@@ -34,6 +42,21 @@ public class CompatDisplayEngineTests
         }
 
         public ScreenRect? GetCurrentClip() => Current;
+
+        public bool TryGetCursorPosition(out int x, out int y)
+        {
+            x = CursorX;
+            y = CursorY;
+            return true;
+        }
+
+        public bool MoveCursorTo(int x, int y)
+        {
+            CursorX = x;
+            CursorY = y;
+            LastMove = (x, y);
+            return true;
+        }
     }
 
     private sealed class FakeSurface : ITakeoverSurface
@@ -131,6 +154,39 @@ public class CompatDisplayEngineTests
     }
 
     [Fact]
+    public async Task ClipResetToWholeDesktopByWindows_IsNotReportedAsTampering()
+    {
+        var clipper = new FakeClipper();
+        var reports = new List<string>();
+        var engine = Create(clipper, reports, new());
+
+        await engine.EnterTakeoverAsync(new TakeoverContext(Primary, Secondary));
+
+        // Windows 切换前台窗口时会把裁剪重置为整个虚拟桌面（良性行为），静默恢复即可。
+        clipper.Current = new ScreenRect(0, 0, 5440, 1800);
+        engine.ReassertCursorClip();
+
+        Assert.Equal(Primary, clipper.Current);
+        Assert.Empty(reports);
+    }
+
+    [Fact]
+    public async Task ContainCursor_RestoresClipSilentlyOnWindowsFocusChange()
+    {
+        var clipper = new FakeClipper();
+        var reports = new List<string>();
+        var engine = Create(clipper, reports, new());
+
+        await engine.EnterTakeoverAsync(new TakeoverContext(Primary, Secondary));
+
+        clipper.Current = new ScreenRect(0, 0, 5440, 1800);
+        engine.ContainCursor();
+
+        Assert.Equal(Primary, clipper.Current);
+        Assert.Empty(reports);
+    }
+
+    [Fact]
     public async Task UnlockedGesture_SuspendsClipAndSkipsReassert()
     {
         var clipper = new FakeClipper();
@@ -172,5 +228,71 @@ public class CompatDisplayEngineTests
         Assert.True(
             TakeoverController.WatchdogInterval <= TimeSpan.FromMilliseconds(250),
             $"看门狗间隔 {TakeoverController.WatchdogInterval} 偏长");
+    }
+
+    [Fact]
+    public void ContainmentInterval_IsTightEnoughToHideTheLeak()
+    {
+        // 真机实测（2026-11-28）：Windows 切换前台窗口时会清掉裁剪矩形，
+        // 只靠 250ms 看门狗，光标能越过主屏边界（用户看到鼠标露到副屏）。
+        // 硬约束轮询必须在一帧（~16ms）级别。
+        Assert.True(
+            TakeoverController.ContainmentInterval <= TimeSpan.FromMilliseconds(32),
+            $"光标硬约束间隔 {TakeoverController.ContainmentInterval} 偏长");
+    }
+
+    [Fact]
+    public async Task ContainCursor_PullsEscapedCursorBackIntoPrimaryScreen()
+    {
+        var clipper = new FakeClipper();
+        var engine = Create(clipper, new(), new());
+
+        await engine.EnterTakeoverAsync(new TakeoverContext(Primary, Secondary));
+
+        // 裁剪被清掉（Windows 焦点切换）且光标已经跑到副屏上。
+        clipper.Current = null;
+        clipper.CursorX = 3000;
+        clipper.CursorY = 900;
+
+        engine.ContainCursor();
+
+        // 裁剪补回来了，光标被拉回主屏边界内。
+        Assert.Equal(Primary, clipper.Current);
+        Assert.NotNull(clipper.LastMove);
+        Assert.InRange(clipper.CursorX, Primary.X, Primary.Right - 1);
+        Assert.InRange(clipper.CursorY, Primary.Y, Primary.Bottom - 1);
+    }
+
+    [Fact]
+    public async Task ContainCursor_LeavesCursorInsidePrimaryScreenAlone()
+    {
+        var clipper = new FakeClipper();
+        var engine = Create(clipper, new(), new());
+
+        await engine.EnterTakeoverAsync(new TakeoverContext(Primary, Secondary));
+        clipper.CursorX = 1200;
+        clipper.CursorY = 800;
+
+        engine.ContainCursor();
+
+        Assert.Null(clipper.LastMove);
+    }
+
+    [Fact]
+    public async Task ContainCursor_DoesNothingWhileGestureUnlocked()
+    {
+        var clipper = new FakeClipper();
+        var engine = Create(clipper, new(), new());
+
+        await engine.EnterTakeoverAsync(new TakeoverContext(Primary, Secondary));
+        engine.SetCursorClipSuspended(true);
+
+        clipper.CursorX = 3000;
+        clipper.CursorY = 900;
+        engine.ContainCursor();
+
+        // 解锁期间光标可以自由去副屏：不拉回、不重裁。
+        Assert.Null(clipper.LastMove);
+        Assert.Null(clipper.Current);
     }
 }

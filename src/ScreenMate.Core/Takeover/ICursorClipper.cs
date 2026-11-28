@@ -16,4 +16,10 @@ public interface ICursorClipper
     /// 用来发现「被其他程序改写或解除裁剪」（见 docs/design/10-takeover-robustness.md）。
     /// </summary>
     ScreenRect? GetCurrentClip();
+
+    /// <summary>取当前光标位置（虚拟桌面物理像素）；取不到返回 false。</summary>
+    bool TryGetCursorPosition(out int x, out int y);
+
+    /// <summary>把光标移到指定位置（虚拟桌面物理像素）。</summary>
+    bool MoveCursorTo(int x, int y);
 }

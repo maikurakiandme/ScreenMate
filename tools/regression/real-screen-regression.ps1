@@ -536,7 +536,30 @@ function Invoke-BasicPhase {
     }
     $maxExposure = [Math]::Round($maxExposure, 2)
     Add-Result '外部解除裁剪后看门狗重申' '裁剪自动恢复' "解除生效=$releasedSeen，最坏暴露窗口≈${maxExposure}s" $releasedSeen `
-        "暴露窗口 ≈ 看门狗间隔（当前 1s）"
+        "暴露窗口 ≈ 看门狗间隔（当前 250ms）"
+
+    # 光标硬约束：裁剪被外部解除后，光标即使被放到副屏，也必须被拉回主屏边界内。
+    # （16ms 硬约束循环；docs/design/10-takeover-robustness.md §2.1）
+    [void](Set-SmClipToDesktop)
+    Start-Sleep -Milliseconds 50
+    $escapeX = $primary.X + $primary.Width + 120
+    $escapeY = $primary.Y + 100
+    [void][SmNative]::SetCursorPos($escapeX, $escapeY)
+    $pulledBack = $false
+    $pullMs = 0
+    $t1 = Get-Date
+    while (((Get-Date) - $t1).TotalSeconds -lt 2) {
+        $pt = New-Object SmNative+POINT
+        [void][SmNative]::GetCursorPos([ref]$pt)
+        if ($pt.X -lt $primary.X + $primary.Width) {
+            $pulledBack = $true
+            $pullMs = [Math]::Round(((Get-Date) - $t1).TotalMilliseconds, 1)
+            break
+        }
+        Start-Sleep -Milliseconds 5
+    }
+    Add-Result '光标硬约束（越界拉回）' '光标被拉回主屏边界内' "拉回耗时≈${pullMs}ms（放到副屏 x=$escapeX）" $pulledBack `
+        '裁剪被外部解除时，光标不能停留在副屏上'
 
     # 紧急恢复热键
     Send-EmergencyHotkey

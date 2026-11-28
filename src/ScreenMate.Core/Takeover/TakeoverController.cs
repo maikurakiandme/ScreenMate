@@ -35,11 +35,21 @@ public sealed class TakeoverController
     /// </summary>
     public static readonly TimeSpan WatchdogInterval = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>
+    /// 光标硬约束的轮询间隔。
+    ///
+    /// 理由：Windows 切换前台窗口时会清掉光标裁剪矩形（实测，见 docs/design/10-takeover-robustness.md），
+    /// 只靠 250ms 的看门狗，焦点切换后有近 0.25s 光标能跑到副屏上。
+    /// 16ms（约一帧）把「光标跑进副屏」的暴露窗口压到人眼看不见。
+    /// </summary>
+    public static readonly TimeSpan ContainmentInterval = TimeSpan.FromMilliseconds(16);
+
     private readonly TakeoverStateMachine _state = new();
     private readonly IDisplayTopology _topology;
     private readonly ISecondaryScreenProvider _secondary;
     private readonly IDisplayEngine _engine;
     private readonly IPeriodicTimer _watchdogTimer;
+    private readonly IPeriodicTimer? _containmentTimer;
     private readonly ITakeoverWindowGuard _guard;
     private readonly IAppLog _log;
 
@@ -49,7 +59,8 @@ public sealed class TakeoverController
         IPeriodicTimer watchdogTimer,
         ITakeoverWindowGuard guard,
         IAppLog log,
-        ISecondaryScreenProvider? secondary = null)
+        ISecondaryScreenProvider? secondary = null,
+        IPeriodicTimer? containmentTimer = null)
     {
         _topology = topology;
         _secondary = secondary ?? new SecondaryScreenProvider(topology);
@@ -57,6 +68,7 @@ public sealed class TakeoverController
         _watchdogTimer = watchdogTimer;
         _guard = guard;
         _log = log;
+        _containmentTimer = containmentTimer;
     }
 
     public TakeoverState State => _state.State;
@@ -66,6 +78,9 @@ public sealed class TakeoverController
 
     /// <summary>看门狗回调：重申光标裁剪。</summary>
     public void ReassertCursorClip() => _engine.ReassertCursorClip();
+
+    /// <summary>光标硬约束回调（高频）：裁剪补齐 + 越界拉回。</summary>
+    public void ContainCursor() => _engine.ContainCursor();
 
     public bool IsActive => _state.State == TakeoverState.TakeoverActive;
 
@@ -131,6 +146,7 @@ public sealed class TakeoverController
         {
             await _engine.EnterTakeoverAsync(context);
             _watchdogTimer.Start(WatchdogInterval);
+            _containmentTimer?.Start(ContainmentInterval);
             _guard.Start();
             _log.Info($"接管已启用：副屏 {secondary.DisplayName}（{secondary.Rect}），光标裁剪至 {_topology.Primary}。");
         }
@@ -212,6 +228,7 @@ public sealed class TakeoverController
         {
             await _engine.EnterTakeoverAsync(context);
             _watchdogTimer.Start(WatchdogInterval);
+            _containmentTimer?.Start(ContainmentInterval);
             _guard.Start();
             _log.Info("副屏已恢复，接管重新启用。");
         }
@@ -231,6 +248,7 @@ public sealed class TakeoverController
         SetInputMode(InputMode.Locked);
         TryStep(() => _guard.Stop(), "停止窗口守卫");
         TryStep(() => _watchdogTimer.Stop(), "停止看门狗");
+        TryStep(() => _containmentTimer?.Stop(), "停止光标硬约束");
         await TryStepAsync(() => _engine.ExitTakeoverAsync(), "撤下内容表面并解除光标裁剪");
     }
 

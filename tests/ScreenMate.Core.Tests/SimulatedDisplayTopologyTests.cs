@@ -149,6 +149,10 @@ public class SimulatedDisplayTopologyTests
         {
         }
 
+        public void ContainCursor()
+        {
+        }
+
         public void SetCursorClipSuspended(bool suspended)
         {
         }
