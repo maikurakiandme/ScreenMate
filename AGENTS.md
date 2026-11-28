@@ -76,6 +76,10 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **z 序守护在定时器线程跑就别碰 WPF 属性**：只读缓存的 HWND 与矩形，否则 `调用线程无法访问此对象`
   - **鼠标按住时不裁回光标**：否则副屏上的点击会落到主屏窗口上（`InputModeWatcher` 推迟锁定）
   - **Velopack 启动钩子必须在启动第一行**：`App.xaml.cs` 里自写 `Main`（csproj 用 `<StartupObject>` 指定，`App.xaml` 降级为 `Page`），`VelopackApp.Build().Run()` 必须在任何其它启动逻辑之前——Velopack 靠它接管安装/更新/卸载钩子
+  - **命令行模式（`--update-now`）跑完必须退出进程**：这个模式不建托盘图标，进程活着就一直占着单实例互斥体
+    `Local\ScreenMate.SingleInstance` → 之后点图标启动的新实例直接退出 → 表现为「点击后无反应」（2026-11-28 真机事故）
+  - **单实例判定用「带超时的 WaitOne」，不用「构造时是不是第一个」**：已有实例正在退出时新实例要能接管；
+    真的有实例在跑时发命名事件 `Local\ScreenMate.ShowRequest` 通知它弹托盘提示，**绝不静默退出**
   - **更新走「本地目录 / GitHub Releases」两套源**：客户端源码里的更新源地址是占位值，发布前必须确认（见 docs/design/11-auto-update.md）
 - **无外接屏时用内置「开发模拟模式」**（`--dev-sim` / `--dev-preview` / 托盘「开发：模拟副屏」），方案见 docs/research/03-headless-debugging.md
   - **`--edit-layout`**：启动后直接进入「编辑副屏布局」模式（调试 / 自动化验证布局链路用）

@@ -29,7 +29,15 @@ public partial class App : Application
 {
     private readonly string _instanceMutexName = @"Local\ScreenMate.SingleInstance";
 
+    /// <summary>「把我显示出来」信号事件名：第二个实例用它通知已在运行的实例。</summary>
+    private const string ShowRequestEventName = @"Local\ScreenMate.ShowRequest";
+
+    /// <summary>等互斥体的时长：已有实例正在退出时，等一下就能接管，不必让用户重试。</summary>
+    private static readonly TimeSpan InstanceMutexWait = TimeSpan.FromSeconds(3);
+
     private Mutex? _instanceMutex;
+    private EventWaitHandle? _showRequestEvent;
+    private Thread? _showRequestThread;
     private AppPaths? _paths;
     private FileAppLog? _log;
     private TrayIconController? _tray;
@@ -104,12 +112,31 @@ public partial class App : Application
         // 比带着一个 UI 小毛病继续跑更糟糕。记日志 + 托盘提示，然后继续。
         DispatcherUnhandledException += OnDispatcherUnhandledException;
 
-        _instanceMutex = new Mutex(true, _instanceMutexName, out var isFirstInstance);
-        if (!isFirstInstance)
+        // 单实例：用「带超时的等待」而不是「构造时判定是不是第一个」。
+        // 构造判定有个坑：已有实例正在退出（更新后重启 / 崩溃残留）时，新实例会被判成
+        // 「不是第一个」而直接退出 —— 用户看到的就是「点击图标毫无反应」。
+        _instanceMutex = new Mutex(false, _instanceMutexName);
+        var ownsMutex = false;
+        try
         {
+            ownsMutex = _instanceMutex.WaitOne(InstanceMutexWait);
+        }
+        catch (AbandonedMutexException)
+        {
+            // 持有者进程崩了(mutex 没人释放)：所有权已经转给我们，直接接管。
+            ownsMutex = true;
+        }
+
+        if (!ownsMutex)
+        {
+            // 真的已有实例在跑 → 通知它显示一下（让用户看到反应），自己退出。
+            _bootstrapLog?.Info("检测到已有实例在运行，本次启动退出。");
+            RequestExistingInstanceToShow();
             Shutdown();
             return;
         }
+
+        StartShowRequestListener();
 
         try
         {
@@ -155,7 +182,69 @@ public partial class App : Application
         _hotkey?.Dispose();
         _foregroundWatcher?.Dispose();
         _tray?.Dispose();
+        _showRequestEvent?.Dispose();
         _instanceMutex?.Dispose();
+    }
+
+    /// <summary>启动「显示请求」监听：第二个实例发信号时，让已在运行的实例给用户一个反应。</summary>
+    private void StartShowRequestListener()
+    {
+        try
+        {
+            _showRequestEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowRequestEventName);
+            _showRequestThread = new Thread(() =>
+            {
+                var handle = _showRequestEvent;
+                while (handle is not null)
+                {
+                    try
+                    {
+                        if (!handle.WaitOne(TimeSpan.FromSeconds(1)))
+                        {
+                            continue;
+                        }
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        return;
+                    }
+
+                    Dispatcher.Invoke(() =>
+                    {
+                        _log?.Info("收到第二个实例的「显示请求」→ 托盘提示已在运行。");
+                        _tray?.Notify("ScreenMate", "ScreenMate 已在运行，托盘图标就是它。");
+                    });
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "ScreenMate.ShowRequest",
+            };
+            _showRequestThread.Start();
+        }
+        catch (Exception ex)
+        {
+            _bootstrapLog?.Error("显示请求监听启动失败（不影响主功能）。", ex);
+        }
+    }
+
+    /// <summary>第二个实例：通知已在运行的实例「把我显示出来」。</summary>
+    private static void RequestExistingInstanceToShow()
+    {
+        try
+        {
+            if (EventWaitHandle.TryOpenExisting(ShowRequestEventName, out var handle))
+            {
+                using (handle)
+                {
+                    handle.Set();
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // 通知失败无所谓：本次实例照样退出。
+        }
     }
 
     private void BuildApplication(string[] args)
@@ -427,7 +516,15 @@ public partial class App : Application
         return VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, log);
     }
 
-    /// <summary>命令行跑一遍完整更新流程（检查 → 下载 → 应用并重启），全程写日志。</summary>
+    /// <summary>
+    /// 命令行跑一遍完整更新流程（检查 → 下载 → 应用并重启），全程写日志。
+    /// </summary>
+    /// <remarks>
+    /// **跑完必须退出进程**。这个模式没有托盘图标，如果它活着就一直占着单实例互斥体，
+    /// 之后用户点图标启动 → 新实例发现已有实例 → 直接退出 → 表现为「点击后无反应」。
+    /// 真机事故：2026-11-28 更新测试用 <c>--update-now</c> 后网络失败，进程没退，
+    /// 本机 ScreenMate 从此点不开。
+    /// </remarks>
     private async Task RunUpdateNowAsync()
     {
         var service = _updateService;
@@ -436,12 +533,14 @@ public partial class App : Application
             return;
         }
 
+        var exitCode = 0;
         try
         {
             var check = await service.CheckAsync();
             _log?.Info($"[自更新] 检查：{check.Stage} / {check.Message}");
             if (check.Stage != UpdateStage.UpdateAvailable)
             {
+                exitCode = check.Stage == UpdateStage.Failed ? 1 : 0;
                 return;
             }
 
@@ -450,6 +549,7 @@ public partial class App : Application
             _log?.Info($"[自更新] 下载：{download.Stage} / {download.Message}");
             if (download.Stage != UpdateStage.ReadyToInstall)
             {
+                exitCode = 1;
                 return;
             }
 
@@ -459,6 +559,21 @@ public partial class App : Application
         catch (Exception ex)
         {
             _log?.Error("[自更新] 失败", ex);
+            exitCode = 1;
+        }
+        finally
+        {
+            _log?.Info("[自更新] 命令行模式结束，退出进程（释放单实例互斥体）。");
+            try
+            {
+                PrepareForExit();
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn($"[自更新] 退出前清理失败：{ex.Message}");
+            }
+
+            Environment.Exit(exitCode);
         }
     }
 
