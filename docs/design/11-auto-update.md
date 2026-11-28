@@ -14,7 +14,7 @@
 | 代码签名 | 暂不做 | 零成本；代价是 SmartScreen 首次运行提示，写进使用说明 |
 | 通道 | 只稳定版（channel 固定 `win-x64`） | 不做 beta 分支 |
 | 分发形态 | 只用 Velopack installer | 版本号单一，去掉绿色 zip |
-| 额外 | 顺手提一份 winget manifest | 一个 yaml，多一条更新途径 |
+| 额外 | 不做 winget 等第三方包管理分发 | 新包入库要 winget-pkgs 维护者人工 approve，节奏不可控（2026-11-28 决定放弃） |
 | 发布时机 | 先写代码 + 本地假 release 跑通；真建仓库/发 Release 前再问用户 | AGENTS.md「发布边界」要求 |
 
 ---
@@ -70,7 +70,7 @@ tools\pack.ps1 -Version 1.0.0
 | 自研更新器 | 逻辑不难但替换/回滚/权限要自己踩坑，且没有 delta |
 | NetSparkle | 老牌但生态小于 Velopack，GitHub 源要自己搭 appcast |
 | WinSparkle | C++ 原生库，.NET 用着别扭 |
-| winget / scoop | 不是「应用内点击检查更新」，是另一条更新途径（作为补充保留） |
+| winget / scoop | 不是「应用内点击检查更新」，是另一条更新途径；新包入库还要等外部维护者 approve —— **已放弃** |
 | ClickOnce / MSIX | 要证书 + 商店流程，与「本地小工具」定位不符 |
 
 ---
@@ -206,7 +206,7 @@ pack.ps1 -Version 1.0.0
 | M5 | `pack.ps1` 改 vpk 流程 | 产出三件套 — **已完成** |
 | M6 | **本地闭环验证**：`vpk` 本地目录当更新源（`--update-source <目录>`），装 v1.0.0 → 打 v1.1.0 → 应用内检查 → 更新 → 重启后版本号变化 | 闭环跑通 — **已完成**（实测：检查→下载 delta 178KB→打补丁→替换→重启，版本 1.0.0→1.1.0） |
 | M7 | README / AGENTS.md 更新 | 文档与实际流程一致 — **已完成** |
-| M8 | 建仓库 + 发第一个 Release + winget manifest | **已完成（发布部分）**：公开仓库 `maikurakiandme/ScreenMate` + Release `v1.0.0`（三件套已上传）；**winget manifest 待提 PR**（清单已备好，步骤见 tools/winget/README.md） |
+| M8 | 建仓库 + 发第一个 Release | **已完成**：公开仓库 `maikurakiandme/ScreenMate` + Release `v1.0.0`（三件套已上传）。<br>（原计划的 winget manifest 已于 2026-11-28 放弃：人工 approve 不可控，清单与脚本已删除） |
 
 M6 是关键闸门：更新链路必须在**不依赖 GitHub** 的情况下先验证通过，再接真实源。
 
@@ -229,15 +229,14 @@ M6 是关键闸门：更新链路必须在**不依赖 GitHub** 的情况下先�
 1. `git tag v1.0.0 && git push --tags`
 2. 把 `dist\vp` 三件套上传为 GitHub Release `v1.0.0` 的附件
 3. 写 Release notes（会显示在应用内更新日志里）
-4. winget manifest 提 PR 到 `microsoft/winget-pkgs`
-5. 后续版本重复 1–4；**`dist\vp` 要保留上一个版本的 nupkg**，vpk 才能生成 delta 包
+4. 后续版本重复 1–3；**`dist\vp` 要保留上一个版本的 nupkg**，vpk 才能生成 delta 包
 
 ---
 
 ## 九、待确认项
 
 - **仓库地址**：已确认 = `https://github.com/maikurakiandme/ScreenMate`（客户端里写死在 `UpdateConfiguration.Repository`）
-- **winget PackageIdentifier**：已定 = `Yumees.ScreenMate`（Publisher = `yumess`，与安装包 ARP 里的 Publisher 一致）
+- ~~**winget PackageIdentifier**~~：已放弃 winget 分发（2026-11-28），此项作废
 - **`vpk` 全局工具授权**：已授权并安装（`dotnet tool install -g vpk --version 1.2.161`）
 - **Velopack NuGet 版本**：已锁定 1.2.161（与 vpk 版本一致）
 - **delta 包**：第二个版本起自动生效（需保留上一版 nupkg，`pack.ps1` 不清空 `dist\vp`）

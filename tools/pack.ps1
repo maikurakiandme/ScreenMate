@@ -20,7 +20,7 @@ $vpkOut = Join-Path $root 'dist\vp'
 $packId = 'ScreenMate'
 $channel = 'win-x64'
 $mainExe = 'ScreenMate.App.exe'
-# 发布者（写进卸载信息与 winget manifest 的 Publisher）
+# 发布者（写进安装包的 ARP 信息）
 $publisher = 'yumess'
 
 function Test-WebView2Runtime {

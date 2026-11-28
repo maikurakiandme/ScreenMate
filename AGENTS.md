@@ -15,14 +15,15 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 - 阶段：**v1 已完成**（M1–M14 已完成并实测通过：接管闭环、过界手势/插件管理/壁纸层/开机自启、开发模拟模式/视频壁纸、插件导入/排序/卸载、插件生态、副屏场景、网页壁纸、场景定时切换、产品化收尾、多副屏选择器 + 宿主应用窗口搬运、真机回归 + 接管健壮性、副屏交互去误触、**发布收尾（两态图标/使用说明/打包自检）**；进度明细见 docs/design/01「实现进度」）；**M15 Token 用量插件已完成并发布 v1.1.0（2026-11-28，见 docs/design/12）**；**v1.2.0 已发布**（2026-11-28：设置保存崩溃 + 光标越界漏进副屏 + 任务栏空白窗口；Release `v1.2.0` 已上传，本机已通过更新器升级实测）；**v1.3.0 已发布**（2026-11-28：光标图像越界的根因修复 + 副屏自由布局（拖拽/缩放）+ 设置窗口重构，方案见 docs/design/13-cursor-boundary-and-layout.md）
 - 已确认决策：①双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥**视频壁纸 = 仪表盘页内 `<video>` 背景层**（系统硬解，实测见 docs/research/04-video-decode-pipeline.md），独立解码进程降为备选；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**，原 v2 计划作废）
-- 下一步：**等 winget 维护者审核 PR**（已提：https://github.com/microsoft/winget-pkgs/pull/491687 ；新包 PR 需要维护者 approve 才会跑完整校验，合并后 `winget install Yumees.ScreenMate` 可用）
+- 下一步：**不再做 winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
+  我们控制不了节奏，维护成本不划算 → 已关掉两个 PR（#491687 / #491790），清单与提交脚本已删除。
+  分发只留两条路：**GitHub Releases 安装包** + **应用内检查更新**（Velopack 差分包）
   - **待办（风险）**：插件共享页面导致 `pluginId` 可伪造 → 第三方插件能读到用量数据（读不到密钥）。
     方案与现状见 docs/research/00 的 **R8 插件隔离与凭据边界**；在开放第三方插件市场前应先做「每插件独立 WebView2」
   - 已完成：接管健壮性强化 + 真机回归（混合 DPI）+ 副屏交互去误触 + 发布收尾（图标/说明/打包自检）、**自动更新链路（Velopack + GitHub Releases，M1–M8 全部完成，真实 GitHub 链路实测通过）**、**v1.0.0 已公开发布**（https://github.com/maikurakiandme/ScreenMate ）
   - **不做**：多副屏同时接管（产品边界：只做一块外屏）
 - **发布边界**：已授权发布 v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0（公开仓库 + GitHub Release）；**后续版本发版前仍需先问用户**
   - 发版流程已工具化：`tools/pack.ps1` 打包 → `tools/publish_github_release.py` 走 GitHub API 建 release + 传附件（凭据取自 git credential manager，不落盘）
-  - winget 清单也工具化了：`tools/submit_winget_manifest.py`（fork + contents API + 建 PR，免克隆大仓库）
 - 新增依赖须先问（已授权清单见 docs/design/01「计划依赖」）
 - 关键实现约束（详见 docs/design/01「实现约束」）：
   - **进程必须 Per-Monitor V2 DPI 感知**（`src/ScreenMate.App/app.manifest`），屏幕坐标一律用物理像素

@@ -427,7 +427,7 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 **v1.1.0 已公开发布**（2026-11-28）：Release `v1.1.0` 四件套已上传；
 本机装 v1.0.0 跑 `--update-now` → 日志「[自更新] 下载进度 100%」→ 安装目录 version.json = 1.1.0 →
 发布版启动自检 plugins=7、token-usage 正常（真实 GitHub 链路实测通过，详见 docs/design/11）。
-winget 清单已更新到 1.1.0（`tools/winget/manifests/.../1.1.0/`，含新 SHA256），待提 PR。
+（历史：当时也准备了 winget 清单，后来决定不做 winget 分发，清单与脚本已删除。）
 
 
 
@@ -463,4 +463,6 @@ winget 清单已更新到 1.1.0（`tools/winget/manifests/.../1.1.0/`，含新 S
 **v1.3.0 已公开发布**（2026-11-28）：Release `v1.3.0` 四件套已上传
 （Setup.exe / full.nupkg / delta.nupkg / releases.win-x64.json，安装包 SHA256 `f9a66f9f…f8803`）；
 本机用已安装的 v1.2.0 跑 `--update-now` → 日志「[自更新] 下载进度 100%」→ 装到 1.3.0 → 实测接管/裁剪/布局全部正常。
-winget 清单已更新到 1.3.0（`tools/winget/manifests/.../1.3.0/`），PR 已提交待维护者审核。
+**winget 分发已放弃**（2026-11-28 用户决定）：新包入库需 winget-pkgs 维护者人工 approve，
+节奏不可控 → 两个 PR（#491687 / #491790）已关闭，清单与提交脚本已从仓库删除。
+分发只保留 GitHub Releases 安装包 + 应用内检查更新（Velopack 差分包）。
