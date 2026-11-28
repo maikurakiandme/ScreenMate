@@ -42,6 +42,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     ④ 良性清空（被重置为整个虚拟桌面）不记日志、不弹托盘，否则每次切窗口都刷屏
   - **非模态窗口不能赋 `DialogResult`**：WPF 只允许给 `ShowDialog` 打开的窗口赋 `DialogResult`，
     否则抛 `InvalidOperationException` → 未处理异常**直接带崩整个进程**（真机事故：点「保存」→ 界面卡住 → 进程消失）
+  - **托盘应用不能在任务栏留空白窗口条目**：后台用的 `HwndSource`（热键接收窗口等）默认是普通顶层窗口，
+    即使摆在 (-32000,-32000) 也会占一个任务栏位置 → 必须加 `WS_EX_TOOLWINDOW`（工具窗口不进任务栏/Alt+Tab）。
+    真窗口（设置/欢迎引导/容器）该出现就出现
   - **z 序守护在定时器线程跑就别碰 WPF 属性**：只读缓存的 HWND 与矩形，否则 `调用线程无法访问此对象`
   - **鼠标按住时不裁回光标**：否则副屏上的点击会落到主屏窗口上（`InputModeWatcher` 推迟锁定）
   - **Velopack 启动钩子必须在启动第一行**：`App.xaml.cs` 里自写 `Main`（csproj 用 `<StartupObject>` 指定，`App.xaml` 降级为 `Page`），`VelopackApp.Build().Run()` 必须在任何其它启动逻辑之前——Velopack 靠它接管安装/更新/卸载钩子

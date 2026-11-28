@@ -11,6 +11,10 @@ namespace ScreenMate.App.Hosting;
 public sealed class HotkeyService : IDisposable
 {
     private const int WM_HOTKEY = 0x0312;
+    private const int GWL_EXSTYLE = -20;
+
+    /// <summary>WS_EX_TOOLWINDOW：工具窗口不进任务栏、也不进 Alt+Tab。</summary>
+    private const int WS_EX_TOOLWINDOW = 0x00000080;
 
     private readonly HwndSource _source;
     private readonly Action _onTriggered;
@@ -32,6 +36,13 @@ public sealed class HotkeyService : IDisposable
 
         _source = new HwndSource(parameters);
         _source.AddHook(WindowProc);
+
+        // 这个窗口只是用来收 WM_HOTKEY 的后台消息窗口，但它默认是个普通顶层窗口，
+        // 会在任务栏上留一个空白窗口条目（用户反馈）。改成工具窗口就没了。
+        SetWindowLongPtr(
+            _source.Handle,
+            GWL_EXSTYLE,
+            new IntPtr(GetWindowLongPtr(_source.Handle, GWL_EXSTYLE).ToInt64() | WS_EX_TOOLWINDOW));
 
         if (!TryRegister(gesture))
         {
@@ -83,4 +94,10 @@ public sealed class HotkeyService : IDisposable
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 }
