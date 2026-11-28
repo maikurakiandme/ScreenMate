@@ -361,6 +361,36 @@ ScreenMate.App.exe --update-now --update-source <dist\vp>
 
 **第二个实例的可见反馈**：命名事件 `Local\ScreenMate.ShowRequest`（AutoReset）。第一个实例后台线程等它；第二个实例 `TryOpenExisting` + `Set`。收到信号的第一个实例弹托盘气泡「ScreenMate 已在运行，托盘图标就是它」。
 
+### v1.3.2 发布结果（2026-11-28）
+
+**事故**：本机安装的 ScreenMate 点图标「无反应」、托盘也没有。日志里每次启动都停在 Velopack 钩子那几行。
+
+**根因**：`--update-now`（命令行自更新）走的是「BuildApplication 提前 return」的分支 —— 不建托盘图标，但**进程继续活着**，一直占着单实例互斥体 `Local\ScreenMate.SingleInstance`。那次更新因为本机到 github.com 不通而失败（网络错误），这个「没界面也不退出」的实例就一直挂着；之后每次点图标 → 新实例判定「已有实例」→ 直接 `Shutdown()` → 「点击后无反应」。
+
+**修复**（详见本章第十节「进程生命周期约定」）：
+
+1. `--update-now` 无论成功/失败都在流程结束后释放互斥体并退出进程；
+2. 单实例判定改成「带 3s 超时的 `WaitOne`」：已有实例正在退出时新实例直接接管；
+3. 真的已有实例在跑时，通过命名事件 `Local\ScreenMate.ShowRequest` 通知它弹托盘提示，不再静默退出。
+
+**发布**：Release `v1.3.2`（Setup / full.nupkg / delta.nupkg / `releases.win-x64.json` 四件套）已上传 → https://github.com/maikurakiandme/ScreenMate/releases/tag/v1.3.2
+
+**本机实测**：
+
+```
+本机网络：github.com 不通（需走本地代理 127.0.0.1:7897 才能 git push）、api.github.com 直连通
+git -c http.proxy=http://127.0.0.1:7897 push origin main      → ff7e9ed
+python tools/publish_github_release.py --version 1.3.2 ...     → release id=461617046，4 个附件全 OK
+装 ScreenMate-1.3.2-win-x64-Setup.exe --silent                 → version.json = 1.3.2
+  ⚠ 静默参数是 --silent，/quiet 无效（会弹 GUI 向导卡住）
+ScreenMate.App.exe --update-now                                 → 检查：UpToDate / 已是最新版本（1.3.2）
+                                                              → 「命令行模式结束，退出进程」→ 进程确实没了 ✅
+第二个实例启动                                                 → 「检测到已有实例在运行，本次启动退出。」
+                                                              → 首个实例「收到第二个实例的『显示请求』→ 托盘提示已在运行。」✅
+```
+
+**教训**：`--update-now` 这类「跑完就走的命令行模式」最危险的不是功能不对，而是**进程不退出**。任何命令行入口都必须在 `finally` 里释放单实例锁并结束进程。
+
 ## 附录 · 事实核对来源
 
 | 结论 | 来源 |
