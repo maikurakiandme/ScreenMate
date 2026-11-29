@@ -1,13 +1,19 @@
 # 01 v1 架构设计
 
 > 状态：**已确认**（含下方 5 个设计点的决议，见文末「设计决议」）。脚手架按本文落地，并同步 AGENTS.md 目录结构与验证命令。
-> 依据：调研报告 01（双引擎）/ 02（内容、插件、技术栈）；已确认决策：双引擎兼容先行、纯展示为主+过界手势、**.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，2026-11-17 用户确认升级）。
+> 依据：调研报告 01（兼容引擎优先）/ 02（内容、插件、技术栈）；已确认决策：**兼容模式先行**（专业模式路线后来作废）、纯展示为主+过界手势、**.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，2026-11-17 用户确认升级）。
 
 ## v1 范围
 
+> **2026-11-29 核对**：下表是 v1 设计当时的范围快照，现状有几处已变：
+> 「不做」列的**布局拖拽编辑器**已在 v1.3.0 实现、v1.3.1 重做（design/13、14）；
+> **专业模式（v2）**随「只支持一块外屏」决策整体作废，不再是路线备选；
+> 内置插件已从 2–3 个扩到 **7 个**（+calendar、countdown、todo、weather、token-usage）；
+> **插件市场 / 在线分发**确认不做。
+
 | 做 | 不做（后续版本） |
 |---|---|
-| 托盘图标：左键切换接管/正常，右键菜单（设置/内容/退出） | 专业模式（v2，Specialized Display + 合成器） |
+| 托盘图标：左键切换接管/正常，右键菜单（设置/内容/退出） | 专业模式（v2，Specialized Display + 合成器）**→ 已作废** |
 | 接管模式（兼容引擎）：光标裁剪 + 看门狗 + 窗口守卫 | 全进程 Hook（永久搁置） |
 | 副屏全屏 WebView2 仪表盘容器 | 插件市场 / 在线分发 |
 | 壁纸：图片轮播、网页；视频（管线 spike 后定，目标 v1 内） | 布局拖拽编辑器（v1 固定网格） |
@@ -137,9 +143,9 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 |---|---|
 | ClipCursor 被其他程序解除 | 看门狗（定时重申 + 低级钩子）；冒烟 #7 |
 | 任务栏等 topmost 竞争 | ScreenContainer 周期性提 z 序；冒烟目测 |
-| WebView2 视频解码 GPU 浪费 | 已实测：WebView2 <video> 走系统硬解（AMD VCN），CPU 1.2%–1.5%，呈现 ~28fps/30fps（research/04）；真副屏掉帧复核列为待验证，必要时切独立解码进程 |
-| 混合 DPI 渲染 | 按副屏 DPI 渲染仪表盘；spike 验证 |
-| 4K+复杂壁纸性能 | 单 WebView2 架构 + 帧率/暂停策略；spike 验证 |
+| WebView2 视频解码 GPU 浪费 | 已实测：WebView2 <video> 走系统硬解（AMD VCN），CPU 1.2%–1.5%；真副屏复核 **30.1fps 满帧**（research/04）→ 页内 `<video>` 路线成立，独立解码进程降为备选 |
+| 混合 DPI 渲染 | 已实测：真机回归（主屏 2880x1800@200% + 副屏 2560x1080@100%）通过，容器按物理像素定位 |
+| 4K+复杂壁纸性能 | 单 WebView2 架构 + 帧率/暂停策略；**4K 高码率尚未实测**，属可选优化，不阻塞 v1（research/04 §5） |
 
 ## 设计决议（2026-07 用户确认）
 
@@ -188,9 +194,16 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 5. 窗口守卫：手动把窗口移到副屏，0.5s 内被搬回主屏 (3200→320)；
 6. 紧急恢复热键 Ctrl+Alt+M：成功回到正常模式并释放裁剪。
 
-### 尚未实现（下一批）
+### 当时的「下一批」→ 现状（截至 v1.3.3）
 
 宿主第三方应用窗口（真窗口搬运）、网页壁纸、插件导入（目录/zip）与排序、多副屏支持、布局拖拽编辑。
+这五项**后续全部落地或已明确决策**：
+
+- 宿主第三方应用窗口搬运：v1.3.0 完成（design/09、design/10）；
+- 网页壁纸：v1 完成（design/06）；
+- 插件导入（目录/zip）与排序：v1 完成（design/03、design/04）；
+- 多副屏：选择器已实现，但「多副屏同时接管」**明确不做**（2026-11-18 用户确认：产品形态 = 主屏 + 一块副屏）；
+- 布局拖拽编辑：v1.3.0 首次实现，v1.3.1 重做为「拖拽遮罩 + 指针捕获」（design/13、14）。
 
 ---
 
@@ -466,3 +479,45 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 **winget 分发已放弃**（2026-11-28 用户决定）：新包入库需 winget-pkgs 维护者人工 approve，
 节奏不可控 → 两个 PR（#491687 / #491790）已关闭，清单与提交脚本已从仓库删除。
 分发只保留 GitHub Releases 安装包 + 应用内检查更新（Velopack 差分包）。
+
+---
+
+## 实现进度（2026-11-29，M16：App 层纯逻辑下沉 + 单测补齐）
+
+### 背景
+
+对抗式审查（design/15 §4）留下的一条债：**App 层零测试**。
+测试项目只引用 Core / Content / Plugins，写在 WPF 页面里的逻辑等于没有回归网——
+v1.2.0 的「设置保存崩溃」就是这么漏出去的。
+本轮先立规矩，再按规矩搬：AGENTS.md 新增约束「App 层（WPF）不写可测逻辑」。
+
+### 本轮下沉（页面只留胶水与展示文案）
+
+| 原位置 | 下沉到 | 单测 |
+|---|---|---|
+| `PluginPage.ReadBusinessError`（厂商业务错误码解析：MiniMax `base_resp.status_code` / MiMo `error.message`） | `Core/Secrets/SecretProbe.cs` | `SecretProbeTests`（13 项） |
+| `PluginPage` 的 HTTP 结论翻译（401/403/404/其它） | `Core/Secrets/SecretProbe.Describe` | 同上 |
+| `PluginPage.ToJson`（控件值 → JSON，按字段类型分派） | `Plugins/PluginSettingValue.cs` | `PluginSettingValueTests`（12 项） |
+| `PluginPage.BuildField` 的默认值回填（数字「0.##」等） | `Plugins/PluginSettingValue.ToDisplayText` | 同上 |
+| `ScenesPage` 的场景名校验（空名 / 重名，忽略大小写） | `Core/Settings/Scene.ValidateName` | `SceneNameValidationTests`（7 项） |
+| `SchedulePage` 的时间解析（24 小时制、拒绝越界） | `Core/Settings/SceneSchedule.TryParseTime` | `SceneScheduleTimeTests`（9 项） |
+
+### 顺带修掉的一个「两份实现」问题
+
+`WallpaperPage.UpdateWallpaperHint` 自己枚举文件扩展名来统计素材，与
+`Content/WallpaperCatalog.Classify` **是两份实现**，已经开始不一致
+（UI 漏了 `.gif/.tif/.tiff`；多个网页 URL 时 UI 只算 1 个，实际是 N 个）。
+
+处置：素材判定只留 `WallpaperCatalog` 一份，新增 `WallpaperCatalog.Summary()`
+（纯派生自 `Items`，可单测），设置页改用它渲染提示文案。→ `WallpaperCatalogTests` +3 项。
+
+### 结果
+
+- 单测：**269 → 319 项全过**（新增 50 项）；
+- 构建：Debug / Release 均 0 警告 0 错误；
+- 行为变化：**无**（文案与判定逻辑等价，壁纸提示反而与真实轮播内容一致了）。
+
+### 后续可继续下沉（不急）
+
+`SecondaryPage`（托管窗口区域选择）、`App.xaml.cs` 剩余组合根逻辑、
+`SettingsWindow` 的页面路由。当前它们要么依赖 WPF 控件，要么已有 Core 层的等价物。

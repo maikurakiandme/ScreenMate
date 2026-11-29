@@ -181,5 +181,5 @@ powershell -ExecutionPolicy Bypass -File tools\regression\real-screen-regression
 - [真机回归记录](docs/research/05-real-screen-regression.md)
 - [调研笔记目录](docs/research/00-research-backlog.md)
 
-技术路线：兼容模式（光标裁剪 + 窗口守卫 + 置顶容器，v1 默认）与专业模式（Windows Specialized Display + 自定义合成器，v2）。
-调研见 [docs/research/01-single-screen-illusion.md](docs/research/01-single-screen-illusion.md)。
+技术路线：兼容模式（光标裁剪 + 窗口守卫 + 置顶容器）。原计划的「专业模式」（Windows Specialized Display + 自定义合成器）
+已随「只支持一块外屏」的产品决策作废。调研历史见 [docs/research/01-single-screen-illusion.md](docs/research/01-single-screen-illusion.md)。

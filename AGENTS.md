@@ -14,15 +14,17 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 ## 当前状态
 
 - 阶段：**v1 已完成**（M1–M14 已完成并实测通过：接管闭环、过界手势/插件管理/壁纸层/开机自启、开发模拟模式/视频壁纸、插件导入/排序/卸载、插件生态、副屏场景、网页壁纸、场景定时切换、产品化收尾、多副屏选择器 + 宿主应用窗口搬运、真机回归 + 接管健壮性、副屏交互去误触、**发布收尾（两态图标/使用说明/打包自检）**；进度明细见 docs/design/01「实现进度」）；**M15 Token 用量插件已完成并发布 v1.1.0（2026-11-28，见 docs/design/12）**；**v1.2.0 已发布**（2026-11-28：设置保存崩溃 + 光标越界漏进副屏 + 任务栏空白窗口；Release `v1.2.0` 已上传，本机已通过更新器升级实测）；**v1.3.0 已发布**（2026-11-28：光标图像越界的根因修复 + 副屏自由布局（拖拽/缩放）+ 设置窗口重构，方案见 docs/design/13-cursor-boundary-and-layout.md）；**v1.3.1 已发布**（2026-11-28：光标边界二选一（精确/保守）+ 布局编辑器拖拽重做 + 版本号规则，方案见 docs/design/14-cursor-boundary-and-layout-fix.md；Release `v1.3.1` 已上传，本机已通过更新器升级实测）；**v1.3.2 已发布**（2026-11-28：修「点击图标无反应」——`--update-now` 残留进程占着单实例互斥体；复盘与新约束见 docs/design/11「进程生命周期约定」；Release `v1.3.2` 已上传，本机已装 1.3.2 并实测「已是最新版本 + 命令行模式自动退出」）；**2026-11-28 对抗式代码审查已完成一轮加固**：SSRF 拦截重定向/DNS 解析、密钥请求前缀白名单 + 限流、插件目录缓存、诊断开关、设置写入串行化、`App.xaml.cs` 瘦身、CI 与规范文件——方案与落地记录见 docs/design/15；**v1.3.3 已发布**（2026-11-29：本轮加固 + 修「换副屏后不重新接管」；Release `v1.3.3` 已上传，本机已通过**更新器增量升级实测**（delta 268KB））
-- 已确认决策：①双引擎（v1 兼容模式=光标裁剪+窗口守卫+置顶容器；v2 专业模式=Specialized Display+自定义合成器）；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥**视频壁纸 = 仪表盘页内 `<video>` 背景层**（系统硬解，实测见 docs/research/04-video-decode-pipeline.md），独立解码进程降为备选；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**，原 v2 计划作废）
+- 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥**视频壁纸 = 仪表盘页内 `<video>` 背景层**（系统硬解，实测见 docs/research/04-video-decode-pipeline.md），独立解码进程降为备选；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）
 - 下一步：**不再做 winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
   我们控制不了节奏，维护成本不划算 → 已关掉两个 PR（#491687 / #491790），清单与提交脚本已删除。
   分发只留两条路：**GitHub Releases 安装包** + **应用内检查更新**（Velopack 差分包）
-  - **待办（风险）**：插件共享页面导致 `pluginId` 可伪造 → 第三方插件能读到用量数据（读不到密钥）。
-    方案与现状见 docs/research/00 的 **R8 插件隔离与凭据边界**；在开放第三方插件市场前应先做「每插件独立 WebView2」
+  - **已接受的边界（非待办）**：插件共享页面导致 `pluginId` 可伪造 → 第三方插件能读到用量数据（读不到密钥）。
+    密钥侧已收紧到位（宿主代持 + DPAPI + URL 前缀白名单 + 频率上限），剩余泄露面是「插件能冒用别人的 id 读设置/用权限」。
+    方案与现状见 docs/research/00 的 **R8 插件隔离与凭据边界**；
+    **只要不开放第三方插件市场就无需处理**——真要开放时，先做「每插件独立 WebView2」或「iframe + 宿主按消息来源反推真实 id」
   - 已完成：接管健壮性强化 + 真机回归（混合 DPI）+ 副屏交互去误触 + 发布收尾（图标/说明/打包自检）、**自动更新链路（Velopack + GitHub Releases，M1–M8 全部完成，真实 GitHub 链路实测通过）**、**v1.0.0 已公开发布**（https://github.com/maikurakiandme/ScreenMate ）
   - **不做**：多副屏同时接管（产品边界：只做一块外屏）
-- **发布边界**：已授权发布 v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.3.1（公开仓库 + GitHub Release）；**后续版本发版前仍需先问用户**
+- **发布边界**：已授权发布 v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.3.1 / v1.3.2 / v1.3.3（公开仓库 + GitHub Release）；**后续版本发版前仍需先问用户**
   - **版本号规则（2026-11-28 用户确认）**：修 bug 这一类**只加第三位**（补丁号，如 1.3.0 → 1.3.1），
     **不加第二位**（次版本号），避免版本号膨胀；只有明确的大功能才动第二位，且要用户点头。
   - 发版流程已工具化：`tools/pack.ps1` 打包 → `tools/publish_github_release.py` 走 GitHub API 建 release + 传附件（凭据取自 git credential manager，不落盘）
@@ -58,6 +60,14 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     跨线程异常会直接变成「某个功能默默不生效」（真机事故：2026-11-29 冒烟）
   - **设置/密钥写入要串行化**：`SettingsStore` / `SecretStore` 内部加锁
     （UI 线程保存与后台定时器落盘可能同时写同一个 .tmp）
+  - **App 层（WPF）不写可测逻辑**：设置页与 App 里的**纯逻辑必须下沉到 `ScreenMate.Core` / `ScreenMate.Plugins`**，
+    页面只留「读控件 → 调纯逻辑 → 回填控件」的胶水与展示文案。
+    理由：App 层没有任何自动化测试（测试项目只引用 Core/Content/Plugins），
+    写在 `UserControl` 里的逻辑等于没有回归网——v1.2.0 的「设置保存崩溃」就是这么漏出去的。
+    规矩：**新增/修改一段 UI 逻辑时，同步把纯逻辑搬进 Core/Plugins 并补单测**；
+    已经搬走的见 `Core/Secrets/SecretProbe.cs`、`Plugins/PluginSettingValue.cs`、
+    `Core/Settings/Scene.TryValidateName`、`Core/Settings/SceneSchedule.TryParseTime`。
+    需要留 WPF 依赖的（控件树、文件对话框、Process.Start）才允许留在 App 层
   - **后台任务必须兜异常**：未观察的 Task 异常会被静默吞掉 → 统一走 `App.RunInBackground`（记日志）
   - **宿主窗口的 topmost 层必须还原**：托管窗口被提到 topmost 后，退出接管要连 z 序一起还原（`GetWindowPlacement` + `HWND_NOTOPMOST`）
   - **跨 DPI 搬运窗口分两种**：只要挪位置（窗口守卫）→ `SWP_NOSIZE` 单次移动，尺寸原样保留；要落到指定区域（托管窗口）→ 先只移动、再设尺寸（docs/design/10-takeover-robustness.md）。一次调用同时改位置+尺寸时，尺寸会按调用方 DPI 上下文换算而失真
@@ -133,7 +143,7 @@ ScreenMate/
 │   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
 ├── plugins/                   # 内置插件（clock、sysmon、calendar、countdown、todo、weather）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
 ├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
-├── tests/                     # 单元测试（ScreenMate.Core.Tests）
+├── tests/                     # 单元测试（项目名 ScreenMate.Core.Tests 是历史遗留；实际覆盖 Core / Content / Plugins 三层）
 ├── assets/                    # 托盘图标等静态资源（用到时再建）
 └── tools/                     # spike 脚本等，不随包分发（用到时再建）
 ```
@@ -153,7 +163,7 @@ ScreenMate/
 ## 验证
 
 - 构建：`dotnet build ScreenMate.slnx`
-- 测试：`dotnet test`
+- 测试：`dotnet test`（2026-11-29：319 项全过）
 - **CI**：`.github/workflows/ci.yml`（push / PR 自动在 windows-latest 上 build + test；打包与真机回归不入 CI）
 - 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
 - 打包：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version x.y.z` → `dist\ScreenMate\`（发布目录）+ `dist\vp\`（Setup.exe / nupkg / releases.win-x64.json）；需全局工具 `vpk`（`dotnet tool install -g vpk --version 1.2.161`，版本须与 Velopack 包一致）
