@@ -156,8 +156,8 @@
   - `PluginCatalogTests`：缓存命中与失效；
   - `SettingsStoreConcurrencyTests`：并发写不损坏文件、损坏文件回退默认值。
 - **未做**：~~真机冒烟~~ → **2026-11-29 已完成**，见下节。
-- **未发布**：按版本号规则这轮属于修复类改动 → 下次发版应为 **1.3.3**；
-  发版前需先问用户（AGENTS.md「发布边界」）。
+- **未发布**：~~按版本号规则这轮属于修复类改动 → 下次发版应为 **1.3.3**；发版前需先问用户（AGENTS.md「发布边界」）。~~
+  → **2026-11-29 已发布 v1.3.3**（见下节）。
 
 ### 2026-11-29 真机验证（用户退出托盘实例后执行）
 
@@ -193,3 +193,36 @@
 | 真机回归 `-Phase zorder` | **4/4 PASS**（容器被盖后自动重新置顶） |
 | 真机回归 `-Phase interact` | **6/6 PASS**（Alt 解锁交互 / 防误触 / 裁回） |
 | `-Phase reset` | 已停应用、还原 settings.json |
+
+### 2026-11-29 发布 v1.3.3
+
+- 版本号：1.3.2 → **1.3.3**（修 bug 类只加第三位，AGENTS.md「版本号规则」）。
+- 产物：`ScreenMate-1.3.3-win-x64-Setup.exe` / `-full.nupkg` / `-delta.nupkg` / `releases.win-x64.json`，
+  已上传到 https://github.com/maikurakiandme/ScreenMate/releases/tag/v1.3.3 。
+- **本机增量升级实测**：已装的 1.3.2 跑 `--update-now` → 发现 1.3.3 → 下载 delta（268KB）→
+  `Applying 1 patches to ScreenMate-1.3.2-full.nupkg` → 应用并重启 → 已装版本变为 **1.3.3**。
+
+#### 发版过程中踩到的坑：增量包（delta）的基包被覆盖
+
+**现象**：第一次跑更新器时，Velopack 下载了 delta（180KB）→ 却开始下载 **75MB 的 1.3.3 全量包**
+（本机网络很慢，下了 9 分钟才到 22%）→ 增量更新形同虚设。
+
+**根因**：delta 是基于「上一版的 full nupkg」逐字节算出来的。
+今早跑打包自检时用了 `pack.ps1`（**没带 `-Version`**），脚本按 csproj 的版本号把 **1.3.2 重打了一遍**，
+覆盖了 `dist\vp\ScreenMate-1.3.2-win-x64-full.nupkg`（哈希 `a089824d…`）。
+而用户机器上装的那份（= GitHub 上发布的 1.3.2）哈希是 `5f0b896d…` → 基包对不上 → 增量包失效。
+
+**修复**：
+
+1. 把 `dist\vp` 里的 1.3.2 基包换回已发布的那份（本机 Velopack 缓存里就有，哈希一致）；
+2. 重新 `pack.ps1 -Version 1.3.3` → 生成的 delta 变为 268KB（基于正确基包）；
+3. 删掉 Release 上的旧附件、重新上传；
+4. 重跑更新器 → delta 直接应用成功，全程几秒。
+
+**加的护栏**（防止再踩）：
+
+- `tools/pack.ps1` 新增 `dist\vp\published-hashes.json`（版本 → full nupkg 的 SHA256）：
+  打包前若目标版本已有发布记录、而本地产物哈希与之不符 → **直接报错**，提示改用新版本号；
+  打包成功后自动写入本次版本的哈希。
+- AGENTS.md 增一条约束：**不要用已发布过的版本号重跑 `pack.ps1`**（验证打包链路用新版本号或 `-SkipSmoke`）。
+- 本次已用 GitHub 上各历史版本的索引把 1.0.0 ~ 1.3.2 的哈希回填进记录文件。

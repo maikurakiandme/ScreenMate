@@ -118,6 +118,39 @@ if (-not (Test-Path $vpkOut)) {
 # 不清空 dist\vp：保留上一版的 nupkg，vpk 才能生成 delta 包（差异包）。
 # 发布到 GitHub 时只上传当前版本的那几个文件（脚本末尾会列出来）。
 
+# ---- 已发布版本的产物不许被重打覆盖（delta 基包必须逐字节一致）--------------
+# 背景：增量更新的 delta 是基于「上一版的 full nupkg」算出来的。base 包只要有一处不同
+# （重打一次就会变），用户升级时 Velopack 就认不出基包 → 放弃 delta、退回下载全量包
+# （75MB 而不是 180KB）。真机踩过：2026-11-29 不带 -Version 重打 1.3.2，把基包覆盖了。
+# 记录文件：dist\vp\published-hashes.json（版本 → full nupkg 的 SHA256）。
+$hashBookPath = Join-Path $vpkOut 'published-hashes.json'
+$hashBook = @{}
+if (Test-Path $hashBookPath) {
+    try {
+        foreach ($prop in (Get-Content $hashBookPath -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties) {
+            $hashBook[$prop.Name] = [string]$prop.Value
+        }
+    }
+    catch {
+        $hashBook = @{}
+    }
+}
+
+$existingFull = Get-ChildItem $vpkOut -Filter "$packId-$Version-*-full.nupkg" -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($existingFull -and $hashBook.ContainsKey($Version)) {
+    $localHash = (Get-SmSha256 $existingFull.FullName).ToLower()
+    $knownHash = $hashBook[$Version].ToLower()
+    if ($localHash -ne $knownHash) {
+        throw ("版本 $Version 已发布过，但本地产物与发布记录不一致。" +
+            "`n  本地：$localHash" +
+            "`n  记录：$knownHash" +
+            "`n重打会让增量更新的基包对不上（用户升级会退回下载全量包）。" +
+            "`n请改用新的版本号；确实要重发该版本，先删掉 GitHub 上的旧 Release，" +
+            "`n并同步更新 dist\vp\published-hashes.json 里的该版本记录。")
+    }
+}
+
 # 同版本重打：先把该版本在索引里的条目和 nupkg 清掉，
 # 否则 vpk 会报「equal or greater to the current version」直接失败。
 $indexPath = Join-Path $vpkOut "releases.$channel.json"
@@ -196,6 +229,20 @@ if ($setupHash -ne $versionedHash) {
     throw "版本化安装包与 vpk 产物不一致（可能拷贝到了历史版本）：$versionedSetup"
 }
 Write-Host "安装包校验一致：$versionedSetup（SHA256 $($setupHash.ToLower())）"
+
+# 记录本次 full nupkg 的哈希（下次同版本重打时用来比对，防止破坏 delta 基包）。
+if ($full) {
+    $hashBook[$Version] = (Get-SmSha256 $full.FullName).ToLower()
+    $ordered = [ordered]@{}
+    foreach ($key in ($hashBook.Keys | Sort-Object { [version]$_ })) {
+        $ordered[$key] = $hashBook[$key]
+    }
+    [System.IO.File]::WriteAllText(
+        $hashBookPath,
+        ($ordered | ConvertTo-Json -Depth 3),
+        (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "已记录 $Version 的产物哈希（published-hashes.json）。"
+}
 
 # vpk 写的索引是累积的（会把历史版本的 nupkg 也列进去）。
 # 但 GitHub 的读法是：每个 Release 里的索引只能列本 Release 实际存在的附件，
