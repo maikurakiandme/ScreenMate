@@ -97,4 +97,26 @@ public class CommandLineOptionsTests
 
         Assert.True(options.Takeover);
     }
+
+    [Fact]
+    public void Parse_DiagnosticsFlag_EnablesDiagnostics()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--diagnostics" });
+
+        Assert.True(options.Diagnostics);
+    }
+
+    [Fact]
+    public void Parse_Diagnostics_OffByDefault()
+    {
+        // 环境变量没设时默认关闭（诊断能力不进用户默认路径）。
+        if (CommandLineOptions.IsDiagnosticsEnabled())
+        {
+            return;
+        }
+
+        var options = CommandLineOptions.Parse(new[] { "--takeover" });
+
+        Assert.False(options.Diagnostics);
+    }
 }

@@ -176,10 +176,14 @@ public partial class App : Application
     /// <summary>
     /// 后台任务调度：未观察的 Task 异常会被静默吞掉（看起来像「什么都没发生」），
     /// 这里统一兜住并记日志（docs/design/15 §P3-2）。
+    ///
+    /// <para><b>必须回到 UI 线程执行</b>：接管、容器窗口、设置这些都是 WPF 对象，
+    /// 只能在 UI 线程访问（真机事故：2026-11-29 冒烟时用 Task.Run 跑 --dev-preview，
+    /// 直接抛「调用线程无法访问此对象」）。所以走 Dispatcher 而不是 Task.Run。</para>
     /// </summary>
     private void RunInBackground(Func<Task> action, string what)
     {
-        _ = Task.Run(async () =>
+        _ = Dispatcher.InvokeAsync(async () =>
         {
             try
             {

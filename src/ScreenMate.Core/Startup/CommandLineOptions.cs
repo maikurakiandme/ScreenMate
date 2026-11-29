@@ -63,6 +63,7 @@ public sealed class CommandLineOptions
         var openSettings = false;
         var editLayout = false;
         string? scene = null;
+        var diagnostics = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -113,6 +114,10 @@ public sealed class CommandLineOptions
             {
                 scene = args[++i];
             }
+            else if (Is(arg, "--diagnostics"))
+            {
+                diagnostics = true;
+            }
         }
 
         return new CommandLineOptions
@@ -126,7 +131,9 @@ public sealed class CommandLineOptions
             OpenSettings = openSettings,
             EditLayout = editLayout,
             Scene = scene,
-            Diagnostics = IsDiagnosticsEnabled(),
+
+            // 命令行开关与环境变量任一为真即开启诊断模式。
+            Diagnostics = diagnostics || IsDiagnosticsEnabled(),
         };
     }
 

@@ -306,7 +306,10 @@ function Stop-SmApp {
 
 function Start-SmApp {
     param([string[]]$Arguments = @())
-    return Start-Process -FilePath $AppExe -ArgumentList $Arguments -PassThru
+    # 回归断言依赖「仪表盘自检 / 数据桥自检 / 视频帧率」这些诊断输出，
+    # 而诊断能力默认关闭（docs/design/15 §P1-2）→ 这里强制带上 --diagnostics。
+    $all = @('--diagnostics') + $Arguments
+    return Start-Process -FilePath $AppExe -ArgumentList $all -PassThru
 }
 
 # 启动一个全新的实例：先停旧实例、把日志游标归零（只认本次启动的日志），再等它真正起来。
@@ -314,7 +317,8 @@ function Start-SmAppFresh {
     param([string[]]$Arguments = @())
     Stop-SmApp
     Reset-SmLogCursor
-    $proc = Start-Process -FilePath $AppExe -ArgumentList $Arguments -PassThru
+    $all = @('--diagnostics') + $Arguments
+    $proc = Start-Process -FilePath $AppExe -ArgumentList $all -PassThru
     $line = Wait-Log 'ScreenMate 启动' 15
     return [pscustomobject]@{ Proc = $proc; Started = ($null -ne $line); Line = $line }
 }

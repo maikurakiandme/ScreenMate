@@ -46,7 +46,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     仅 http/https、禁内网地址（**含 DNS 解析后的 IP**）、禁自动重定向（宿主手动跟随，≤3 跳，每跳重新校验）、
     超时 ≤30s、响应 ≤2MB
   - **诊断能力不进用户默认路径**：页面自检、数据桥自检、视频帧率探测、DevTools
-    只在 `--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）下开启
+    只在 `--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）下开启。
+    **因此：打包自检与真机回归脚本启动应用时必须带 `--diagnostics`**（它们的断言依赖自检输出）
+  - **WPF 对象只能在 UI 线程访问**：启动类 / 后台类任务一律走 `App.RunInBackground`
+    （内部是 `Dispatcher.InvokeAsync`，**不能用 `Task.Run`**）；
+    跨线程异常会直接变成「某个功能默默不生效」（真机事故：2026-11-29 冒烟）
   - **设置/密钥写入要串行化**：`SettingsStore` / `SecretStore` 内部加锁
     （UI 线程保存与后台定时器落盘可能同时写同一个 .tmp）
   - **后台任务必须兜异常**：未观察的 Task 异常会被静默吞掉 → 统一走 `App.RunInBackground`（记日志）

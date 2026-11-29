@@ -148,15 +148,48 @@
 ### 2026-11-28
 
 - **构建**：`dotnet build ScreenMate.slnx`（Debug 与 Release）→ 0 警告 0 错误。
-- **测试**：`dotnet test` → 267 通过（本轮前 211，新增 56）：
+- **测试**：`dotnet test` → 269 通过（本轮前 211，新增 58）：
   - `NetProxySecurityTests`：私网网段判定、重定向到内网被拒、重定向到公网正常跟随、重定向上限；
-  - `CommandLineOptionsTests`：全部命令行开关解析；
+  - `CommandLineOptionsTests`：全部命令行开关解析（含 `--diagnostics`）；
   - `BridgeParametersTests`：桥参数读取与布局解析的夹取；
   - `SecretUsageLimiterTests` / `PluginSecretPolicyTests`：限流与前缀白名单；
   - `PluginCatalogTests`：缓存命中与失效；
   - `SettingsStoreConcurrencyTests`：并发写不损坏文件、损坏文件回退默认值。
-- **未做**：真机冒烟（本机跑着已安装的 v1.3.2 且处于接管模式，单实例互斥体占着，
-  开发版启动会被拦下）→ 需要用户退出托盘里的 ScreenMate 后再跑
-  `tools/regression/real-screen-regression.ps1 -Phase basic` 或 `--dev-preview` 手工确认。
+- **未做**：~~真机冒烟~~ → **2026-11-29 已完成**，见下节。
 - **未发布**：按版本号规则这轮属于修复类改动 → 下次发版应为 **1.3.3**；
   发版前需先问用户（AGENTS.md「发布边界」）。
+
+### 2026-11-29 真机验证（用户退出托盘实例后执行）
+
+**验证中发现并当场修复的 2 个真 bug**（都是本轮改动引入的，靠真机跑才暴露）：
+
+1. **启动类任务跨线程访问 WPF**：把 `--dev-preview` / `--takeover` 改走后台调度后，
+   直接抛「调用线程无法访问此对象，因为另一个线程拥有该对象」。
+   根因：`Task.Run` 起的是线程池线程，WPF 对象只能在 UI 线程访问。
+   修复：`RunInBackground` 改走 `Dispatcher.InvokeAsync`。
+   **连带修掉一个存量 bug**：原 `RestartTakeoverForScreenChange` 用 `Task.Run` 跑「换副屏后重接管」，
+   同样会跨线程失败且异常被静默吞掉（换副屏后不生效）。
+2. **`--diagnostics` 开关没接线**：命令行参数解析里漏了这个 flag，只读了环境变量
+   → 加了 flag 也不生效（自检照跑不跑）。
+
+**连带要改的两处工具链**（诊断能力默认关闭的直接后果）：
+
+- `tools/pack.ps1` 的打包自检：启动命令改为 `--takeover --diagnostics`（否则等不到「仪表盘自检」日志 → 自检判定失败）；
+- `tools/regression/real-screen-regression.ps1`：`Start-SmApp` / `Start-SmAppFresh` 统一带 `--diagnostics`
+  （脚本断言依赖自检 / 数据桥自检 / 帧率输出）。
+
+**验证结果**：
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build`（Debug + Release） | 0 警告 0 错误 |
+| `dotnet test` | 269 通过 |
+| `--dev-preview --diagnostics` 启动 | 插件 7 个加载、仪表盘自检 / 数据桥自检 / 帧率探测均出结果，**无 ERROR** |
+| `--takeover`（默认路径） | 接管启用、窗口守卫生效、插件网络请求正常，**无自检噪音**（诊断默认关闭生效） |
+| 密钥请求（新增前缀白名单） | token-usage 真实请求 `https://www.minimax.cn/v1/token_plan/remains` → **200**，未误伤 |
+| `tools/pack.ps1` | 发布目录 + Velopack 更新包产出正常，**打包自检通过**（接管已启用 + 仪表盘自检出结果） |
+| 真机回归 `-Phase basic` | **21/21 PASS**（接管闭环 / 插件渲染 / 图片+视频壁纸 / 裁剪 / 窗口守卫 / 紧急恢复 / 视频 30fps） |
+| 真机回归 `-Phase hosted` | **7/7 PASS**（宿主窗口搬运 + 还原 + topmost 还原） |
+| 真机回归 `-Phase zorder` | **4/4 PASS**（容器被盖后自动重新置顶） |
+| 真机回归 `-Phase interact` | **6/6 PASS**（Alt 解锁交互 / 防误触 / 裁回） |
+| `-Phase reset` | 已停应用、还原 settings.json |

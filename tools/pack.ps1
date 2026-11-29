@@ -223,7 +223,8 @@ if (-not $SkipSmoke) {
     $beforeLines = if ($before) { @(Get-Content $before.FullName -Encoding UTF8).Count } else { 0 }
 
     $exe = Join-Path $out $mainExe
-    $proc = Start-Process $exe -ArgumentList '--takeover' -PassThru
+    # 必须带 --diagnostics：页面自检（仪表盘自检）只在诊断模式下才跑（docs/design/15 §P1-2）。
+    $proc = Start-Process $exe -ArgumentList '--takeover', '--diagnostics' -PassThru
     $ok = $false
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Seconds 1
