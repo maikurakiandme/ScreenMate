@@ -45,7 +45,7 @@ public interface IDisplayEngine
 /// <param name="Monitors">
 /// 全部显示器（含主屏，带 DPI）。
 /// 用来判断主屏哪条边与其它显示器相邻 —— 光标位图会画到边界外，
-/// 这条边上的光标绘制交给自绘光标接管（见 docs/design/14-cursor-software-render.md）。
+/// 这条边上的光标图像交给接缝裁剪处理（见 docs/design/21-seam-clipped-cursor.md）。
 /// </param>
 /// <param name="PrimaryDpi">主屏 DPI（光标按主屏 DPI 绘制，墨迹范围按它换算）。</param>
 public sealed record TakeoverContext(

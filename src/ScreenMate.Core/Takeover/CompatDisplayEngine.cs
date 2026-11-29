@@ -6,16 +6,20 @@ namespace ScreenMate.Core.Takeover;
 /// 兼容引擎（v1）：光标裁剪 + 置顶容器。跨所有 Windows 版本可用，不改显示拓扑。
 /// 局限：窗口仍可能被系统放到副屏 → 由 WindowGuard 兜底搬回（假象而非物理隔离）。
 ///
-/// 光标约束分四层（详见 docs/design/10-takeover-robustness.md 与 docs/design/14-cursor-boundary-and-layout-fix.md）：
+/// 光标约束分四层（详见 docs/design/10-takeover-robustness.md 与 docs/design/21-seam-clipped-cursor.md）：
 /// 1. ClipCursor 裁剪（主机制）：光标被系统限制在**光标可活动矩形**内；
 /// 2. 焦点切换钩子：Windows 切换前台窗口时会**清掉裁剪矩形**，钩子立刻补上；
 /// 3. 位置硬约束（<see cref="ContainCursor"/>）：裁剪失效期间光标越界就立刻拉回来；
 /// 4. 图像边界：前三层都只管**位置**，管不到**位图绘制范围**。
-///    - 精确模式（默认）：裁剪矩形 = 主屏完整矩形 → 热点精确到屏幕边缘（与单屏一致），
-///      代价是光标图像可能有一小截画到旁边的显示器上；
+///    - 精确模式：裁剪矩形 = 主屏完整矩形 → 热点精确到屏幕边缘（与单屏一致），
+///      代价是光标图像会有一小截画到旁边的显示器上；
 ///    - 保守模式：裁剪矩形在相邻边按墨迹范围内缩 → 图像绝不越界，
-///      代价是那一条边差一个光标宽度够不到。
-///    （为什么不能两全：系统光标归「鼠标下方那个窗口的线程」管，托盘程序改不了 —— 详见设计文档。）
+///      代价是那一条边差一个光标宽度够不到；
+///    - 智能模式（接缝裁剪光标）：把**系统光标位图**在接缝侧裁透明（<see cref="ISeamClipper"/>），
+///      硬件光标平面无内容可画 → 碎片物理上不存在；裁剪深度随距离收缩到 0，
+///      热点仍能到屏幕最边缘（观感与单屏一致）。位置内缩随裁剪深度动态放松，
+///      任何时刻「画出来的墨迹 ≤ 热点距接缝距离 − 1」的不变式由
+///      <see cref="SeamClipPlanner"/> 保证；位图替换不生效时自动退化为保守行为。
 /// </summary>
 public sealed class CompatDisplayEngine : IDisplayEngine
 {
@@ -30,6 +34,12 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     private readonly Action<string> _log;
     private readonly Action<string>? _onTampered;
     private readonly ICursorMetricsProvider? _cursorMetrics;
+    private readonly ISeamClipper? _seamClipper;
+    private readonly IRawCursorPosition? _rawPosition;
+    private readonly SeamClipPlanner _planner = new();
+
+    /// <summary>智能模式：接缝侧裁剪系统光标位图（副屏边缘无碎片 + 边缘完全可达）。</summary>
+    private bool _smartBoundary;
 
     /// <summary>主屏真实矩形（裁剪与热区的基准）。</summary>
     private ScreenRect _primaryRect;
@@ -52,6 +62,21 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// <summary>上次真正写进系统的裁剪矩形（用来区分「被改写」与「我们自己的旧值」）。</summary>
     private ScreenRect? _appliedRect;
 
+    /// <summary>智能模式下的接缝接管带（主屏与副屏相邻的那几条边）。</summary>
+    private IReadOnlyList<SeamCursorZone> _seamZones = Array.Empty<SeamCursorZone>();
+
+    /// <summary>接缝裁剪失败（读不到位图 / 替换校验不过 / 看门狗拉不起来）→ 退回保守模式。</summary>
+    private bool _seamFallback;
+
+    /// <summary>最近一次接缝裁剪计划（位置兜底内缩用它的 EffectiveInk）。</summary>
+    private SeamClipPlan? _lastPlan;
+
+    /// <summary>接管/还原日志的节流：鼠标在带边缘抖动时不会把日志刷爆。</summary>
+    private DateTime _lastSeamReport = DateTime.MinValue;
+
+    /// <summary>已记过日志的接管带签名（变了才重记，避免 16ms 循环刷屏）。</summary>
+    private string _seamZoneSignature = string.Empty;
+
     private bool _suspended;
     private DateTime _lastTamperReport = DateTime.MinValue;
     private DateTime _lastContainReport = DateTime.MinValue;
@@ -62,7 +87,10 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         Action<string>? log = null,
         Action<string>? onTampered = null,
         ICursorMetricsProvider? cursorMetrics = null,
-        bool conservativeBoundary = false)
+        bool conservativeBoundary = false,
+        ISeamClipper? seamClipper = null,
+        bool smartBoundary = false,
+        IRawCursorPosition? rawPosition = null)
     {
         _clipper = clipper;
         _surface = surface;
@@ -70,6 +98,9 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         _onTampered = onTampered;
         _cursorMetrics = cursorMetrics;
         _conservativeBoundary = conservativeBoundary;
+        _seamClipper = seamClipper;
+        _smartBoundary = smartBoundary;
+        _rawPosition = rawPosition;
     }
 
     /// <summary>切换光标边界模式（设置保存后立即生效，无需重启接管）。</summary>
@@ -81,6 +112,44 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         }
 
         _conservativeBoundary = conservative;
+        if (conservative)
+        {
+            _smartBoundary = false;
+            RestoreSeamClip();
+        }
+
+        ApplyBoundary();
+    }
+
+    /// <summary>切换到智能模式（接缝裁剪光标）。</summary>
+    public void SetSmartBoundary(bool smart)
+    {
+        if (_smartBoundary == smart)
+        {
+            return;
+        }
+
+        _smartBoundary = smart;
+        if (smart)
+        {
+            _conservativeBoundary = false;
+            _seamFallback = false;
+            _lastPlan = null;
+
+            // 运行中切到智能模式：也要准备裁剪执行器（调用方在 UI 线程）。
+            _seamClipper?.Prepare(_primaryDpi);
+        }
+        else
+        {
+            RestoreSeamClip();
+        }
+
+        ApplyBoundary();
+    }
+
+    /// <summary>重算边界并立刻重裁（模式切换后调用）。</summary>
+    private void ApplyBoundary()
+    {
         RefreshBoundary();
         if (_clipRect is not null && !_suspended)
         {
@@ -99,6 +168,16 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         _otherMonitors = _monitors.Where(m => !m.Rect.Equals(_primaryRect)).ToList();
         _primaryDpi = context.PrimaryDpi > 0 ? context.PrimaryDpi : CursorBoundary.DefaultDpi;
         _suspended = false;
+        _seamFallback = false;
+        _lastPlan = null;
+
+        // 裁剪执行器准备（UI 线程）：快照原始光标 + 拉起崩溃看门狗。
+        // 看门狗要几十毫秒，必须提前拉好——第一次换图之前它就得在场。
+        if (_smartBoundary)
+        {
+            _seamClipper?.Prepare(_primaryDpi);
+        }
+
         RefreshBoundary();
         _appliedRect = null;
         if (_clipRect is not null && !_clipper.ClipTo(_clipRect.Value))
@@ -110,9 +189,11 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             _appliedRect = _clipRect;
         }
 
-        _log(_conservativeBoundary
-            ? "光标边界：保守模式（相邻边按光标墨迹范围内缩 → 图像绝不越界，代价是那一条边差一点够不到）。"
-            : "光标边界：精确模式（裁剪矩形=主屏完整矩形 → 光标能到屏幕最边缘，代价是副屏左缘可能出现一小截光标碎片）。");
+        _log(_smartBoundary
+            ? "光标边界：智能模式（接缝裁剪光标 → 副屏边缘无碎片，热点仍能到屏幕最边缘）。"
+            : _conservativeBoundary
+                ? "光标边界：保守模式（相邻边按光标墨迹范围内缩 → 图像绝不越界，代价是那一条边差一点够不到）。"
+                : "光标边界：精确模式（裁剪矩形=主屏完整矩形 → 光标能到屏幕最边缘，代价是副屏左缘可能出现一小截光标碎片）。");
     }
 
     public void ReassertCursorClip()
@@ -129,6 +210,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
 
     /// <summary>
     /// 光标硬约束（高频调用，16ms 一轮）：
+    /// 0. 接缝裁剪 tick（智能模式）：决定裁剪深度、按需换图（不变式在这里维护）；
     /// 1. 裁剪矩形不对（被清掉/被改写）→ 立刻补上（不走上报路径，避免刷屏）；
     /// 2. 光标已经越出可活动矩形 → 立刻拉回边界内。
     ///
@@ -142,6 +224,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             return;
         }
 
+        RunSeamClipTick();
         RefreshBoundary();
         var rect = _clipRect.Value;
 
@@ -167,6 +250,118 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         }
     }
 
+    /// <summary>
+    /// 接缝裁剪 tick（智能模式）：<see cref="SeamClipPlanner"/> 算出裁剪深度，
+    /// <see cref="ISeamClipper"/> 换图并读回校验。失败整体退回保守模式。
+    /// </summary>
+    private void RunSeamClipTick()
+    {
+        if (!_smartBoundary || _seamFallback || _seamClipper is null || _seamZones.Count == 0)
+        {
+            return;
+        }
+
+        if (!_clipper.TryGetCursorPosition(out var x, out var y))
+        {
+            return;
+        }
+
+        int? rawX = null;
+        int? rawY = null;
+        var inputActive = false;
+        if (_rawPosition is not null)
+        {
+            if (_rawPosition.TryGetRawPosition(out var rx, out var ry))
+            {
+                rawX = rx;
+                rawY = ry;
+            }
+
+            inputActive = _rawPosition.IsInputActive;
+        }
+
+        var metrics = _cursorMetrics?.GetMetrics() ?? CursorMetrics.Default;
+        var shapeInk = CursorBoundary.GetInk(metrics, _primaryDpi);
+
+        var plan = _planner.Tick(new SeamClipTick(
+            x, y, rawX, rawY, inputActive, shapeInk, _seamClipper.SafeDepth, _seamZones));
+        _lastPlan = plan;
+
+        if (!plan.Engaged)
+        {
+            if (_seamClipper.IsClipping)
+            {
+                _seamClipper.Restore();
+                ReportSeam("接缝裁剪：离开接缝带，已还原系统光标。");
+            }
+
+            return;
+        }
+
+        var result = _seamClipper.TryApply(plan.TargetDepth);
+        if (result == SeamClipResult.Failed)
+        {
+            _seamFallback = true;
+            _lastPlan = null;
+            _seamClipper.Restore();
+            _log("接缝裁剪位图失败 → 退回保守模式（副屏边缘不会出碎片，但那条边差一点够不到）。");
+            ApplyBoundary();
+            return;
+        }
+
+        if (result == SeamClipResult.Applied)
+        {
+            ReportSeam($"接缝裁剪：已换图（右{plan.TargetDepth.Right} 左{plan.TargetDepth.Left} 上{plan.TargetDepth.Top} 下{plan.TargetDepth.Bottom}）。");
+        }
+    }
+
+    /// <summary>退出接缝裁剪（还原系统光标）。</summary>
+    private void RestoreSeamClip()
+    {
+        if (_seamClipper is not null && _seamClipper.IsClipping)
+        {
+            try
+            {
+                _seamClipper.Restore();
+            }
+            catch (Exception ex)
+            {
+                _log($"还原系统光标失败：{ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>接管/还原的日志（节流 1s）：鼠标在带边缘抖动时不会刷屏。</summary>
+    private void ReportSeam(string message)
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastSeamReport < TimeSpan.FromSeconds(1))
+        {
+            return;
+        }
+
+        _lastSeamReport = now;
+        _log(message);
+    }
+
+    /// <summary>接管带变了才记一行日志（16ms 循环里调用，不能每次都记）。</summary>
+    private void LogSeamZones()
+    {
+        var signature = string.Join("|", _seamZones.Select(zone =>
+            $"{zone.Edge}:{zone.EnterDistance}:{zone.Range}"));
+
+        if (string.Equals(signature, _seamZoneSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _seamZoneSignature = signature;
+        foreach (var zone in _seamZones)
+        {
+            _log($"接缝接管带：{zone.Edge} 边，带宽 {zone.CrossDistance}px，范围 {zone.Range}。");
+        }
+    }
+
     public void SetCursorClipSuspended(bool suspended)
     {
         if (_suspended == suspended)
@@ -178,6 +373,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         if (suspended)
         {
             _clipper.Release();
+            RestoreSeamClip();
             return;
         }
 
@@ -193,9 +389,12 @@ public sealed class CompatDisplayEngine : IDisplayEngine
 
     public async Task ExitTakeoverAsync(CancellationToken cancellationToken = default)
     {
+        RestoreSeamClip();
+        _lastPlan = null;
         _clipper.Release();
         _clipRect = null;
         _appliedRect = null;
+        _seamZones = Array.Empty<SeamCursorZone>();
         await _surface.HideAsync(cancellationToken);
     }
 
@@ -231,8 +430,10 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// <summary>
     /// 重算光标边界（裁剪矩形）。
     ///
-    /// 精确模式（默认）：裁剪矩形 = 主屏完整矩形 —— 热点能到屏幕最边缘，和单屏一模一样。
+    /// 精确模式：裁剪矩形 = 主屏完整矩形 —— 热点能到屏幕最边缘，和单屏一模一样。
     /// 保守模式：在相邻边按墨迹范围内缩 —— 光标图像绝不越界，代价是那一条边差一点够不到。
+    /// 智能模式：内缩 = **正在绘制的墨迹**（含位图替换传播窗口，<see cref="SeamClipPlanner"/> 给出），
+    /// 随裁剪深度收缩到「差 2~3 物理像素」——不变式保证图像永不越界。
     /// </summary>
     private void RefreshBoundary()
     {
@@ -241,17 +442,41 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             return;
         }
 
-        if (!_conservativeBoundary)
+        var metrics = _cursorMetrics?.GetMetrics() ?? CursorMetrics.Default;
+
+        if (_smartBoundary && !_seamFallback)
+        {
+            _seamZones = SeamCursorZones.Compute(
+                _primaryRect, _otherMonitors, metrics, _primaryDpi, SeamClipPlanner.EngageMargin);
+
+            // 裁剪执行器可用且确实存在接缝 → 位置内缩跟着裁剪深度走（动态放松）。
+            if (_seamClipper is { IsSupported: true } && _seamZones.Count > 0)
+            {
+                var ink = _lastPlan?.EffectiveInk ?? CursorBoundary.GetInk(metrics, _primaryDpi);
+                var rect = CursorBoundary.ComputeInsetRect(_primaryRect, _otherMonitors, ink);
+                _clipRect = rect.IsEmpty ? _primaryRect : rect;
+                LogSeamZones();
+                return;
+            }
+
+            // 不可用（读不到位图 / 看门狗拉不起来）→ 退回保守行为。
+            _seamZones = Array.Empty<SeamCursorZone>();
+        }
+        else
+        {
+            _seamZones = Array.Empty<SeamCursorZone>();
+        }
+
+        if (!_conservativeBoundary && !_smartBoundary)
         {
             _clipRect = _primaryRect;
             return;
         }
 
-        var metrics = _cursorMetrics?.GetMetrics() ?? CursorMetrics.Default;
-        var rect = CursorBoundary.ComputeInsetRect(_primaryRect, _otherMonitors, metrics, _primaryDpi);
+        var inset = CursorBoundary.ComputeInsetRect(_primaryRect, _otherMonitors, metrics, _primaryDpi);
 
         // 内缩过头（屏太小）时退回主屏原矩形，别把光标关死在框里。
-        _clipRect = rect.IsEmpty ? _primaryRect : rect;
+        _clipRect = inset.IsEmpty ? _primaryRect : inset;
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using ScreenMate.App.Interop;
 using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
 using UserControl = System.Windows.Controls.UserControl;
@@ -22,8 +23,10 @@ public partial class SecondaryPage : UserControl, ISettingsPage
         HostedPlacementBox.Items.Add("上半屏");
         HostedPlacementBox.Items.Add("下半屏");
 
-        CursorBoundaryBox.Items.Add(new ComboBoxItem { Content = "精确：光标能到屏幕最边缘", Tag = CursorBoundaryModes.Exact });
-        CursorBoundaryBox.Items.Add(new ComboBoxItem { Content = "保守：光标图像绝不越界", Tag = CursorBoundaryModes.Conservative });
+        CursorBoundaryBox.Items.Add(new ComboBoxItem { Content = "自动（推荐）：按系统显示机制自动选策略", Tag = CursorBoundaryModes.Auto });
+        CursorBoundaryBox.Items.Add(new ComboBoxItem { Content = "智能：副屏边缘无碎片，且能顶到屏幕最边缘", Tag = CursorBoundaryModes.Smart });
+        CursorBoundaryBox.Items.Add(new ComboBoxItem { Content = "精确：光标能到屏幕最边缘（副屏边缘会有光标碎片）", Tag = CursorBoundaryModes.Exact });
+        CursorBoundaryBox.Items.Add(new ComboBoxItem { Content = "保守：光标图像绝不越界（边缘差一点够不到）", Tag = CursorBoundaryModes.Conservative });
     }
 
     public string Title => "副屏";
@@ -50,8 +53,8 @@ public partial class SecondaryPage : UserControl, ISettingsPage
         };
 
         settings.CursorBoundaryMode = CursorBoundaryBox.SelectedItem is ComboBoxItem item
-            ? item.Tag as string ?? CursorBoundaryModes.Exact
-            : CursorBoundaryModes.Exact;
+            ? item.Tag as string ?? CursorBoundaryModes.Conservative
+            : CursorBoundaryModes.Conservative;
     }
 
     public void OnShown()
@@ -103,14 +106,21 @@ public partial class SecondaryPage : UserControl, ISettingsPage
     }
 
     private void UpdateCursorBoundaryHint()
-    {        var conservative = CursorBoundaryBox.SelectedItem is ComboBoxItem item
-            && string.Equals(item.Tag as string, CursorBoundaryModes.Conservative, StringComparison.OrdinalIgnoreCase);
+    {
+        var mode = CursorBoundaryBox.SelectedItem is ComboBoxItem item ? item.Tag as string : null;
 
-        CursorBoundaryHint.Text = conservative
-            ? "保守：裁剪矩形在相邻边按光标墨迹范围（200% 缩放下 24 像素左右）内缩，"
-              + "所以光标图像绝不会画到副屏上；代价是主屏贴着副屏的那条边差一个光标宽度够不到。"
-            : "精确：裁剪矩形就是主屏完整矩形，光标能到屏幕最边缘（和单屏一样）；"
-              + "代价是光标贴着边缘时，图像可能有一小截画到副屏左缘（一个箭头尖大小的碎片）。";
+        CursorBoundaryHint.Text = CursorBoundaryModes.IsConservative(mode)
+            ? "保守（推荐）：裁剪矩形按光标墨迹范围内缩（约 24 物理像素 = 12 逻辑像素）——"
+              + "光标图像绝不会画到副屏上。代价是主屏贴着副屏的那条边差 12 逻辑像素够不到。"
+              + "硬件光标画在 GPU 独立平面上，应用层无法控制它的绘制范围——位置内缩是唯一 100% 可靠的物理解法。"
+            : CursorBoundaryModes.IsSmart(mode)
+                ? "智能（实验性）：把系统光标位图在接缝侧裁透明——碎片在物理上不存在，"
+                  + "热点仍能到屏幕最边缘（贴边时观感与单屏一致）。"
+                  + "若位图替换在本机不生效，会自动退化为保守模式。"
+                : CursorBoundaryModes.IsAuto(mode)
+                    ? "自动：按系统状态选策略。MPO 关闭时用「精确」（完美）；MPO 开启时用「保守」（唯一可靠解法）。"
+                    : "精确：光标能到屏幕最边缘（和单屏一样）；"
+                      + "代价是光标贴着边缘时，图像会有一小截画到副屏左缘（异缩放下是放大版的）。";
     }
 
     private void RefreshHostedApp()

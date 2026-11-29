@@ -65,6 +65,8 @@ public partial class App : Application
     private System.Threading.Timer? _zOrderTimer;
     private ForegroundWatcher? _foregroundWatcher;
     private CompatDisplayEngine? _engine;
+    private CursorSlotSwapper? _seamClipper;
+    private MousePositionTracker? _mouseTracker;
     private bool _clipTamperNotified;
     private Windows.WelcomeWindow? _welcomeWindow;
     private bool _environmentErrorShown;
@@ -104,6 +106,13 @@ public partial class App : Application
         catch (Exception ex)
         {
             _bootstrapLog?.Error("Velopack 启动钩子异常", ex);
+        }
+
+        // 光标看门狗模式：等主进程退出后把系统光标恢复回来（主进程崩了时光标才不会一直消失）。
+        // 必须在这里就分流：不能进 WPF 主程序（会抢单实例互斥体）。
+        if (CursorGuard.TryRunGuard(args, message => _bootstrapLog?.Info(message)))
+        {
+            return;
         }
 
         var app = new App();
@@ -204,6 +213,8 @@ public partial class App : Application
     private void PrepareForExit()
     {
         _hostedApp?.Detach();
+        _seamClipper?.Dispose();
+        _mouseTracker?.Dispose();
         _scheduleTimer?.Dispose();
         _zOrderTimer?.Dispose();
         _inputWatcher?.Dispose();
@@ -372,7 +383,26 @@ public partial class App : Application
         var clipper = new Win32CursorClipper();
 
         // 光标度量：算出「光标图像会画到副屏上」的范围 → 保守模式下的内缩量（见 docs/design/14）。
-        var cursorMetrics = new Win32CursorMetrics(DpiAt);
+        var cursorMetrics = new Win32CursorMetrics(DpiAt, message => _log.Info(message));
+
+        // 「自动」模式：系统关着 MPO（光标由 DWM 合成，会被正确裁剪）→ 用精确模式（完美）；
+        // 开着 MPO（硬件光标平面，跨屏会溢出）→ 暂用保守。
+        // 智能模式（接缝裁剪位图，docs/design/21）待真机验证清单（§七）通过后，
+        // 这里再把 Conservative 切成 Smart。
+        if (CursorBoundaryModes.IsAuto(_appSettings.CursorBoundaryMode))
+        {
+            _appSettings.CursorBoundaryMode = MultiPlaneOverlayProbe.IsDisabled()
+                ? CursorBoundaryModes.Exact
+                : CursorBoundaryModes.Conservative;
+
+            _log.Info($"光标边界模式（自动）：{MultiPlaneOverlayProbe.Describe()} → 采用「{_appSettings.CursorBoundaryMode}」。");
+        }
+
+        // 接缝裁剪光标：智能模式下把系统光标位图在接缝侧裁透明（副屏边缘无碎片）。
+        // 鼠标追踪器：钩子记未钳制的原始坐标，让裁剪对准用户真实意图。
+        _seamClipper = new CursorSlotSwapper(message => _log.Warn(message));
+        _mouseTracker = new MousePositionTracker(message => _log.Warn(message));
+        _mouseTracker.Initialize();
 
         var engine = new CompatDisplayEngine(
             clipper,
@@ -380,7 +410,10 @@ public partial class App : Application
             message => _log.Warn(message),
             message => NotifyClipTampered(message),
             cursorMetrics,
-            CursorBoundaryModes.IsConservative(_appSettings.CursorBoundaryMode));
+            CursorBoundaryModes.IsConservative(_appSettings.CursorBoundaryMode),
+            _seamClipper,
+            CursorBoundaryModes.IsSmart(_appSettings.CursorBoundaryMode),
+            _mouseTracker);
         _engine = engine;
 
         // 宿主应用：把第三方窗口托管到副屏（窗口守卫对它豁免）。
@@ -1073,6 +1106,7 @@ public partial class App : Application
         RegisterHotkey(settings.EmergencyHotkey);
         _wallpaper?.Apply(ToWallpaperOptions(settings));
         _engine?.SetConservativeBoundary(CursorBoundaryModes.IsConservative(settings.CursorBoundaryMode));
+        _engine?.SetSmartBoundary(CursorBoundaryModes.IsSmart(settings.CursorBoundaryMode));
         _pluginCatalog?.Invalidate();
 
         // 插件设置（托盘显示开关 / 刷新间隔）刚变过：让托盘用量立即重取，不等刷新间隔。

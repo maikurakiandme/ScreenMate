@@ -86,13 +86,15 @@ public sealed class AppSettings
 
     /// <summary>
     /// 光标边界模式：
-    /// - <c>exact</c>（默认）：裁剪矩形 = 主屏完整矩形 → 光标能到屏幕最边缘，和单屏一样；
-    ///   代价是光标图像可能有一小截画到旁边的显示器上（副屏左缘出现一块光标碎片）。
-    /// - <c>conservative</c>：裁剪矩形在相邻边按光标墨迹范围内缩 → 图像绝不越界，
+    /// - <c>conservative</c>（默认）：裁剪矩形在相邻边按光标墨迹范围内缩 → 图像绝不越界，
     ///   代价是那一条边差一个光标宽度够不到。
+    /// - <c>exact</c>：裁剪矩形 = 主屏完整矩形 → 光标能到屏幕最边缘，和单屏一样；
+    ///   代价是光标图像可能有一小截画到旁边的显示器上（副屏左缘出现一块光标碎片）。
+    /// - <c>smart</c>（实验性）：接缝裁剪光标——系统光标位图在接缝侧裁透明 →
+    ///   副屏边缘不出现光标碎片，且热点仍能到屏幕最边缘。见 docs/design/21-seam-clipped-cursor.md。
     /// 见 docs/design/14-cursor-boundary-and-layout-fix.md。
     /// </summary>
-    public string CursorBoundaryMode { get; set; } = CursorBoundaryModes.Exact;
+    public string CursorBoundaryMode { get; set; } = CursorBoundaryModes.Conservative;
 
     /// <summary>宿主应用（被托管到副屏的第三方窗口）。</summary>
     public HostedAppSettings HostedApp { get; set; } = new();

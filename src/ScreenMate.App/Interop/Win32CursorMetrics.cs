@@ -22,6 +22,7 @@ public sealed class Win32CursorMetrics : ICursorMetricsProvider
     private static readonly TimeSpan SampleInterval = TimeSpan.FromMilliseconds(200);
 
     private readonly Func<int, int, int> _dpiAt;
+    private readonly Action<string>? _log;
     private readonly object _gate = new();
     private int _baseWidth;
     private int _baseHeight;
@@ -33,11 +34,15 @@ public sealed class Win32CursorMetrics : ICursorMetricsProvider
     private int _baseInkDown;
     private CursorMetrics _cached = CursorMetrics.Default;
     private DateTime _lastSample = DateTime.MinValue;
+    private IntPtr _lastHandle;
+    private bool _readFailureLogged;
 
     /// <param name="dpiAt">按坐标返回该点所在显示器的 DPI（取不到返回 96）。</param>
-    public Win32CursorMetrics(Func<int, int, int> dpiAt)
+    /// <param name="log">可选日志回调：度量变化时记一行，便于真机核对实际墨迹范围。</param>
+    public Win32CursorMetrics(Func<int, int, int> dpiAt, Action<string>? log = null)
     {
         _dpiAt = dpiAt;
+        _log = log;
     }
 
     public CursorMetrics GetMetrics()
@@ -45,7 +50,11 @@ public sealed class Win32CursorMetrics : ICursorMetricsProvider
         lock (_gate)
         {
             var now = DateTime.UtcNow;
-            if (_baseWidth > 0 && now - _lastSample < SampleInterval)
+
+            // 光标句柄变了 = 形状变了（箭头 ↔ 调整大小）→ **立刻**重采样，
+            // 不等 200ms 间隔：形状变宽的瞬间（如窗口边框的 ⇔）墨迹能翻倍，
+            // 陈旧的内缩量会在副屏上露出碎片（200ms 足够肉眼看清）。
+            if (_baseWidth > 0 && now - _lastSample < SampleInterval && !CursorHandleChanged())
             {
                 return _cached;
             }
@@ -56,12 +65,48 @@ public sealed class Win32CursorMetrics : ICursorMetricsProvider
         }
     }
 
+    /// <summary>光标句柄是否变过（GetCursorInfo，微秒级；变了才触发完整重采样）。</summary>
+    private bool CursorHandleChanged()
+    {
+        var handle = SystemCursorReader.GetCurrentHandle();
+        if (handle == _lastHandle)
+        {
+            return false;
+        }
+
+        _lastHandle = handle;
+        return true;
+    }
+
     private void Sample()
     {
-        var image = SystemCursorReader.ReadCurrent();
+        CursorImage? image;
+        try
+        {
+            image = SystemCursorReader.ReadCurrent();
+        }
+        catch (Exception ex)
+        {
+            // 读光标位图失败不能让 16ms 的硬约束循环崩掉：沿用上次的值。
+            if (!_readFailureLogged)
+            {
+                _readFailureLogged = true;
+                _log?.Invoke($"警告：读取系统光标位图失败（{ex.GetType().Name}: {ex.Message}），光标度量退化为兜底值。");
+            }
+
+            return;
+        }
+
         if (image is null)
         {
             // 读不到就沿用上一次的值（宁可留白大一点，也不能突然变小）。
+            // 但把失败原因记一笔：否则「内缩量不对」会变成查无对地的灵异事件。
+            if (!_readFailureLogged)
+            {
+                _readFailureLogged = true;
+                _log?.Invoke($"读不到系统光标位图（{SystemCursorReader.LastFailureReason ?? "未知原因"}），光标度量退化为兜底值（内缩按位图框算）");
+            }
+
             return;
         }
 
@@ -99,6 +144,7 @@ public sealed class Win32CursorMetrics : ICursorMetricsProvider
         _baseInkUp = Math.Max(_baseInkUp, Normalize(image.InkUp, dpi));
         _baseInkDown = Math.Max(_baseInkDown, Normalize(image.InkDown, dpi));
 
+        var previous = _cached;
         _cached = new CursorMetrics(
             _baseWidth,
             _baseHeight,
@@ -109,6 +155,16 @@ public sealed class Win32CursorMetrics : ICursorMetricsProvider
             _baseInkRight,
             _baseInkUp,
             _baseInkDown);
+
+        // 形状变了（箭头 ↔ I 型 ↔ 手型）就记一行：真机核对「墨迹范围」用。
+        if (previous.Width != _cached.Width
+            || previous.InkRight != _cached.InkRight
+            || previous.InkDown != _cached.InkDown)
+        {
+            _log?.Invoke(
+                $"光标度量：位图 {_cached.Width}x{_cached.Height}@96dpi 热点({_cached.HotspotX},{_cached.HotspotY}) " +
+                $"墨迹 左{_cached.InkLeft} 右{_cached.InkRight} 上{_cached.InkUp} 下{_cached.InkDown}");
+        }
     }
 
     private static int Normalize(int length, int dpi)

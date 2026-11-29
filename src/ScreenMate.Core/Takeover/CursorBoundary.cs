@@ -48,6 +48,37 @@ public static class CursorBoundary
     }
 
     /// <summary>
+    /// 墨迹范围的安全余量（物理像素）：盖住栅格化 / 抗锯齿在位图边缘的 1px 溢出。
+    /// </summary>
+    public const int InkSafetyMargin = 1;
+
+    /// <summary>
+    /// 把**含端点**的墨迹延伸换算到 toDpi（按像素块换算，再加安全余量）。
+    ///
+    /// 为什么不能用 <see cref="ScaleLength"/>：墨迹值是「热点到最远墨迹像素」的**含端点**距离
+    /// （墨迹占 0..n 共 n+1 列），而按比例缩放整数长度会丢掉端点那一列——
+    /// 2× 缩放下 12 会被算成 24，但真实墨迹占到第 25 物理列 → 副屏上出现 1~2px 碎片
+    /// （异缩放下就是用户看到的「一小条放大的鼠标」）。
+    /// 含端点换算：ceil((n+1) × to / from) − 1，再加 <see cref="InkSafetyMargin"/>。
+    /// n = 0 = 热点方向上没有墨迹 → 不加余量（没有墨迹边缘，没有可晕开的东西）。
+    /// </summary>
+    public static int ScaleInkExtent(int extent, int fromDpi, int toDpi)
+    {
+        if (extent <= 0)
+        {
+            return 0;
+        }
+
+        var scaled = extent;
+        if (fromDpi > 0 && toDpi > 0 && fromDpi != toDpi)
+        {
+            scaled = (int)Math.Ceiling((extent + 1) * (double)toDpi / fromDpi) - 1;
+        }
+
+        return scaled + InkSafetyMargin;
+    }
+
+    /// <summary>
     /// 保守模式下的裁剪矩形：在与其它显示器相邻的边上，按**光标墨迹范围**内缩。
     ///
     /// 内缩量取墨迹而不是位图框：位图框里大部分是留白，
@@ -62,14 +93,23 @@ public static class CursorBoundary
         CursorMetrics metrics,
         int primaryDpi)
     {
+        return ComputeInsetRect(primary, others, GetInk(metrics, primaryDpi));
+    }
+
+    /// <summary>
+    /// 按给定墨迹（物理像素、含端点）内缩的裁剪矩形。
+    /// 接缝裁剪模式用它把「正在绘制的墨迹」（含替换传播窗口）直接变成位置兜底内缩。
+    /// </summary>
+    public static ScreenRect ComputeInsetRect(
+        ScreenRect primary,
+        IReadOnlyList<MonitorBounds>? others,
+        Ink ink)
+    {
         if (primary.IsEmpty)
         {
             return primary;
         }
 
-        var ink = ResolveInk(metrics, primaryDpi);
-
-        // 每个方向各用各的墨迹：箭头只有右下方有墨迹，左上方本来就不会越界。
         var right = ink.Right;
         var left = ink.Left;
         var down = ink.Down;
@@ -85,16 +125,11 @@ public static class CursorBoundary
         var rectRight = primary.Right;
         var rectBottom = primary.Bottom;
 
-        // 光标在最坏情况（热点贴着角落）下的四个溢出区。
-        // 竖直范围 = 热点可能出现的范围 ± 墨迹的竖直延伸；
-        // 水平范围同理（否则「副屏斜着摆在角落」这种情形会漏判）。
-        var vertical = primary.Height + up + down;
-        var horizontal = primary.Width + left + right;
-
-        var rightSpill = new ScreenRect(primary.Right, primary.Y - up, right, vertical);
-        var leftSpill = new ScreenRect(primary.X - left, primary.Y - up, left, vertical);
-        var bottomSpill = new ScreenRect(primary.X - left, primary.Bottom, horizontal, down);
-        var topSpill = new ScreenRect(primary.X - left, primary.Y - up, horizontal, up);
+        var spills = ComputeSpillRects(primary, ink);
+        var rightSpill = spills.Right;
+        var leftSpill = spills.Left;
+        var bottomSpill = spills.Bottom;
+        var topSpill = spills.Top;
 
         foreach (var other in others ?? Array.Empty<MonitorBounds>())
         {
@@ -129,12 +164,13 @@ public static class CursorBoundary
     }
 
     /// <summary>墨迹范围（相对热点，按主屏 DPI 换算后的物理像素）。</summary>
-    private readonly record struct Ink(int Left, int Right, int Up, int Down);
+    public readonly record struct Ink(int Left, int Right, int Up, int Down);
 
     /// <summary>
-    /// 取墨迹范围：优先用度量里的墨迹信息；没有就退回位图框（保守，宁可热区宽一点也不漏）。
+    /// 取墨迹范围（物理像素、**含端点**、带安全余量）：优先用度量里的墨迹信息；
+    /// 没有就退回位图框（保守，宁可热区宽一点也不漏）。
     /// </summary>
-    private static Ink ResolveInk(CursorMetrics metrics, int primaryDpi)
+    public static Ink GetInk(CursorMetrics metrics, int primaryDpi)
     {
         var left = metrics.InkLeft;
         var right = metrics.InkRight;
@@ -150,9 +186,76 @@ public static class CursorBoundary
         }
 
         return new Ink(
-            ScaleLength(left, metrics.Dpi, primaryDpi),
-            ScaleLength(right, metrics.Dpi, primaryDpi),
-            ScaleLength(up, metrics.Dpi, primaryDpi),
-            ScaleLength(down, metrics.Dpi, primaryDpi));
+            ScaleInkExtent(left, metrics.Dpi, primaryDpi),
+            ScaleInkExtent(right, metrics.Dpi, primaryDpi),
+            ScaleInkExtent(up, metrics.Dpi, primaryDpi),
+            ScaleInkExtent(down, metrics.Dpi, primaryDpi));
     }
+
+    /// <summary>
+    /// 找出主屏的哪几条边与其它显示器相邻（光标越过那条边就会画到旁边的屏上）。
+    ///
+    /// 判定方式与保守模式的内缩一致：看「光标墨迹的最坏溢出矩形」是否碰到别的显示器。
+    /// </summary>
+    public static IReadOnlyList<SeamEdge> FindAdjacentEdges(
+        ScreenRect primary,
+        IReadOnlyList<MonitorBounds>? others,
+        CursorMetrics metrics,
+        int primaryDpi)
+    {
+        var edges = new List<SeamEdge>();
+        if (primary.IsEmpty)
+        {
+            return edges;
+        }
+
+        var ink = GetInk(metrics, primaryDpi);
+        if (ink.Right <= 0 && ink.Left <= 0 && ink.Down <= 0 && ink.Up <= 0)
+        {
+            return edges;
+        }
+
+        var spills = ComputeSpillRects(primary, ink);
+        foreach (var other in others ?? Array.Empty<MonitorBounds>())
+        {
+            var rect = other.Rect;
+            if (rect.IsEmpty)
+            {
+                continue;
+            }
+
+            AddIf(spills.Right.IntersectsWith(rect), SeamEdge.Right, edges);
+            AddIf(spills.Left.IntersectsWith(rect), SeamEdge.Left, edges);
+            AddIf(spills.Bottom.IntersectsWith(rect), SeamEdge.Bottom, edges);
+            AddIf(spills.Top.IntersectsWith(rect), SeamEdge.Top, edges);
+        }
+
+        return edges;
+    }
+
+    private static void AddIf(bool condition, SeamEdge edge, List<SeamEdge> edges)
+    {
+        if (condition && !edges.Contains(edge))
+        {
+            edges.Add(edge);
+        }
+    }
+
+    /// <summary>
+    /// 光标墨迹溢出到四条边的矩形（热点可能出现在主屏任意位置时的最坏情况）。
+    /// 竖直范围 = 热点可能出现的范围 ± 墨迹的竖直延伸；水平范围同理
+    /// （否则「副屏斜着摆在角落」这种情形会漏判）。
+    /// </summary>
+    public static (ScreenRect Right, ScreenRect Left, ScreenRect Bottom, ScreenRect Top) ComputeSpillRects(ScreenRect primary, Ink ink)
+    {
+        var vertical = primary.Height + ink.Up + ink.Down;
+        var horizontal = primary.Width + ink.Left + ink.Right;
+
+        var rightSpill = new ScreenRect(primary.Right, primary.Y - ink.Up, ink.Right, vertical);
+        var leftSpill = new ScreenRect(primary.X - ink.Left, primary.Y - ink.Up, ink.Left, vertical);
+        var bottomSpill = new ScreenRect(primary.X - ink.Left, primary.Bottom, horizontal, ink.Down);
+        var topSpill = new ScreenRect(primary.X - ink.Left, primary.Y - ink.Up, horizontal, ink.Up);
+        return (rightSpill, leftSpill, bottomSpill, topSpill);
+    }
+
 }

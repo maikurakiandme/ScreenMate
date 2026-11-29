@@ -108,16 +108,23 @@ internal static class NativeMethods
     /// <summary>
     /// GetCursorInfo 的结构。
     ///
-    /// 注意：原生 <c>sizeof(CURSORINFO)</c> = 24（int cbSize + 填充 + HCURSOR + POINT），
+    /// 注意：原生 <c>sizeof(CURSORINFO)</c> = 24（cbSize + flags + HCURSOR + POINT），
     /// 并没有文档里写的 fScreenSave 字段 —— 多写一个字段会让 cbSize 变成 32，
     /// GetCursorInfo 直接返回 ERROR_INVALID_PARAMETER（静默失败，真机实测过）。
+    ///
+    /// v1.5.1 之前这里**漏了 flags 字段**（结构只有 20 字节）→ GetCursorInfo 一直失败，
+    /// 拿不到屏幕上真实的光标句柄（只能退而用 GetCursor，那拿到的是本线程的光标，不一定对）。
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct CURSORINFO
     {
         public int cbSize;
+
+        /// <summary>CURSOR_SHOWING(1) = 光标当前可见。</summary>
+        public int flags;
+
         public IntPtr hCursor;
-        public POINT ptPos;
+        public POINT ptScreenPos;
     }
 
     /// <summary>BITMAPINFOHEADER（GetDIBits 用）。</summary>
@@ -145,16 +152,35 @@ internal static class NativeMethods
         public int bmiColors;
     }
 
-    /// <summary>GetIconInfo 的结构：热点位置 + AND 掩码位图。</summary>
+    /// <summary>
+    /// GetIconInfo 的结构：AND 掩码位图 + 颜色位图 + 热点位置。
+    ///
+    /// 字段顺序必须与 Win32 一致（hbmMask, hbmColor, xHotspot, yHotspot，共 24 字节）。
+    /// v1.5.1 之前这里写的是 Win3.1 的老布局（fIcon 在前），字段整体错位 →
+    /// <c>GetIconInfo</c> 回来的值全被读错，<c>GetObject</c> 拿不到位图 →
+    /// 光标墨迹**从来没读到过**，保守模式的内缩量一直退化成兜底的 64px。
+    ///
+    /// <para>末尾特意垫了 16 字节：万一某个系统版本（或 API 垫片层）往这个结构里多写，
+    /// 也不会越过我们分配的缓冲去踩堆 —— 一个野句柄 + 越界写就能让进程吃一个
+    /// <c>AccessViolationException</c>（默认 catch 不到，进程直接消失）。</para>
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct ICONINFO
     {
         [MarshalAs(UnmanagedType.Bool)]
         public bool fIcon;
+
         public int xHotspot;
         public int yHotspot;
+
         public IntPtr hbmMask;
         public IntPtr hbmColor;
+
+        /// <summary>尾部填充（不参与语义，只为兜住越界写）。</summary>
+        public int Reserved0;
+        public int Reserved1;
+        public int Reserved2;
+        public int Reserved3;
     }
 
     /// <summary>GetObject 取到的位图信息（用来读光标位图尺寸）。</summary>
@@ -189,6 +215,49 @@ internal static class NativeMethods
     /// </summary>
     [DllImport("user32.dll")]
     public static extern IntPtr GetCursor();
+
+    /// <summary>提高系统定时器精度到 1ms（退出时用 timeEndPeriod 还原）。</summary>
+    [DllImport("winmm.dll")]
+    public static extern uint timeBeginPeriod(uint uPeriod);
+
+    /// <summary>还原系统定时器精度。</summary>
+    [DllImport("winmm.dll")]
+    public static extern uint timeEndPeriod(uint uPeriod);
+
+    /// <summary>放大 API 的窗口类名（内置类）。</summary>
+    public const string WcMagnifier = "Magnifier";
+
+    /// <summary>
+    /// 设置当前线程的光标形状（传 NULL = 不画光标）。
+    /// 只能在**有窗口的那个线程**调用才会影响屏幕上显示的光标。
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetCursor(IntPtr hCursor);
+
+    /// <summary>CURSOR_SHOWING：系统光标当前是否可见。</summary>
+    public const int CURSOR_SHOWING = 1;
+
+    /// <summary>系统光标当前是否可见（false = 被隐藏了）。</summary>
+    public static bool IsSystemCursorVisible()
+    {
+        try
+        {
+            var info = new CURSORINFO
+            {
+                cbSize = System.Runtime.InteropServices.Marshal.SizeOf<CURSORINFO>(),
+            };
+
+            return GetCursorInfo(out info) && (info.flags & CURSOR_SHOWING) != 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>取系统标准光标句柄（诊断用；IDC_ARROW=32512 等）。</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr LoadCursor(IntPtr hInstance, IntPtr lpCursorName);
 
     /// <summary>取屏幕 DC（读位图用）。</summary>
     [DllImport("user32.dll", SetLastError = true)]
@@ -299,6 +368,64 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
 
+    // ── GDI（接缝裁剪变体的位图构建，docs/design/21）────────────────────
+
+    /// <summary>创建 DIB 段（裁剪变体的像素缓冲）。</summary>
+    [DllImport("gdi32.dll", SetLastError = true)]
+    public static extern IntPtr CreateDIBSection(
+        IntPtr hdc,
+        ref BITMAPINFO pbmi,
+        uint usage,
+        out IntPtr ppvBits,
+        IntPtr hSection,
+        uint offset);
+
+    /// <summary>删除 GDI 对象。</summary>
+    [DllImport("gdi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DeleteObject(IntPtr ho);
+
+    // ── 放大 API（全局隐藏/恢复系统光标）────────────────────────────────────
+
+    /// <summary>初始化放大运行库（调用 MagShowSystemCursor 前必须先调）。</summary>
+    [DllImport("magnification.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool MagInitialize();
+
+    /// <summary>释放放大运行库。</summary>
+    [DllImport("magnification.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool MagUninitialize();
+
+    /// <summary>全局显示/隐藏系统光标（状态是全局的，不按进程计数）。</summary>
+    [DllImport("magnification.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool MagShowSystemCursor(bool fShowCursor);
+
+    // ── 看门狗子进程（崩溃时光标恢复）──────────────────────────────────────
+
+    /// <summary>PROCESS_SYNCHRONIZE：只等待句柄，不给别的权限。</summary>
+    public const uint PROCESS_SYNCHRONIZE = 0x00100000;
+
+    /// <summary>打开进程（只用于等它退出）。</summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+
+    /// <summary>等待对象（WAIT_OBJECT_0 = 0）。</summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+
+    /// <summary>等待结果：对象已 signaled。</summary>
+    public const uint WAIT_OBJECT_0 = 0;
+
+    /// <summary>等待结果：超时。</summary>
+    public const uint WAIT_TIMEOUT = 258;
+
+    /// <summary>关闭句柄。</summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool CloseHandle(IntPtr hObject);
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
     private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int index);
 
@@ -314,4 +441,114 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int index);
+
+    // ── 鼠标输入代理（docs/design/18-mouse-input-proxy.md）────────────────────
+
+    /// <summary>把鼠标捕获到指定窗口（所有鼠标输入都送到它）。</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetCapture(IntPtr hWnd);
+
+    /// <summary>释放鼠标捕获。</summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ReleaseCapture();
+
+    /// <summary>取当前捕获鼠标的窗口。</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetCapture();
+
+    /// <summary>取指定点下的窗口。</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr WindowFromPoint(POINT point);
+
+    /// <summary>屏幕坐标 → 客户区坐标。</summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
+
+    /// <summary>客户区坐标 → 屏幕坐标。</summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+
+    /// <summary>创建光标（AND/XOR 掩码，全 0xFF/0x00 = 全透明）。</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr CreateCursor(
+        IntPtr hInst, int xHotspot, int yHotspot, int nWidth, int nHeight,
+        byte[] pvANDPlane, byte[] pvXORPlane);
+
+    /// <summary>
+    /// 复制图标/光标。
+    ///
+    /// **注意：`CopyCursor` 在 user32.dll 里根本没有导出**（2026-11-29 真机导出表实测，
+    /// 调用直接抛 <c>EntryPointNotFoundException</c>）。历史代码里的 CopyCursor 全部在
+    /// try/catch 里被静默吞掉 → 透明替换实验其实**一次都没换成功过**
+    /// （docs/design/21 §二）。必须用 <c>CopyIcon</c>（官方文档：复制图标或光标）。
+    /// </summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr CopyIcon(IntPtr hIcon);
+
+    /// <summary>销毁光标。</summary>
+    [DllImport("user32.dll")]
+    public static extern bool DestroyCursor(IntPtr hCursor);
+
+    /// <summary>替换系统光标（全局！进程崩了要靠看门狗恢复）。</summary>
+    [DllImport("user32.dll")]
+    public static extern bool SetSystemCursor(IntPtr hcur, uint id);
+
+    /// <summary>OCR_NORMAL：普通选择箭头。</summary>
+    public const uint OCR_NORMAL = 32512;
+
+    /// <summary>OCR_IBEAM：文本选择。</summary>
+    public const uint OCR_IBEAM = 32513;
+
+    /// <summary>OCR_HAND：链接手型。</summary>
+    public const uint OCR_HAND = 32649;
+
+    /// <summary>OCR_WAIT：忙碌。</summary>
+    public const uint OCR_WAIT = 32514;
+
+    /// <summary>OCR_CROSS：精度选择。</summary>
+    public const uint OCR_CROSS = 32515;
+
+    /// <summary>OCR_SIZENWSE：对角调整。</summary>
+    public const uint OCR_SIZENWSE = 32642;
+
+    /// <summary>OCR_SIZENESW：对角调整。</summary>
+    public const uint OCR_SIZENESW = 32643;
+
+    /// <summary>OCR_SIZEWE：水平调整。</summary>
+    public const uint OCR_SIZEWE = 32644;
+
+    /// <summary>OCR_SIZENS：垂直调整。</summary>
+    public const uint OCR_SIZENS = 32645;
+
+    /// <summary>OCR_SIZEALL：移动。</summary>
+    public const uint OCR_SIZEALL = 32646;
+
+    /// <summary>OCR_NO：不可用。</summary>
+    public const uint OCR_NO = 32648;
+
+    /// <summary>OCR_APPSTARTING：后台运行。</summary>
+    public const uint OCR_APPSTARTING = 32650;
+
+    /// <summary>全部系统光标槽位（接缝裁剪要快照/替换/还原的清单）。</summary>
+    public static readonly uint[] SystemCursorIds =
+    {
+        OCR_NORMAL, OCR_IBEAM, OCR_WAIT, OCR_CROSS,
+        OCR_SIZENWSE, OCR_SIZENESW, OCR_SIZEWE, OCR_SIZENS,
+        OCR_SIZEALL, OCR_NO, OCR_HAND, OCR_APPSTARTING,
+    };
+
+    /// <summary>由 ICONINFO 创建图标/光标（fIcon=false 时光标；用于把裁剪后的像素造成光标句柄）。</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr CreateIconIndirect(ref ICONINFO iconInfo);
+
+    /// <summary>SPI_SETCURSORS：把全部系统光标重置为注册表默认（崩溃后的一键恢复）。</summary>
+    public const uint SPI_SETCURSORS = 0x0057;
+
+    /// <summary>系统参数设置（SPI_SETCURSORS 恢复光标用）。</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
 }

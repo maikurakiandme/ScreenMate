@@ -36,8 +36,8 @@ public class CursorBoundaryTests
 
         var rect = CursorBoundary.ComputeInsetRect(Primary, others, Arrow96, 96);
 
-        // 内缩量 = 墨迹宽度（12），不是位图框（32）。
-        Assert.Equal(2880 - 12, rect.Right);
+        // 内缩量 = 墨迹宽度（12 含端点 + 1 安全余量 = 13），不是位图框（32）。
+        Assert.Equal(2880 - 13, rect.Right);
         Assert.Equal(Primary.X, rect.X);
         Assert.Equal(Primary.Y, rect.Y);
         Assert.Equal(Primary.Bottom, rect.Bottom);
@@ -72,7 +72,7 @@ public class CursorBoundaryTests
 
         var rect = CursorBoundary.ComputeInsetRect(Primary, others, Arrow96, 96);
 
-        Assert.Equal(1800 - 19, rect.Bottom);
+        Assert.Equal(1800 - 20, rect.Bottom);
         Assert.Equal(Primary.Y, rect.Y);
     }
 
@@ -84,7 +84,7 @@ public class CursorBoundaryTests
 
         var rect = CursorBoundary.ComputeInsetRect(Primary, others, Arrow96, 96);
 
-        Assert.Equal(2880 - 12, rect.Right);
+        Assert.Equal(2880 - 13, rect.Right);
     }
 
     [Fact]
@@ -112,23 +112,25 @@ public class CursorBoundaryTests
     [Fact]
     public void 高缩放主屏按主屏DPI内缩()
     {
-        // 主屏 200%，墨迹 24 物理像素 → 归一化后 12 @96，再换算回 200% = 24。
+        // 主屏 200%，墨迹 24 物理像素（含端点）→ 归一化后 12 @96，再换算回 200%：
+        // 含端点换算 ceil((12+1)×2)−1 = 25，+1 安全余量 = 26。
+        //（旧算法算出 24 → 真实墨迹占到第 25 列 → 副屏上出现 1~2px 碎片，见 docs/design/21 §二。）
         var others = new[] { new MonitorBounds(new ScreenRect(2880, 0, 2560, 1080), 96) };
 
         var rect = CursorBoundary.ComputeInsetRect(Primary, others, Arrow200, 192);
 
-        Assert.Equal(2880 - 24, rect.Right);
+        Assert.Equal(2880 - 25, rect.Right);
     }
 
     [Fact]
     public void 归一化度量按主屏DPI换算()
     {
-        // 提供方给的是 96 DPI 归一化值（墨迹 12px），主屏 200% → 内缩 24px。
+        // 提供方给的是 96 DPI 归一化值（墨迹 12px），主屏 200% → 内缩 26px（含端点换算 + 余量）。
         var others = new[] { new MonitorBounds(new ScreenRect(2880, 0, 2560, 1080), 96) };
 
         var rect = CursorBoundary.ComputeInsetRect(Primary, others, Arrow96, 192);
 
-        Assert.Equal(2880 - 24, rect.Right);
+        Assert.Equal(2880 - 26, rect.Right);
     }
 
     [Fact]
@@ -140,7 +142,7 @@ public class CursorBoundaryTests
 
         var rect = CursorBoundary.ComputeInsetRect(Primary, others, metrics, 96);
 
-        Assert.Equal(2880 - 32, rect.Right);
+        Assert.Equal(2880 - 33, rect.Right);
     }
 
     [Fact]
@@ -163,5 +165,27 @@ public class CursorBoundaryTests
     public void 尺寸换算(int length, int from, int to, int expected)
     {
         Assert.Equal(expected, CursorBoundary.ScaleLength(length, from, to));
+    }
+
+    [Theory]
+
+    // 含端点换算 ceil((n+1)×to/from)−1，再加 1px 安全余量。
+    [InlineData(12, 96, 192, 26)] // ceil(13×2)−1 = 25，+1
+    [InlineData(24, 192, 192, 25)] // 同 DPI 也加余量
+    [InlineData(12, 96, 96, 13)]
+    [InlineData(0, 96, 96, 0)] // 没有墨迹的方向不加余量
+    public void 墨迹含端点换算(int extent, int from, int to, int expected)
+    {
+        Assert.Equal(expected, CursorBoundary.ScaleInkExtent(extent, from, to));
+    }
+
+    [Fact]
+    public void 含端点换算不丢端点那一列()
+    {
+        // 12@96 的墨迹占 0..12 共 13 列 → 2× 画出来占到第 25 物理列。
+        // 旧算法（比例长度）算出 24 → 副屏上露出 1~2px 碎片。
+        var scaled = CursorBoundary.ScaleInkExtent(12, 96, 192);
+
+        Assert.True(scaled >= 25, $"内缩 {scaled} 必须盖住真实墨迹延伸 25");
     }
 }
