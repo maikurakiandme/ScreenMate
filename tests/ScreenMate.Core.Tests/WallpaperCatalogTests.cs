@@ -211,4 +211,53 @@ public class WallpaperCatalogTests
             Directory.Delete(dir, true);
         }
     }
+
+    [Fact]
+    public void Summary_文件夹_按类型分别计数()
+    {
+        var dir = CreateTempDir("a.png", "b.jpg", "c.mp4", "d.html", "e.txt");
+        try
+        {
+            var catalog = new WallpaperCatalog(
+                new WallpaperOptions(dir, 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
+
+            var summary = catalog.Summary();
+
+            Assert.Equal(WallpaperKind.Folder, summary.Kind);
+            Assert.Equal(4, summary.Total);
+            Assert.Equal(2, summary.Images);
+            Assert.Equal(1, summary.Videos);
+            Assert.Equal(1, summary.Webs);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void Summary_网页壁纸_地址数与素材数一致()
+    {
+        var catalog = new WallpaperCatalog(
+            new WallpaperOptions("https://a.example/ https://b.example/", 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
+
+        var summary = catalog.Summary();
+
+        Assert.Equal(WallpaperKind.Web, summary.Kind);
+        Assert.Equal(2, summary.Total);
+        Assert.Equal(2, summary.Webs);
+        Assert.Equal(0, summary.Images);
+    }
+
+    [Fact]
+    public void Summary_路径不存在_无素材()
+    {
+        var catalog = new WallpaperCatalog(
+            new WallpaperOptions(@"Z:\不存在的路径\图片", 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
+
+        var summary = catalog.Summary();
+
+        Assert.Equal(WallpaperKind.None, summary.Kind);
+        Assert.Equal(0, summary.Total);
+    }
 }

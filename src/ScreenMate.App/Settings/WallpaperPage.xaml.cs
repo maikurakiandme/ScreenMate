@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using ScreenMate.Content;
 using ScreenMate.Core.Settings;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 using UserControl = System.Windows.Controls.UserControl;
@@ -96,54 +97,38 @@ public partial class WallpaperPage : UserControl, ISettingsPage
             return;
         }
 
-        // 网页壁纸：http(s):// 开头，多个地址用空格分隔（按轮播间隔切换）。
-        if (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            var count = path.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
-            WallpaperHint.Text = $"网页壁纸：{count} 个地址" + (count > 1 ? "（按轮播间隔切换）" : string.Empty)
-                + "。注意：禁止嵌入的站点会显示空白；http 页面可能被浏览器按混合内容拦截。";
-            return;
-        }
+        // 素材判定只有一份实现（WallpaperCatalog，Content 层），提示文案与实际轮播内容不会各说各话。
+        var catalog = new WallpaperCatalog(new WallpaperOptions(
+            path,
+            WallpaperIntervalBox.SelectedItem is int interval ? interval : 30,
+            WallpaperOrderBox.SelectedIndex == 1 ? WallpaperOrder.Random : WallpaperOrder.Sequential,
+            WallpaperFitBox.SelectedIndex == 1 ? WallpaperFit.Contain : WallpaperFit.Cover));
 
-        if (File.Exists(path))
+        var summary = catalog.Summary();
+
+        switch (summary.Kind)
         {
-            var extension = Path.GetExtension(path).ToLowerInvariant();
-            if (extension is ".html" or ".htm")
-            {
-                WallpaperHint.Text = $"本地网页：{Path.GetFileName(path)}";
+            case WallpaperKind.Web:
+                WallpaperHint.Text = $"网页壁纸：{summary.Total} 个地址"
+                    + (summary.Total > 1 ? "（按轮播间隔切换）" : string.Empty)
+                    + "。注意：禁止嵌入的站点会显示空白；http 页面可能被浏览器按混合内容拦截。";
                 return;
-            }
 
-            var isVideo = extension is ".mp4" or ".webm" or ".m4v";
-            WallpaperHint.Text = isVideo
-                ? $"单视频：{Path.GetFileName(path)}（循环播放，页内硬解）"
-                : $"单图：{Path.GetFileName(path)}";
-            return;
+            case WallpaperKind.Image:
+                WallpaperHint.Text = $"单图：{Path.GetFileName(path)}";
+                return;
+
+            case WallpaperKind.Video:
+                WallpaperHint.Text = $"单视频：{Path.GetFileName(path)}（循环播放，页内硬解）";
+                return;
+
+            case WallpaperKind.Folder:
+                WallpaperHint.Text = $"文件夹轮播：{summary.Images} 张图片、{summary.Videos} 个视频、{summary.Webs} 个网页。";
+                return;
+
+            default:
+                WallpaperHint.Text = "路径不存在。";
+                return;
         }
-
-        if (Directory.Exists(path))
-        {
-            var images = Directory
-                .EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly)
-                .Count(f => f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase));
-            var videos = Directory
-                .EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly)
-                .Count(f => f.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".webm", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".m4v", StringComparison.OrdinalIgnoreCase));
-            var pages = Directory
-                .EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly)
-                .Count(f => f.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".htm", StringComparison.OrdinalIgnoreCase));
-            WallpaperHint.Text = $"文件夹轮播：{images} 张图片、{videos} 个视频、{pages} 个网页。";
-            return;
-        }
-
-        WallpaperHint.Text = "路径不存在。";
     }
 }

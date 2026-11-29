@@ -106,7 +106,7 @@ public partial class SchedulePage : UserControl, ISettingsPage
         days = new List<DayOfWeek>();
         enabled = ScheduleEnabledBox.IsChecked == true;
 
-        if (!TimeSpan.TryParse(ScheduleTimeBox.Text.Trim(), out time) || time.TotalHours >= 24)
+        if (!SceneSchedule.TryParseTime(ScheduleTimeBox.Text, out time))
         {
             Dialogs.Warn(this, "时间格式不对，请用 24 小时制，如 09:00。", "定时");
             return false;

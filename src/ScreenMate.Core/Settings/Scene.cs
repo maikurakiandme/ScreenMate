@@ -27,6 +27,52 @@ public sealed class Scene
     /// <summary>显示哪些插件 + 顺序（白名单，按此顺序排；没列出的插件切换后隐藏）。</summary>
     public List<string> PluginIds { get; set; } = new();
 
+    /// <summary>
+    /// 场景名校验结果（UI 用来区分提示语气：空名 → 提示，重名 → 警告）。
+    /// </summary>
+    public enum SceneNameValidation
+    {
+        /// <summary>合法。</summary>
+        Ok,
+
+        /// <summary>名字为空。</summary>
+        Empty,
+
+        /// <summary>与其它场景重名（忽略大小写）。</summary>
+        Duplicate,
+    }
+
+    /// <summary>
+    /// 场景名校验：不能为空、不能与其它场景重名（忽略大小写）。
+    /// 从 WPF 页面下沉到 Core 的纯逻辑（见 AGENTS.md「App 层不写可测逻辑」）。
+    /// </summary>
+    /// <param name="name">用户输入的名字。</param>
+    /// <param name="existing">已存在的场景（重命名时要排除自己）。</param>
+    /// <param name="self">正在重命名的场景（新建时传 null）。</param>
+    /// <param name="error">校验失败时的中文提示（成功时为 null）。</param>
+    public static SceneNameValidation ValidateName(string? name, IEnumerable<Scene> existing, Scene? self, out string? error)
+    {
+        var trimmed = (name ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            error = "请先在「名称」里填场景名。";
+            return SceneNameValidation.Empty;
+        }
+
+        var duplicated = existing.Any(s =>
+            !ReferenceEquals(s, self)
+            && string.Equals(s.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+
+        if (duplicated)
+        {
+            error = $"已存在同名场景：{trimmed}";
+            return SceneNameValidation.Duplicate;
+        }
+
+        error = null;
+        return SceneNameValidation.Ok;
+    }
+
     /// <summary>从当前设置创建场景快照（插件列表由调用方给出：启用的插件 id，按显示顺序）。</summary>
     public static Scene CreateFrom(AppSettings settings, string name, IEnumerable<string> pluginIds)
     {

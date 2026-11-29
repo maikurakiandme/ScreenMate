@@ -55,15 +55,16 @@ public partial class ScenesPage : UserControl, ISettingsPage
     private void OnCreateScene(object sender, RoutedEventArgs e)
     {
         var name = SceneNameBox.Text.Trim();
-        if (name.Length == 0)
+        var validation = Scene.ValidateName(name, _context.Settings.Scenes, null, out var nameError);
+        if (validation == Scene.SceneNameValidation.Empty)
         {
-            Dialogs.Info(this, "请先在「名称」里填场景名。", "场景");
+            Dialogs.Info(this, nameError!, "场景");
             return;
         }
 
-        if (_context.Settings.Scenes.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
+        if (validation == Scene.SceneNameValidation.Duplicate)
         {
-            Dialogs.Warn(this, $"已存在同名场景：{name}", "场景");
+            Dialogs.Warn(this, nameError!, "场景");
             return;
         }
 
@@ -102,15 +103,16 @@ public partial class ScenesPage : UserControl, ISettingsPage
         }
 
         var name = SceneNameBox.Text.Trim();
-        if (name.Length == 0)
+        var validation = Scene.ValidateName(name, _context.Settings.Scenes, scene, out var nameError);
+        if (validation == Scene.SceneNameValidation.Empty)
         {
-            Dialogs.Info(this, "「名称」不能为空。", "场景");
+            Dialogs.Info(this, nameError!, "场景");
             return;
         }
 
-        if (_context.Settings.Scenes.Any(s => !ReferenceEquals(s, scene) && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
+        if (validation == Scene.SceneNameValidation.Duplicate)
         {
-            Dialogs.Warn(this, $"已存在同名场景：{name}", "场景");
+            Dialogs.Warn(this, nameError!, "场景");
             return;
         }
 

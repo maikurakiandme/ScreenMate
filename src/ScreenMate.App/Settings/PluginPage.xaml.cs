@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using ScreenMate.Core.Net;
+using ScreenMate.Core.Secrets;
 using ScreenMate.Core.Settings;
 using ScreenMate.Plugins;
 using CheckBox = System.Windows.Controls.CheckBox;
@@ -192,7 +193,7 @@ public partial class PluginPage : UserControl, ISettingsPage
         Control field;
         if (setting.IsBoolean)
         {
-            field = new CheckBox { IsChecked = value.ValueKind == JsonValueKind.True };
+            field = new CheckBox { IsChecked = PluginSettingValue.ToBoolean(value) };
         }
         else if (setting.IsSelect)
         {
@@ -206,16 +207,9 @@ public partial class PluginPage : UserControl, ISettingsPage
             combo.SelectedItem = current ?? (setting.Options.Count > 0 ? setting.Options[0] : null);
             field = combo;
         }
-        else if (setting.IsNumber)
-        {
-            field = new TextBox
-            {
-                Text = value.ValueKind == JsonValueKind.Number ? value.GetDouble().ToString("0.##") : string.Empty,
-            };
-        }
         else
         {
-            field = new TextBox { Text = value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : string.Empty };
+            field = new TextBox { Text = PluginSettingValue.ToDisplayText(setting, value) };
         }
 
         stack.Children.Add(field);
@@ -422,79 +416,12 @@ public partial class PluginPage : UserControl, ISettingsPage
             var proxy = new NetProxy();
             var response = await proxy.FetchAsync(new NetFetchRequest(secret.ProbeUrl!, "GET", headers, null, 15000));
 
-            if (response.Ok)
-            {
-                // 业务错误：厂商返回 HTTP 200 + 业务错误码，不看响应体就会把假 Key 判成「测试通过」。
-                var businessError = ReadBusinessError(response.Body);
-                status.Text = businessError is null
-                    ? "测试通过：服务端已接受这个 Key。"
-                    : "Key 无效或与区域不匹配：" + businessError;
-                return;
-            }
-
-            status.Text = response.Status switch
-            {
-                401 or 403 => "Key 无效或与地区不匹配（检查 Key 和区域设置）。",
-                404 => "接口地址不存在（该厂商可能改了地址）。",
-                _ => $"测试失败：HTTP {response.Status} {response.Error}",
-            };
+            // 结论翻译在 Core（可单测）：HTTP 200 也可能是业务失败（厂商用错误码而非状态码）。
+            status.Text = SecretProbe.Describe(response.Ok, response.Status, response.Error, response.Body);
         }
         catch (Exception ex)
         {
             status.Text = $"测试失败：{ex.Message}";
-        }
-    }
-
-    /// <summary>
-    /// 从响应体里找业务层错误（HTTP 200 但其实失败）。
-    /// MiniMax：{"base_resp":{"status_code":1004,...}}；MiMo：{"error":{"message":"..."}}。
-    /// </summary>
-    private static string? ReadBusinessError(string body)
-    {
-        if (string.IsNullOrWhiteSpace(body))
-        {
-            return null;
-        }
-
-        try
-        {
-            using var doc = System.Text.Json.JsonDocument.Parse(body);
-            var root = doc.RootElement;
-
-            if (root.TryGetProperty("base_resp", out var baseResp)
-                && baseResp.TryGetProperty("status_code", out var code)
-                && code.ValueKind == System.Text.Json.JsonValueKind.Number
-                && code.GetInt32() != 0)
-            {
-                var message = baseResp.TryGetProperty("status_msg", out var msg)
-                    ? msg.GetString()
-                    : null;
-                return string.IsNullOrWhiteSpace(message) ? $"status_code={code.GetInt32()}" : message;
-            }
-
-            if (root.TryGetProperty("error", out var error) && error.ValueKind == System.Text.Json.JsonValueKind.Object)
-            {
-                var message = error.TryGetProperty("message", out var em) ? em.GetString() : null;
-                if (!string.IsNullOrWhiteSpace(message))
-                {
-                    return message;
-                }
-            }
-
-            if (root.TryGetProperty("success", out var success) && success.ValueKind == System.Text.Json.JsonValueKind.False)
-            {
-                var message = root.TryGetProperty("message", out var sm)
-                    ? sm.GetString()
-                    : root.TryGetProperty("msg", out var msg2) ? msg2.GetString() : null;
-                return string.IsNullOrWhiteSpace(message) ? "服务端返回失败。" : message;
-            }
-
-            return null;
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            // 不是 JSON：视为无法判定，不阻断测试。
-            return null;
         }
     }
 
@@ -548,19 +475,13 @@ public partial class PluginPage : UserControl, ISettingsPage
         switch (control)
         {
             case CheckBox checkBox:
-                return JsonSerializer.SerializeToElement(checkBox.IsChecked == true);
+                return PluginSettingValue.ToJson(setting, checkBox.IsChecked == true, null);
             case ComboBox combo:
-                return JsonSerializer.SerializeToElement(combo.SelectedItem?.ToString() ?? string.Empty);
+                return PluginSettingValue.ToJson(setting, null, combo.SelectedItem?.ToString() ?? string.Empty);
             case TextBox textBox:
-                var text = textBox.Text.Trim();
-                if (setting.IsNumber && double.TryParse(text, out var number))
-                {
-                    return JsonSerializer.SerializeToElement(number);
-                }
-
-                return JsonSerializer.SerializeToElement(text);
+                return PluginSettingValue.ToJson(setting, null, textBox.Text);
             default:
-                return JsonSerializer.SerializeToElement(string.Empty);
+                return PluginSettingValue.ToJson(setting, null, string.Empty);
         }
     }
 

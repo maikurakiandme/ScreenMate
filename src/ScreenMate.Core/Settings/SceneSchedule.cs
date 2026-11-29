@@ -17,6 +17,28 @@ public sealed class SceneSchedule
 
     /// <summary>可临时停用（保留规则）。</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// 解析 24 小时制时间（HH:mm）。非法输入返回 false。
+    /// 从 WPF 页面下沉到 Core 的纯逻辑（见 AGENTS.md「App 层不写可测逻辑」）。
+    /// </summary>
+    public static bool TryParseTime(string? text, out TimeSpan time)
+    {
+        time = default;
+        if (!TimeSpan.TryParse((text ?? string.Empty).Trim(), out var parsed))
+        {
+            return false;
+        }
+
+        // TimeSpan.TryParse 接受负数与超过 24 小时的值（如 "25:00"），这里只收 00:00–23:59。
+        if (parsed < TimeSpan.Zero || parsed.TotalHours >= 24)
+        {
+            return false;
+        }
+
+        time = parsed;
+        return true;
+    }
 }
 
 /// <summary>

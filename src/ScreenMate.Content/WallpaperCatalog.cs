@@ -16,6 +16,16 @@ public sealed record WallpaperOptions(
 public sealed record WallpaperItem(string Path, WallpaperKind Kind);
 
 /// <summary>
+/// 壁纸摘要（供设置页显示提示用）：纯派生自 <see cref="WallpaperCatalog.Items" />，可单测。
+/// </summary>
+/// <param name="Kind">整体类型。</param>
+/// <param name="Total">素材总数（网页壁纸 = 地址数）。</param>
+/// <param name="Images">图片数。</param>
+/// <param name="Videos">视频数。</param>
+/// <param name="Webs">网页数（远程地址或本地 html）。</param>
+public sealed record WallpaperSummary(WallpaperKind Kind, int Total, int Images, int Videos, int Webs);
+
+/// <summary>
 /// 素材目录：把「单文件 / 文件夹 / 网页地址」统一成一份可轮播的列表。
 /// 支持图片、视频（mp4 / webm / m4v，页内 &lt;video&gt; 系统硬解，见 docs/research/04-video-decode-pipeline.md）
 /// 与网页（http(s):// 地址或本地 .html，页内 &lt;iframe&gt; 壁纸层，见 docs/design/06-web-wallpaper.md）。
@@ -184,6 +194,19 @@ public sealed class WallpaperCatalog
     public static bool IsRemoteUrl(string value)
         => value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
             || value.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 摘要计数：设置页用它显示「几张图 / 几个视频 / 几个网页」。
+    /// 放在这里而不是 UI 里，是为了避免**两份素材判定逻辑**（UI 自己枚举一遍扩展名，
+    /// 久而久之与真实轮播内容不一致）。
+    /// </summary>
+    public WallpaperSummary Summary()
+    {
+        var images = _items.Count(i => i.Kind == WallpaperKind.Image);
+        var videos = _items.Count(i => i.Kind == WallpaperKind.Video);
+        var webs = _items.Count(i => i.Kind == WallpaperKind.Web);
+        return new WallpaperSummary(Kind, _items.Count, images, videos, webs);
+    }
 
     private static void Shuffle(List<WallpaperItem> items)
     {
