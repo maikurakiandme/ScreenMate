@@ -334,7 +334,8 @@ public partial class App : Application
             message => _log?.Info(message),
             RefreshPlugins,
             _secrets,
-            BuiltInPluginIds());
+            BuiltInPluginIds(),
+            _paths.ExamplesPluginsRoot);
 
         // 插件目录缓存：桥调用不再每次扫盘（docs/design/15 §P1-1）。
         _pluginCatalog = new PluginCatalog(PluginSources, CreatePluginLoader);

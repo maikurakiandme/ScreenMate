@@ -141,7 +141,8 @@ ScreenMate/
 │   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理（Content/Hosting）
 │   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、安装器（导入/卸载/排序）、JS 桥
 │   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
-├── plugins/                   # 内置插件（clock、sysmon、calendar、countdown、todo、weather）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
+├── plugins/                   # 内置插件（clock、sysmon、calendar、countdown、todo、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
+├── examples/                 # 示例插件（focus-timer、quick-note、daily-quote），随包输出到程序目录 examples\plugins\，设置页可一键安装
 ├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
 ├── tests/                     # 单元测试（项目名 ScreenMate.Core.Tests 是历史遗留；实际覆盖 Core / Content / Plugins 三层）
 ├── assets/                    # 托盘图标等静态资源（用到时再建）
@@ -163,11 +164,12 @@ ScreenMate/
 ## 验证
 
 - 构建：`dotnet build ScreenMate.slnx`
-- 测试：`dotnet test`（2026-11-29：319 项全过）
+- 测试：`dotnet test`（2026-11-29：329 项全过）
 - **CI**：`.github/workflows/ci.yml`（push / PR 自动在 windows-latest 上 build + test；打包与真机回归不入 CI）
 - 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
 - 打包：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version x.y.z` → `dist\ScreenMate\`（发布目录）+ `dist\vp\`（Setup.exe / nupkg / releases.win-x64.json）；需全局工具 `vpk`（`dotnet tool install -g vpk --version 1.2.161`，版本须与 Velopack 包一致）
 - 验证自动更新（不碰 GitHub）：装 `dist\vp\ScreenMate-<版本>-win-x64-Setup.exe`（静默参数是 `--silent`，**`/quiet` 无效** —— 会弹 GUI 向导并卡住），再对本地目录跑 `ScreenMate.App.exe --update-now --update-source <dist\vp 绝对路径>`，看日志里的「[自更新]」与 `%LOCALAPPDATA%\ScreenMate\current\version.json`；方案见 docs/design/11-auto-update.md
+- **打包插件**（给插件作者）：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录>` → `dist\plugins\<id>-<version>.zip`（manifest.json 在包根）；现成插件清单见 `docs/plugin-catalog.md`
 - 无外接屏时调试：`--dev-sim [n]`（模拟 n 块副屏，默认 1；容器切窗口化预览）、`--dev-preview`（只显示仪表盘预览窗口，不接管）；托盘右键「开发：模拟副屏」可随时开关。方案与验证清单见 docs/research/03-headless-debugging.md
 - **调试开关**：`--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）打开页面自检 / 帧率探测 / DevTools；默认不开（省启动时间、少刷日志）
 - **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）

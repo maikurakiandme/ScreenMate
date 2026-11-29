@@ -24,11 +24,13 @@
     <Page Include="App.xaml" />
   </ItemGroup>
 
-  <!-- 随包资源：仪表盘前端 → web\，内置插件 → web\plugins\，插件模板 → templates\，托盘图标 → tray.ico -->
+  <!-- 随包资源：仪表盘前端 → web\，内置插件 → web\plugins\，插件模板 → templates\，
+       示例插件 → examples\plugins\（设置页一键安装用），托盘图标 → tray.ico -->
   <ItemGroup>
     <Content Include="..\frontend\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="web" />
     <Content Include="..\..\plugins\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="web\plugins" />
     <Content Include="..\..\templates\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="templates" />
+    <Content Include="..\..\examples\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="examples" />
     <Content Include="..\..\assets\tray.ico" CopyToOutputDirectory="PreserveNewest" Link="tray.ico" />
     <Content Include="..\..\assets\tray-active.ico" CopyToOutputDirectory="PreserveNewest" Link="tray-active.ico" />
   </ItemGroup>

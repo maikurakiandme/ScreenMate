@@ -15,7 +15,20 @@
         </WrapPanel>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
-            <StackPanel x:Name="PluginsPanel" />
+            <StackPanel>
+                <StackPanel x:Name="PluginsPanel" />
+
+                <!-- 示例插件（随包）：一键装到副屏上 -->
+                <Border x:Name="ExamplesSection" Margin="0,18,0,0" Padding="0,12,0,0"
+                        BorderBrush="#DDDDDD" BorderThickness="0,1,0,0" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock Text="示例插件" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <TextBlock Text="随程序附带的示例，点「安装」装到副屏上（装完可以卸载）。"
+                                   Foreground="#666" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <StackPanel x:Name="ExamplesPanel" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
         </ScrollViewer>
 
         <TextBlock Grid.Row="2" x:Name="PluginHint"

@@ -79,6 +79,8 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 ### 插件
 
 - **装自己的插件**：设置 → 插件 →「打开模板目录」，照着模板改；或直接导入别人给的 zip。
+- **现成插件**：见 [插件目录](docs/plugin-catalog.md)（内置 7 个 + 示例 3 个 + 如何发布自己的）。
+- **示例插件**：随程序附带三个（番茄钟 / 速记 / 每日一句），设置 → 插件 → 底部「示例插件」区点「安装」即可。
 - **管理**：导入 zip / 从目录安装、启用停用、卸载、排序。
 - **每个插件一个独立设置页**：设置左侧菜单 →「插件」→ 选中某个插件，
   它的参数、密钥、位置都在自己的页里（图标 + 名称 + id + 版本 + 说明，一眼分得清）。
@@ -176,6 +178,7 @@ powershell -ExecutionPolicy Bypass -File tools\regression\real-screen-regression
 
 - [架构与实现进度](docs/design/01-v1-architecture.md)
 - [插件 API v1](docs/design/02-plugin-api-v1.md)
+- [插件目录（现成插件 + 如何发布自己的）](docs/plugin-catalog.md)
 - [自动更新（Velopack + GitHub Releases）](docs/design/11-auto-update.md)
 - [接管健壮性（混合 DPI / 裁剪自检 / z 序守护）](docs/design/10-takeover-robustness.md)
 - [真机回归记录](docs/research/05-real-screen-regression.md)

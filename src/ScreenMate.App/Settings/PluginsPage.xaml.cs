@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using ScreenMate.Core.Settings;
 using ScreenMate.Plugins;
@@ -69,16 +70,103 @@ public partial class PluginsPage : UserControl, ISettingsPage
                 Foreground = Brushes.Gray,
             });
             PluginHint.Text = "点「导入插件（zip）…」装一个插件试试。";
+        }
+        else
+        {
+            for (var index = 0; index < _states.Count; index++)
+            {
+                PluginsPanel.Children.Add(BuildRow(_states[index], index));
+            }
+
+            PluginHint.Text = "「启用」决定插件是否出现在副屏；点「设置…」进入该插件的独立设置页（参数、密钥都在那里）。"
+                + "上移/下移调整副屏上的顺序。需要 API Key 的插件在自己的页面里填写：Key 由本机 DPAPI 加密保存，插件拿不到明文。";
+        }
+
+        RebuildExamples();
+    }
+
+    /// <summary>示例插件区（随包附带的示例，可一键安装）。</summary>
+    private void RebuildExamples()
+    {
+        ExamplesPanel.Children.Clear();
+
+        var examples = _context.PluginService.ListExamples();
+        if (examples.Count == 0)
+        {
+            ExamplesSection.Visibility = Visibility.Collapsed;
             return;
         }
 
-        for (var index = 0; index < _states.Count; index++)
+        ExamplesSection.Visibility = Visibility.Visible;
+
+        foreach (var example in examples)
         {
-            PluginsPanel.Children.Add(BuildRow(_states[index], index));
+            ExamplesPanel.Children.Add(BuildExampleRow(example));
+        }
+    }
+
+    private UIElement BuildExampleRow(PluginExampleInfo example)
+    {
+        var row = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { FontSize = 13 };
+        title.Inlines.Add(new Run { Text = $"{example.Icon ?? "🧩"}  {example.Name}" });
+        title.Inlines.Add(new Run
+        {
+            Text = $"   v{example.Version}",
+            Foreground = Brushes.Gray,
+            FontSize = 11,
+        });
+        info.Children.Add(title);
+
+        if (!string.IsNullOrWhiteSpace(example.Description))
+        {
+            info.Children.Add(new TextBlock
+            {
+                Text = example.Description,
+                Foreground = Brushes.DimGray,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 0),
+            });
         }
 
-        PluginHint.Text = "「启用」决定插件是否出现在副屏；点「设置…」进入该插件的独立设置页（参数、密钥都在那里）。"
-            + "上移/下移调整副屏上的顺序。需要 API Key 的插件在自己的页面里填写：Key 由本机 DPAPI 加密保存，插件拿不到明文。";
+        Grid.SetColumn(info, 0);
+        row.Children.Add(info);
+
+        var button = new Button
+        {
+            Content = example.Installed ? "已安装" : "安装",
+            Width = 62,
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsEnabled = !example.Installed,
+        };
+
+        if (!example.Installed)
+        {
+            button.Click += (_, _) => InstallExample(example);
+        }
+
+        Grid.SetColumn(button, 1);
+        row.Children.Add(button);
+
+        return row;
+    }
+
+    private void InstallExample(PluginExampleInfo example)
+    {
+        var result = _context.PluginService.InstallExample(example.Id);
+        if (!result.Success)
+        {
+            Dialogs.Warn(this, result.Message, "安装示例插件失败");
+            return;
+        }
+
+        _reloadStates();
     }
 
     private UIElement BuildRow(PluginEntryState state, int index)

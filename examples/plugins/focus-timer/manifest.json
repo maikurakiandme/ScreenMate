@@ -1,0 +1,29 @@
+{
+  "id": "focus-timer",
+  "name": "番茄钟",
+  "icon": "🍅",
+  "description": "专注计时：开始 / 暂停 / 重置，状态自动保存",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "style": "style.css",
+  "size": {
+    "w": 1,
+    "h": 1
+  },
+  "settings": [
+    {
+      "key": "focusMinutes",
+      "type": "number",
+      "label": "专注时长（分钟）",
+      "default": 25
+    },
+    {
+      "key": "breakMinutes",
+      "type": "number",
+      "label": "休息时长（分钟）",
+      "default": 5
+    }
+  ],
+  "permissions": []
+}

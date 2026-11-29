@@ -56,4 +56,7 @@ public sealed class AppPaths
 
     /// <summary>插件模板目录（随包，位于程序目录 templates\plugin-template）。</summary>
     public string PluginTemplateRoot => Path.Combine(AppContext.BaseDirectory, "templates", "plugin-template");
+
+    /// <summary>示例插件目录（随包，位于程序目录 examples\plugins；设置页可一键安装）。</summary>
+    public string ExamplesPluginsRoot => Path.Combine(AppContext.BaseDirectory, "examples", "plugins");
 }
