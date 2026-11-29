@@ -11,12 +11,23 @@ public sealed record PluginConsoleLink(string Label, string Url);
 /// <param name="ConsoleLinks">去哪里拿这个密钥（国内/国际账号的页面不同，可给多个入口）。</param>
 /// <param name="ProbeUrl">「测试连接」用的探测地址（可空）。</param>
 /// <param name="Hosts">允许带这个密钥请求的域名白名单（精确匹配，忽略大小写）。</param>
+/// <param name="UrlPrefixes">
+/// 允许带这个密钥请求的 **URL 前缀**白名单（可选，docs/design/15）。
+/// 声明后宿主强制要求请求 URL 命中前缀——只给域名白名单的话，
+/// 插件（或冒用插件身份的人）能用这个 Key 请求该域名下的任意路径。
+/// 未声明时回退到 <paramref name="Hosts"/> 的域名级判定（兼容旧插件）。
+/// </param>
 public sealed record PluginSecret(
     string Key,
     string Label,
     IReadOnlyList<PluginConsoleLink> ConsoleLinks,
     string? ProbeUrl,
-    IReadOnlyList<string> Hosts);
+    IReadOnlyList<string> Hosts,
+    IReadOnlyList<string>? UrlPrefixes = null)
+{
+    /// <summary>实际生效的 URL 前缀白名单（没声明就是空 → 走域名级判定）。</summary>
+    public IReadOnlyList<string> EffectiveUrlPrefixes => UrlPrefixes ?? Array.Empty<string>();
+}
 
 /// <summary>manifest 中声明的单个设置项。</summary>
 public sealed record PluginSetting(
@@ -199,7 +210,15 @@ public static class PluginManifestParser
                         .Where(h => !string.IsNullOrWhiteSpace(h)));
                 }
 
-                secrets.Add(new PluginSecret(key, label, consoleLinks, probeUrl, hosts));
+                var urlPrefixes = new List<string>();
+                if (root.TryGetProperty("urlPrefixes", out var prefixesEl) && prefixesEl.ValueKind == JsonValueKind.Array)
+                {
+                    urlPrefixes.AddRange(prefixesEl.EnumerateArray()
+                        .Select(p => p.GetString() ?? string.Empty)
+                        .Where(p => !string.IsNullOrWhiteSpace(p)));
+                }
+
+                secrets.Add(new PluginSecret(key, label, consoleLinks, probeUrl, hosts, urlPrefixes));
             }
         }
 

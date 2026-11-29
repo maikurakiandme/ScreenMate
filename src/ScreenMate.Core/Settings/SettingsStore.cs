@@ -14,6 +14,13 @@ public sealed class SettingsStore
 
     private readonly string _path;
 
+    /// <summary>
+    /// 写入串行化的锁。
+    /// 为什么需要：设置可能被两个线程同时写——UI 线程（设置窗口保存）与后台定时器
+    /// （场景调度）都调 Save。两个线程写同一个 .tmp 会交错 → 设置文件损坏（docs/design/15 §P1-3）。
+    /// </summary>
+    private readonly object _gate = new();
+
     public SettingsStore(string path)
     {
         _path = path;
@@ -21,32 +28,43 @@ public sealed class SettingsStore
 
     public AppSettings Load()
     {
-        try
+        lock (_gate)
         {
-            if (!File.Exists(_path))
+            try
             {
+                if (!File.Exists(_path))
+                {
+                    return new AppSettings();
+                }
+
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path), JsonOptions) ?? new AppSettings();
+            }
+            catch (JsonException)
+            {
+                // 配置损坏不让应用起不来，回退默认值（损坏文件保留在原处供排查）
                 return new AppSettings();
             }
-
-            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path), JsonOptions) ?? new AppSettings();
-        }
-        catch (JsonException)
-        {
-            // 配置损坏不让应用起不来，回退默认值（损坏文件保留在原处供排查）
-            return new AppSettings();
+            catch (IOException)
+            {
+                // 文件被占用 / 临时不可读：同样不让应用起不来。
+                return new AppSettings();
+            }
         }
     }
 
     public void Save(AppSettings settings)
     {
-        var dir = Path.GetDirectoryName(_path);
-        if (!string.IsNullOrEmpty(dir))
+        lock (_gate)
         {
-            Directory.CreateDirectory(dir);
-        }
+            var dir = Path.GetDirectoryName(_path);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
 
-        var tmp = _path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(settings, JsonOptions));
-        File.Move(tmp, _path, overwrite: true);
+            var tmp = _path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(settings, JsonOptions));
+            File.Move(tmp, _path, overwrite: true);
+        }
     }
 }

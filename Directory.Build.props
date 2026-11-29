@@ -1,0 +1,19 @@
+<Project>
+
+  <!-- 全局编译约定：所有工程共用一份，避免每个 csproj 各写一遍（docs/design/15 §P3-1）。
+       csproj 里的同名属性优先级更高（csproj 在本文件之后导入），可按工程覆盖。 -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <InvariantGlobalization>false</InvariantGlobalization>
+
+    <!-- 分析器：默认级别 + 不把风格问题当错误（风格由 .editorconfig 管，且多为 suggestion）。
+         真要卡质量，用下面的 WarningsAsErrors 精确列出「错了就出事」的那几类。 -->
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <WarningsAsErrors>CS8600;CS8602;CS8603;CS8618;CS8625</WarningsAsErrors>
+  </PropertyGroup>
+
+</Project>

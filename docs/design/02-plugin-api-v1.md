@@ -108,7 +108,8 @@ v1 方法表（宿主实现）：
     "label": "MiniMax 订阅 Key",
     "consoleUrls": [{ "label": "国内控制台", "url": "https://platform.minimax.cn/console/plan" }],
     "probeUrl": "https://www.minimax.cn/v1/token_plan/remains",
-    "hosts": ["www.minimax.cn", "api.minimax.cn"]
+    "hosts": ["www.minimax.cn", "api.minimax.cn"],
+    "urlPrefixes": ["https://www.minimax.cn/v1/token_plan/"]
   }
 ]
 ```
@@ -118,7 +119,13 @@ v1 方法表（宿主实现）：
 - `consoleUrls` / `consoleUrl`：去哪拿这个密钥（设置窗口的「打开控制台」按钮）；
 - `probeUrl`：「测试连接」用的探测地址（可省）；
 - `hosts`：**带密钥请求的域名白名单**（精确匹配，忽略大小写）——不在名单里的域名宿主直接拒绝，
-  防止插件把 Key 外传到自己的服务器。
+  防止插件把 Key 外传到自己的服务器；
+- `urlPrefixes`（可选，2026-11-28 新增）：**带密钥请求的 URL 前缀白名单**。
+  声明后宿主强制要求请求 URL 命中前缀，否则拒绝。
+  **为什么要它**：当前架构下插件身份无法验证（同一个页面里，插件可以伪造别的插件 id），
+  只给域名白名单意味着「拿到这个 Key 就能请求该域名下的任意路径」；
+  收紧到前缀后，能被冒用的面从「整站」缩到「明确的几个接口」。
+  未声明时回退到 `hosts` 的域名级判定（兼容旧插件）。
 
 宿主侧行为（详见 docs/design/12-token-usage-plugin.md）：
 
@@ -126,7 +133,8 @@ v1 方法表（宿主实现）：
 - 设置窗口渲染掩码输入框（显示/隐藏 + 打开控制台 + 测试连接 + 清除）；
 - `secrets.list` 只回 `{key, label, configured, updatedAt}`；
 - `net.fetchSecret` 由宿主注入 `Authorization: Bearer <secret>`（可用 `authHeader`/`authPrefix` 换），
-  并强制 https + 域名白名单 + 仅内置插件可用。
+  并强制 https + 域名白名单 + 仅内置插件可用 + URL 前缀白名单（声明了就必须命中）+
+  频率上限（默认 30 次 / 10 分钟，超限直接拒绝）。
 
 ```js
 const secrets = await ctx.bridge.call("secrets.list");

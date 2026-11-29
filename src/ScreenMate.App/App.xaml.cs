@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using ScreenMate.App.Diagnostics;
 using ScreenMate.App.Hosting;
 using ScreenMate.App.Interop;
@@ -68,6 +68,12 @@ public partial class App : Application
     private Windows.WelcomeWindow? _welcomeWindow;
     private bool _environmentErrorShown;
     private VelopackUpdateService? _updateService;
+
+    /// <summary>插件目录缓存（避免每次桥调用都扫盘，docs/design/15 §P1-1）。</summary>
+    private PluginCatalog? _pluginCatalog;
+
+    /// <summary>命令行参数（解析一次，全局复用）。</summary>
+    private CommandLineOptions? _commandLine;
 
     /// <summary>入口阶段就建好的日志（Velopack 启动钩子需要，早于 App 实例）。</summary>
     private static FileAppLog? _bootstrapLog;
@@ -168,6 +174,25 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// 后台任务调度：未观察的 Task 异常会被静默吞掉（看起来像「什么都没发生」），
+    /// 这里统一兜住并记日志（docs/design/15 §P3-2）。
+    /// </summary>
+    private void RunInBackground(Func<Task> action, string what)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await action();
+            }
+            catch (Exception ex)
+            {
+                _log?.Error($"后台任务「{what}」失败。", ex);
+            }
+        });
+    }
+
+    /// <summary>
     /// 退出前的清理：把托管窗口还原到原位置（否则用户找不到那个窗口）、停掉后台定时器。
     /// 更新重启走的是进程直接退出（不经过 OnExit），所以那里也要显式调一次。
     /// </summary>
@@ -184,6 +209,9 @@ public partial class App : Application
         _tray?.Dispose();
         _showRequestEvent?.Dispose();
         _instanceMutex?.Dispose();
+
+        // WebView2 不释放的话，浏览器子进程可能残留（退出时白占内存）。
+        _dashboard?.Dispose();
     }
 
     /// <summary>启动「显示请求」监听：第二个实例发信号时，让已在运行的实例给用户一个反应。</summary>
@@ -253,12 +281,20 @@ public partial class App : Application
         _log = _bootstrapLog ?? new FileAppLog(_paths.LogDirectory);
         _log.Info($"ScreenMate 启动（程序目录 {AppContext.BaseDirectory}）。");
 
-        _updateService = CreateUpdateService(args);
+        // 命令行参数集中解析（Core/Startup/CommandLineOptions.cs：纯逻辑，可单测）。
+        var options = CommandLineOptions.Parse(args);
+        _commandLine = options;
+        if (options.Diagnostics)
+        {
+            _log.Info("诊断模式已开启：页面自检、帧率探测与 DevTools 会执行。");
+        }
+
+        _updateService = CreateUpdateService(options);
         _updateService.BeforeApply = PrepareForExit;
 
         // --update-now：命令行直接跑「检查 → 下载 → 应用更新」全流程（联调/自动化验证用）。
         // 与 --update-source <路径或URL> 配合使用，可以对着本地目录验证整条更新链路。
-        if (args.Any(arg => arg.Equals("--update-now", StringComparison.OrdinalIgnoreCase)))
+        if (options.UpdateNow)
         {
             _ = RunUpdateNowAsync();
             return;
@@ -296,11 +332,27 @@ public partial class App : Application
             _secrets,
             BuiltInPluginIds());
 
+        // 插件目录缓存：桥调用不再每次扫盘（docs/design/15 §P1-1）。
+        _pluginCatalog = new PluginCatalog(PluginSources, CreatePluginLoader);
+
         _bridge = new BridgeDispatcher(_log);
         _bridge.PermissionResolver = pluginId => ResolvePermissions(pluginId);
-        RegisterBridgeMethods(_bridge, _paths, _topology, _pluginSettings, _secrets, _log);
+        new PluginBridge(
+            _bridge,
+            _pluginCatalog,
+            _pluginSettings,
+            _secrets,
+            () => _appSettings.NetProxyEnabled,
+            (type, payload) => _dashboard?.SendEvent(type, payload),
+            SaveLayoutFromBridge,
+            CancelLayoutFromBridge,
+            ResetLayoutFromBridge,
+            _log,
+            () => _topology?.Primary.ToString() ?? string.Empty,
+            () => _topology?.SecondaryScreens.Select(s => s.ToString()).ToArray() ?? Array.Empty<string>())
+            .Register();
 
-        _dashboard = new DashboardHost(_paths, CreatePluginLoader, _bridge, _log, Dispatcher);
+        _dashboard = new DashboardHost(_paths, CreatePluginLoader, _bridge, _log, Dispatcher, PluginSources, options.Diagnostics);
         _wallpaper = new WallpaperHost(_dashboard, _log);
         _wallpaper.Apply(ToWallpaperOptions(_appSettings));
 
@@ -411,13 +463,9 @@ public partial class App : Application
         WriteLayoutFile();
 
         // --scene <名称或id>：按场景拉起（开机自启参数 / 桌面快捷方式）。放在接管之前，先切内容再上屏。
-        for (var i = 0; i < args.Length - 1; i++)
+        if (!string.IsNullOrWhiteSpace(options.Scene))
         {
-            if (args[i].Equals("--scene", StringComparison.OrdinalIgnoreCase))
-            {
-                ApplyScene(args[i + 1]);
-                break;
-            }
+            ApplyScene(options.Scene);
         }
 
         // 场景定时切换：启动先补一次（错过的时间点触发），之后 20s 一次轻量比对。
@@ -441,36 +489,29 @@ public partial class App : Application
             ShowWelcome();
         }
 
-        if (args.Any(arg => arg.Equals("--dev-sim", StringComparison.OrdinalIgnoreCase)))
+        if (options.DevSimulation)
         {
             // --dev-sim [n]：n = 模拟副屏数量（默认 1），用于验证多副屏选择器。
-            var count = 1;
-            var index = Array.FindIndex(args, arg => arg.Equals("--dev-sim", StringComparison.OrdinalIgnoreCase));
-            if (index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out var parsed) && parsed > 0)
-            {
-                count = parsed;
-            }
-
-            ApplySimulation(true, count);
+            ApplySimulation(true, options.DevSimulationCount);
         }
 
-        if (args.Any(arg => arg.Equals("--takeover", StringComparison.OrdinalIgnoreCase)))
+        if (options.Takeover)
         {
-            _ = EnterTakeoverAsync();
+            RunInBackground(EnterTakeoverAsync, "启动即接管");
         }
 
         // --edit-layout：启动后直接进入「编辑副屏布局」模式（调试 / 自动化验证用）。
-        if (args.Any(arg => arg.Equals("--edit-layout", StringComparison.OrdinalIgnoreCase)))
+        if (options.EditLayout)
         {
-            _ = EnterLayoutEditAsync();
+            RunInBackground(EnterLayoutEditAsync, "启动即进入布局编辑");
         }
 
-        if (args.Any(arg => arg.Equals("--dev-preview", StringComparison.OrdinalIgnoreCase)))
+        if (options.DevPreview)
         {
-            _ = ShowDevPreviewAsync();
+            RunInBackground(ShowDevPreviewAsync, "开发预览窗口");
         }
 
-        if (args.Any(arg => arg.Equals("--settings", StringComparison.OrdinalIgnoreCase)))
+        if (options.OpenSettings)
         {
             ShowSettingsWindow();
         }
@@ -502,13 +543,12 @@ public partial class App : Application
     /// 默认走 GitHub 仓库；<c>--update-source &lt;路径或URL&gt;</c> 可临时指向本地目录 / 自建源，
     /// 用于不依赖 GitHub 的联调（见 docs/design/11-auto-update.md）。
     /// </summary>
-    private VelopackUpdateService CreateUpdateService(string[] args)
+    private VelopackUpdateService CreateUpdateService(CommandLineOptions options)
     {
         Core.Diagnostics.IAppLog log = _log ?? (Core.Diagnostics.IAppLog)new Core.Diagnostics.ConsoleAppLog();
-        var index = Array.FindIndex(args, arg => arg.Equals("--update-source", StringComparison.OrdinalIgnoreCase));
-        if (index >= 0 && index + 1 < args.Length)
+        var source = options.UpdateSource;
+        if (!string.IsNullOrWhiteSpace(source))
         {
-            var source = args[index + 1];
             log.Info($"使用自定义更新源：{source}");
             return VelopackUpdateService.ForFeed(source, log);
         }
@@ -777,6 +817,7 @@ public partial class App : Application
     /// <summary>插件变更后刷新：重写插件清单 + 重载仪表盘（页面按清单顺序重排）。</summary>
     private void RefreshPlugins()
     {
+        _pluginCatalog?.Invalidate();
         WritePluginManifest();
         _container?.ReloadDashboard();
     }
@@ -849,6 +890,12 @@ public partial class App : Application
     /// <summary>布局编辑模式变化后跑一次页面自检（看页面是不是真的进入了编辑态）。</summary>
     private async Task LogLayoutStateAsync(bool enabled)
     {
+        // 诊断模式才跑自检（否则页面侧没有可观测信息，只能得到「未开启」）。
+        if (_commandLine?.Diagnostics != true)
+        {
+            return;
+        }
+
         try
         {
             await Task.Delay(2500);
@@ -940,7 +987,8 @@ public partial class App : Application
         {
             var context = new SettingsContext
             {
-                Store = new SettingsStore(_paths.SettingsFile),
+                // 用同一个 SettingsStore 实例（锁是实例级的，两个实例会绕开互斥）。
+                Store = _settingsStore!,
                 Settings = _appSettings,
                 PluginService = _pluginService,
                 PluginTemplatePath = _paths.PluginTemplateRoot,
@@ -1007,6 +1055,7 @@ public partial class App : Application
         RegisterHotkey(settings.EmergencyHotkey);
         _wallpaper?.Apply(ToWallpaperOptions(settings));
         _engine?.SetConservativeBoundary(CursorBoundaryModes.IsConservative(settings.CursorBoundaryMode));
+        _pluginCatalog?.Invalidate();
         WritePluginManifest();
         WriteLayoutFile();
         _dashboard?.ApplyColumns(settings.DashboardColumns);
@@ -1039,11 +1088,13 @@ public partial class App : Application
         }
 
         _log?.Info("副屏选择已变更，重新接管。");
-        _ = Task.Run(async () =>
-        {
-            await controller.ExitAsync();
-            await controller.EnterAsync();
-        });
+        RunInBackground(
+            async () =>
+            {
+                await controller.ExitAsync();
+                await controller.EnterAsync();
+            },
+            "换副屏后重新接管");
     }
 
     /// <summary>捕获当前前台窗口（设置页「捕获当前窗口」用）。</summary>
@@ -1247,11 +1298,11 @@ public partial class App : Application
 
         if (!topology.HasSecondary)
         {
-            _ = controller.HandleDisplayLostAsync();
+            RunInBackground(() => controller.HandleDisplayLostAsync(), "副屏断开处理");
         }
         else
         {
-            _ = controller.HandleDisplayRestoredAsync();
+            RunInBackground(() => controller.HandleDisplayRestoredAsync(), "副屏恢复处理");
         }
     }
 
@@ -1308,7 +1359,7 @@ public partial class App : Application
         }
     }
 
-    /// <summary>查插件声明的权限（桥调用按权限校验）。</summary>
+    /// <summary>查插件声明的权限（桥调用按权限校验）。走插件目录缓存，不重复扫盘。</summary>
     private IReadOnlyList<string> ResolvePermissions(string? pluginId)
     {
         if (string.IsNullOrEmpty(pluginId))
@@ -1316,378 +1367,34 @@ public partial class App : Application
             return Array.Empty<string>();
         }
 
-        var descriptor = CreatePluginLoader().LoadAll(PluginSources())
-            .FirstOrDefault(p => string.Equals(p.Id, pluginId, StringComparison.OrdinalIgnoreCase));
-
+        var descriptor = _pluginCatalog?.Find(pluginId);
         return descriptor?.Permissions ?? Array.Empty<string>();
     }
 
-    private void RegisterBridgeMethods(
-        BridgeDispatcher bridge,
-        AppPaths paths,
-        IDisplayTopology topology,
-        PluginSettingsStore pluginSettings,
-        SecretStore secrets,
-        IAppLog log)
+    // ---- 副屏布局：页面回传 → 宿主落盘 -------------------------------------------
+
+    /// <summary>页面保存布局：写成自由布局 → 落盘 → 重写 layout.json → 退出编辑模式。</summary>
+    private void SaveLayoutFromBridge(IReadOnlyList<LayoutItem> items)
     {
-        bridge.Register("time.now", _ => DateTimeOffset.UtcNow.ToString("O"), "time");
-
-        bridge.Register("system.info", _ => new
-        {
-            hostName = Environment.MachineName,
-            os = Environment.OSVersion.VersionString,
-            dotnet = Environment.Version.ToString(),
-            app = "ScreenMate",
-            primary = topology.Primary.ToString(),
-            secondary = topology.SecondaryScreens.Select(s => s.ToString()).ToArray(),
-        }, "system-stats");
-
-        bridge.Register("system.stats", _ =>
-        {
-            var (cpu, total, available) = SystemStats.Sample();
-            return new
-            {
-                cpuPercent = cpu,
-                memoryTotalMb = total / 1024 / 1024,
-                memoryUsedMb = (total - available) / 1024 / 1024,
-            };
-        }, "system-stats");
-
-        bridge.Register("settings.get", parameters =>
-        {
-            var pluginId = ReadPluginId(parameters);
-            return pluginId is null
-                ? new Dictionary<string, object?>()
-                : pluginSettings.Load(pluginId).ToDictionary(p => p.Key, p => (object?)p.Value);
-        });
-
-        bridge.Register("settings.set", parameters =>
-        {
-            var pluginId = ReadPluginId(parameters);
-            if (pluginId is null)
-            {
-                throw new InvalidOperationException("settings.set 缺少 pluginId。");
-            }
-
-            var current = pluginSettings.Load(pluginId).ToDictionary(p => p.Key, p => p.Value);
-            if (parameters.TryGetProperty("values", out var values) && values.ValueKind == System.Text.Json.JsonValueKind.Object)
-            {
-                foreach (var prop in values.EnumerateObject())
-                {
-                    current[prop.Name] = prop.Value.Clone();
-                }
-            }
-
-            pluginSettings.Save(pluginId, current);
-            _dashboard?.SendEvent("settingsChanged", new { pluginId, settings = current });
-            log.Info($"插件 {pluginId} 设置已更新。");
-            return true;
-        });
-
-        bridge.Register("ui.setSize", _ => true);
-
-        // ---- 副屏布局（docs/design/13-cursor-boundary-and-layout.md）----
-        // 页面在编辑模式下把卡片的位置尺寸回传（比例 0..1）；宿主落盘并重写 layout.json。
-
-        bridge.Register("layout.save", parameters =>
-        {
-            var items = ParseLayoutItems(parameters);
-            _appSettings.LayoutMode = LayoutModes.Free;
-            _appSettings.Layout = items;
-            _settingsStore?.Save(_appSettings);
-            WriteLayoutFile();
-            log.Info($"副屏布局已保存（{items.Count} 张卡片）。");
-            SetLayoutEditMode(false);
-            return true;
-        });
-
-        bridge.Register("layout.cancel", _ =>
-        {
-            log.Info("已取消副屏布局编辑。");
-            SetLayoutEditMode(false);
-            return true;
-        });
-
-        bridge.Register("layout.reset", _ =>
-        {
-            _appSettings.LayoutMode = LayoutModes.Grid;
-            _appSettings.Layout = new List<LayoutItem>();
-            _settingsStore?.Save(_appSettings);
-            WriteLayoutFile();
-            log.Info("副屏布局已重置为网格。");
-            SetLayoutEditMode(false);
-            return true;
-        });
-
-        bridge.Register("log", parameters =>
-        {
-            var pluginId = ReadPluginId(parameters) ?? "unknown";
-            log.Info($"[plugin:{pluginId}] {ReadMessage(parameters)}");
-            return true;
-        });
-
-        // net.fetch：受控网络代理（协议/内网/超时/体积边界见 docs/design/04-plugin-ecosystem.md）。
-        var netProxy = new NetProxy();
-        bridge.RegisterAsync("net.fetch", async parameters =>
-        {
-            if (!_appSettings.NetProxyEnabled)
-            {
-                throw new InvalidOperationException("网络代理已关闭（可在设置里开启）。");
-            }
-
-            var url = ReadString(parameters, "url");
-            var method = ReadString(parameters, "method") is { Length: > 0 } m ? m : "GET";
-            var body = parameters.TryGetProperty("body", out var bodyEl) && bodyEl.ValueKind == System.Text.Json.JsonValueKind.String
-                ? bodyEl.GetString()
-                : null;
-            var timeout = parameters.TryGetProperty("timeoutMs", out var timeoutEl) && timeoutEl.ValueKind == System.Text.Json.JsonValueKind.Number
-                ? timeoutEl.GetInt32()
-                : NetProxy.DefaultTimeoutMs;
-
-            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (parameters.TryGetProperty("headers", out var headersEl) && headersEl.ValueKind == System.Text.Json.JsonValueKind.Object)
-            {
-                foreach (var prop in headersEl.EnumerateObject())
-                {
-                    if (prop.Value.ValueKind == System.Text.Json.JsonValueKind.String)
-                    {
-                        headers[prop.Name] = prop.Value.GetString() ?? string.Empty;
-                    }
-                }
-            }
-
-            var response = await netProxy.FetchAsync(new NetFetchRequest(url, method, headers, body, timeout));
-            log.Info($"[net.fetch] {method} {url} → {response.Status} {response.Error}");
-            return new
-            {
-                ok = response.Ok,
-                status = response.Status,
-                contentType = response.ContentType,
-                body = response.Body,
-                error = response.Error,
-            };
-        }, "net");
-
-        // secrets.list：只返回密钥的元信息（有没有配、什么时候配的）——**永不含明文**。
-        bridge.Register("secrets.list", parameters =>
-        {
-            var pluginId = ReadPluginId(parameters);
-            if (string.IsNullOrEmpty(pluginId))
-            {
-                return Array.Empty<object>();
-            }
-
-            var descriptor = CreatePluginLoader().LoadAll(PluginSources())
-                .FirstOrDefault(p => string.Equals(p.Id, pluginId, StringComparison.OrdinalIgnoreCase));
-            if (descriptor is null || descriptor.Secrets.Count == 0)
-            {
-                return Array.Empty<object>();
-            }
-
-            var metadata = secrets.GetMetadata(pluginId, descriptor.Secrets.Select(s => s.Key));
-            return metadata
-                .Select(m =>
-                {
-                    var declared = descriptor.Secrets.First(s => string.Equals(s.Key, m.Key, StringComparison.OrdinalIgnoreCase));
-                    return new
-                    {
-                        key = m.Key,
-                        label = declared.Label,
-                        configured = m.Configured,
-                        updatedAt = m.UpdatedAt,
-                    };
-                })
-                .ToArray();
-        }, "net");
-
-        // net.fetchSecret：宿主代持密钥发请求——插件拿不到密钥，只能拿到响应体。
-        // 约束见 docs/design/12-token-usage-plugin.md：内置插件限定 + 域名白名单 + 必须 https。
-        bridge.RegisterAsync("net.fetchSecret", async parameters =>
-        {
-            if (!_appSettings.NetProxyEnabled)
-            {
-                throw new InvalidOperationException("网络代理已关闭（可在设置里开启）。");
-            }
-
-            var pluginId = ReadPluginId(parameters);
-            var secretKey = ReadString(parameters, "secret");
-            var url = ReadString(parameters, "url");
-            if (string.IsNullOrEmpty(pluginId))
-            {
-                throw new InvalidOperationException("net.fetchSecret 缺少 pluginId。");
-            }
-
-            var descriptor = CreatePluginLoader().LoadAll(PluginSources())
-                .FirstOrDefault(p => string.Equals(p.Id, pluginId, StringComparison.OrdinalIgnoreCase));
-            if (descriptor is null)
-            {
-                throw new InvalidOperationException($"找不到插件 {pluginId}。");
-            }
-
-            if (!descriptor.IsBuiltIn)
-            {
-                throw new InvalidOperationException("密钥桥只对内置插件开放。");
-            }
-
-            var secretDef = descriptor.Secrets
-                .FirstOrDefault(s => string.Equals(s.Key, secretKey, StringComparison.OrdinalIgnoreCase));
-            if (secretDef is null)
-            {
-                throw new InvalidOperationException($"插件未声明密钥 {secretKey}。");
-            }
-
-            if (!secrets.TryGet(pluginId, secretDef.Key, out var secretValue))
-            {
-                throw new InvalidOperationException($"尚未配置密钥「{secretDef.Label}」（到设置 → 插件里填）。");
-            }
-
-            if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
-            {
-                throw new InvalidOperationException("带密钥的请求必须是 https。");
-            }
-
-            if (!secretDef.Hosts.Any(h => string.Equals(h, uri.Host, StringComparison.OrdinalIgnoreCase)))
-            {
-                throw new InvalidOperationException($"域名不在「{secretDef.Label}」的允许列表里：{uri.Host}。");
-            }
-
-            var method = ReadString(parameters, "method") is { Length: > 0 } m2 ? m2 : "GET";
-            var body = parameters.TryGetProperty("body", out var bodyEl2) && bodyEl2.ValueKind == System.Text.Json.JsonValueKind.String
-                ? bodyEl2.GetString()
-                : null;
-            var timeout = parameters.TryGetProperty("timeoutMs", out var timeoutEl2) && timeoutEl2.ValueKind == System.Text.Json.JsonValueKind.Number
-                ? timeoutEl2.GetInt32()
-                : NetProxy.DefaultTimeoutMs;
-
-            var secretHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (parameters.TryGetProperty("headers", out var headersEl2) && headersEl2.ValueKind == System.Text.Json.JsonValueKind.Object)
-            {
-                foreach (var prop in headersEl2.EnumerateObject())
-                {
-                    if (prop.Value.ValueKind == System.Text.Json.JsonValueKind.String)
-                    {
-                        secretHeaders[prop.Name] = prop.Value.GetString() ?? string.Empty;
-                    }
-                }
-            }
-
-            // 鉴权头由宿主注入，插件传同名头也会被覆盖。
-            var authHeader = ReadOptionalString(parameters, "authHeader") ?? "Authorization";
-            var authPrefix = ReadOptionalString(parameters, "authPrefix") ?? "Bearer ";
-            secretHeaders[authHeader] = authPrefix + secretValue;
-
-            var secretResponse = await netProxy.FetchAsync(new NetFetchRequest(url, method, secretHeaders, body, timeout));
-            log.Info($"[net.fetchSecret] {method} {url} → {secretResponse.Status} {secretResponse.Error}");
-            return new
-            {
-                ok = secretResponse.Ok,
-                status = secretResponse.Status,
-                contentType = secretResponse.ContentType,
-                body = secretResponse.Body,
-                error = secretResponse.Error,
-            };
-        }, "net");
+        _appSettings.LayoutMode = LayoutModes.Free;
+        _appSettings.Layout = items.ToList();
+        _settingsStore?.Save(_appSettings);
+        WriteLayoutFile();
+        SetLayoutEditMode(false);
     }
 
-    private static string ReadString(System.Text.Json.JsonElement parameters, string name)
-    {
-        if (parameters.ValueKind == System.Text.Json.JsonValueKind.Object
-            && parameters.TryGetProperty(name, out var value)
-            && value.ValueKind == System.Text.Json.JsonValueKind.String)
-        {
-            return value.GetString() ?? string.Empty;
-        }
+    /// <summary>页面取消编辑：退出编辑模式（布局保持原样）。</summary>
+    private void CancelLayoutFromBridge()
+        => SetLayoutEditMode(false);
 
-        return string.Empty;
+    /// <summary>页面重置布局：回到固定网格。</summary>
+    private void ResetLayoutFromBridge()
+    {
+        _appSettings.LayoutMode = LayoutModes.Grid;
+        _appSettings.Layout = new List<LayoutItem>();
+        _settingsStore?.Save(_appSettings);
+        WriteLayoutFile();
+        SetLayoutEditMode(false);
     }
 
-    private static string? ReadOptionalString(System.Text.Json.JsonElement parameters, string name)
-    {
-        if (parameters.ValueKind == System.Text.Json.JsonValueKind.Object
-            && parameters.TryGetProperty(name, out var value)
-            && value.ValueKind == System.Text.Json.JsonValueKind.String)
-        {
-            return value.GetString() ?? string.Empty;
-        }
-
-        return null;
-    }
-
-    private static string? ReadPluginId(System.Text.Json.JsonElement parameters)
-    {
-        if (parameters.ValueKind == System.Text.Json.JsonValueKind.Object
-            && parameters.TryGetProperty("pluginId", out var id)
-            && id.ValueKind == System.Text.Json.JsonValueKind.String)
-        {
-            return id.GetString();
-        }
-
-        return null;
-    }
-
-    private static string ReadMessage(System.Text.Json.JsonElement parameters)
-    {
-        if (parameters.ValueKind == System.Text.Json.JsonValueKind.Object
-            && parameters.TryGetProperty("message", out var message)
-            && message.ValueKind == System.Text.Json.JsonValueKind.String)
-        {
-            return message.GetString() ?? string.Empty;
-        }
-
-        return string.Empty;
-    }
-
-    /// <summary>
-    /// 解析页面回传的布局（比例 0..1）并夹到合法范围。
-    /// 页面是不可信输入源（第三方插件与页面同源），这里必须自己兜底。
-    /// </summary>
-    private static List<LayoutItem> ParseLayoutItems(System.Text.Json.JsonElement parameters)
-    {
-        var result = new List<LayoutItem>();
-        if (parameters.ValueKind != System.Text.Json.JsonValueKind.Object
-            || !parameters.TryGetProperty("items", out var items)
-            || items.ValueKind != System.Text.Json.JsonValueKind.Array)
-        {
-            return result;
-        }
-
-        foreach (var element in items.EnumerateArray())
-        {
-            if (element.ValueKind != System.Text.Json.JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            var id = element.TryGetProperty("id", out var idElement)
-                && idElement.ValueKind == System.Text.Json.JsonValueKind.String
-                    ? idElement.GetString()
-                    : null;
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                continue;
-            }
-
-            var width = Math.Clamp(ReadDouble(element, "w"), 0.02, 1);
-            var height = Math.Clamp(ReadDouble(element, "h"), 0.02, 1);
-
-            result.Add(new LayoutItem
-            {
-                PluginId = id!,
-                X = Math.Clamp(ReadDouble(element, "x"), 0, 1 - width),
-                Y = Math.Clamp(ReadDouble(element, "y"), 0, 1 - height),
-                W = width,
-                H = height,
-            });
-        }
-
-        return result;
-    }
-
-    private static double ReadDouble(System.Text.Json.JsonElement element, string name)
-    {
-        return element.TryGetProperty(name, out var value)
-            && value.ValueKind == System.Text.Json.JsonValueKind.Number
-                ? value.GetDouble()
-                : 0;
-    }
 }

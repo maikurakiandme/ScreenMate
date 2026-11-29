@@ -57,6 +57,14 @@
         }
       ],
       "probeUrl": "https://www.minimax.cn/v1/token_plan/remains",
+      "urlPrefixes": [
+        "https://www.minimax.cn/v1/token_plan/",
+        "https://www.minimax.io/v1/token_plan/",
+        "https://api.minimax.cn/v1/token_plan/",
+        "https://api.minimax.io/v1/token_plan/",
+        "https://www.minimaxi.com/v1/",
+        "https://api.minimaxi.com/v1/"
+      ],
       "hosts": [
         "www.minimax.cn",
         "api.minimax.cn",
@@ -76,6 +84,10 @@
         }
       ],
       "probeUrl": "https://token-plan-cn.xiaomimimo.com/v1/platform/token_plan",
+      "urlPrefixes": [
+        "https://token-plan-cn.xiaomimimo.com/v1/platform/",
+        "https://token-plan-sgp.xiaomimimo.com/v1/platform/"
+      ],
       "hosts": [
         "token-plan-cn.xiaomimimo.com",
         "token-plan-sgp.xiaomimimo.com"

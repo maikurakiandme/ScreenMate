@@ -1,0 +1,100 @@
+using ScreenMate.Core.Startup;
+
+namespace ScreenMate.Core.Tests;
+
+/// <summary>命令行参数解析（docs/design/15 §P2-1：解析逻辑抽成纯函数后必须可测）。</summary>
+public class CommandLineOptionsTests
+{
+    [Fact]
+    public void Parse_NullOrEmpty_ReturnsDefaults()
+    {
+        var options = CommandLineOptions.Parse(null);
+
+        Assert.False(options.UpdateNow);
+        Assert.False(options.Takeover);
+        Assert.False(options.OpenSettings);
+        Assert.False(options.DevSimulation);
+        Assert.Equal(1, options.DevSimulationCount);
+        Assert.Null(options.Scene);
+        Assert.Null(options.UpdateSource);
+    }
+
+    [Fact]
+    public void Parse_ReadsAllFlags()
+    {
+        var options = CommandLineOptions.Parse(new[]
+        {
+            "--takeover",
+            "--settings",
+            "--dev-preview",
+            "--edit-layout",
+        });
+
+        Assert.True(options.Takeover);
+        Assert.True(options.OpenSettings);
+        Assert.True(options.DevPreview);
+        Assert.True(options.EditLayout);
+    }
+
+    [Fact]
+    public void Parse_IsCaseInsensitive()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--TAKEOVER", "--Scene", "工作" });
+
+        Assert.True(options.Takeover);
+        Assert.Equal("工作", options.Scene);
+    }
+
+    [Fact]
+    public void Parse_DevSim_WithoutCount_DefaultsToOne()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--dev-sim" });
+
+        Assert.True(options.DevSimulation);
+        Assert.Equal(1, options.DevSimulationCount);
+    }
+
+    [Fact]
+    public void Parse_DevSim_WithCount_ConsumesNumber()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--dev-sim", "3", "--takeover" });
+
+        Assert.True(options.DevSimulation);
+        Assert.Equal(3, options.DevSimulationCount);
+        Assert.True(options.Takeover);
+    }
+
+    [Fact]
+    public void Parse_DevSim_WithNonNumber_DoesNotConsumeNextArg()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--dev-sim", "--takeover" });
+
+        Assert.True(options.DevSimulation);
+        Assert.Equal(1, options.DevSimulationCount);
+        Assert.True(options.Takeover);
+    }
+
+    [Fact]
+    public void Parse_UpdateSource_TakesValue()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--update-source", @"D:\dist\vp" });
+
+        Assert.Equal(@"D:\dist\vp", options.UpdateSource);
+    }
+
+    [Fact]
+    public void Parse_UpdateSource_WithoutValue_IsNull()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--update-source" });
+
+        Assert.Null(options.UpdateSource);
+    }
+
+    [Fact]
+    public void Parse_UnknownArguments_AreIgnored()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--nope", "value", "--takeover" });
+
+        Assert.True(options.Takeover);
+    }
+}

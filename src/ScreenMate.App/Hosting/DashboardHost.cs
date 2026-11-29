@@ -19,21 +19,37 @@ public sealed class DashboardHost
 
     private readonly AppPaths _paths;
     private readonly Func<PluginLoader> _loaderFactory;
+    private readonly Func<IEnumerable<PluginSource>> _sources;
     private readonly BridgeDispatcher _bridge;
     private readonly IAppLog _log;
     private readonly Dispatcher _dispatcher;
+    private readonly bool _diagnostics;
     private CoreWebView2? _core;
+    private Microsoft.Web.WebView2.Wpf.WebView2? _view;
 
     /// <summary>仪表盘加载完成（页面可用，宿主可以推事件了）。</summary>
     public event EventHandler? DashboardReady;
 
-    public DashboardHost(AppPaths paths, Func<PluginLoader> loaderFactory, BridgeDispatcher bridge, IAppLog log, Dispatcher dispatcher)
+    /// <param name="diagnostics">
+    /// 诊断模式：开启后执行页面自检、数据桥自检、视频帧率探测并允许 DevTools。
+    /// 默认关闭——这些自检会拖慢启动、刷屏日志（docs/design/15 §P1-2）。
+    /// </param>
+    public DashboardHost(
+        AppPaths paths,
+        Func<PluginLoader> loaderFactory,
+        BridgeDispatcher bridge,
+        IAppLog log,
+        Dispatcher dispatcher,
+        Func<IEnumerable<PluginSource>>? sources = null,
+        bool diagnostics = false)
     {
         _paths = paths;
         _loaderFactory = loaderFactory;
+        _sources = sources ?? (() => Array.Empty<PluginSource>());
         _bridge = bridge;
         _log = log;
         _dispatcher = dispatcher;
+        _diagnostics = diagnostics;
     }
 
     public async Task EnsureReadyAsync(Microsoft.Web.WebView2.Wpf.WebView2 view, int columns = 4, string? wallpaperFolder = null)
@@ -46,9 +62,10 @@ public sealed class DashboardHost
         await view.EnsureCoreWebView2Async();
         var core = view.CoreWebView2!;
         _core = core;
+        _view = view;
 
         core.Settings.AreDefaultContextMenusEnabled = false;
-        core.Settings.AreDevToolsEnabled = true;
+        core.Settings.AreDevToolsEnabled = _diagnostics;
         core.Settings.IsStatusBarEnabled = false;
 
         Directory.CreateDirectory(_paths.WebRoot);
@@ -78,11 +95,7 @@ public sealed class DashboardHost
                 CoreWebView2HostResourceAccessKind.Allow);
         }
 
-        var descriptors = _loaderFactory().Load(new[]
-        {
-            new PluginSource($"https://{BuiltInHost}/plugins", _paths.BuiltInPluginsRoot),
-            new PluginSource($"https://{UserHost}", _paths.UserPluginsRoot),
-        });
+        var descriptors = _loaderFactory().Load(_sources());
 
         _log.Info($"已加载插件 {descriptors.Count} 个：{string.Join(", ", descriptors.Select(d => d.Id))}");
         WritePluginManifest(descriptors);
@@ -93,6 +106,13 @@ public sealed class DashboardHost
             _log.Info($"仪表盘导航完成：success={e.IsSuccess} error={e.WebErrorStatus} uri={core.Source}");
             if (!e.IsSuccess)
             {
+                return;
+            }
+
+            if (!_diagnostics)
+            {
+                // 非诊断模式：不做自检（拖慢启动 + 刷屏日志），直接进入就绪状态。
+                DashboardReady?.Invoke(this, EventArgs.Empty);
                 return;
             }
 
@@ -293,6 +313,11 @@ public sealed class DashboardHost
             return "{\"state\":\"no-webview\"}";
         }
 
+        if (!_diagnostics)
+        {
+            return "{\"state\":\"diagnostics-disabled\"}";
+        }
+
         try
         {
             return await core.ExecuteScriptAsync(SelfCheckScript);
@@ -300,6 +325,34 @@ public sealed class DashboardHost
         catch (Exception ex)
         {
             return $"{{\"state\":\"error\",\"message\":\"{ex.Message.Replace("\"", "'")}\"}}";
+        }
+    }
+
+    /// <summary>释放 WebView2（不释放的话浏览器子进程会在退出后残留）。</summary>
+    public void Dispose()
+    {
+        var view = _view;
+        var core = _core;
+        _view = null;
+        _core = null;
+
+        try
+        {
+            core?.Stop();
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"停止 WebView2 失败：{ex.Message}");
+        }
+
+        try
+        {
+            // WPF 的 WebView2 控件实现了 IDisposable：释放它会一并回收浏览器子进程。
+            view?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"释放 WebView2 失败：{ex.Message}");
         }
     }
 

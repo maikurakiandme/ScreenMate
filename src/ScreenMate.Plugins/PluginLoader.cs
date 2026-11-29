@@ -55,6 +55,17 @@ public sealed class PluginLoader
     }
 
     public IReadOnlyList<PluginDescriptor> Load(IEnumerable<PluginSource> sources)
+        => LoadCore(sources, includeDisabled: false);
+
+    /// <summary>全部可用插件（含被禁用的），供插件管理界面展示。</summary>
+    public IReadOnlyList<PluginDescriptor> LoadAll(IEnumerable<PluginSource> sources)
+        => LoadCore(sources, includeDisabled: true);
+
+    /// <summary>
+    /// 扫盘加载插件。
+    /// <paramref name="includeDisabled"/>=true 时连被禁用的插件一起返回（插件管理界面用）。
+    /// </summary>
+    private IReadOnlyList<PluginDescriptor> LoadCore(IEnumerable<PluginSource> sources, bool includeDisabled)
     {
         var result = new Dictionary<string, PluginDescriptor>(StringComparer.OrdinalIgnoreCase);
 
@@ -67,7 +78,7 @@ public sealed class PluginLoader
 
             foreach (var dir in Directory.EnumerateDirectories(source.Directory))
             {
-                var descriptor = TryLoad(source, dir);
+                var descriptor = TryLoad(source, dir, includeDisabled);
                 if (descriptor is null)
                 {
                     continue;
@@ -79,10 +90,6 @@ public sealed class PluginLoader
 
         return Sort(result.Values);
     }
-
-    /// <summary>全部可用插件（含被禁用的），供插件管理界面展示。</summary>
-    public IReadOnlyList<PluginDescriptor> LoadAll(IEnumerable<PluginSource> sources)
-        => new PluginLoader(_settingsStore, null, _log, _order).Load(sources);
 
     /// <summary>按顺序表排序：命中顺序表的在前（表内相对顺序保留），未列出的按 id 字母序追加。</summary>
     private IReadOnlyList<PluginDescriptor> Sort(IEnumerable<PluginDescriptor> descriptors)
@@ -103,7 +110,7 @@ public sealed class PluginLoader
             .ToList();
     }
 
-    private PluginDescriptor? TryLoad(PluginSource source, string dir)
+    private PluginDescriptor? TryLoad(PluginSource source, string dir, bool includeDisabled)
     {
         var manifestPath = Path.Combine(dir, "manifest.json");
         if (!File.Exists(manifestPath))
@@ -122,7 +129,7 @@ public sealed class PluginLoader
             return null;
         }
 
-        if (_disabledIds.Contains(manifest.Id))
+        if (!includeDisabled && _disabledIds.Contains(manifest.Id))
         {
             _log?.Invoke($"插件 {manifest.Id} 已被禁用，跳过加载。");
             return null;

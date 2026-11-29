@@ -1,0 +1,56 @@
+# ScreenMate 代码风格与静态分析约定
+# 目标：不跟个人口味较劲，只固定「容易出 bug 的地方」与格式一致性。
+# 规则级别默认是 suggestion（不阻断构建）；标 error 的都是踩过坑的。
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,yml,yaml,js,css,html}]
+indent_size = 2
+
+[*.{csproj,props,targets,config}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+# --- 命名与风格 ---
+dotnet_naming_rule.private_fields_with_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_with_underscore.style = prefix_underscore
+dotnet_naming_rule.private_fields_with_underscore.severity = suggestion
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.prefix_underscore.required_prefix = _
+dotnet_naming_style.prefix_underscore.capitalization = camel_case
+
+# --- 易错点（这些踩过坑，改成 error） ---
+dotnet_diagnostic.CA1303.severity = none            # 插值字符串里直接写中文，不强制资源化
+dotnet_diagnostic.CA1848.severity = suggestion        # Logger 用 source-generated
+dotnet_diagnostic.CA2007.severity = none            # 不强制 ConfigureAwait：WPF 代码必须回到 UI 线程（默认行为才是对的）
+dotnet_diagnostic.CA1031.severity = suggestion        # 不要吞异常
+dotnet_diagnostic.CA1062.severity = suggestion        # null 检查
+dotnet_diagnostic.IDE0055.severity = suggestion        # 格式化
+dotnet_diagnostic.IDE0090.severity = suggestion        # 简化为 new()
+dotnet_diagnostic.CS8600.severity = warning
+dotnet_diagnostic.CS8602.severity = warning
+dotnet_diagnostic.CS8604.severity = warning
+
+# 命名风格：私有字段 _camelCase（与现有代码一致）
+dotnet_style_require_accessibility_modifiers = for_non_public_members:warning
+dotnet_style_readonly_field = true:warning
+dotnet_style_prefer_conditional_expression = suggestion:silent
+csharp_style_var_for_built_in_types = false:silent
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_style_expression_bodied_methods = when_on_single_line:silent
+csharp_style_expression_bodied_properties = when_on_single_line:silent
+csharp_prefer_braces = true:warning
+csharp_style_prefer_switch_expression = suggestion:silent
+dotnet_style_prefer_conditional_expression_over_assignment = suggestion:silent

@@ -1,0 +1,142 @@
+namespace ScreenMate.Core.Startup;
+
+/// <summary>
+/// 命令行参数（解析成不可变对象，纯逻辑 → 可单测）。
+///
+/// <para>用法（AGENTS.md「验证」一节）：
+/// <c>--takeover</c> 启动即接管、<c>--settings</c> 启动即开设置、
+/// <c>--dev-sim [n]</c> 模拟 n 块副屏、<c>--dev-preview</c> 只显示仪表盘预览、
+/// <c>--edit-layout</c> 启动后进入布局编辑、<c>--scene &lt;名称或id&gt;</c> 按场景拉起、
+/// <c>--update-now</c> 跑一遍完整更新流程、<c>--update-source &lt;路径或URL&gt;</c> 指定更新源、
+/// <c>--diagnostics</c> 打开诊断模式（页面自检、帧率探测、DevTools）。</para>
+/// </summary>
+public sealed class CommandLineOptions
+{
+    /// <summary>命令行跑「检查 → 下载 → 应用更新」全流程（跑完必须退出进程）。</summary>
+    public bool UpdateNow { get; init; }
+
+    /// <summary>自定义更新源（本地目录 / 自建源 URL）；为空表示用 GitHub Releases。</summary>
+    public string? UpdateSource { get; init; }
+
+    /// <summary>开启开发模拟副屏。</summary>
+    public bool DevSimulation { get; init; }
+
+    /// <summary>模拟副屏数量（默认 1）。</summary>
+    public int DevSimulationCount { get; init; } = 1;
+
+    /// <summary>只显示仪表盘预览窗口（不接管）。</summary>
+    public bool DevPreview { get; init; }
+
+    /// <summary>启动即进入接管模式。</summary>
+    public bool Takeover { get; init; }
+
+    /// <summary>启动即打开设置窗口。</summary>
+    public bool OpenSettings { get; init; }
+
+    /// <summary>启动即进入「编辑副屏布局」模式。</summary>
+    public bool EditLayout { get; init; }
+
+    /// <summary>启动即应用指定场景（名称或 id）。</summary>
+    public string? Scene { get; init; }
+
+    /// <summary>诊断模式：页面自检、帧率探测、DevTools（用户默认不开）。</summary>
+    public bool Diagnostics { get; init; }
+
+    /// <summary>诊断模式的环境变量开关（不便改命令行时用）。</summary>
+    public const string DiagnosticsEnvironmentVariable = "SCREENMATE_DIAGNOSTICS";
+
+    /// <summary>解析命令行参数（未识别的参数忽略）。</summary>
+    public static CommandLineOptions Parse(string[]? args)
+    {
+        var options = new CommandLineOptions();
+        if (args is null || args.Length == 0)
+        {
+            return options;
+        }
+
+        var updateNow = false;
+        string? updateSource = null;
+        var devSimulation = false;
+        var devSimulationCount = 1;
+        var devPreview = false;
+        var takeover = false;
+        var openSettings = false;
+        var editLayout = false;
+        string? scene = null;
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (string.IsNullOrWhiteSpace(arg))
+            {
+                continue;
+            }
+
+            if (Is(arg, "--update-now"))
+            {
+                updateNow = true;
+            }
+            else if (Is(arg, "--update-source") && i + 1 < args.Length)
+            {
+                updateSource = args[++i];
+            }
+            else if (Is(arg, "--dev-sim"))
+            {
+                devSimulation = true;
+
+                // 后面紧跟一个数字就是模拟屏数量（不消费非数字参数）。
+                if (i + 1 < args.Length
+                    && int.TryParse(args[i + 1], out var count)
+                    && count > 0)
+                {
+                    devSimulationCount = count;
+                    i++;
+                }
+            }
+            else if (Is(arg, "--dev-preview"))
+            {
+                devPreview = true;
+            }
+            else if (Is(arg, "--takeover"))
+            {
+                takeover = true;
+            }
+            else if (Is(arg, "--settings"))
+            {
+                openSettings = true;
+            }
+            else if (Is(arg, "--edit-layout"))
+            {
+                editLayout = true;
+            }
+            else if (Is(arg, "--scene") && i + 1 < args.Length)
+            {
+                scene = args[++i];
+            }
+        }
+
+        return new CommandLineOptions
+        {
+            UpdateNow = updateNow,
+            UpdateSource = updateSource,
+            DevSimulation = devSimulation,
+            DevSimulationCount = devSimulationCount,
+            DevPreview = devPreview,
+            Takeover = takeover,
+            OpenSettings = openSettings,
+            EditLayout = editLayout,
+            Scene = scene,
+            Diagnostics = IsDiagnosticsEnabled(),
+        };
+    }
+
+    /// <summary>诊断模式是否开启（命令行开关或环境变量）。</summary>
+    public static bool IsDiagnosticsEnabled()
+    {
+        var value = Environment.GetEnvironmentVariable(DiagnosticsEnvironmentVariable);
+        return value is "1" or "true" or "TRUE" or "yes";
+    }
+
+    private static bool Is(string arg, string name)
+        => arg.Equals(name, StringComparison.OrdinalIgnoreCase);
+}

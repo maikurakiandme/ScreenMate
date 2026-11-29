@@ -21,6 +21,9 @@ public sealed class SecretStore
 
     private readonly string _root;
 
+    /// <summary>写入串行化的锁（密钥文件同样是「写 tmp + 覆盖移动」）。</summary>
+    private readonly object _gate = new();
+
     public SecretStore(string root)
     {
         _root = root;
@@ -75,47 +78,53 @@ public sealed class SecretStore
     /// <summary>写入密钥（DPAPI 加密落盘）；空值等同于清除。</summary>
     public void Set(string pluginId, string key, string value)
     {
-        if (string.IsNullOrEmpty(value))
+        lock (_gate)
         {
-            Delete(pluginId, key);
-            return;
+            if (string.IsNullOrEmpty(value))
+            {
+                Delete(pluginId, key);
+                return;
+            }
+
+            var entries = LoadEntries(pluginId);
+            var cipher = SecretProtector.Protect(System.Text.Encoding.UTF8.GetBytes(value));
+            entries[key] = new Entry(Convert.ToBase64String(cipher), DateTimeOffset.UtcNow);
+
+            Directory.CreateDirectory(_root);
+            var path = PathFor(pluginId);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, path, overwrite: true);
         }
-
-        var entries = LoadEntries(pluginId);
-        var cipher = SecretProtector.Protect(System.Text.Encoding.UTF8.GetBytes(value));
-        entries[key] = new Entry(Convert.ToBase64String(cipher), DateTimeOffset.UtcNow);
-
-        Directory.CreateDirectory(_root);
-        var path = PathFor(pluginId);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(tmp, path, overwrite: true);
     }
 
     /// <summary>清除某个密钥；返回是否真的删掉了东西。</summary>
     public bool Delete(string pluginId, string key)
     {
-        var entries = LoadEntries(pluginId);
-        if (!entries.Remove(key))
+        lock (_gate)
         {
-            return false;
-        }
-
-        var path = PathFor(pluginId);
-        if (entries.Count == 0)
-        {
-            if (File.Exists(path))
+            var entries = LoadEntries(pluginId);
+            if (!entries.Remove(key))
             {
-                File.Delete(path);
+                return false;
             }
 
+            var path = PathFor(pluginId);
+            if (entries.Count == 0)
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+
+                return true;
+            }
+
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, path, overwrite: true);
             return true;
         }
-
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(tmp, path, overwrite: true);
-        return true;
     }
 
     /// <summary>删掉某个插件的全部密钥（卸载插件时调用）。</summary>
