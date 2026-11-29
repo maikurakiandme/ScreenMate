@@ -31,6 +31,7 @@ public sealed class PluginBridge
     private readonly Action<IReadOnlyList<LayoutItem>> _saveLayout;
     private readonly Action _cancelLayout;
     private readonly Action _resetLayout;
+    private readonly Action<LayoutEditorPrefs> _saveLayoutPrefs;
     private readonly IAppLog _log;
     private readonly Func<string> _primaryScreen;
     private readonly Func<string[]> _secondaryScreens;
@@ -47,6 +48,7 @@ public sealed class PluginBridge
         Action<IReadOnlyList<LayoutItem>> saveLayout,
         Action cancelLayout,
         Action resetLayout,
+        Action<LayoutEditorPrefs> saveLayoutPrefs,
         IAppLog log,
         Func<string> primaryScreen,
         Func<string[]> secondaryScreens,
@@ -62,6 +64,7 @@ public sealed class PluginBridge
         _saveLayout = saveLayout;
         _cancelLayout = cancelLayout;
         _resetLayout = resetLayout;
+        _saveLayoutPrefs = saveLayoutPrefs;
         _log = log;
         _primaryScreen = primaryScreen;
         _secondaryScreens = secondaryScreens;
@@ -151,6 +154,15 @@ public sealed class PluginBridge
         {
             _log.Info("副屏布局已重置为网格。");
             _resetLayout();
+            return true;
+        });
+
+        // 编辑辅助偏好（网格显隐 / 吸附 / 密度）：只落设置，不影响布局数据（docs/design/23）。
+        _dispatcher.Register("layout.prefs", parameters =>
+        {
+            var prefs = BridgeParameters.ParseLayoutEditorPrefs(parameters);
+            _saveLayoutPrefs(prefs);
+            _log.Info($"布局编辑器偏好已保存：网格 {prefs.GridVisible}，吸附 {prefs.SnapEnabled}，密度 {prefs.Density}。");
             return true;
         });
 

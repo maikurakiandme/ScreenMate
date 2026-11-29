@@ -29,5 +29,15 @@ jobs:
       - name: 单元测试
         run: dotnet test ScreenMate.slnx -c Release --no-build --nologo
 
+      # 前端布局引擎（吸附/对齐/分布/撤销）单测：Node 内置 test runner，零依赖（docs/design/23）。
+      # 注意：用 glob 而不是目录参数（这版 Node 的 --test 接目录会报 MODULE_NOT_FOUND）。
+      - name: 准备 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 前端单元测试
+        run: node --test "tests/frontend/*.test.mjs"
+
       # 打包与真机回归需要本机环境（WebView2 运行时 + 全局工具 vpk + 真实副屏），
       # 不在 CI 里跑：见 AGENTS.md「验证」一节与 tools/pack.ps1。

@@ -374,6 +374,7 @@ public partial class App : Application
             SaveLayoutFromBridge,
             CancelLayoutFromBridge,
             ResetLayoutFromBridge,
+            SaveLayoutEditorPrefsFromBridge,
             _log,
             () => _topology?.Primary.ToString() ?? string.Empty,
             () => _topology?.SecondaryScreens.Select(s => s.ToString()).ToArray() ?? Array.Empty<string>())
@@ -466,7 +467,7 @@ public partial class App : Application
         // 布局编辑模式：页面显示拖拽把手，工具条在副屏底部。
         _controller.LayoutEditModeChanged += (_, enabled) =>
         {
-            _dashboard.SendEvent("layoutEditMode", new { enabled });
+            _dashboard.SendEvent("layoutEditMode", LayoutEditModePayload(enabled));
             _tray?.SetLayoutEditModeState(enabled);
             _ = LogLayoutStateAsync(enabled);
         };
@@ -481,7 +482,7 @@ public partial class App : Application
             // 页面刚就绪：若此刻已在布局编辑模式，补发一次状态（页面可能错过了早先的事件）。
             if (_controller?.LayoutEditMode == true)
             {
-                _dashboard.SendEvent("layoutEditMode", new { enabled = true });
+                _dashboard.SendEvent("layoutEditMode", LayoutEditModePayload(true));
             }
         };
 
@@ -1527,6 +1528,29 @@ public partial class App : Application
         _settingsStore?.Save(_appSettings);
         WriteLayoutFile();
         SetLayoutEditMode(false);
+    }
+
+    /// <summary>页面保存编辑辅助偏好（网格显隐/吸附/密度）：只落设置，不影响布局数据。</summary>
+    private void SaveLayoutEditorPrefsFromBridge(LayoutEditorPrefs prefs)
+    {
+        _appSettings.LayoutEditor = prefs;
+        _settingsStore?.Save(_appSettings);
+    }
+
+    /// <summary>布局编辑模式事件载荷：附带编辑辅助偏好（页面工具条的初始状态）。</summary>
+    private object LayoutEditModePayload(bool enabled)
+    {
+        var prefs = _appSettings.LayoutEditor ??= new LayoutEditorPrefs();
+        return new
+        {
+            enabled,
+            prefs = new
+            {
+                gridVisible = prefs.GridVisible,
+                snapEnabled = prefs.SnapEnabled,
+                density = LayoutEditorPrefs.NormalizeDensity(prefs.Density),
+            },
+        };
     }
 
     /// <summary>页面取消编辑：退出编辑模式（布局保持原样）。</summary>

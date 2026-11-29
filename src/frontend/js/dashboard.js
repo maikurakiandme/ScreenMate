@@ -1,14 +1,20 @@
-// 仪表盘：插件加载与生命周期调度 + 副屏布局（拖拽/缩放/保存）。
+// 仪表盘：插件加载与生命周期调度 + 副屏布局（拖拽/缩放/保存）+ 编辑器（网格/吸附/对齐/撤销）。
 //
 // 布局模型（docs/design/13-cursor-boundary-and-layout.md）：
 // - 默认是固定网格（列数由宿主以 URL 参数传入）；
 // - 用户在副屏上拖拽过之后进入「自由布局」：每张卡片的位置尺寸按比例（0..1）记录，
 //   存到 settings.json，页面从 web-data/layout.json 读回。
+//
+// 编辑器（docs/design/23-layout-editor-grid-snap.md）：
+// - 网格底纹 + 四类吸附（网格线/卡片边缘中心/屏幕边缘中心/等距）+ 智能参考线；
+// - 多选（Ctrl/Shift+点击）+ 对齐/分布 + 撤销/重做 + 方向键微调/数值面板；
+// - 吸附与对齐的纯算法在 js/layout-engine.js（有单测），本文件只做 DOM 胶水。
 (function () {
   "use strict";
 
   const grid = document.getElementById("grid");
   const wallpaperEl = document.getElementById("wallpaper-layer");
+  const engine = window.LayoutEngine;
   const instances = [];
   const cards = new Map(); // pluginId -> 卡片元素
 
@@ -22,6 +28,20 @@
   let pendingMeasure = false;
   let expectedPlugins = 0;
   let loadedPlugins = 0;
+
+  // ---- 编辑器状态 ------------------------------------------------------------
+  // 吸附/网格偏好（宿主随 layoutEditMode 事件下发，工具条改动经 layout.prefs 回传持久化）。
+  let prefs = { gridVisible: true, snapEnabled: true, density: "normal" };
+  const selection = new Set(); // 选中的插件 id（壁纸层不参与多选）
+  // 已接过拖拽线的元素：监听器只挂一次（见 makeEditable 的说明）。
+  const editableWired = new WeakSet();
+  let undoStack = null;
+  let gridOverlay = null;
+  let guideLayer = null;
+  let numericPanel = null;
+  let alignGroup = null;
+  let undoButton = null;
+  let redoButton = null;
 
   // Alt+点击在 Chromium 里等于「下载链接」。副屏上必须按住 Alt 才能操作，
   // 用户很容易误触下载，所以这里在捕获阶段拦掉（阻止默认行为 + 阻止冒泡）。
@@ -88,11 +108,16 @@
     document.body.appendChild(script);
   }
 
-  // ---- 布局（拖拽 / 缩放 / 保存）------------------------------------------------
+  // ---- 布局基础（拖拽 / 缩放 / 保存）------------------------------------------
 
   // 卡片最小尺寸（CSS 像素）。
   const MIN_CARD_WIDTH = 80;
   const MIN_CARD_HEIGHT = 60;
+
+  // 位移阈值（CSS 像素）：区分「点击」与「拖动」。
+  // 修饰键手势必须分流：Ctrl/Shift+点击 = 改选择；Ctrl/Shift+拖动 = 移动（不吸附）。
+  // 没有这个阈值，点选瞬间卡片会跟手，多选永远做不了。
+  const DRAG_THRESHOLD = 3;
 
   function surfaceWidth() {
     return window.innerWidth || 1;
@@ -100,6 +125,23 @@
 
   function surfaceHeight() {
     return window.innerHeight || 1;
+  }
+
+  /// 吸附求解的画布参数（密度档位决定网格线；网格隐藏时网格线不参与吸附）。
+  function snapOptions(noSnap) {
+    return {
+      width: surfaceWidth(),
+      height: surfaceHeight(),
+      minWidth: MIN_CARD_WIDTH,
+      minHeight: MIN_CARD_HEIGHT,
+      snapEnabled: prefs.snapEnabled && !noSnap,
+    };
+  }
+
+  function gridSpec(noSnap) {
+    return prefs.snapEnabled && prefs.gridVisible && !noSnap
+      ? (engine.DENSITY_PRESETS[prefs.density] || engine.DENSITY_PRESETS.normal)
+      : null;
   }
 
   function layoutItemFor(id) {
@@ -119,6 +161,26 @@
       map.set(WALLPAPER_ID, wallpaperEl);
     }
     return map;
+  }
+
+  function idForEl(el) {
+    let found = null;
+    layoutElements().forEach(function (candidate, id) {
+      if (candidate === el) found = id;
+    });
+    return found;
+  }
+
+  function rectOf(el) {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  }
+
+  function applyRect(el, rect) {
+    el.style.left = rect.x + "px";
+    el.style.top = rect.y + "px";
+    el.style.width = rect.w + "px";
+    el.style.height = rect.h + "px";
   }
 
   /// 把某张卡片按布局定位（自由布局下用；网格模式下清掉内联定位）。
@@ -184,13 +246,6 @@
       });
   }
 
-  function clampPosition(left, top, width, height) {
-    return {
-      left: Math.min(Math.max(0, left), Math.max(0, surfaceWidth() - width)),
-      top: Math.min(Math.max(0, top), Math.max(0, surfaceHeight() - height)),
-    };
-  }
-
   /// 拖拽 / 缩放过程中的临时遮罩。
   ///
   /// 为什么需要它：卡片里可能有网页插件（iframe）、视频等**独立文档**，
@@ -204,71 +259,278 @@
     return overlay;
   }
 
+  // ---- 选择模型（多选）--------------------------------------------------------
+
+  /// 拖拽组：移动 = 选中组（含被点的那张）；壁纸 / 未进多选时只拖自己。
+  function dragGroup(el) {
+    const id = idForEl(el);
+    if (!id || id === WALLPAPER_ID || selection.size < 2 || !selection.has(id)) return [el];
+    return selectedEls();
+  }
+
+  function selectedEls() {
+    const out = [];
+    selection.forEach(function (id) {
+      const el = cards.get(id);
+      if (el) out.push(el);
+    });
+    return out;
+  }
+
+  /// pointerdown 时更新选择：普通点击 = 单选；Ctrl = 加/减选；Shift = 加选。
+  /// 点在**已选中**的卡片上且无修饰键 = 保持选择组（整组拖动）——这是多选拖拽的前提。
+  /// 壁纸层不参与多选（它是画布背景，拖它时清空多选）。
+  function updateSelectionOnPointerDown(el, e) {
+    const id = idForEl(el);
+    if (!id || id === WALLPAPER_ID) {
+      selection.clear();
+      refreshSelectionUI();
+      return;
+    }
+    if (e.ctrlKey || e.shiftKey) {
+      if (e.ctrlKey && selection.has(id)) selection.delete(id);
+      else selection.add(id);
+    } else if (!selection.has(id)) {
+      selection.clear();
+      selection.add(id);
+    }
+    refreshSelectionUI();
+  }
+
+  function refreshSelectionUI() {
+    cards.forEach(function (el, id) {
+      el.classList.toggle("sm-selected", selection.has(id));
+    });
+    if (alignGroup) alignGroup.style.display = selection.size >= 2 ? "" : "none";
+    refreshNumeric();
+    refreshUndoButtons();
+  }
+
+  // ---- 网格底纹与参考线 --------------------------------------------------------
+
+  function ensureGridOverlay() {
+    if (!gridOverlay) {
+      gridOverlay = document.createElement("div");
+      gridOverlay.className = "sm-grid-overlay";
+      // 压在壁纸上、垫在卡片下（z 序见 dashboard.css）。
+      grid.parentNode.insertBefore(gridOverlay, grid);
+    }
+    const preset = engine.DENSITY_PRESETS[prefs.density] || engine.DENSITY_PRESETS.normal;
+    gridOverlay.style.setProperty("--grid-cols", String(preset.columns));
+    gridOverlay.style.setProperty("--grid-rows", String(preset.rows));
+    gridOverlay.style.display = prefs.gridVisible ? "" : "none";
+  }
+
+  function removeGridOverlay() {
+    if (gridOverlay && gridOverlay.parentNode) gridOverlay.parentNode.removeChild(gridOverlay);
+    gridOverlay = null;
+  }
+
+  function ensureGuideLayer() {
+    if (!guideLayer) {
+      guideLayer = document.createElement("div");
+      guideLayer.className = "sm-guides";
+      document.body.appendChild(guideLayer);
+    }
+    guideLayer.innerHTML = "";
+    return guideLayer;
+  }
+
+  function removeGuideLayer() {
+    if (guideLayer && guideLayer.parentNode) guideLayer.parentNode.removeChild(guideLayer);
+    guideLayer = null;
+  }
+
+  function clearGuides() {
+    if (guideLayer) guideLayer.innerHTML = "";
+  }
+
+  /// 命中反馈：线吸附画贯穿参考线（object/screen 实线、grid 虚线）；等距吸附画间距带 + 标签。
+  function renderGuides(res) {
+    const layer = ensureGuideLayer();
+    if (!res) return;
+
+    [["x", res.x], ["y", res.y]].forEach(function (pair) {
+      const axis = pair[0];
+      const info = pair[1];
+      if (!info) return;
+
+      if (info.kind === "spacing") {
+        // 两段等距高亮带 + 「80 = 80」标签（按吸附后的位置画）。
+        const gap = info.targetGap;
+        const bands = axis === "x"
+          ? [
+              { left: res.rect.x - gap, top: res.rect.y, width: gap, height: res.rect.h },
+              { left: res.rect.x + res.rect.w, top: res.rect.y, width: gap, height: res.rect.h },
+            ]
+          : [
+              { left: res.rect.x, top: res.rect.y - gap, width: res.rect.w, height: gap },
+              { left: res.rect.x, top: res.rect.y + res.rect.h, width: res.rect.w, height: gap },
+            ];
+        bands.forEach(function (b) {
+          const band = document.createElement("div");
+          band.className = "sm-spacing-band";
+          band.style.left = b.left + "px";
+          band.style.top = b.top + "px";
+          band.style.width = b.width + "px";
+          band.style.height = b.height + "px";
+          layer.appendChild(band);
+        });
+        const label = document.createElement("div");
+        label.className = "sm-spacing-label";
+        const g = Math.round(gap);
+        label.textContent = g + " = " + g;
+        label.style.left = (res.rect.x + res.rect.w / 2) + "px";
+        label.style.top = (res.rect.y + res.rect.h / 2) + "px";
+        layer.appendChild(label);
+        return;
+      }
+
+      const line = document.createElement("div");
+      line.className = "sm-guide-line " + (axis === "x" ? "sm-guide-v" : "sm-guide-h") +
+        (info.source === "grid" ? " sm-guide-grid" : "");
+      if (axis === "x") line.style.left = info.guide + "px";
+      else line.style.top = info.guide + "px";
+      layer.appendChild(line);
+    });
+  }
+
+  /// 命中来源的文案（尺寸徽章后缀）。
+  function snapNote(res) {
+    const parts = [];
+    [res.x, res.y].forEach(function (info) {
+      if (!info) return;
+      if (info.kind === "spacing") parts.push("等距");
+      else if (info.source === "object") parts.push("贴齐卡片");
+      else if (info.source === "screen") parts.push("贴齐屏幕");
+      else parts.push("贴齐网格");
+    });
+    return parts.length ? " · " + parts.join(" · ") : "";
+  }
+
+  // ---- 拖拽 / 缩放（吸附接线）-------------------------------------------------
+
   /// 统一的拖拽 / 缩放实现。
-  /// mode: "move" | "resize"
-  function beginDrag(el, event, mode) {
+  /// mode: "move" | "resize"；onClickOnly：手势确认为「点击」（无位移）时才执行，
+  /// 用来把修饰键点击的选择增减推迟到确认不是拖动之后（否则点选瞬间卡片跟手）。
+  function beginDrag(el, event, mode, onClickOnly) {
+    const group = mode === "move" ? dragGroup(el) : [el];
+    const startRects = group.map(function (member) {
+      return { el: member, rect: rectOf(member) };
+    });
+    const startBox = engine.bbox(startRects.map(function (item) { return item.rect; }));
+
+    // 吸附候选：其它布局元素的锚点 + 屏幕 + 网格线。
+    // 其它元素的矩形在手势开始时收集一次；候选线每帧重建（Shift 状态可中途变，见 onMove）。
+    const otherRects = [];
+    layoutElements().forEach(function (member, id) {
+      if (group.indexOf(member) >= 0) return;
+      const r = rectOf(member);
+      if (r.w > 0 && r.h > 0) otherRects.push(r);
+    });
+
     const startX = event.clientX;
     const startY = event.clientY;
-    const rect = el.getBoundingClientRect();
-    const originLeft = rect.left;
-    const originTop = rect.top;
-    const originWidth = rect.width;
-    const originHeight = rect.height;
-
     const overlay = createDragOverlay();
     const badge = mode === "resize" ? createSizeBadge(el) : null;
-    let width = originWidth;
-    let height = originHeight;
+    let dragging = false;
+    let changed = false;
 
     const onMove = function (ev) {
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
+      // 位移不足阈值 = 点击手势：不拖（否则点选瞬间卡片跟手，多选做不了）。
+      if (!dragging && Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) return;
+      dragging = true;
+      // Shift 按住 = 临时禁用吸附（拖动过程中实时判定，松开就恢复）。
+      const noSnap = ev.shiftKey;
+      const options = snapOptions(noSnap);
+      const candidates = engine.collectCandidates(otherRects, {
+        width: options.width,
+        height: options.height,
+        grid: gridSpec(noSnap),
+      });
+      let res;
 
       if (mode === "resize") {
-        width = Math.min(
-          Math.max(MIN_CARD_WIDTH, originWidth + dx),
-          Math.max(MIN_CARD_WIDTH, surfaceWidth() - originLeft)
+        const origin = startRects[0].rect;
+        res = engine.placeResize(
+          { x: origin.x, y: origin.y, w: origin.w + dx, h: origin.h + dy },
+          otherRects,
+          candidates,
+          options
         );
-        height = Math.min(
-          Math.max(MIN_CARD_HEIGHT, originHeight + dy),
-          Math.max(MIN_CARD_HEIGHT, surfaceHeight() - originTop)
-        );
-        el.style.width = width + "px";
-        el.style.height = height + "px";
-        updateSizeBadge(badge, el, width, height);
+        applyRect(el, res.rect);
+        updateSizeBadge(badge, res.rect.w, res.rect.h, snapNote(res));
       } else {
-        const pos = clampPosition(
-          originLeft + dx,
-          originTop + dy,
-          el.offsetWidth,
-          el.offsetHeight
+        res = engine.placeMove(
+          { x: startBox.x + dx, y: startBox.y + dy, w: startBox.w, h: startBox.h },
+          otherRects,
+          candidates,
+          options
         );
-        el.style.left = pos.left + "px";
-        el.style.top = pos.top + "px";
+        const offX = res.rect.x - startBox.x;
+        const offY = res.rect.y - startBox.y;
+        startRects.forEach(function (item) {
+          applyRect(item.el, {
+            x: item.rect.x + offX,
+            y: item.rect.y + offY,
+            w: item.rect.w,
+            h: item.rect.h,
+          });
+        });
       }
+
+      changed = changed || Math.abs(res.rect.x - startBox.x) > 0.5 ||
+        Math.abs(res.rect.y - startBox.y) > 0.5 ||
+        Math.abs(res.rect.w - startBox.w) > 0.5 ||
+        Math.abs(res.rect.h - startBox.h) > 0.5;
+      renderGuides(res);
 
       if (ev.cancelable) {
         ev.preventDefault();
       }
     };
 
+    // 手势收尾必须**幂等 + 多路触发**：只靠遮罩自己的 pointerup 不够稳
+    // （指针捕获失败 / 在窗口外松手 / 进了 iframe → pointerup 丢失 → 遮罩泄漏，卡片悬停跟手）。
+    // 兜底：window 捕获段的 pointerup/pointercancel、窗口失焦、指针捕获丢失，全都能收尾。
+    let finished = false;
     const onUp = function () {
+      if (finished) return;
+      finished = true;
       overlay.removeEventListener("pointermove", onMove);
       overlay.removeEventListener("pointerup", onUp);
       overlay.removeEventListener("pointercancel", onUp);
+      overlay.removeEventListener("lostpointercapture", onUp);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onUp, true);
+      window.removeEventListener("blur", onUp);
       if (overlay.parentNode) {
         overlay.parentNode.removeChild(overlay);
       }
       if (badge && badge.parentNode) {
         badge.parentNode.removeChild(badge);
       }
+      clearGuides();
       el.style.zIndex = "";
       document.body.classList.remove("sm-dragging");
+      if (!dragging) {
+        // 没位移 = 点击：只处理选择（修饰键点击的增减选推迟到这里，拖动时永不触发）。
+        if (onClickOnly) onClickOnly();
+      } else if (changed) {
+        commitUndo(null);
+      }
+      refreshNumeric();
     };
 
     overlay.addEventListener("pointermove", onMove);
     overlay.addEventListener("pointerup", onUp);
     overlay.addEventListener("pointercancel", onUp);
+    overlay.addEventListener("lostpointercapture", onUp);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onUp, true);
+    window.addEventListener("blur", onUp);
 
     // 把后续事件全部交给遮罩（即使指针跑出窗口或进了 iframe）。
     try {
@@ -291,34 +553,55 @@
     return badge;
   }
 
-  function updateSizeBadge(badge, el, width, height) {
+  function updateSizeBadge(badge, width, height, note) {
     if (!badge) return;
-    badge.textContent = Math.round(width) + " × " + Math.round(height);
+    badge.textContent = Math.round(width) + " × " + Math.round(height) + (note || "");
   }
 
   /// 让一张卡片可拖动 + 可缩放（编辑模式）。
+  ///
+  /// 监听器**只挂一次**（`editableWired`）：进出编辑模式只切类/重建手柄，不重复 addEventListener。
+  /// 真机事故（2026-11-29）：旧实现在每次进入编辑模式都 addEventListener → 重进后一次按下触发两次
+  /// beginDrag → 两个遮罩抢指针捕获，pointerup 只收掉一个，漏掉的把卡片永久粘在鼠标上（悬停即跟手）。
   function makeEditable(el) {
-    if (el.classList.contains("sm-editable")) return;
+    if (!editableWired.has(el)) {
+      editableWired.add(el);
+      wireEditable(el);
+    }
+    if (!el.querySelector(".sm-resize")) {
+      el.appendChild(createResizeHandle(el));
+    }
     el.classList.add("sm-editable");
+  }
 
-    const handle = document.createElement("div");
-    handle.className = "sm-resize";
-    handle.title = "拖动可调整大小";
-    el.appendChild(handle);
-
+  /// 一次性的拖拽接线（卡片本体：移动 + 选择分流）。手柄是重建的，对比用类名而非元素引用。
+  function wireEditable(el) {
     el.addEventListener(
       "pointerdown",
       function (e) {
         if (!editMode) return;
         // 缩放手柄走自己的逻辑。
-        if (e.target === handle) return;
+        if (e.target.classList && e.target.classList.contains("sm-resize")) return;
         e.preventDefault();
         e.stopPropagation();
+        if (e.ctrlKey || e.shiftKey) {
+          // 修饰键手势先分流：点击 = 增/减选；拖动 = 移动（Shift 同时禁吸附）。
+          beginDrag(el, e, "move", function () {
+            updateSelectionOnPointerDown(el, e);
+          });
+          return;
+        }
+        updateSelectionOnPointerDown(el, e);
         beginDrag(el, e, "move");
       },
       true
     );
+  }
 
+  function createResizeHandle(el) {
+    const handle = document.createElement("div");
+    handle.className = "sm-resize";
+    handle.title = "拖动可调整大小";
     handle.addEventListener(
       "pointerdown",
       function (e) {
@@ -329,12 +612,220 @@
       },
       true
     );
+    return handle;
   }
 
   function makeNotEditable(el) {
     el.classList.remove("sm-editable");
+    el.classList.remove("sm-selected");
     const handle = el.querySelector(".sm-resize");
     if (handle) handle.remove();
+  }
+
+  // ---- 撤销 / 重做 ------------------------------------------------------------
+
+  /// 当前全部布局元素的像素矩形快照。
+  function snapshot() {
+    const items = [];
+    layoutElements().forEach(function (el, id) {
+      const r = rectOf(el);
+      items.push({ id: id, x: r.x, y: r.y, w: r.w, h: r.h });
+    });
+    return items;
+  }
+
+  function applySnapshot(items) {
+    items.forEach(function (item) {
+      const el = item.id === WALLPAPER_ID ? wallpaperEl : cards.get(item.id);
+      if (el) applyRect(el, item);
+    });
+  }
+
+  function resetUndo() {
+    if (!undoStack) undoStack = new engine.UndoStack();
+    undoStack.init(snapshot());
+    refreshUndoButtons();
+  }
+
+  /// coalesceKey：连续微调（"nudge"）在 500ms 内合并成一步撤销。
+  function commitUndo(coalesceKey) {
+    if (!undoStack) return;
+    undoStack.commit(snapshot(), coalesceKey || null, Date.now());
+    refreshUndoButtons();
+  }
+
+  function undo() {
+    if (!undoStack) return;
+    const state = undoStack.undo();
+    if (!state) return;
+    applySnapshot(state);
+    refreshSelectionUI();
+  }
+
+  function redo() {
+    if (!undoStack) return;
+    const state = undoStack.redo();
+    if (!state) return;
+    applySnapshot(state);
+    refreshSelectionUI();
+  }
+
+  function refreshUndoButtons() {
+    if (undoButton) undoButton.disabled = !(undoStack && undoStack.canUndo());
+    if (redoButton) redoButton.disabled = !(undoStack && undoStack.canRedo());
+  }
+
+  // ---- 微调与数值面板 ----------------------------------------------------------
+
+  /// 方向键微调：整组一起动（包围盒 clamp，组内相对位置不变）。
+  function nudgeSelection(dx, dy) {
+    const els = selectedEls();
+    if (!els.length) return;
+    const rects = els.map(rectOf);
+    const box = engine.bbox(rects);
+    const moved = engine.constrainMove(
+      { x: box.x + dx, y: box.y + dy, w: box.w, h: box.h },
+      snapOptions()
+    );
+    const offX = moved.x - box.x;
+    const offY = moved.y - box.y;
+    els.forEach(function (el, i) {
+      applyRect(el, { x: rects[i].x + offX, y: rects[i].y + offY, w: rects[i].w, h: rects[i].h });
+    });
+    commitUndo("nudge");
+    refreshNumeric();
+  }
+
+  function buildNumericPanel(parent) {
+    numericPanel = document.createElement("div");
+    numericPanel.className = "sm-numeric";
+    numericPanel.style.display = "none";
+    [["x", "X"], ["y", "Y"], ["w", "宽"], ["h", "高"]].forEach(function (pair) {
+      const label = document.createElement("label");
+      label.textContent = pair[1];
+      const input = document.createElement("input");
+      input.type = "number";
+      input.step = "1";
+      input.dataset.axis = pair[0];
+      input.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          applyNumeric();
+          e.preventDefault();
+        }
+        // 数值输入时不触发全局快捷键（微调/撤销）。
+        e.stopPropagation();
+      });
+      input.addEventListener("blur", applyNumeric);
+      label.appendChild(input);
+      numericPanel.appendChild(label);
+    });
+    parent.appendChild(numericPanel);
+  }
+
+  function refreshNumeric() {
+    if (!numericPanel) return;
+    const els = selectedEls();
+    const wallpaperSelected = selection.size === 1 && selection.has(WALLPAPER_ID);
+    if (els.length !== 1 || wallpaperSelected) {
+      numericPanel.style.display = "none";
+      return;
+    }
+    const r = rectOf(els[0]);
+    numericPanel.style.display = "";
+    numericPanel.querySelectorAll("input").forEach(function (input) {
+      const axis = input.dataset.axis;
+      input.value = Math.round(axis === "x" ? r.x : axis === "y" ? r.y : axis === "w" ? r.w : r.h);
+    });
+  }
+
+  function applyNumeric() {
+    if (!numericPanel || numericPanel.style.display === "none") return;
+    const els = selectedEls();
+    if (els.length !== 1) return;
+    const values = {};
+    let invalid = false;
+    numericPanel.querySelectorAll("input").forEach(function (input) {
+      values[input.dataset.axis] = parseFloat(input.value);
+      if (!isFinite(values[input.dataset.axis])) invalid = true; // 非法输入 → 整体放弃
+    });
+    if (invalid) return;
+
+    const before = rectOf(els[0]);
+    const raw = {
+      x: values.x,
+      y: values.y,
+      w: values.w,
+      h: values.h,
+    };
+    const options = snapOptions();
+    // 先按最小尺寸/画布夹尺寸（左上不动），再夹位置。
+    const sized = engine.constrainResize(raw, options);
+    const placed = engine.constrainMove(sized, options);
+    if (Math.abs(placed.x - before.x) < 0.5 && Math.abs(placed.y - before.y) < 0.5 &&
+        Math.abs(placed.w - before.w) < 0.5 && Math.abs(placed.h - before.h) < 0.5) {
+      refreshNumeric();
+      return;
+    }
+    applyRect(els[0], placed);
+    commitUndo(null);
+    refreshNumeric();
+  }
+
+  // ---- 对齐 / 分布 -------------------------------------------------------------
+
+  function runAlign(mode) {
+    const els = selectedEls();
+    if (els.length < 2) return;
+    const rects = els.map(rectOf);
+    const next = engine.alignRects(rects, mode);
+    els.forEach(function (el, i) { applyRect(el, next[i]); });
+    commitUndo(null);
+    refreshNumeric();
+  }
+
+  function runMatchSize(axis) {
+    const els = selectedEls();
+    if (els.length < 2) return;
+    const rects = els.map(rectOf);
+    // key object = 最后选中的那张（Set 保序）。
+    const next = engine.matchSize(rects, rects.length - 1, axis);
+    const options = snapOptions();
+    els.forEach(function (el, i) {
+      applyRect(el, engine.constrainMove(engine.constrainResize(next[i], options), options));
+    });
+    commitUndo(null);
+    refreshNumeric();
+  }
+
+  function runDistribute(axis) {
+    const els = selectedEls();
+    if (els.length < 3) return;
+    const rects = els.map(rectOf);
+    const next = engine.distributeRects(rects, axis);
+    els.forEach(function (el, i) { applyRect(el, next[i]); });
+    commitUndo(null);
+    refreshNumeric();
+  }
+
+  // ---- 工具条 ----------------------------------------------------------------
+
+  function makeButton(text, title, onClick) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    if (title) button.title = title;
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  function makeToggleButton(text, title, getOn, toggle) {
+    const button = makeButton(text, title, function () {
+      toggle();
+      button.classList.toggle("sm-on", getOn());
+      pushPrefs();
+    });
+    button.classList.toggle("sm-on", getOn());
+    return button;
   }
 
   function buildLayoutBar() {
@@ -343,28 +834,87 @@
     layoutBar = document.createElement("div");
     layoutBar.className = "sm-layout-bar";
 
-    const buttons = [
-      { act: "save", text: "保存布局" },
-      { act: "cancel", text: "取消" },
-      { act: "reset", text: "重置为网格" },
-    ];
+    // 行 1：网格 / 吸附 / 密度 | 对齐分布（多选时出现） | 撤销重做 | 保存取消重置
+    const row = document.createElement("div");
+    row.className = "sm-bar-row";
 
-    buttons.forEach(function (item) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = item.text;
-      button.addEventListener("click", function () {
-        if (item.act === "save") saveLayout();
-        else if (item.act === "cancel") window.ScreenMate.bridge.call("layout.cancel", {});
-        else window.ScreenMate.bridge.call("layout.reset", {});
+    row.appendChild(makeToggleButton("▦ 网格", "显示/隐藏网格底纹（网格线吸附随显隐一起开关）",
+      function () { return prefs.gridVisible; },
+      function () {
+        prefs.gridVisible = !prefs.gridVisible;
+        ensureGridOverlay();
+      }));
+
+    row.appendChild(makeToggleButton("🧲 吸附", "开启/关闭全部吸附（拖动时按住 Shift 临时关闭）",
+      function () { return prefs.snapEnabled; },
+      function () { prefs.snapEnabled = !prefs.snapEnabled; }));
+
+    const densityBox = document.createElement("div");
+    densityBox.className = "sm-density";
+    [["coarse", "稀"], ["normal", "标"], ["fine", "密"]].forEach(function (pair) {
+      const button = makeButton(pair[1], "网格密度：" + pair[0], function () {
+        prefs.density = pair[0];
+        ensureGridOverlay();
+        densityBox.querySelectorAll("button").forEach(function (b) {
+          b.classList.toggle("sm-on", b === button);
+        });
+        pushPrefs();
       });
-      layoutBar.appendChild(button);
+      button.classList.toggle("sm-on", prefs.density === pair[0]);
+      densityBox.appendChild(button);
     });
+    row.appendChild(densityBox);
 
+    row.appendChild(document.createElement("span")).className = "sm-bar-sep";
+
+    alignGroup = document.createElement("div");
+    alignGroup.className = "sm-align-group";
+    [
+      ["⇤", "左对齐", function () { runAlign("left"); }],
+      ["⇔", "水平居中对齐", function () { runAlign("centerX"); }],
+      ["⇥", "右对齐", function () { runAlign("right"); }],
+      ["宽", "等宽（同最后选中者）", function () { runMatchSize("x"); }],
+      ["⤒", "上对齐", function () { runAlign("top"); }],
+      ["⇕", "垂直居中对齐", function () { runAlign("centerY"); }],
+      ["⤓", "下对齐", function () { runAlign("bottom"); }],
+      ["高", "等高（同最后选中者）", function () { runMatchSize("y"); }],
+      ["↔", "水平等距分布（≥3 张）", function () { runDistribute("x"); }],
+      ["↕", "垂直等距分布（≥3 张）", function () { runDistribute("y"); }],
+    ].forEach(function (item) {
+      alignGroup.appendChild(makeButton(item[0], item[1], item[2]));
+    });
+    alignGroup.style.display = "none";
+    row.appendChild(alignGroup);
+
+    row.appendChild(document.createElement("span")).className = "sm-bar-sep";
+
+    undoButton = makeButton("↩", "撤销（Ctrl+Z）", undo);
+    redoButton = makeButton("↪", "重做（Ctrl+Shift+Z）", redo);
+    row.appendChild(undoButton);
+    row.appendChild(redoButton);
+
+    const spacer = document.createElement("span");
+    spacer.className = "sm-bar-spacer";
+    row.appendChild(spacer);
+
+    row.appendChild(makeButton("保存布局", "", function () { saveLayout(); }));
+    row.appendChild(makeButton("取消", "", function () {
+      window.ScreenMate.bridge.call("layout.cancel", {}).catch(function () {});
+    }));
+    row.appendChild(makeButton("重置为网格", "", function () {
+      window.ScreenMate.bridge.call("layout.reset", {}).catch(function () {});
+    }));
+    layoutBar.appendChild(row);
+
+    // 行 2：提示 + 数值面板（单选时出现）
+    const foot = document.createElement("div");
+    foot.className = "sm-bar-row sm-bar-foot";
     const hint = document.createElement("span");
     hint.className = "sm-layout-hint";
-    hint.textContent = "拖动卡片移动，右下角手柄调整大小";
-    layoutBar.appendChild(hint);
+    hint.textContent = "拖动卡片移动，右下角手柄调整大小；Ctrl/Shift+点击多选，方向键微调，Shift+拖动不吸附";
+    foot.appendChild(hint);
+    buildNumericPanel(foot);
+    layoutBar.appendChild(foot);
 
     document.body.appendChild(layoutBar);
   }
@@ -372,7 +922,26 @@
   function removeLayoutBar() {
     if (layoutBar && layoutBar.parentNode) layoutBar.parentNode.removeChild(layoutBar);
     layoutBar = null;
+    alignGroup = null;
+    numericPanel = null;
+    undoButton = null;
+    redoButton = null;
   }
+
+  /// 工具条改动回传宿主持久化（编辑辅助偏好，不进布局数据）。
+  function pushPrefs() {
+    window.ScreenMate.bridge
+      .call("layout.prefs", {
+        gridVisible: prefs.gridVisible,
+        snapEnabled: prefs.snapEnabled,
+        density: prefs.density,
+      })
+      .catch(function () {
+        // 宿主桥不可用（纯前端预览）：忽略，偏好仅本次会话生效。
+      });
+  }
+
+  // ---- 保存 / 进出编辑模式 -----------------------------------------------------
 
   function collectLayoutItems() {
     const items = [];
@@ -394,13 +963,24 @@
 
   function saveLayout() {
     const items = collectLayoutItems();
-    window.ScreenMate.bridge.call("layout.save", { items: items });
+    window.ScreenMate.bridge.call("layout.save", { items: items }).catch(function () {});
   }
 
-  function enterEditMode() {
+  function applyPrefs(payload) {
+    if (!payload) return;
+    if (typeof payload.gridVisible === "boolean") prefs.gridVisible = payload.gridVisible;
+    if (typeof payload.snapEnabled === "boolean") prefs.snapEnabled = payload.snapEnabled;
+    if (payload.density && engine.DENSITY_PRESETS[payload.density]) prefs.density = payload.density;
+  }
+
+  function enterEditMode(payload) {
     if (editMode) return;
     editMode = true;
+    applyPrefs(payload);
     document.body.classList.add("sm-editing");
+
+    ensureGridOverlay();
+    ensureGuideLayer();
 
     // 没有自由布局时，先把当前网格的实测矩形当作初始布局（所见即所得）。
     // 插件还没加载完就先记着，等齐了再量（否则量到的是半成品网格）。
@@ -409,11 +989,13 @@
       if (loadedPlugins >= expectedPlugins && expectedPlugins > 0) {
         layout.items = measureCards();
         applyLayout();
+        resetUndo();
       } else {
         pendingMeasure = true;
       }
     } else {
       applyLayout();
+      resetUndo();
     }
 
     cards.forEach(function (el) {
@@ -436,6 +1018,7 @@
     layoutElements().forEach(function (el) {
       makeEditable(el);
     });
+    resetUndo();
   }
 
   function exitEditMode() {
@@ -449,7 +1032,11 @@
     if (wallpaperEl) {
       makeNotEditable(wallpaperEl);
     }
+    selection.clear();
     removeLayoutBar();
+    removeGridOverlay();
+    removeGuideLayer();
+    undoStack = null;
 
     // 回到宿主保存的那份布局（保存 / 取消 / 重置之后由宿主重写 layout.json）。
     loadLayoutData();
@@ -457,8 +1044,67 @@
 
   window.ScreenMate.on("layoutEditMode", function (payload) {
     const enabled = !!(payload && payload.enabled);
-    if (enabled) enterEditMode();
+    if (enabled) enterEditMode(payload);
     else exitEditMode();
+  });
+
+  // ---- 键盘：多选 / 微调 / 撤销 ------------------------------------------------
+
+  function isTextInput(target) {
+    if (!target) return false;
+    const tag = target.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable;
+  }
+
+  window.addEventListener("keydown", function (e) {
+    if (!editMode || isTextInput(e.target)) return;
+
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const key = e.key.toLowerCase();
+      if (key === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (key === "y") {
+        e.preventDefault();
+        redo();
+        return;
+      }
+      if (key === "a") {
+        e.preventDefault();
+        selection.clear();
+        cards.forEach(function (_el, id) { selection.add(id); });
+        refreshSelectionUI();
+        return;
+      }
+    }
+
+    if (e.key === "Escape") {
+      selection.clear();
+      refreshSelectionUI();
+      return;
+    }
+
+    const dirs = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    };
+    const dir = dirs[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    // Ctrl+方向键 = 一格网格；Shift = 10px；裸按 = 1px。
+    let step = 1;
+    if (e.ctrlKey) {
+      const preset = engine.DENSITY_PRESETS[prefs.density] || engine.DENSITY_PRESETS.normal;
+      step = dir[0] !== 0 ? surfaceWidth() / preset.columns : surfaceHeight() / preset.rows;
+    } else if (e.shiftKey) {
+      step = 10;
+    }
+    nudgeSelection(dir[0] * step, dir[1] * step);
   });
 
   // 副屏分辨率/缩放变化后按比例重新落位。

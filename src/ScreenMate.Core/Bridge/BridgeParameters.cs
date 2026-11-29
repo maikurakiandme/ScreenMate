@@ -99,6 +99,37 @@ public static class BridgeParameters
         return result;
     }
 
+    /// <summary>
+    /// 解析布局编辑器偏好（layout.prefs）。页面是不可信输入源：布尔值要验类型，密度走白名单。
+    /// </summary>
+    public static LayoutEditorPrefs ParseLayoutEditorPrefs(JsonElement parameters)
+    {
+        var result = new LayoutEditorPrefs();
+        if (parameters.ValueKind != JsonValueKind.Object)
+        {
+            return result;
+        }
+
+        if (parameters.TryGetProperty("gridVisible", out var gridVisible)
+            && gridVisible.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            result.GridVisible = gridVisible.GetBoolean();
+        }
+
+        if (parameters.TryGetProperty("snapEnabled", out var snapEnabled)
+            && snapEnabled.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            result.SnapEnabled = snapEnabled.GetBoolean();
+        }
+
+        if (parameters.TryGetProperty("density", out var density) && density.ValueKind == JsonValueKind.String)
+        {
+            result.Density = LayoutEditorPrefs.NormalizeDensity(density.GetString());
+        }
+
+        return result;
+    }
+
     private static double ReadDouble(JsonElement element, string name)
     {
         return element.TryGetProperty(name, out var value)

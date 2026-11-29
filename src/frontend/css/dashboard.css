@@ -23,7 +23,6 @@ body {
   background-position: center;
   background-repeat: no-repeat;
 }
-
 #wallpaper-layer video,
 #wallpaper-layer iframe {
   position: absolute;
@@ -37,7 +36,7 @@ body {
 .grid {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   display: grid;
   grid-template-columns: repeat(var(--columns, 4), 1fr);
   gap: 16px;
@@ -61,6 +60,81 @@ body {
   overflow: hidden;
 }
 
+/* 编辑模式的网格底纹：半透明细线叠在壁纸上、垫在卡片下（不遮内容）。
+   比例网格：格子 = 100%/列数 × 100%/行数，随屏幕自适应（docs/design/23）。
+   细线每格一条（alpha 0.12），每 6 格一条主线（alpha 0.22）；四缘用 border 补线。 */
+.sm-grid-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  box-sizing: border-box;
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.22) 0 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.22) 0 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.12) 0 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.12) 0 1px, transparent 1px);
+  background-size:
+    calc(600% / var(--grid-cols, 24)) 100%,
+    100% calc(600% / var(--grid-rows, 12)),
+    calc(100% / var(--grid-cols, 24)) 100%,
+    100% calc(100% / var(--grid-rows, 12));
+}
+
+/* 智能参考线与等距提示层：盖在卡片之上（拖动遮罩是透明的，不挡视线） */
+.sm-guides {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.sm-guide-line {
+  position: absolute;
+  background: #ff4fd8;
+}
+
+.sm-guide-v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.sm-guide-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+/* 网格来源的命中画虚线（与卡片/屏幕对齐的实线区分） */
+.sm-guide-grid {
+  background: repeating-linear-gradient(to bottom, #ff4fd8 0 4px, transparent 4px 8px);
+}
+
+.sm-guide-h.sm-guide-grid {
+  background: repeating-linear-gradient(to right, #ff4fd8 0 4px, transparent 4px 8px);
+}
+
+/* 等距吸附：两段间距高亮带 + 「80 = 80」标签 */
+.sm-spacing-band {
+  position: absolute;
+  background: rgba(255, 79, 216, 0.18);
+}
+
+.sm-spacing-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #ffb3ec;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .plugin {
   position: relative;
   background: rgba(255, 255, 255, 0.06);
@@ -75,6 +149,12 @@ body {
   outline-offset: -1px;
   cursor: move;
   touch-action: none;
+}
+
+/* 选中态（多选）：实线高亮盖过虚线框 */
+.plugin.sm-editable.sm-selected {
+  outline: 2px solid rgba(120, 200, 255, 1);
+  outline-offset: -2px;
 }
 
 .plugin.sm-editable .sm-resize {
@@ -160,7 +240,7 @@ body.sm-editing #wallpaper-layer img {
   z-index: 2;
 }
 
-/* 编辑模式的浮动工具条 */
+/* 编辑模式的浮动工具条（两行：控件行 + 提示/数值行） */
 .sm-layout-bar {
   position: fixed;
   left: 50%;
@@ -168,13 +248,29 @@ body.sm-editing #wallpaper-layer img {
   transform: translateX(-50%);
   z-index: 50;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
   padding: 10px 14px;
   border-radius: 12px;
   background: rgba(18, 20, 26, 0.9);
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+
+.sm-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sm-bar-sep {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.sm-bar-spacer {
+  flex: 1;
 }
 
 .sm-layout-bar button {
@@ -191,8 +287,62 @@ body.sm-editing #wallpaper-layer img {
   background: rgba(120, 200, 255, 0.28);
 }
 
+.sm-layout-bar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sm-layout-bar button:disabled:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* 开关按钮的开启态 */
+.sm-layout-bar button.sm-on {
+  background: rgba(120, 200, 255, 0.38);
+  border-color: rgba(120, 200, 255, 0.6);
+}
+
+/* 网格密度三档（稀/标/密）与对齐工具组：小组件用紧凑按钮 */
+.sm-density,
+.sm-align-group {
+  display: flex;
+  gap: 4px;
+}
+
+.sm-density button,
+.sm-align-group button {
+  padding: 4px 9px;
+  min-width: 30px;
+}
+
+/* 数值面板：单选时显示 X/Y/宽/高，回车或失焦生效 */
+.sm-numeric {
+  display: flex;
+  gap: 6px;
+  margin-left: 8px;
+}
+
+.sm-numeric label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 12px;
+}
+
+.sm-numeric input {
+  width: 58px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.1);
+  color: #eee;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .sm-layout-hint {
   color: rgba(255, 255, 255, 0.65);
   font-size: 12px;
-  margin-left: 6px;
 }

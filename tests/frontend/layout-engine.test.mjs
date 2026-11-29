@@ -1,0 +1,414 @@
+// 布局引擎单测（Node 内置 test runner）：node --test tests/frontend/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import engine from "../../src/frontend/js/layout-engine.js";
+
+const W = 1920;
+const H = 1080;
+
+function rect(x, y, w, h) {
+  return { x, y, w, h };
+}
+
+// ---- 网格线 ----------------------------------------------------------------
+
+test("gridLinePositions 含 0 与满幅两端，均分", () => {
+  assert.deepEqual(engine.gridLinePositions(4, 1000), [0, 250, 500, 750, 1000]);
+  assert.deepEqual(engine.gridLinePositions(24, 1920), [
+    0, 80, 160, 240, 320, 400, 480, 560, 640, 720, 800, 880,
+    960, 1040, 1120, 1200, 1280, 1360, 1440, 1520, 1600, 1680, 1760, 1840, 1920,
+  ]);
+});
+
+test("gridLinePositions 容错：0/负数/小数列数", () => {
+  assert.equal(engine.gridLinePositions(0, 100).length, 2); // 至少 0 与 100 两端
+  assert.equal(engine.gridLinePositions(-3, 100).length, 2);
+  assert.equal(engine.gridLinePositions(2.7, 90).length, 3); // floor(2.7)=2 → 2 段 3 线
+});
+
+// ---- 候选线 ----------------------------------------------------------------
+
+test("collectCandidates：对象锚点 + 屏幕 + 网格，重复线合并", () => {
+  // 第二张卡片与屏幕右缘重合（模拟壁纸铺满的边缘），应合并成一条（object 优先保留）
+  const rects = [rect(100, 100, 200, 100), rect(1700, 100, 220, 100)];
+  const cands = engine.collectCandidates(rects, {
+    width: W,
+    height: H,
+    grid: { columns: 4, rows: 2 },
+  });
+
+  const xs = cands.x.map((c) => c.value);
+  // 对象锚点：100/200/300、1700/1810/1920；屏幕：0/960/1920；网格：0/480/960/1440/1920
+  assert.ok(xs.includes(100) && xs.includes(200) && xs.includes(300));
+  assert.ok(xs.includes(1700) && xs.includes(1810));
+  assert.ok(xs.includes(960) && xs.includes(480) && xs.includes(1440));
+  // 1920 出现三次（对象右缘 + 屏幕 + 网格），只留一条
+  const at1920 = cands.x.filter((c) => Math.abs(c.value - 1920) < 0.5);
+  assert.equal(at1920.length, 1);
+  assert.equal(at1920[0].source, "object"); // 来源优先级 object > screen > grid
+});
+
+test("collectCandidates：grid 为 null 时不产网格线", () => {
+  const cands = engine.collectCandidates([], { width: W, height: H, grid: null });
+  assert.ok(cands.x.every((c) => c.source !== "grid"));
+  assert.equal(cands.x.length, 3); // 只有屏幕 0 / 960 / 1920
+});
+
+test("collectCandidates：零尺寸元素不产生候选", () => {
+  const cands = engine.collectCandidates([rect(50, 50, 0, 100)], { width: W, height: H, grid: null });
+  assert.ok(cands.x.every((c) => c.value !== 50));
+});
+
+// ---- 线吸附 ----------------------------------------------------------------
+
+test("solveAxisSnap：阈值内命中最小距离", () => {
+  const cand = [{ value: 100, source: "grid" }, { value: 200, source: "grid" }];
+  const hit = engine.solveAxisSnap([195, 250, 300], cand, 6);
+  assert.equal(hit.guide, 200); // 锚点 195 距 200 是 5px，在阈值内
+  assert.equal(hit.delta, 5);
+  assert.equal(hit.distance, 5);
+});
+
+test("solveAxisSnap：阈值外不命中", () => {
+  const cand = [{ value: 100, source: "grid" }];
+  assert.equal(engine.solveAxisSnap([195, 250, 300], cand, 6), null);
+});
+
+test("solveAxisSnap：距离并列时来源优先级 object > screen > grid", () => {
+  const cand = [
+    { value: 98, source: "grid" },
+    { value: 102, source: "object" },
+    { value: 98, source: "screen" }, // 与 grid 同距离（都是 2px），screen 胜
+  ];
+  const hit = engine.solveAxisSnap([100], cand, 6);
+  assert.equal(hit.source, "object"); // 102 距 100 也是 2px，并列 → object 最高
+});
+
+test("solveAxisSnap：距离更小者胜过来源优先级", () => {
+  const cand = [
+    { value: 104, source: "object" },
+    { value: 101, source: "grid" },
+  ];
+  const hit = engine.solveAxisSnap([100], cand, 6);
+  assert.equal(hit.source, "grid"); // 1px < 4px
+});
+
+test("snapMove 两轴独立求解：x 命中 y 不命中", () => {
+  // x：左缘 95 距对象左缘 100 是 5px → 命中；y：锚点 400/450/500 附近无线 → 不命中
+  const moving = rect(95, 400, 200, 100);
+  const rects = [rect(100, 900, 100, 100)];
+  const cands = engine.collectCandidates(rects, { width: W, height: H, grid: null });
+  const snap = engine.snapMove(moving, rects, cands, 6);
+  assert.equal(snap.x.guide, 100);
+  assert.equal(snap.x.delta, 5);
+  assert.equal(snap.y, null);
+});
+
+// ---- 等距吸附 ----------------------------------------------------------------
+
+test("solveSpacingAxis：左右邻居几乎等距时吸附", () => {
+  // [pred 右缘 200] gap 50 [moving 250..350] gap 58 [succ 左缘 408] → 修正 +4 → 两边都是 54
+  const moving = rect(250, 100, 100, 100);
+  const rects = [rect(100, 100, 100, 100), rect(408, 100, 100, 100)];
+  const s = engine.solveSpacingAxis(moving, rects, 6, "x");
+  assert.ok(s);
+  assert.ok(Math.abs(s.delta - 4) < 0.001);
+  assert.ok(Math.abs(s.targetGap - 54) < 0.001);
+});
+
+test("solveSpacingAxis：修正量超阈值不吸（间距差 = 2×修正量）", () => {
+  // gap 50 vs 64 → delta 7 > 6 → 不吸
+  const moving = rect(250, 100, 100, 100);
+  const rects = [rect(100, 100, 100, 100), rect(414, 100, 100, 100)];
+  assert.equal(engine.solveSpacingAxis(moving, rects, 6, "x"), null);
+});
+
+test("solveSpacingAxis：间距差超阈值不吸", () => {
+  const moving = rect(250, 100, 100, 100);
+  const rects = [rect(100, 100, 100, 100), rect(500, 100, 100, 100)]; // gap 50 vs 150
+  assert.equal(engine.solveSpacingAxis(moving, rects, 6, "x"), null);
+});
+
+test("solveSpacingAxis：无邻居/单侧邻居不吸", () => {
+  const moving = rect(250, 100, 100, 100);
+  assert.equal(engine.solveSpacingAxis(moving, [], 6, "x"), null);
+  assert.equal(engine.solveSpacingAxis(moving, [rect(100, 100, 100, 100)], 6, "x"), null);
+});
+
+test("solveSpacingAxis：不同排（垂直不重叠）的元素不算邻居", () => {
+  const moving = rect(250, 100, 100, 100);
+  const rects = [rect(100, 500, 100, 100), rect(384, 500, 100, 100)];
+  assert.equal(engine.solveSpacingAxis(moving, rects, 6, "x"), null);
+});
+
+test("snapMove：等距修正量小于线吸附时等距取胜", () => {
+  // pred 右缘 148 / succ 左缘 450（gap 100 / 102 → 等距修正 +1）；
+  // 另一下排卡片给出 x 候选线 244（左缘距 moving 左缘 248 是 4px → 线吸附修正 -4）。
+  // |+1| < |-4| → 等距胜。
+  const moving = rect(248, 100, 100, 100);
+  const rects = [rect(48, 100, 100, 100), rect(450, 100, 100, 100), rect(244, 500, 100, 100)];
+  const cands = engine.collectCandidates(rects, { width: W, height: H, grid: null });
+  const snap = engine.snapMove(moving, rects, cands, 6);
+  assert.equal(snap.x.kind, "spacing");
+  assert.equal(snap.x.delta, 1);
+});
+
+test("snapMove：线吸附修正量更小时线取胜", () => {
+  // 同上但下排卡片候选线 246（距离 2px → 修正 -2）；等距修正仍是 +1 → 等距仍胜。
+  // 把等距拉开：succ 左缘 456（gap 108 → delta +4）→ 线（2px）胜。
+  const moving = rect(248, 100, 100, 100);
+  const rects = [rect(48, 100, 100, 100), rect(456, 100, 100, 100), rect(246, 500, 100, 100)];
+  const cands = engine.collectCandidates(rects, { width: W, height: H, grid: null });
+  const snap = engine.snapMove(moving, rects, cands, 6);
+  assert.equal(snap.x.kind, "line");
+  assert.equal(snap.x.guide, 246);
+});
+
+test("snapMove：等距命中时 kind=spacing 且带间距数据", () => {
+  // [pred 右缘 200] gap 50 [moving 250..350] gap 58 [succ 左缘 408]，四周无线可吸
+  const moving = rect(250, 100, 100, 100);
+  const rects = [rect(100, 100, 100, 100), rect(408, 100, 100, 100)];
+  const cands = engine.collectCandidates(rects, { width: W, height: H, grid: null });
+  const snap = engine.snapMove(moving, rects, cands, 6);
+  assert.equal(snap.x.kind, "spacing");
+  assert.ok(Math.abs(snap.x.delta - 4) < 0.001);
+  assert.ok(Math.abs(snap.x.targetGap - 54) < 0.001);
+});
+
+// ---- 缩放吸附 ----------------------------------------------------------------
+
+test("snapResize：只让被拖边贴线（中心不是锚点）", () => {
+  // 右缘 355 → 距对象线 360 是 5px 命中；左缘/中心不参与
+  const moving = rect(100, 100, 255, 100);
+  const rects = [rect(0, 400, 360, 100)];
+  const cands = engine.collectCandidates(rects, { width: W, height: H, grid: null });
+  const snap = engine.snapResize(moving, cands, 6);
+  assert.equal(snap.x.guide, 360);
+  assert.equal(snap.x.delta, 5);
+});
+
+// ---- 约束与落点 --------------------------------------------------------------
+
+test("constrainMove：位置夹在画布内、尺寸不变", () => {
+  const r = engine.constrainMove(rect(-50, 2000, 300, 200), { width: W, height: H });
+  assert.deepEqual(r, rect(0, H - 200, 300, 200));
+});
+
+test("constrainResize：最小尺寸与画布剩余夹紧", () => {
+  const r = engine.constrainResize(rect(1800, 900, 400, 400), {
+    width: W,
+    height: H,
+    minWidth: 80,
+    minHeight: 60,
+  });
+  assert.equal(r.w, W - 1800); // 120
+  assert.equal(r.h, H - 900); // 180
+  const min = engine.constrainResize(rect(0, 0, 10, 10), { width: W, height: H, minWidth: 80, minHeight: 60 });
+  assert.deepEqual(min, rect(0, 0, 80, 60));
+});
+
+test("placeMove：吸附结果越界被否决（保持 clamp 后位置）", () => {
+  // 右缘 1918 距屏幕右缘 1920 是 2px → 吸过去会让 x=1720+w?…构造：吸附目标在画布外
+  const moving = rect(1710, 100, 200, 100); // 右缘 1910
+  // 对象线 1922（画布外）：右缘吸上后 x=1722，1722+200=1922 > W → 否决
+  const cands = engine.collectCandidates([rect(1922, 0, 1, 1)], { width: W, height: H, grid: null });
+  const res = engine.placeMove(moving, [], cands, {
+    width: W,
+    height: H,
+    minWidth: 80,
+    minHeight: 60,
+  });
+  assert.equal(res.rect.x, 1710); // 吸附被否决
+  assert.equal(res.x, null);
+});
+
+test("placeMove：snapEnabled=false 时不吸附", () => {
+  const cands = engine.collectCandidates([], { width: W, height: H, grid: { columns: 4, rows: 2 } });
+  const res = engine.placeMove(rect(95, 100, 200, 100), [], cands, {
+    width: W,
+    height: H,
+    snapEnabled: false,
+  });
+  assert.equal(res.rect.x, 95);
+  assert.equal(res.x, null);
+  assert.equal(res.y, null);
+});
+
+test("placeMove：吸附生效时位置落到候选线上", () => {
+  const cands = engine.collectCandidates([], { width: W, height: H, grid: { columns: 12, rows: 6 } });
+  // 12 列 → 线距 160；moving 左缘 157 → 吸到 160
+  const res = engine.placeMove(rect(157, 300, 200, 100), [], cands, {
+    width: W,
+    height: H,
+    snapEnabled: true,
+  });
+  assert.equal(res.rect.x, 160);
+  assert.equal(res.x.kind, "line");
+});
+
+test("placeResize：吸收到最小尺寸以下被否决", () => {
+  // 右缘 82，对象线 60 → delta=-22 → w=60-22=?构造：左上 40，宽 42（右缘 82）
+  const moving = rect(40, 40, 42, 100); // 低于最小宽度 80，先被 constrainResize 拉回 80
+  const cands = engine.collectCandidates([rect(0, 500, 50, 100)], { width: W, height: H, grid: null });
+  const res = engine.placeResize(moving, [], cands, {
+    width: W,
+    height: H,
+    minWidth: 80,
+    minHeight: 60,
+  });
+  assert.equal(res.rect.w, 80); // 先 clamp 到最小宽度
+  assert.equal(res.rect.x, 40); // 左上不动
+});
+
+test("placeResize：吸附生效", () => {
+  // 右缘 358 → 对象线 360 吸上 → w = 260
+  const moving = rect(100, 100, 258, 100);
+  const cands = engine.collectCandidates([rect(0, 500, 360, 100)], { width: W, height: H, grid: null });
+  const res = engine.placeResize(moving, [], cands, {
+    width: W,
+    height: H,
+    minWidth: 80,
+    minHeight: 60,
+    snapEnabled: true,
+  });
+  assert.equal(res.rect.w, 260);
+  assert.equal(res.x.guide, 360);
+});
+
+// ---- 对齐 / 分布 -------------------------------------------------------------
+
+test("alignRects：六种模式对齐到选区包围盒", () => {
+  const rects = [rect(0, 0, 100, 50), rect(200, 100, 50, 100)];
+  const left = engine.alignRects(rects, "left");
+  assert.equal(left[0].x, 0);
+  assert.equal(left[1].x, 0);
+  assert.equal(left[1].w, 50); // 尺寸不变
+
+  const right = engine.alignRects(rects, "right");
+  assert.equal(right[0].x, 150); // 包围盒右缘 250
+  assert.equal(right[1].x, 200);
+
+  const cx = engine.alignRects(rects, "centerX");
+  assert.equal(cx[0].x, 75); // 中心 125
+  assert.equal(cx[1].x, 100);
+
+  const top = engine.alignRects(rects, "top");
+  assert.equal(top[1].y, 0);
+
+  const cy = engine.alignRects(rects, "centerY");
+  assert.equal(cy[0].y, 75); // 包围盒中心 y=100，h=50 → y=75
+  assert.equal(cy[1].y, 50); // h=100 → y=50
+
+  const bottom = engine.alignRects(rects, "bottom");
+  assert.equal(bottom[0].y, 150); // 包围盒下缘 200
+  assert.equal(bottom[1].y, 100);
+});
+
+test("alignRects：未知模式抛错", () => {
+  assert.throws(() => engine.alignRects([rect(0, 0, 1, 1)], "diagonal"));
+});
+
+test("matchSize：全体 = key 的尺寸，中心不动", () => {
+  const rects = [rect(0, 0, 100, 100), rect(300, 300, 50, 50)];
+  const out = engine.matchSize(rects, 0, "x"); // 等宽到 100
+  assert.equal(out[1].w, 100);
+  assert.equal(out[1].x, 275); // 中心 325 不变
+  assert.equal(out[1].h, 50);
+
+  const outY = engine.matchSize(rects, 0, "y"); // 等高到 100
+  assert.equal(outY[1].h, 100);
+  assert.equal(outY[1].y, 275);
+});
+
+test("distributeRects：首尾不动、中间等间距", () => {
+  // x: [0..100] [120..170] [400..500] → span 500 - 250 = 250，used=250，gap=(500-250)/2=125
+  const rects = [rect(0, 0, 100, 10), rect(120, 0, 50, 10), rect(400, 0, 100, 10)];
+  const out = engine.distributeRects(rects, "x");
+  assert.equal(out[0].x, 0);
+  assert.equal(out[2].x, 400);
+  assert.equal(out[1].x, 225); // 100 + 125
+});
+
+test("distributeRects：少于 3 个原样返回（副本）", () => {
+  const rects = [rect(1, 2, 3, 4), rect(5, 6, 7, 8)];
+  const out = engine.distributeRects(rects, "x");
+  assert.deepEqual(out, rects);
+  assert.notEqual(out[0], rects[0]);
+});
+
+test("distributeRects：垂直方向同理", () => {
+  const rects = [rect(0, 0, 10, 100), rect(0, 120, 10, 50), rect(0, 400, 10, 100)];
+  const out = engine.distributeRects(rects, "y");
+  assert.equal(out[1].y, 225);
+  assert.equal(out[0].y, 0);
+  assert.equal(out[2].y, 400);
+});
+
+// ---- 撤销栈 ----------------------------------------------------------------
+
+test("UndoStack：init / commit / undo / redo 基本流", () => {
+  const s = new engine.UndoStack();
+  s.init("s0");
+  s.commit("s1");
+  s.commit("s2");
+  assert.equal(s.undo(), "s1");
+  assert.equal(s.undo(), "s0");
+  assert.equal(s.undo(), null); // 到底了
+  assert.equal(s.redo(), "s1");
+  assert.equal(s.redo(), "s2");
+  assert.equal(s.redo(), null);
+});
+
+test("UndoStack：同 coalesceKey 窗口内合并成一步", () => {
+  const s = new engine.UndoStack(100, 500);
+  s.init("s0");
+  s.commit("n1", "nudge", 1000);
+  s.commit("n2", "nudge", 1200); // 窗口内 → 合并
+  s.commit("n3", "nudge", 1400); // 仍算同一组（以最近一次计）
+  assert.equal(s.undo(), "s0"); // 一步回到起点
+  assert.equal(s.redo(), "n3"); // redo 直接到合并后的状态
+});
+
+test("UndoStack：超出窗口 / 换 key 不合并", () => {
+  const s = new engine.UndoStack(100, 500);
+  s.init("s0");
+  s.commit("n1", "nudge", 1000);
+  s.commit("n2", "nudge", 2000); // 超窗 → 新步骤
+  assert.equal(s.undo(), "n1");
+  s.redo();
+  s.commit("d1", "drag", 2500); // 换 key → 新步骤
+  assert.equal(s.undo(), "n2");
+});
+
+test("UndoStack：新操作截断 redo 分支", () => {
+  const s = new engine.UndoStack();
+  s.init("s0");
+  s.commit("s1");
+  s.commit("s2");
+  s.undo(); // 回到 s1
+  s.commit("s3");
+  assert.equal(s.canRedo(), false);
+  assert.equal(s.undo(), "s1");
+});
+
+test("UndoStack：超过上限丢最旧", () => {
+  const s = new engine.UndoStack(3);
+  s.init("s0");
+  s.commit("s1");
+  s.commit("s2");
+  s.commit("s3"); // [s0,s1,s2,s3] → 丢 s0
+  assert.equal(s.undo(), "s2");
+  assert.equal(s.undo(), "s1");
+  assert.equal(s.undo(), null); // s0 已被丢弃
+});
+
+test("UndoStack：canUndo / canRedo 边界", () => {
+  const s = new engine.UndoStack();
+  assert.equal(s.canUndo(), false);
+  assert.equal(s.canRedo(), false);
+  s.init("s0");
+  assert.equal(s.canUndo(), false);
+  assert.equal(s.canRedo(), false);
+  s.commit("s1");
+  assert.equal(s.canUndo(), true);
+});

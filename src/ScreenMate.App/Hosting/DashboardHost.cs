@@ -229,6 +229,7 @@ public sealed class DashboardHost
         "var first=document.querySelector('.plugin');" +
         "return {mode: g ? g.className : '', editable: document.querySelectorAll('.plugin.sm-editable').length, " +
         "bar: !!document.querySelector('.sm-layout-bar'), " +
+        "grid: !!document.querySelector('.sm-grid-overlay'), selected: document.querySelectorAll('.plugin.sm-selected').length, " +
         "first: first ? (Math.round(first.getBoundingClientRect().left) + ',' + Math.round(first.getBoundingClientRect().top) + ' ' + Math.round(first.getBoundingClientRect().width) + 'x' + Math.round(first.getBoundingClientRect().height)) : ''};})(), " +
         "clock: (document.querySelector('.clock') || {}).textContent || '', " +
         "cpu: (document.querySelector('.cpu-value') || {}).textContent || '', " +
