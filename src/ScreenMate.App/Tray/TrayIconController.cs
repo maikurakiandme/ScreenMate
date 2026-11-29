@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
+using ScreenMate.Core.Usage;
 
 namespace ScreenMate.App.Tray;
 
@@ -37,6 +38,18 @@ public sealed class TrayIconController : IDisposable
     private readonly Func<string>? _selectedDisplayId;
     private readonly Action<string>? _onDisplaySelected;
     private readonly Action? _onLayoutEdit;
+
+    /// <summary>托盘提示的第一行（模式行）。</summary>
+    private string _tooltipMode = "ScreenMate";
+
+    /// <summary>托盘提示里的用量块（多行文字；null = 不显示）。</summary>
+    private string? _usageText;
+
+    /// <summary>旧数据标记（取数失败回退旧数据时显示；null = 数据新鲜）。</summary>
+    private string? _staleNote;
+
+    /// <summary>上次写进托盘的完整提示文字（没变化就别反复 Shell_NotifyIcon）。</summary>
+    private string _lastTooltip = "ScreenMate";
 
     public TrayIconController(
         string iconPath,
@@ -195,13 +208,40 @@ public sealed class TrayIconController : IDisposable
     {
         _takeoverItem.Text = active ? "接管模式（已启用）" : "接管模式（副屏专用）";
         _takeoverItem.Checked = active;
-        _notifyIcon.Text = detail.Length > 63 ? detail[..63] : detail;
+        _tooltipMode = detail;
+        UpdateTooltip();
 
         // 切换托盘图标（接管态一眼可辨）。
         if (_activeIcon is not null)
         {
             _notifyIcon.Icon = active ? _activeIcon : _idleIcon;
         }
+    }
+
+    /// <summary>
+    /// 设置/清空托盘提示里的用量块（多行文字，排版见 TrayUsageFormatter.FormatBlock）。
+    /// 悬停托盘图标时显示在模式行下方；传 null = 不显示用量。
+    /// </summary>
+    /// <param name="usageText">用量文字块。</param>
+    /// <param name="staleNote">旧数据标记（如「旧数据 12:34」），放不下时会自动退化或不加。</param>
+    public void SetUsageText(string? usageText, string? staleNote = null)
+    {
+        _usageText = usageText;
+        _staleNote = staleNote;
+        UpdateTooltip();
+    }
+
+    /// <summary>拼装托盘提示：模式行 + 用量块（多行 \n；127 字符上限由 TrayUsageFormatter 兜底）。</summary>
+    private void UpdateTooltip()
+    {
+        var text = TrayUsageFormatter.Compose(_tooltipMode, _usageText, _staleNote);
+        if (string.Equals(text, _lastTooltip, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastTooltip = text;
+        _notifyIcon.Text = text;
     }
 
     /// <summary>同步「模拟副屏」勾选状态（供外部切换时回写）。</summary>

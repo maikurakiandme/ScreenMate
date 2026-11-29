@@ -41,6 +41,7 @@ public partial class App : Application
     private AppPaths? _paths;
     private FileAppLog? _log;
     private TrayIconController? _tray;
+    private TokenUsageTrayService? _tokenTray;
     private TakeoverController? _controller;
     private SimulatedDisplayTopology? _topology;
     private ScreenContainerWindow? _container;
@@ -210,6 +211,7 @@ public partial class App : Application
         _wallpaper?.Dispose();
         _hotkey?.Dispose();
         _foregroundWatcher?.Dispose();
+        _tokenTray?.Dispose();
         _tray?.Dispose();
         _showRequestEvent?.Dispose();
         _instanceMutex?.Dispose();
@@ -464,6 +466,17 @@ public partial class App : Application
         RegisterHotkey(_appSettings.EmergencyHotkey);
 
         UpdateTrayState(_controller.State);
+
+        // 托盘用量提示：正常模式下仪表盘不跑（WebView2 不创建）、插件 JS 不执行，
+        // Token 用量由宿主侧用同一批密钥取数（docs/design/12「托盘用量提示」）。
+        _tokenTray = new TokenUsageTrayService(
+            () => _pluginCatalog?.Find(TokenUsageTrayService.PluginId),
+            () => _appSettings,
+            _secrets!,
+            message => _log?.Info(message),
+            (text, staleNote) => _tray?.SetUsageText(text, staleNote));
+        RunInBackground(_tokenTray.RunAsync, "托盘用量轮询");
+
         WritePluginManifest();
         WriteLayoutFile();
 
@@ -1061,6 +1074,9 @@ public partial class App : Application
         _wallpaper?.Apply(ToWallpaperOptions(settings));
         _engine?.SetConservativeBoundary(CursorBoundaryModes.IsConservative(settings.CursorBoundaryMode));
         _pluginCatalog?.Invalidate();
+
+        // 插件设置（托盘显示开关 / 刷新间隔）刚变过：让托盘用量立即重取，不等刷新间隔。
+        _tokenTray?.Kick();
         WritePluginManifest();
         WriteLayoutFile();
         _dashboard?.ApplyColumns(settings.DashboardColumns);
