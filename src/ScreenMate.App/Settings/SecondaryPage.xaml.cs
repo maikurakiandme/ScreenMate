@@ -36,6 +36,8 @@ public partial class SecondaryPage : UserControl, ISettingsPage
         RefreshSecondaryScreens();
         RefreshHostedApp();
         RefreshCursorBoundary(settings);
+        AutoTakeoverBox.IsChecked = settings.AutoTakeoverOnConnect;
+        UpdateAutoTakeoverHint();
     }
 
     public void Capture(AppSettings settings)
@@ -55,6 +57,8 @@ public partial class SecondaryPage : UserControl, ISettingsPage
         settings.CursorBoundaryMode = CursorBoundaryBox.SelectedItem is ComboBoxItem item
             ? item.Tag as string ?? CursorBoundaryModes.Conservative
             : CursorBoundaryModes.Conservative;
+
+        settings.AutoTakeoverOnConnect = AutoTakeoverBox.IsChecked == true;
     }
 
     public void OnShown()
@@ -90,6 +94,15 @@ public partial class SecondaryPage : UserControl, ISettingsPage
     }
 
     private void OnRefreshDisplays(object sender, RoutedEventArgs e) => RefreshSecondaryScreens();
+
+    private void OnAutoTakeoverChanged(object sender, RoutedEventArgs e) => UpdateAutoTakeoverHint();
+
+    private void UpdateAutoTakeoverHint()
+    {
+        AutoTakeoverHint.Text = AutoTakeoverBox.IsChecked == true
+            ? "已开启：只要插上副屏就自动接管（包括开机时已插着的副屏），不需要手动点托盘。"
+            : "关闭时（默认）：插回副屏是否自动接管，取决于你上次是怎么离开接管模式的（被动拔屏会记住、手动退出会取消）。";
+    }
 
     private void OnCursorBoundaryChanged(object sender, SelectionChangedEventArgs e) => UpdateCursorBoundaryHint();
 

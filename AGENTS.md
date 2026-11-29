@@ -13,7 +13,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- 阶段:**v1 已完成**(M1-M14 已完成并实测通过:接管闭环、过界手势/插件管理/壁纸层/开机自启、开发模拟模式/视频壁纸、插件导入/排序/卸载、插件生态、副屏场景、网页壁纸、场景定时切换、产品化收尾、多副屏选择器 + 宿主应用窗口搬运、真机回归 + 接管健壮性、副屏交互去误触、**发布收尾(两态图标/使用说明/打包自检)**;进度明细见 docs/design/01「实现进度」);**M15 Token 用量插件已完成并发布 v1.1.0(2026-11-28,见 docs/design/12)**;**v1.2.0 已发布**(2026-11-28:设置保存崩溃 + 光标越界漏进副屏 + 任务栏空白窗口;Release `v1.2.0` 已上传,本机已通过更新器升级实测);**v1.3.0 已发布**(2026-11-28:光标图像越界的根因修复 + 副屏自由布局(拖拽/缩放)+ 设置窗口重构,方案见 docs/design/13-cursor-boundary-and-layout.md);**v1.3.1 已发布**(2026-11-28:光标边界二选一(精确/保守)+ 布局编辑器拖拽重做 + 版本号规则,方案见 docs/design/14-cursor-boundary-and-layout-fix.md;Release `v1.3.1` 已上传,本机已通过更新器升级实测);**v1.3.2 已发布**(2026-11-28:修「点击图标无反应」--`--update-now` 残留进程占着单实例互斥体;复盘与新约束见 docs/design/11「进程生命周期约定」;Release `v1.3.2` 已上传,本机已装 1.3.2 并实测「已是最新版本 + 命令行模式自动退出」);**2026-11-28 对抗式代码审查已完成一轮加固**:SSRF 拦截重定向/DNS 解析、密钥请求前缀白名单 + 限流、插件目录缓存、诊断开关、设置写入串行化、`App.xaml.cs` 瘦身、CI 与规范文件--方案与落地记录见 docs/design/15;**v1.3.3 已发布**(2026-11-29:本轮加固 + 修「换副屏后不重新接管」;Release `v1.3.3` 已上传,本机已通过**更新器增量升级实测**(delta 268KB));**v1.4.0 已发布**(2026-11-29:插件供给侧闭环--示例插件随包一键安装 + `tools/package-plugin.ps1` 打包工具 + 插件目录文档,方案见 docs/design/16;Release `v1.4.0` 已上传,本机已通过**更新器增量升级实测**(1.3.3 → 1.4.0,delta 200KB,`Successfully applied 1 delta patches`）)；**v1.5.0 已发布**（2026-11-29：托盘用量提示——正常模式悬停托盘图标在模式行下方显示 Token 用量与重置时间（条形 + 百分比 + 绝对重置时间 + ⚠），宿主侧取数（孪生解析）+ 插件设置开关 `showInTray`，方案见 docs/design/12「托盘用量提示」；Release `v1.5.0` 已上传，本机已通过**更新器增量升级实测**（1.4.0 → 1.5.0，delta 300KB，`Successfully applied 1 delta patches`））；**v1.5.1 开发中**（2026-11-29：接缝裁剪光标——副屏光标碎片的结构性解法（把系统光标位图在接缝侧裁透明 + 位置不变式）+ 保守模式三处实锤 bug 修复（含端点换算/形状度量陈旧/缩放取整）+ 旧自绘/隐藏/透明替换实现退役，方案见 docs/design/21；构建 ✅ 435 项单测全过；**真机验证通过**（2026-11-29 两轮：碎片消除/边缘可达/角落可达/快速滑动，见 docs/design/21 §七/§十）；**v1.5.1 已发布**（2026-11-29：接缝裁剪光标——副屏光标碎片的结构性解法 + 保守模式三处实锤 bug + 角落可达（裁剪矩形分段）+ `CopyCursor` 无导出的隐性失败清除 + 「自动」接入智能（MPO 开→智能），方案见 docs/design/21；Release `v1.5.1` 已上传，本机已通过**更新器增量升级实测**（1.5.0 → 1.5.1，delta 应用 + `--veloapp-updated` 重启钩子）））
+- 阶段:**v1 已完成**(M1-M14 已完成并实测通过:接管闭环、过界手势/插件管理/壁纸层/开机自启、开发模拟模式/视频壁纸、插件导入/排序/卸载、插件生态、副屏场景、网页壁纸、场景定时切换、产品化收尾、多副屏选择器 + 宿主应用窗口搬运、真机回归 + 接管健壮性、副屏交互去误触、**发布收尾(两态图标/使用说明/打包自检)**;进度明细见 docs/design/01「实现进度」);**M15 Token 用量插件已完成并发布 v1.1.0(2026-11-28,见 docs/design/12)**;**v1.2.0 已发布**(2026-11-28:设置保存崩溃 + 光标越界漏进副屏 + 任务栏空白窗口;Release `v1.2.0` 已上传,本机已通过更新器升级实测);**v1.3.0 已发布**(2026-11-28:光标图像越界的根因修复 + 副屏自由布局(拖拽/缩放)+ 设置窗口重构,方案见 docs/design/13-cursor-boundary-and-layout.md);**v1.3.1 已发布**(2026-11-28:光标边界二选一(精确/保守)+ 布局编辑器拖拽重做 + 版本号规则,方案见 docs/design/14-cursor-boundary-and-layout-fix.md;Release `v1.3.1` 已上传,本机已通过更新器升级实测);**v1.3.2 已发布**(2026-11-28:修「点击图标无反应」--`--update-now` 残留进程占着单实例互斥体;复盘与新约束见 docs/design/11「进程生命周期约定」;Release `v1.3.2` 已上传,本机已装 1.3.2 并实测「已是最新版本 + 命令行模式自动退出」);**2026-11-28 对抗式代码审查已完成一轮加固**:SSRF 拦截重定向/DNS 解析、密钥请求前缀白名单 + 限流、插件目录缓存、诊断开关、设置写入串行化、`App.xaml.cs` 瘦身、CI 与规范文件--方案与落地记录见 docs/design/15;**v1.3.3 已发布**(2026-11-29:本轮加固 + 修「换副屏后不重新接管」;Release `v1.3.3` 已上传,本机已通过**更新器增量升级实测**(delta 268KB));**v1.4.0 已发布**(2026-11-29:插件供给侧闭环--示例插件随包一键安装 + `tools/package-plugin.ps1` 打包工具 + 插件目录文档,方案见 docs/design/16;Release `v1.4.0` 已上传,本机已通过**更新器增量升级实测**(1.3.3 → 1.4.0,delta 200KB,`Successfully applied 1 delta patches`）)；**v1.5.0 已发布**（2026-11-29：托盘用量提示——正常模式悬停托盘图标在模式行下方显示 Token 用量与重置时间（条形 + 百分比 + 绝对重置时间 + ⚠），宿主侧取数（孪生解析）+ 插件设置开关 `showInTray`，方案见 docs/design/12「托盘用量提示」；Release `v1.5.0` 已上传，本机已通过**更新器增量升级实测**（1.4.0 → 1.5.0，delta 300KB，`Successfully applied 1 delta patches`））；**v1.5.1 开发中**（2026-11-29：接缝裁剪光标——副屏光标碎片的结构性解法（把系统光标位图在接缝侧裁透明 + 位置不变式）+ 保守模式三处实锤 bug 修复（含端点换算/形状度量陈旧/缩放取整）+ 旧自绘/隐藏/透明替换实现退役，方案见 docs/design/21；构建 ✅ 435 项单测全过；**真机验证通过**（2026-11-29 两轮：碎片消除/边缘可达/角落可达/快速滑动，见 docs/design/21 §七/§十）；**v1.5.1 已发布**（2026-11-29：接缝裁剪光标——副屏光标碎片的结构性解法 + 保守模式三处实锤 bug + 角落可达（裁剪矩形分段）+ `CopyCursor` 无导出的隐性失败清除 + 「自动」接入智能（MPO 开→智能），方案见 docs/design/21；Release `v1.5.1` 已上传，本机已通过**更新器增量升级实测**（1.5.0 → 1.5.1，delta 应用 + `--veloapp-updated` 重启钩子）））；**v1.6.0 开发中**（2026-11-29：拓扑变化统一处理——①插拔外接屏自动启停接管（记忆态 + 可选强制开关）；②拔屏残留仪表盘修复（副屏消失 = 无条件清理）；③主屏切换无缝迁移；④拼接方向/位置矩阵补强 + dev-sim 摆位；方案与落地记录见 docs/design/22；构建 ✅ 477 项单测全过；**真机验证通过**（2026-11-29：拔屏无残留、自动接管记忆态/强制/启动语义、主屏切换无缝迁移、6 摆位矩阵 + 热插拔链路全部通过，见 docs/research/05 §5））
 - 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥**视频壁纸 = 仪表盘页内 `<video>` 背景层**（系统硬解，实测见 docs/research/04-video-decode-pipeline.md），独立解码进程降为备选；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）
 - 下一步：**不再做 winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
   我们控制不了节奏，维护成本不划算 → 已关掉两个 PR（#491687 / #491790），清单与提交脚本已删除。
@@ -150,6 +150,17 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     真窗口（设置/欢迎引导/容器）该出现就出现
   - **z 序守护在定时器线程跑就别碰 WPF 属性**：只读缓存的 HWND 与矩形，否则 `调用线程无法访问此对象`
   - **鼠标按住时不裁回光标**：否则副屏上的点击会落到主屏窗口上（`InputModeWatcher` 推迟锁定）
+  - **拓扑变化统一走「拓扑对账」**（docs/design/22）：插拔副屏、换主屏、改分辨率、电源恢复、启动对账
+    都经 `TakeoverController.ReconcileTopologyAsync`（决策在 Core `TopologyChangePlanner`，纯逻辑可单测）；
+    App 只接线（快照 + 400ms 去抖 + 托盘提示）；**丢失事件不进去抖**（残留要抢在 Windows 搬窗之前）
+  - **副屏消失 = 无条件清理**：撤容器 / 解锁光标 / 还原托管窗口 / 停守卫**不依赖状态机事件成功**
+    （残留事故 2026-11-29：旧代码事件被状态机拒绝就什么都不清，拔屏后仪表盘被 Windows 搬到主屏残留）
+  - **自动接管 = 记忆态 + 可选强制**：`LastTakeoverIntent`（持久化；进接管记 true、手动退出/紧急恢复记 false、
+    被动拔屏保持）+ `AutoTakeoverOnConnect`（强制开关，默认关）；语义矩阵见 docs/design/22
+  - **`TakeoverController.ToggleAsync` 按状态机路由、`EnterAsync` 只从 Normal 进入**：
+    降级态 `IsActive=false` 会误走 EnterAsync 把状态机打乱（Active 时重复进入同理），2026-11-29 修
+  - **接管迁移（换主屏 / 改分辨率）走 `IDisplayEngine.ReconfigureAsync`，不重置接缝光标快照**：
+    迁移时系统光标槽位里可能正画着裁剪变体，重拍快照会把变体当原始图存下来；`Prepare` 幂等（快照只拍一次）
   - **Velopack 启动钩子必须在启动第一行**：`App.xaml.cs` 里自写 `Main`（csproj 用 `<StartupObject>` 指定，`App.xaml` 降级为 `Page`），`VelopackApp.Build().Run()` 必须在任何其它启动逻辑之前——Velopack 靠它接管安装/更新/卸载钩子
   - **命令行模式（`--update-now`）跑完必须退出进程**：这个模式不建托盘图标，进程活着就一直占着单实例互斥体
     `Local\ScreenMate.SingleInstance` → 之后点图标启动的新实例直接退出 → 表现为「点击后无反应」（2026-11-28 真机事故）
@@ -205,13 +216,13 @@ ScreenMate/
 ## 验证
 
 - 构建：`dotnet build ScreenMate.slnx`
-- 测试：`dotnet test`（2026-11-29：329 项全过）
+- 测试：`dotnet test`（2026-11-29：477 项全过）
 - **CI**：`.github/workflows/ci.yml`（push / PR 自动在 windows-latest 上 build + test；打包与真机回归不入 CI）
 - 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
 - 打包：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version x.y.z` → `dist\ScreenMate\`（发布目录）+ `dist\vp\`（Setup.exe / nupkg / releases.win-x64.json）；需全局工具 `vpk`（`dotnet tool install -g vpk --version 1.2.161`，版本须与 Velopack 包一致）
 - 验证自动更新（不碰 GitHub）：装 `dist\vp\ScreenMate-<版本>-win-x64-Setup.exe`（静默参数是 `--silent`，**`/quiet` 无效** —— 会弹 GUI 向导并卡住），再对本地目录跑 `ScreenMate.App.exe --update-now --update-source <dist\vp 绝对路径>`，看日志里的「[自更新]」与 `%LOCALAPPDATA%\ScreenMate\current\version.json`；方案见 docs/design/11-auto-update.md
 - **打包插件**（给插件作者）：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录>` → `dist\plugins\<id>-<version>.zip`（manifest.json 在包根）；现成插件清单见 `docs/plugin-catalog.md`
-- 无外接屏时调试：`--dev-sim [n]`（模拟 n 块副屏，默认 1；容器切窗口化预览）、`--dev-preview`（只显示仪表盘预览窗口，不接管）；托盘右键「开发：模拟副屏」可随时开关。方案与验证清单见 docs/research/03-headless-debugging.md
+- 无外接屏时调试：`--dev-sim [n]`（模拟 n 块副屏，默认 1；容器切窗口化预览）、`--dev-sim-side <摆位>`（模拟副屏摆位：right / left / top / bottom / topright / topleft / bottomright / bottomleft，验证任意拼接方向的接缝几何）、`--dev-preview`（只显示仪表盘预览窗口，不接管）；托盘右键「开发：模拟副屏」可随时开关。方案与验证清单见 docs/research/03-headless-debugging.md
 - **调试开关**：`--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）打开页面自检 / 帧率探测 / DevTools；默认不开（省启动时间、少刷日志）
 - **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）
 - 发版前手动冒烟清单：见 `docs/design/01-v1-architecture.md`「验证计划」与两处「实现进度 → 实测通过」

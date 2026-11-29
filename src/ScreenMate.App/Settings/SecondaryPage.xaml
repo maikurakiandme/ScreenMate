@@ -24,6 +24,16 @@
 
             <Separator Margin="0,14,0,12" />
 
+            <TextBlock Text="插拔副屏时的行为" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
+
+            <CheckBox x:Name="AutoTakeoverBox" Content="插上副屏总是自动接管" Margin="0,0,0,6" Checked="OnAutoTakeoverChanged" Unchecked="OnAutoTakeoverChanged" />
+
+            <TextBlock Text="不勾选时按记忆意图：拔掉前是接管模式，插回就自动恢复接管；手动退出过就保持正常模式。"
+                       TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,2,0,0" />
+            <TextBlock x:Name="AutoTakeoverHint" TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,6,0,0" />
+
+            <Separator Margin="0,14,0,12" />
+
             <TextBlock Text="光标在主屏边缘的行为" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
 
             <ComboBox x:Name="CursorBoundaryBox" Width="260" HorizontalAlignment="Left" SelectionChanged="OnCursorBoundaryChanged" />

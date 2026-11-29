@@ -105,6 +105,35 @@ public class SimulatedDisplayTopologyTests
         Assert.Equal(new ScreenRect(1920, 0, 1920, 1080), topology.SimulatedSecondary);
     }
 
+    [Theory]
+    [InlineData("right", 2880, 0)]
+    [InlineData("left", -1920, 0)]
+    [InlineData("top", 0, -1080)]
+    [InlineData("bottom", 0, 1800)]
+    [InlineData("topright", 2880, -1080)]
+    [InlineData("topleft", -1920, -1080)]
+    [InlineData("bottomright", 2880, 1800)]
+    [InlineData("bottomleft", -1920, 1800)]
+    public void SetSimulation_Side_PlacesSimulatedScreenAtDirection(string side, int x, int y)
+    {
+        // 主屏 (0,0) 2880x1800；八种摆位（含四角斜接）用来验证任意拼接方向的接缝几何。
+        var topology = new SimulatedDisplayTopology(new FakeTopology());
+
+        topology.SetSimulation(true, 1, side);
+
+        Assert.Equal(new ScreenRect(x, y, 1920, 1080), topology.SimulatedSecondary);
+    }
+
+    [Fact]
+    public void SetSimulation_UnknownSide_FallsBackToRight()
+    {
+        var topology = new SimulatedDisplayTopology(new FakeTopology());
+
+        topology.SetSimulation(true, 1, "diagonal");
+
+        Assert.Equal(new ScreenRect(2880, 0, 1920, 1080), topology.SimulatedSecondary);
+    }
+
     [Fact]
     public async Task SimulationToggle_DegradesAndRecoversTakeover()
     {
@@ -140,6 +169,12 @@ public class SimulatedDisplayTopologyTests
         public ScreenRect LastSecondaryScreen { get; private set; }
 
         public Task EnterTakeoverAsync(TakeoverContext context, CancellationToken cancellationToken = default)
+        {
+            LastSecondaryScreen = context.SecondaryScreen;
+            return Task.CompletedTask;
+        }
+
+        public Task ReconfigureAsync(TakeoverContext context, CancellationToken cancellationToken = default)
         {
             LastSecondaryScreen = context.SecondaryScreen;
             return Task.CompletedTask;

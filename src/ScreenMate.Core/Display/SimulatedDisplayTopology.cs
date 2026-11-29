@@ -15,11 +15,26 @@ public sealed class SimulatedDisplayTopology : IDisplayTopology
     /// <summary>模拟副屏默认高度（物理像素）。</summary>
     public const int DefaultHeight = 1080;
 
+    /// <summary>默认摆位：主屏右侧。</summary>
+    public const string DefaultSide = "right";
+
+    /// <summary>全部合法摆位（含四角斜接，用来验证「只碰一个角」的接缝几何）。</summary>
+    public static readonly IReadOnlyList<string> Sides = new[]
+    {
+        "right", "left", "top", "bottom",
+        "topright", "topleft", "bottomright", "bottomleft",
+    };
+
+    /// <summary>摆位名是否合法（未知摆位回退 <see cref="DefaultSide" />）。</summary>
+    public static bool IsValidSide(string? side)
+        => side is not null && Sides.Contains(side.ToLowerInvariant());
+
     private readonly IDisplayTopology _inner;
     private readonly int _width;
     private readonly int _height;
     private bool _simulationEnabled;
     private int _screenCount = 1;
+    private string _side = DefaultSide;
     private List<ScreenRect> _simulatedSecondary = new();
 
     public SimulatedDisplayTopology(IDisplayTopology inner, int width = DefaultWidth, int height = DefaultHeight)
@@ -27,7 +42,7 @@ public sealed class SimulatedDisplayTopology : IDisplayTopology
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _width = width;
         _height = height;
-        _simulatedSecondary = BuildSimulated(_inner.Primary, width, height, 1);
+        _simulatedSecondary = BuildSimulated(_inner.Primary, width, height, 1, DefaultSide);
     }
 
     /// <summary>是否处于模拟副屏状态。</summary>
@@ -68,16 +83,21 @@ public sealed class SimulatedDisplayTopology : IDisplayTopology
     }
 
     /// <summary>开启/关闭模拟副屏（等价于一次热插拔，会触发 <see cref="Changed" />）。</summary>
-    public void SetSimulation(bool enabled, int screenCount = 1)
+    /// <param name="enabled">开 / 关。</param>
+    /// <param name="screenCount">模拟副屏数量。</param>
+    /// <param name="side">摆位（<see cref="Sides" />；未知值回退 <see cref="DefaultSide" />）。</param>
+    public void SetSimulation(bool enabled, int screenCount = 1, string side = DefaultSide)
     {
         var count = Math.Max(1, screenCount);
-        if (_simulationEnabled == enabled && _screenCount == count)
+        var normalized = IsValidSide(side) ? side.ToLowerInvariant() : DefaultSide;
+        if (_simulationEnabled == enabled && _screenCount == count && _side == normalized)
         {
             return;
         }
 
         _simulationEnabled = enabled;
         _screenCount = count;
+        _side = normalized;
         RebuildSimulated();
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -87,15 +107,29 @@ public sealed class SimulatedDisplayTopology : IDisplayTopology
             _inner.Primary,
             _width,
             _height,
-            _screenCount);
+            _screenCount,
+            _side);
 
-    /// <summary>模拟副屏横向并排贴在主屏右侧，坐标与真实副屏的语义一致。</summary>
-    private static List<ScreenRect> BuildSimulated(ScreenRect primary, int width, int height, int count)
+    /// <summary>
+    /// 模拟副屏贴在主屏指定摆位（坐标与真实副屏的语义一致）。
+    /// 四角摆位（topright 等）只碰主屏一个角——验证「副屏斜着摆在角落」的接缝几何。
+    /// </summary>
+    private static List<ScreenRect> BuildSimulated(ScreenRect primary, int width, int height, int count, string side)
     {
         var screens = new List<ScreenRect>(count);
         for (var i = 0; i < count; i++)
         {
-            screens.Add(new ScreenRect(primary.Right + (i * width), primary.Y, width, height));
+            screens.Add(side.ToLowerInvariant() switch
+            {
+                "left" => new ScreenRect(primary.X - ((i + 1) * width), primary.Y, width, height),
+                "top" => new ScreenRect(primary.X + (i * width), primary.Y - height, width, height),
+                "bottom" => new ScreenRect(primary.X + (i * width), primary.Bottom, width, height),
+                "topright" => new ScreenRect(primary.Right + (i * width), primary.Y - height, width, height),
+                "topleft" => new ScreenRect(primary.X - ((i + 1) * width), primary.Y - height, width, height),
+                "bottomright" => new ScreenRect(primary.Right + (i * width), primary.Bottom, width, height),
+                "bottomleft" => new ScreenRect(primary.X - ((i + 1) * width), primary.Bottom, width, height),
+                _ => new ScreenRect(primary.Right + (i * width), primary.Y, width, height),
+            });
         }
 
         return screens;

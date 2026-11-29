@@ -24,6 +24,13 @@ public sealed class CommandLineOptions
     /// <summary>模拟副屏数量（默认 1）。</summary>
     public int DevSimulationCount { get; init; } = 1;
 
+    /// <summary>
+    /// 模拟副屏摆位：<c>right</c>（默认）/ <c>left</c> / <c>top</c> / <c>bottom</c>
+    /// / <c>topright</c> / <c>topleft</c> / <c>bottomright</c> / <c>bottomleft</c>（四角斜接）。
+    /// 用来验证「外接屏拼在主屏任意方向」的接缝几何（见 <see cref="Display.SimulatedDisplayTopology.Sides" />）。
+    /// </summary>
+    public string DevSimulationSide { get; init; } = Display.SimulatedDisplayTopology.DefaultSide;
+
     /// <summary>只显示仪表盘预览窗口（不接管）。</summary>
     public bool DevPreview { get; init; }
 
@@ -58,6 +65,7 @@ public sealed class CommandLineOptions
         string? updateSource = null;
         var devSimulation = false;
         var devSimulationCount = 1;
+        var devSimulationSide = Display.SimulatedDisplayTopology.DefaultSide;
         var devPreview = false;
         var takeover = false;
         var openSettings = false;
@@ -94,6 +102,14 @@ public sealed class CommandLineOptions
                     i++;
                 }
             }
+            else if (Is(arg, "--dev-sim-side") && i + 1 < args.Length)
+            {
+                var side = args[++i];
+                if (Display.SimulatedDisplayTopology.IsValidSide(side))
+                {
+                    devSimulationSide = side.ToLowerInvariant();
+                }
+            }
             else if (Is(arg, "--dev-preview"))
             {
                 devPreview = true;
@@ -126,6 +142,7 @@ public sealed class CommandLineOptions
             UpdateSource = updateSource,
             DevSimulation = devSimulation,
             DevSimulationCount = devSimulationCount,
+            DevSimulationSide = devSimulationSide,
             DevPreview = devPreview,
             Takeover = takeover,
             OpenSettings = openSettings,

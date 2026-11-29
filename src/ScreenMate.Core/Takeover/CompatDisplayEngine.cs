@@ -167,25 +167,53 @@ public sealed class CompatDisplayEngine : IDisplayEngine
 
     public async Task EnterTakeoverAsync(TakeoverContext context, CancellationToken cancellationToken = default)
     {
-        await _surface.ShowAsync(context.SecondaryScreen, cancellationToken);
-        _primaryRect = context.PrimaryScreen;
-        _monitors = context.Monitors ?? Array.Empty<MonitorBounds>();
-        _otherMonitors = _monitors.Where(m => !m.Rect.Equals(_primaryRect)).ToList();
-        _primaryDpi = context.PrimaryDpi > 0 ? context.PrimaryDpi : CursorBoundary.DefaultDpi;
         _suspended = false;
         _seamFallback = false;
         _lastPlan = null;
 
         // 裁剪执行器准备（UI 线程）：快照原始光标 + 拉起崩溃看门狗。
         // 看门狗要几十毫秒，必须提前拉好——第一次换图之前它就得在场。
-        if (_smartBoundary)
+        await ApplyContextAsync(context, prepareSeamClipper: _smartBoundary, cancellationToken);
+
+        _log(_smartBoundary
+            ? "光标边界：智能模式（接缝裁剪光标 → 副屏边缘无碎片，热点仍能到屏幕最边缘）。"
+            : _conservativeBoundary
+                ? "光标边界：保守模式（相邻边按光标墨迹范围内缩 → 图像绝不越界，代价是那一条边差一点够不到）。"
+                : "光标边界：精确模式（裁剪矩形=主屏完整矩形 → 光标能到屏幕最边缘，代价是副屏左缘可能出现一小截光标碎片）。");
+    }
+
+    /// <summary>
+    /// 无缝迁移（拓扑变了但接管继续）：容器挪到新副屏 + 光标裁到新主屏 + 重算接缝边界。
+    /// 不重置接缝裁剪的原始快照——此刻系统光标槽位里可能正画着裁剪变体，
+    /// 重拍快照会把变体当原始图存下来（<c>Prepare</c> 本身幂等，只更新 DPI 换算基准）。
+    /// </summary>
+    public async Task ReconfigureAsync(TakeoverContext context, CancellationToken cancellationToken = default)
+    {
+        await ApplyContextAsync(context, prepareSeamClipper: _smartBoundary && !_seamFallback, cancellationToken);
+    }
+
+    /// <summary>套用新接管上下文：上屏 + 重算边界 + 立即重裁（进入与迁移共用）。</summary>
+    private async Task ApplyContextAsync(TakeoverContext context, bool prepareSeamClipper, CancellationToken cancellationToken)
+    {
+        await _surface.ShowAsync(context.SecondaryScreen, cancellationToken);
+        _primaryRect = context.PrimaryScreen;
+        _monitors = context.Monitors ?? Array.Empty<MonitorBounds>();
+        _otherMonitors = _monitors.Where(m => !m.Rect.Equals(_primaryRect)).ToList();
+        _primaryDpi = context.PrimaryDpi > 0 ? context.PrimaryDpi : CursorBoundary.DefaultDpi;
+
+        if (prepareSeamClipper)
         {
             _seamClipper?.Prepare(_primaryDpi);
         }
 
         RefreshBoundary();
         _appliedRect = null;
-        if (_clipRect is not null && !_clipper.ClipTo(_clipRect.Value))
+        if (_clipRect is null || _suspended)
+        {
+            return;
+        }
+
+        if (!_clipper.ClipTo(_clipRect.Value))
         {
             _log("警告：光标裁剪失败（ClipCursor 未生效）。");
         }
@@ -193,12 +221,6 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         {
             _appliedRect = _clipRect;
         }
-
-        _log(_smartBoundary
-            ? "光标边界：智能模式（接缝裁剪光标 → 副屏边缘无碎片，热点仍能到屏幕最边缘）。"
-            : _conservativeBoundary
-                ? "光标边界：保守模式（相邻边按光标墨迹范围内缩 → 图像绝不越界，代价是那一条边差一点够不到）。"
-                : "光标边界：精确模式（裁剪矩形=主屏完整矩形 → 光标能到屏幕最边缘，代价是副屏左缘可能出现一小截光标碎片）。");
     }
 
     public void ReassertCursorClip()

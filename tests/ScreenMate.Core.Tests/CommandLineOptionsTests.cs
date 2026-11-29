@@ -119,4 +119,20 @@ public class CommandLineOptionsTests
 
         Assert.False(options.Diagnostics);
     }
+
+    [Fact]
+    public void Parse_DevSimSide_Valid()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--dev-sim", "--dev-sim-side", "topleft" });
+
+        Assert.Equal("topleft", options.DevSimulationSide);
+    }
+
+    [Fact]
+    public void Parse_DevSimSide_Unknown_FallsBackToRight()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--dev-sim", "--dev-sim-side", "diagonal" });
+
+        Assert.Equal("right", options.DevSimulationSide);
+    }
 }

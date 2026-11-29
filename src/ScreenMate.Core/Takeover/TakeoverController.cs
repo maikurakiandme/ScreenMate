@@ -51,6 +51,7 @@ public sealed class TakeoverController
     private readonly IPeriodicTimer _watchdogTimer;
     private readonly IPeriodicTimer? _containmentTimer;
     private readonly ITakeoverWindowGuard _guard;
+    private readonly TakeoverAutoPolicy _policy;
     private readonly IAppLog _log;
 
     public TakeoverController(
@@ -60,7 +61,8 @@ public sealed class TakeoverController
         ITakeoverWindowGuard guard,
         IAppLog log,
         ISecondaryScreenProvider? secondary = null,
-        IPeriodicTimer? containmentTimer = null)
+        IPeriodicTimer? containmentTimer = null,
+        TakeoverAutoPolicy? autoPolicy = null)
     {
         _topology = topology;
         _secondary = secondary ?? new SecondaryScreenProvider(topology);
@@ -69,6 +71,7 @@ public sealed class TakeoverController
         _guard = guard;
         _log = log;
         _containmentTimer = containmentTimer;
+        _policy = autoPolicy ?? TakeoverAutoPolicy.Disabled;
     }
 
     public TakeoverState State => _state.State;
@@ -149,18 +152,27 @@ public sealed class TakeoverController
     /// <summary>托盘左键 / 快捷键：接管 ⇄ 正常。</summary>
     public async Task ToggleAsync()
     {
-        if (IsActive)
+        // 按状态机而不是 IsActive 路由：降级态（副屏没了）下 IsActive=false，
+        // 误走 EnterAsync 会把状态机打成 Normal 却继续上屏（状态与现实脱节）。
+        if (_state.State == TakeoverState.Normal)
         {
-            await ExitAsync();
+            await EnterAsync();
         }
         else
         {
-            await EnterAsync();
+            await ExitAsync();
         }
     }
 
     public async Task<bool> EnterAsync()
     {
+        // 只允许从正常模式进入：重复进入（如 --takeover 与自动接管同时触发）
+        // 会把状态机从 Active 打回 Normal 却继续上屏——直接拒掉。
+        if (_state.State != TakeoverState.Normal)
+        {
+            return false;
+        }
+
         var secondary = _secondary.Current;
         if (secondary is null)
         {
@@ -196,6 +208,7 @@ public sealed class TakeoverController
             return false;
         }
 
+        _policy.RememberEntered();
         NotifyStateChanged();
         LastError = null;
         return true;
@@ -213,6 +226,8 @@ public sealed class TakeoverController
             _state.TryFire(TakeoverEvent.EmergencyReset);
         }
 
+        // 托盘切换退出 = 用户主动不想接管：记忆意图记 false（插回副屏不再自动接管）。
+        _policy.RememberUserExit();
         await SafeExitAsync();
         NotifyStateChanged();
     }
@@ -226,22 +241,34 @@ public sealed class TakeoverController
         }
 
         _state.TryFire(TakeoverEvent.EmergencyReset);
+        _policy.RememberUserExit();
         await SafeExitAsync();
         _log.Warn("已执行紧急恢复，回到正常模式。");
         NotifyStateChanged();
     }
 
-    /// <summary>副屏被拔除：进入降级态，释放裁剪并撤下容器。</summary>
-    public async Task HandleDisplayLostAsync()
+    /// <summary>
+    /// 副屏被拔除：<b>无条件清理</b>（撤容器、解锁光标、还原托管、停守卫），再把状态机归位。
+    ///
+    /// <para>为什么无条件（2026-11-29 残留修复）：以前先 <c>TryFire(DisplayLost)</c>，
+    /// 事件被状态机拒绝就直接 return —— 什么都不清。拔屏瞬间 Windows 会把副屏上的容器搬到主屏，
+    /// 隐藏不及时 / 状态机不认账时，仪表盘就残留在主屏上（用户实报 bug）。
+    /// 副屏没了 = 屏幕上不该留任何东西，与状态机无关。</para>
+    ///
+    /// <para>记忆意图保持不变：被动断开不算「用户想退出」，插回时按意图自动恢复。</para>
+    /// </summary>
+    /// <returns>是否发生了 Active → Degraded 迁移（供上层决定要不要弹托盘提示）。</returns>
+    public async Task<bool> HandleDisplayLostAsync()
     {
-        if (!_state.TryFire(TakeoverEvent.DisplayLost))
+        await SafeExitAsync();
+        var transitioned = _state.TryFire(TakeoverEvent.DisplayLost);
+        if (transitioned)
         {
-            return;
+            _log.Warn("副屏断开，已进入降级模式（记忆接管意图，插回自动恢复）。");
         }
 
-        await SafeExitAsync();
-        _log.Warn("副屏断开，已进入降级模式。");
         NotifyStateChanged();
+        return transitioned;
     }
 
     /// <summary>副屏恢复：重新走一遍进入流程。</summary>
@@ -267,6 +294,7 @@ public sealed class TakeoverController
             _containmentTimer?.Start(ContainmentInterval);
             _guard.Start();
             ApplyClipSuspension();
+            _policy.RememberEntered();
             _log.Info("副屏已恢复，接管重新启用。");
         }
         catch (Exception ex)
@@ -277,6 +305,79 @@ public sealed class TakeoverController
         }
 
         NotifyStateChanged();
+    }
+
+    /// <summary>
+    /// 拓扑对账（热插拔 / 换主屏 / 改分辨率 / 电源恢复后的统一入口）：
+    /// 比较前后快照 + 当前状态 + 自动接管策略，执行清理 / 迁移 / 自动接管。
+    /// 决策在 <see cref="TopologyChangePlanner" />（纯逻辑，可单测）。
+    /// </summary>
+    public async Task<TopologyReconcileResult> ReconcileTopologyAsync(TopologySnapshot? before, TopologySnapshot after)
+    {
+        var plan = TopologyChangePlanner.Plan(before, after, _state.State, _policy.ShouldAutoEnter);
+        _log.Info($"拓扑对账：{plan.Reason}。");
+
+        if (plan.ForceCleanup)
+        {
+            var degraded = await HandleDisplayLostAsync();
+            return new TopologyReconcileResult(plan, Success: true, Error: null, Degraded: degraded);
+        }
+
+        if (plan.Reconfigure)
+        {
+            return await ReconfigureTakeoverAsync(plan);
+        }
+
+        if (plan.TryAutoEnter)
+        {
+            if (_state.State == TakeoverState.TakeoverDegraded)
+            {
+                await HandleDisplayRestoredAsync();
+                return new TopologyReconcileResult(plan, IsActive, IsActive ? null : LastError, AutoEntered: IsActive);
+            }
+
+            var entered = await EnterAsync();
+            return new TopologyReconcileResult(plan, entered, entered ? null : LastError, AutoEntered: entered);
+        }
+
+        // 副屏回来了但不该接管：降级态收场回正常模式，别永远挂着。
+        if (_state.State == TakeoverState.TakeoverDegraded)
+        {
+            _state.TryFire(TakeoverEvent.RecoveryFailed);
+            _log.Info("副屏已恢复但不自动接管，回到正常模式。");
+            NotifyStateChanged();
+        }
+
+        return new TopologyReconcileResult(plan, Success: true, Error: null);
+    }
+
+    /// <summary>接管迁移（换主屏 / 换副屏 / 改分辨率）：失败干净退出，不裸奔。</summary>
+    private async Task<TopologyReconcileResult> ReconfigureTakeoverAsync(TopologyChangePlan plan)
+    {
+        var secondary = _secondary.Current;
+        if (secondary is null)
+        {
+            // 迁移过程中副屏又没了：按断开处理。
+            var degraded = await HandleDisplayLostAsync();
+            return new TopologyReconcileResult(plan, Success: true, Error: null, Degraded: degraded);
+        }
+
+        var context = BuildContext(secondary.Rect);
+        try
+        {
+            await _engine.ReconfigureAsync(context);
+            _log.Info($"接管已迁移到新拓扑：副屏 {secondary.DisplayName}（{secondary.Rect}），光标裁剪至 {_topology.Primary}。");
+            return new TopologyReconcileResult(plan, Success: true, Error: null);
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            _log.Error("接管迁移失败，已回退到正常模式。", ex);
+            _state.TryFire(TakeoverEvent.EmergencyReset);
+            await SafeExitAsync();
+            NotifyStateChanged();
+            return new TopologyReconcileResult(plan, Success: false, Error: ex.Message);
+        }
     }
 
     /// <summary>
@@ -338,3 +439,16 @@ public sealed class TakeoverController
 
     private void NotifyStateChanged() => StateChanged?.Invoke(this, _state.State);
 }
+
+/// <summary>拓扑对账的执行结果（供上层记日志 / 弹托盘提示）。</summary>
+/// <param name="Plan">执行了的计划。</param>
+/// <param name="Success">清理 / 迁移 / 自动接管是否成功。</param>
+/// <param name="Error">失败原因（成功时为 null）。</param>
+/// <param name="Degraded">是否发生了「接管中 → 副屏断开降级」（弹「已退出接管」提示用）。</param>
+/// <param name="AutoEntered">是否自动接管成功（弹「已自动接管」提示用）。</param>
+public sealed record TopologyReconcileResult(
+    TopologyChangePlan Plan,
+    bool Success,
+    string? Error,
+    bool Degraded = false,
+    bool AutoEntered = false);

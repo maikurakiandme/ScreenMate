@@ -74,7 +74,7 @@ A 轨解决第一类 + 部分第二类（状态机层面），B 轨解决第二�
 
 ### 3.3 交互入口
 
-- CLI：`ScreenMate.App.exe --dev-sim`（启动即进模拟模式）
+- CLI：`ScreenMate.App.exe --dev-sim`（启动即进模拟模式）；`--dev-sim-side <摆位>` 指定模拟副屏摆位（right / left / top / bottom / 四角斜接，2026-11-29 新增，验证任意拼接方向的接缝几何）
 - 托盘右键菜单：「开发：模拟副屏（无外接屏调试）」可勾选切换 → 触发 `Changed` → 走 `HandleDisplayLost/Restored` 分支，能直接验证降级与自动恢复。
 
 ### 3.4 覆盖与不覆盖

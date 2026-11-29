@@ -72,6 +72,15 @@ public partial class App : Application
     private bool _environmentErrorShown;
     private VelopackUpdateService? _updateService;
 
+    /// <summary>上次拓扑对账时的快照（拓扑变化计划器比较前后用；null = 还没对过账）。</summary>
+    private TopologySnapshot? _lastTopologySnapshot;
+
+    /// <summary>拓扑变化去抖：dock 插拔会连发多次事件，等枚举稳定再对账。</summary>
+    private System.Windows.Threading.DispatcherTimer? _topologyDebounce;
+
+    /// <summary>开发预览窗是否在展示（被「无条件清理」撤掉后要补回来）。</summary>
+    private bool _devPreviewShown;
+
     /// <summary>插件目录缓存（避免每次桥调用都扫盘，docs/design/15 §P1-1）。</summary>
     private PluginCatalog? _pluginCatalog;
 
@@ -432,7 +441,18 @@ public partial class App : Application
         // 起因：Windows 切换前台窗口时会清掉裁剪矩形，只靠 250ms 看门狗，光标能跑到副屏上。
         var containmentTimer = new SystemPeriodicTimer(() => _controller?.ContainCursor());
 
-        _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log, _secondaryProvider, containmentTimer);
+        // 自动接管策略（记忆态 + 可选强制，docs/design/22）：意图持久化在 settings.json，
+        // 所以这里写的是「写穿到设置文件」的回调，而不是内存字段。
+        var autoPolicy = new TakeoverAutoPolicy(
+            () => _appSettings.LastTakeoverIntent,
+            intent =>
+            {
+                _appSettings.LastTakeoverIntent = intent;
+                _settingsStore?.Save(_appSettings);
+            },
+            () => _appSettings.AutoTakeoverOnConnect);
+
+        _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log, _secondaryProvider, containmentTimer, autoPolicy);
         _controller.StateChanged += (_, state) =>
         {
             UpdateTrayState(state);
@@ -542,7 +562,8 @@ public partial class App : Application
         if (options.DevSimulation)
         {
             // --dev-sim [n]：n = 模拟副屏数量（默认 1），用于验证多副屏选择器。
-            ApplySimulation(true, options.DevSimulationCount);
+            // --dev-sim-side <摆位>：right / left / top / bottom / 四角斜接，验证任意拼接方向。
+            ApplySimulation(true, options.DevSimulationCount, options.DevSimulationSide);
         }
 
         if (options.Takeover)
@@ -560,6 +581,10 @@ public partial class App : Application
         {
             RunInBackground(ShowDevPreviewAsync, "开发预览窗口");
         }
+
+        // 启动对账（before = null）：按记忆意图 / 强制开关决定要不要一上来就自动接管
+        // （「开机插着屏且上次是接管态」也自动接管，语义见 docs/design/22）。
+        RunInBackground(() => ReconcileTopologyAsync("启动对账"), "启动拓扑对账");
 
         if (options.OpenSettings)
         {
@@ -668,7 +693,7 @@ public partial class App : Application
     }
 
     /// <summary>开发：开关「模拟副屏」（无外接屏时调试接管链路）。</summary>
-    private void ApplySimulation(bool enabled, int screenCount = 1)
+    private void ApplySimulation(bool enabled, int screenCount = 1, string side = Core.Display.SimulatedDisplayTopology.DefaultSide)
     {
         var topology = _topology;
         if (topology is null)
@@ -680,13 +705,13 @@ public partial class App : Application
         // 关闭：先把容器切回全屏形态，再拔模拟屏（否则容器会停留在预览状态）。
         if (enabled)
         {
-            topology.SetSimulation(true, screenCount);
+            topology.SetSimulation(true, screenCount, side);
             _container?.SetPreviewMode(true, SelectedSecondaryRect(topology));
         }
         else
         {
             _container?.SetPreviewMode(false, topology.SimulatedSecondary);
-            topology.SetSimulation(false, screenCount);
+            topology.SetSimulation(false, screenCount, side);
         }
 
         _tray?.SetSimulationState(enabled);
@@ -725,6 +750,7 @@ public partial class App : Application
                 topology.SimulatedSecondary,
                 _appSettings.DashboardColumns,
                 _wallpaper?.RootFolder);
+            _devPreviewShown = true;
             _log?.Info("开发预览窗口已显示（未进入接管模式）。");
         }
         catch (Exception ex)
@@ -801,6 +827,12 @@ public partial class App : Application
     {
         if (_controller is null)
         {
+            return;
+        }
+
+        if (_controller.IsActive)
+        {
+            _tray?.Notify("ScreenMate", "接管模式已在运行。");
             return;
         }
 
@@ -1341,22 +1373,82 @@ public partial class App : Application
     private void OnTopologyChanged(object? sender, EventArgs e)
     {
         var topology = _topology;
-        var controller = _controller;
         var log = _log;
-        if (topology is null || controller is null || log is null)
+        if (topology is null || log is null)
         {
             return;
         }
 
         log.Info($"显示器拓扑变化：主屏 {topology.Primary}；副屏 {string.Join(" / ", topology.SecondaryScreens)}。");
 
-        if (!topology.HasSecondary)
+        // 副屏没了 → 立即对账（残留要抢在 Windows 把副屏窗口搬到主屏之前撤掉）；
+        // 其它变化（插屏 / 换主屏 / 改分辨率）→ 去抖 400ms：dock 插拔会连发多次拓扑事件，等枚举稳定。
+        if (_secondaryProvider?.Current is null)
         {
-            RunInBackground(() => controller.HandleDisplayLostAsync(), "副屏断开处理");
+            _topologyDebounce?.Stop();
+            RunInBackground(() => ReconcileTopologyAsync("副屏断开"), "拓扑对账（副屏断开）");
+            return;
         }
-        else
+
+        _topologyDebounce ??= CreateTopologyDebounce();
+        _topologyDebounce.Stop();
+        _topologyDebounce.Start();
+    }
+
+    /// <summary>拓扑变化去抖定时器（400ms 内的连续事件合并成一次对账）。</summary>
+    private System.Windows.Threading.DispatcherTimer CreateTopologyDebounce()
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer
         {
-            RunInBackground(() => controller.HandleDisplayRestoredAsync(), "副屏恢复处理");
+            Interval = TimeSpan.FromMilliseconds(400),
+        };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            RunInBackground(() => ReconcileTopologyAsync("拓扑变化"), "拓扑对账");
+        };
+        return timer;
+    }
+
+    /// <summary>
+    /// 拓扑对账（热插拔 / 换主屏 / 改分辨率 / 电源恢复 / 启动的统一入口）。
+    /// 决策在 Core（<see cref="TopologyChangePlanner" /> + TakeoverController.ReconcileTopologyAsync），
+    /// 这里只接线：维护快照、弹托盘提示、补回开发预览窗。
+    /// </summary>
+    private async Task ReconcileTopologyAsync(string trigger)
+    {
+        var topology = _topology;
+        var controller = _controller;
+        if (topology is null || controller is null)
+        {
+            return;
+        }
+
+        var before = _lastTopologySnapshot;
+        var after = TopologySnapshot.Capture(topology, _secondaryProvider);
+        _lastTopologySnapshot = after;
+
+        var result = await controller.ReconcileTopologyAsync(before, after);
+        _log?.Info($"拓扑对账完成（{trigger}）：{result.Plan.Reason}"
+            + (result.Success ? "。" : $"，失败：{result.Error}"));
+
+        if (result.Degraded)
+        {
+            _tray?.Notify("ScreenMate", "副屏已断开，接管已退出。插回后按设置自动恢复。");
+        }
+        else if (result.AutoEntered)
+        {
+            _tray?.Notify("ScreenMate", "已自动接管副屏。");
+        }
+        else if (!result.Success)
+        {
+            _tray?.Notify("ScreenMate", $"显示器拓扑变化，接管已退出：{result.Error}");
+        }
+
+        // --dev-preview 的预览窗会被「无条件清理」撤掉，这里补回来（开发工具，非用户路径）。
+        if (_devPreviewShown && result.Plan.ForceCleanup)
+        {
+            RunInBackground(ShowDevPreviewAsync, "恢复开发预览窗口");
         }
     }
 

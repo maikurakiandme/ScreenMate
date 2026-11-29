@@ -15,6 +15,13 @@ public interface IDisplayEngine
     /// <summary>进入接管：容器上屏 + 光标裁剪。</summary>
     Task EnterTakeoverAsync(TakeoverContext context, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// 无缝迁移（拓扑变了但接管继续）：容器挪到新副屏 + 光标裁到新主屏 + 重算接缝边界。
+    /// 不退出接管、不重置接缝裁剪的原始快照（<c>Prepare</c> 幂等，只换 DPI 换算基准）。
+    /// 迁移失败由调用方回退到正常模式（见 TakeoverController.ReconcileTopologyAsync）。
+    /// </summary>
+    Task ReconfigureAsync(TakeoverContext context, CancellationToken cancellationToken = default);
+
     /// <summary>重申光标裁剪（看门狗调用，防止被其他程序解除）。</summary>
     void ReassertCursorClip();
 

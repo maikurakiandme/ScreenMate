@@ -85,6 +85,19 @@ public sealed class AppSettings
     public string SecondaryScreenId { get; set; } = string.Empty;
 
     /// <summary>
+    /// 插上副屏总是自动接管（覆盖记忆意图 <see cref="LastTakeoverIntent" />；默认关）。
+    /// 关着时按记忆意图：拔掉前是接管态 → 插回自动接管；手动退出过 → 插回不接管。
+    /// 见 docs/design/22-topology-change-and-auto-takeover.md。
+    /// </summary>
+    public bool AutoTakeoverOnConnect { get; set; }
+
+    /// <summary>
+    /// 记忆的接管意图（非用户编辑项）：进入接管记 true，手动退出 / 紧急恢复记 false，
+    /// 被动拔屏保持原值。跨重启持久化 → 「开机插着屏且上次是接管态」也自动接管。
+    /// </summary>
+    public bool LastTakeoverIntent { get; set; }
+
+    /// <summary>
     /// 光标边界模式：
     /// - <c>conservative</c>（默认）：裁剪矩形在相邻边按光标墨迹范围内缩 → 图像绝不越界，
     ///   代价是那一条边差一个光标宽度够不到。
