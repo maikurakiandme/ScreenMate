@@ -386,14 +386,13 @@ public partial class App : Application
         var cursorMetrics = new Win32CursorMetrics(DpiAt, message => _log.Info(message));
 
         // 「自动」模式：系统关着 MPO（光标由 DWM 合成，会被正确裁剪）→ 用精确模式（完美）；
-        // 开着 MPO（硬件光标平面，跨屏会溢出）→ 暂用保守。
-        // 智能模式（接缝裁剪位图，docs/design/21）待真机验证清单（§七）通过后，
-        // 这里再把 Conservative 切成 Smart。
+        // 开着 MPO（硬件光标平面，跨屏会溢出）→ 用智能（接缝裁剪位图）。
+        // 2026-11-29 真机验证通过（主体 + 角落可达两轮，docs/design/21 §七/§十）。
         if (CursorBoundaryModes.IsAuto(_appSettings.CursorBoundaryMode))
         {
             _appSettings.CursorBoundaryMode = MultiPlaneOverlayProbe.IsDisabled()
                 ? CursorBoundaryModes.Exact
-                : CursorBoundaryModes.Conservative;
+                : CursorBoundaryModes.Smart;
 
             _log.Info($"光标边界模式（自动）：{MultiPlaneOverlayProbe.Describe()} → 采用「{_appSettings.CursorBoundaryMode}」。");
         }

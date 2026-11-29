@@ -13,9 +13,9 @@
 > ④ 现有智能模式（透明替换 + 自绘光标 + 隐藏系统光标）**整体退役**：它建立在
 >    「应用层追得上硬件平面」这个已被证伪的前提上，且实现里有实锤 bug（见 §二）。
 >
-> 状态：**已实施（2026-11-29），待真机验证**。用户已确认选型 B + 「验证前自动保持保守」+ 退役文件删除。
-> 真机验证清单见 §七；通过后把「自动」模式的 MPO-on 分支从保守切到智能（App.xaml.cs 一行）。
-> 沙箱 user32 是 API 垫片层，端到端视觉验证只能在真实桌面上做。
+> 状态：**已实施并真机验证通过（2026-11-29 两轮：主体行为 + 角落可达）**。
+> 「自动」模式已接入智能（MPO 开→智能；MPO 关→精确）。
+> 沙箱 user32 是 API 垫片层，端到端视觉验证只能在真实桌面上做（已做）。
 
 ## 一、为什么旧路走不通（第一性原理推演）
 
@@ -175,12 +175,12 @@ clip  = 裁剪变体的墨迹深度（0..V，步长 4px）
 | `App/Interop/NativeMethods.cs` | ✅ 增 `CreateIconIndirect` / `SystemParametersInfo(SPI_SETCURSORS)` / `SystemCursorIds` |
 | `App/Interop/Win32SoftwareCursor.cs`、`MouseInputProxy.cs`、`SystemCursorVisibility.cs`、`MouseVelocityHook.cs` | ✅ 已删除（退役；用户已授权） |
 | `App/App.xaml.cs` | ✅ 接线 Swapper/Tracker；「自动」MPO-on 分支暂指保守（验完切智能） |
-| `tests/ScreenMate.Core.Tests/*` | ✅ 新增 `SeamClipPlannerTests`（含不变式扫描）+ 位图裁剪测试 + 墨迹换算测试；引擎测试重写（437 项全过） |
+| `tests/ScreenMate.Core.Tests/*` | ✅ 新增 `SeamClipPlannerTests`（含不变式扫描）+ 位图裁剪测试 + 墨迹换算测试；引擎测试重写（435 项全过） |
 
 ## 九、已确认的用户决策（2026-11-29）
 
 1. 方案选型：**B 接缝裁剪位图**；
-2. 真机验证通过前「自动」模式保持保守，验完再切；
+2. 真机验证通过前「自动」模式保持保守，验完再切（✅ 已验证通过并切换，2026-11-29）；
 3. 退役文件删除授权（`Win32SoftwareCursor.cs`、`MouseInputProxy.cs`、`SystemCursorVisibility.cs`）。
 
 ## 十、接缝两端的角落可达性（2026-11-29 真机验证反馈修复）

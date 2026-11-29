@@ -10,9 +10,10 @@ public static class CursorBoundaryModes
     public const string Conservative = "conservative";
 
     /// <summary>
-    /// 智能（推荐，实验性）：把**系统光标位图**在接缝侧裁透明（接缝裁剪光标，docs/design/21）。
+    /// 智能（推荐）：把**系统光标位图**在接缝侧裁透明（接缝裁剪光标，docs/design/21）。
     /// 硬件光标平面无内容可画 → 副屏边缘不出现碎片，且热点仍能到屏幕最边缘
-    /// （贴边时观感与单屏一致）。位图替换在本机不生效时自动退化为保守模式。
+    /// （贴边时观感与单屏一致；没有相邻屏的角落段完全可达）。
+    /// 位图替换在本机不生效时自动退化为保守模式（2026-11-29 真机验证通过）。
     /// </summary>
     public const string Smart = "smart";
 
@@ -28,8 +29,7 @@ public static class CursorBoundaryModes
     /// 自动（推荐）：按系统状态选策略。
     ///
     /// - 系统关着 MPO（光标由 DWM 合成，会被正确裁剪）→ 用「精确」：热点到边缘，完美；
-    /// - 系统开着 MPO（硬件光标平面，跨屏会溢出）→ 用「保守」。
-    ///   （「智能」待真机验证通过后接入这里，见 docs/design/21 §九。）
+    /// - 系统开着 MPO（硬件光标平面，跨屏会溢出）→ 用「智能」（接缝裁剪位图，真机验证通过）。
     /// </summary>
     public const string Auto = "auto";
 
