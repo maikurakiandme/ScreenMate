@@ -148,4 +148,56 @@ public class SeamCursorZoneTests
         Assert.Equal(24, zone.CrossingDistance); // 11px@96（含端点）→ 200% 下 23 物理像素 + 1 余量
         Assert.Equal(24 + SeamCursorZone.DefaultPreRoll, zone.EnterDistance);
     }
+
+    [Fact]
+    public void 接缝带按墨迹外扩到相邻段两端外侧()
+    {
+        // 副屏占主屏右缘 y∈[381,1461]，但箭头墨迹向下伸 40 物理像素 →
+        // 热点在 y=350 时墨迹仍能碰到副屏左上角 → 必须在带内；y=330 才碰不到。
+        var others = new[] { new MonitorBounds(new ScreenRect(2880, 381, 2560, 1080), 96) };
+        var zones = SeamCursorZones.Compute(Primary, others, Arrow200, 192);
+
+        Assert.False(SeamCursorZones.ShouldTakeOver(zones, 2880 - 5, 300));
+        Assert.True(SeamCursorZones.ShouldTakeOver(zones, 2880 - 5, 350));
+    }
+
+    [Fact]
+    public void 没有相邻屏的角落段不在接缝带内()
+    {
+        // 副屏竖直居中（y∈[381,1461]）→ 主屏右缘的上、下两段没有相邻屏：
+        // 那里光标应该能顶到屏幕边缘（2026-11-29 真机验证反馈）。
+        var others = new[] { new MonitorBounds(new ScreenRect(2880, 381, 2560, 1080), 96) };
+        var zones = SeamCursorZones.Compute(Primary, others, Arrow200, 192);
+
+        Assert.False(SeamCursorZones.ShouldTakeOver(zones, 2880 - 5, 100));
+        Assert.False(SeamCursorZones.ShouldTakeOver(zones, 2880 - 5, 1700));
+        Assert.False(zones[0].IsInCrossBand(2880 - 5, 100));
+        Assert.True(zones[0].IsInCrossBand(2880 - 5, 900));
+    }
+
+    [Fact]
+    public void 横向带可按提前量外扩()
+    {
+        var others = new[] { new MonitorBounds(new ScreenRect(2880, 381, 2560, 1080), 96) };
+        var zones = SeamCursorZones.Compute(Primary, others, Arrow200, 192);
+
+        // 提前量 = 速度 × 轮询间隔的位移余量：快速贴边滑动时提前进入带，不漏碎片。
+        Assert.False(zones[0].IsInCrossBand(2880 - 5, 300, crossLead: 0));
+        Assert.True(zones[0].IsInCrossBand(2880 - 5, 300, crossLead: 50));
+    }
+
+    [Fact]
+    public void 斜着摆的副屏在角落也产生接管带()
+    {
+        // 副屏完全在主屏右下角之外（y 从 1800 开始）：旧算法判为「无相邻段」→ 角落无保护；
+        // 按墨迹外扩后，热点在 y∈[1800−墨迹下延伸, 1800] 时墨迹能碰到它的左上角 → 要接管。
+        // 角落同时被右、下两个方向的接管带覆盖（墨迹从两条边都能伸过去）。
+        var others = new[] { new MonitorBounds(new ScreenRect(2880, 1800, 1280, 720), 96) };
+        var zones = SeamCursorZones.Compute(Primary, others, Arrow200, 192, preRoll: 0);
+
+        Assert.Equal(2, zones.Count); // 右边带 + 下边带
+
+        Assert.True(SeamCursorZones.ShouldTakeOver(zones, 2880 - 5, 1780));
+        Assert.False(SeamCursorZones.ShouldTakeOver(zones, 2880 - 5, 1700));
+    }
 }

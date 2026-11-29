@@ -153,6 +153,17 @@ public class SeamCursorEngineTests
             smartBoundary: true,
             rawPosition: raw);
 
+    private static CompatDisplayEngine CreateConservative(FakeClipper clipper)
+        => new(
+            clipper,
+            new FakeSurface(),
+            null,
+            onTampered: null,
+            cursorMetrics: new FakeMetrics(),
+            conservativeBoundary: true,
+            seamClipper: null,
+            smartBoundary: false);
+
     private static Task EnterAsync(CompatDisplayEngine engine)
         => engine.EnterTakeoverAsync(new TakeoverContext(
             Primary,
@@ -282,5 +293,41 @@ public class SeamCursorEngineTests
                 maxHotspot + drawn <= Primary.Right - 1,
                 $"不变式被破坏：热点 {maxHotspot} + 画出墨迹 {drawn} 越过接缝 {Primary.Right}");
         }
+    }
+
+    [Fact]
+    public async Task 角落段没有相邻屏时裁剪矩形放开到主屏完整矩形()
+    {
+        var clipper = new FakeClipper { CursorX = 2853, CursorY = 100 };
+        var seam = new FakeSeamClipper();
+        var engine = Create(clipper, seam);
+
+        await EnterAsync(engine);
+
+        // 副屏竖直居中（y∈[381,1461]）→ 主屏右缘上段 y=100 没有相邻屏：
+        // 不内缩，热点能顶到屏幕最边缘（2026-11-29 真机验证反馈）。
+        Assert.Equal(Primary, clipper.Current);
+
+        // 下移到相邻段 → 切回内缩矩形（图像绝不越界）。
+        clipper.CursorY = 900;
+        engine.ContainCursor();
+
+        Assert.Equal(Primary.Right - FullInkInset, clipper.Current!.Value.Right);
+    }
+
+    [Fact]
+    public async Task 保守模式的角落段也放开到主屏完整矩形()
+    {
+        var clipper = new FakeClipper { CursorX = 2853, CursorY = 100 };
+        var engine = CreateConservative(clipper);
+
+        await EnterAsync(engine);
+
+        Assert.Equal(Primary, clipper.Current);
+
+        clipper.CursorY = 900;
+        engine.ContainCursor();
+
+        Assert.Equal(Primary.Right - FullInkInset, clipper.Current!.Value.Right);
     }
 }

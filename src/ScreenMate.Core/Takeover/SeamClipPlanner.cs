@@ -25,7 +25,10 @@ public sealed record SeamClipTick(
     CursorClipDepth SafeDepth,
 
     /// <summary>接缝接管带。</summary>
-    IReadOnlyList<SeamCursorZone> Zones);
+    IReadOnlyList<SeamCursorZone> Zones,
+
+    /// <summary>横向提前量（速度 × 轮询间隔）：盖住裁剪矩形切换的时延，防止快速贴边滑动时露碎片。</summary>
+    int CrossLead = 0);
 
 /// <summary>接缝裁剪计划器的一次输出。</summary>
 public sealed record SeamClipPlan(
@@ -89,13 +92,13 @@ public sealed class SeamClipPlanner
         var zones = tick.Zones ?? Array.Empty<SeamCursorZone>();
 
         // 进/出带迟滞：进带看「钳制位置或真实意图」（原始坐标可能已被顶到接缝外），
-        // 出带看实际位置（含迟滞余量）。
+        // 出带看实际位置（含迟滞余量）；横向带按提前量外扩（角落段不接管，快速滑动不漏）。
         var enterX = tick.RawX ?? tick.CursorX;
         var enterY = tick.RawY ?? tick.CursorY;
         _engaged = _engaged
-            ? SeamCursorZones.ShouldKeep(zones, tick.CursorX, tick.CursorY)
-            : SeamCursorZones.ShouldTakeOver(zones, enterX, enterY)
-              || SeamCursorZones.ShouldTakeOver(zones, tick.CursorX, tick.CursorY);
+            ? SeamCursorZones.ShouldKeep(zones, tick.CursorX, tick.CursorY, tick.CrossLead)
+            : SeamCursorZones.ShouldTakeOver(zones, enterX, enterY, tick.CrossLead)
+              || SeamCursorZones.ShouldTakeOver(zones, tick.CursorX, tick.CursorY, tick.CrossLead);
 
         if (!_engaged)
         {

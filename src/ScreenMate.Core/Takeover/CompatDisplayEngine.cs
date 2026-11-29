@@ -71,6 +71,11 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// <summary>最近一次接缝裁剪计划（位置兜底内缩用它的 EffectiveInk）。</summary>
     private SeamClipPlan? _lastPlan;
 
+    /// <summary>上次光标位置与采样时间（算速度 → 横向提前量）。</summary>
+    private int _lastVelocityX, _lastVelocityY;
+    private DateTime _lastVelocitySample = DateTime.MinValue;
+    private double _cursorVelocity;
+
     /// <summary>接管/还原日志的节流：鼠标在带边缘抖动时不会把日志刷爆。</summary>
     private DateTime _lastSeamReport = DateTime.MinValue;
 
@@ -224,7 +229,13 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             return;
         }
 
-        RunSeamClipTick();
+        if (!_clipper.TryGetCursorPosition(out var x, out var y))
+        {
+            return;
+        }
+
+        TrackVelocity(x, y);
+        RunSeamClipTick(x, y);
         RefreshBoundary();
         var rect = _clipRect.Value;
 
@@ -232,11 +243,6 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         EnsureClip(rect);
 
         // 2) 位置硬约束：越界就拉回。
-        if (!_clipper.TryGetCursorPosition(out var x, out var y))
-        {
-            return;
-        }
-
         if (x >= rect.X && x < rect.Right && y >= rect.Y && y < rect.Bottom)
         {
             return;
@@ -254,14 +260,9 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// 接缝裁剪 tick（智能模式）：<see cref="SeamClipPlanner"/> 算出裁剪深度，
     /// <see cref="ISeamClipper"/> 换图并读回校验。失败整体退回保守模式。
     /// </summary>
-    private void RunSeamClipTick()
+    private void RunSeamClipTick(int x, int y)
     {
         if (!_smartBoundary || _seamFallback || _seamClipper is null || _seamZones.Count == 0)
-        {
-            return;
-        }
-
-        if (!_clipper.TryGetCursorPosition(out var x, out var y))
         {
             return;
         }
@@ -284,7 +285,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         var shapeInk = CursorBoundary.GetInk(metrics, _primaryDpi);
 
         var plan = _planner.Tick(new SeamClipTick(
-            x, y, rawX, rawY, inputActive, shapeInk, _seamClipper.SafeDepth, _seamZones));
+            x, y, rawX, rawY, inputActive, shapeInk, _seamClipper.SafeDepth, _seamZones, CurrentCrossLead()));
         _lastPlan = plan;
 
         if (!plan.Engaged)
@@ -314,6 +315,35 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             ReportSeam($"接缝裁剪：已换图（右{plan.TargetDepth.Right} 左{plan.TargetDepth.Left} 上{plan.TargetDepth.Top} 下{plan.TargetDepth.Bottom}）。");
         }
     }
+
+    /// <summary>追踪光标速度（指数平滑，px/ms）→ 横向提前量。</summary>
+    private void TrackVelocity(int x, int y)
+    {
+        var now = DateTime.UtcNow;
+        var elapsed = (now - _lastVelocitySample).TotalMilliseconds;
+        if (elapsed < 1 || elapsed > 200)
+        {
+            _lastVelocityX = x;
+            _lastVelocityY = y;
+            _lastVelocitySample = now;
+            return;
+        }
+
+        var dx = x - _lastVelocityX;
+        var dy = y - _lastVelocityY;
+        var instant = Math.Sqrt((double)dx * dx + (dy * dy)) / elapsed;
+        _cursorVelocity = (_cursorVelocity * 0.5) + (instant * 0.5);
+        _lastVelocityX = x;
+        _lastVelocityY = y;
+        _lastVelocitySample = now;
+    }
+
+    /// <summary>
+    /// 横向提前量（物理像素）：盖住裁剪矩形切换的时延（一轮 16ms）。
+    /// 速度越快提前量越大（20ms 位移，封顶 240px）→ 快速贴边滑动也不会在接缝两端露碎片。
+    /// </summary>
+    private int CurrentCrossLead()
+        => SeamClipPlanner.SafetyMargin + (int)Math.Min(240, Math.Max(0, _cursorVelocity * 20));
 
     /// <summary>退出接缝裁剪（还原系统光标）。</summary>
     private void RestoreSeamClip()
@@ -434,6 +464,10 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// 保守模式：在相邻边按墨迹范围内缩 —— 光标图像绝不越界，代价是那一条边差一点够不到。
     /// 智能模式：内缩 = **正在绘制的墨迹**（含位图替换传播窗口，<see cref="SeamClipPlanner"/> 给出），
     /// 随裁剪深度收缩到「差 2~3 物理像素」——不变式保证图像永不越界。
+    ///
+    /// **分段处理（2026-11-29 真机验证反馈）**：只有「墨迹真能碰到副屏」的横向带内才内缩；
+    /// 没有相邻屏的角落段（比如副屏竖直居中时主屏右缘的上下两段）放开到主屏完整矩形，
+    /// 那里光标能顶到屏幕边缘，和单屏一致。
     /// </summary>
     private void RefreshBoundary()
     {
@@ -444,27 +478,27 @@ public sealed class CompatDisplayEngine : IDisplayEngine
 
         var metrics = _cursorMetrics?.GetMetrics() ?? CursorMetrics.Default;
 
+        // 接缝带：智能模式用它做裁剪接管；保守/降级模式只用来做角落分段判定。
+        _seamZones = SeamCursorZones.Compute(
+            _primaryRect,
+            _otherMonitors,
+            metrics,
+            _primaryDpi,
+            _smartBoundary && !_seamFallback ? SeamClipPlanner.EngageMargin : 0);
+
         if (_smartBoundary && !_seamFallback)
         {
-            _seamZones = SeamCursorZones.Compute(
-                _primaryRect, _otherMonitors, metrics, _primaryDpi, SeamClipPlanner.EngageMargin);
-
             // 裁剪执行器可用且确实存在接缝 → 位置内缩跟着裁剪深度走（动态放松）。
             if (_seamClipper is { IsSupported: true } && _seamZones.Count > 0)
             {
                 var ink = _lastPlan?.EffectiveInk ?? CursorBoundary.GetInk(metrics, _primaryDpi);
                 var rect = CursorBoundary.ComputeInsetRect(_primaryRect, _otherMonitors, ink);
-                _clipRect = rect.IsEmpty ? _primaryRect : rect;
+                _clipRect = ChooseClipRect(rect.IsEmpty ? _primaryRect : rect);
                 LogSeamZones();
                 return;
             }
 
             // 不可用（读不到位图 / 看门狗拉不起来）→ 退回保守行为。
-            _seamZones = Array.Empty<SeamCursorZone>();
-        }
-        else
-        {
-            _seamZones = Array.Empty<SeamCursorZone>();
         }
 
         if (!_conservativeBoundary && !_smartBoundary)
@@ -476,7 +510,48 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         var inset = CursorBoundary.ComputeInsetRect(_primaryRect, _otherMonitors, metrics, _primaryDpi);
 
         // 内缩过头（屏太小）时退回主屏原矩形，别把光标关死在框里。
-        _clipRect = inset.IsEmpty ? _primaryRect : inset;
+        _clipRect = ChooseClipRect(inset.IsEmpty ? _primaryRect : inset);
+    }
+
+    /// <summary>
+    /// 分段选择：热点（或原始坐标）在任何接缝的横向带内 → 用内缩矩形；
+    /// 否则放开到主屏完整矩形（角落段没有相邻屏，图像根本不会越界）。
+    /// 取不到位置时保守取内缩。
+    /// </summary>
+    private ScreenRect ChooseClipRect(ScreenRect insetRect)
+    {
+        if (_seamZones.Count == 0)
+        {
+            return insetRect;
+        }
+
+        var lead = CurrentCrossLead();
+        if (_clipper.TryGetCursorPosition(out var x, out var y) && InAnyCrossBand(x, y, lead))
+        {
+            return insetRect;
+        }
+
+        if (_rawPosition is not null
+            && _rawPosition.TryGetRawPosition(out var rx, out var ry)
+            && InAnyCrossBand(rx, ry, lead))
+        {
+            return insetRect;
+        }
+
+        return _primaryRect;
+    }
+
+    private bool InAnyCrossBand(int x, int y, int lead)
+    {
+        foreach (var zone in _seamZones)
+        {
+            if (zone.IsInCrossBand(x, y, lead))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
