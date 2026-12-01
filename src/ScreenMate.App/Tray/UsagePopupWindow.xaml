@@ -1,0 +1,54 @@
+<Window x:Class="ScreenMate.App.Tray.UsagePopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ScreenMate 用量"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ResizeMode="NoResize"
+        ShowActivated="False"
+        Focusable="False"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="Manual"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <!-- 托盘用量浮窗（自绘）：系统 tooltip 是 shell 画的比例字体纯文本，列宽不可控 → 永远对不齐。
+         这里用 Grid 分列，列宽按内容像素计算 → 每段严格对齐。详见 docs/design/24。 -->
+    <Border x:Name="Card"
+            Background="#FA1B2028"
+            BorderBrush="#26FFFFFF"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="16,11,16,13">
+        <StackPanel>
+            <!-- 标题行：模式行 + （降级时）旧数据标记 -->
+            <Grid>
+                <TextBlock x:Name="HeaderText"
+                           FontSize="12"
+                           Foreground="#8E99A6"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="StaleText"
+                           HorizontalAlignment="Right"
+                           FontSize="11"
+                           Foreground="#FFB454" />
+            </Grid>
+
+            <Rectangle x:Name="Divider" Height="1" Fill="#1FFFFFFF" Margin="0,8,0,9" />
+
+            <!-- 数据表：五列（进度 / 用量 / 厂商 / 窗口 / 重置），列宽由 Grid 按内容统一算 -->
+            <Grid x:Name="Table">
+                <Grid.ColumnDefinitions>
+                    <!-- 进度列 = 条宽 92 + 列间距 14：固定列宽必须算上单元格的右边距，
+                         否则条子会超出槽位被父 Grid 裁掉（右端变直角）。 -->
+                    <ColumnDefinition Width="106" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>

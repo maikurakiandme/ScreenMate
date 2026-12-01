@@ -14,6 +14,7 @@ public class CommandLineOptionsTests
         Assert.False(options.Takeover);
         Assert.False(options.OpenSettings);
         Assert.False(options.DevSimulation);
+        Assert.False(options.UsagePreview);
         Assert.Equal(1, options.DevSimulationCount);
         Assert.Null(options.Scene);
         Assert.Null(options.UpdateSource);
@@ -27,12 +28,14 @@ public class CommandLineOptionsTests
             "--takeover",
             "--settings",
             "--dev-preview",
+            "--usage-preview",
             "--edit-layout",
         });
 
         Assert.True(options.Takeover);
         Assert.True(options.OpenSettings);
         Assert.True(options.DevPreview);
+        Assert.True(options.UsagePreview);
         Assert.True(options.EditLayout);
     }
 

@@ -33,7 +33,7 @@ public sealed class TokenUsageTrayService : IDisposable
     private readonly Func<AppSettings> _settings;
     private readonly SecretStore _secrets;
     private readonly Action<string> _log;
-    private readonly Action<string?, string?> _pushUsage;
+    private readonly Action<IReadOnlyList<UsageRow>?, IReadOnlyList<string>?, string?> _pushUsage;
     private readonly NetProxy _net = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly object _gate = new();
@@ -50,7 +50,7 @@ public sealed class TokenUsageTrayService : IDisposable
         Func<AppSettings> settings,
         SecretStore secrets,
         Action<string> log,
-        Action<string?, string?> pushUsage)
+        Action<IReadOnlyList<UsageRow>?, IReadOnlyList<string>?, string?> pushUsage)
     {
         _descriptor = descriptor;
         _settings = settings;
@@ -161,17 +161,17 @@ public sealed class TokenUsageTrayService : IDisposable
             return;
         }
 
-        // 「旧数据」标记不进块里：由 Compose 拼接时按 127 预算决定用完整版/短版/不加。
+        // 「旧数据」标记由 Compose 拼接时按 127 预算决定用完整版/短版/不加。
         // 数据时间取各家最旧的那份（混入旧数据时它就是块里最老的数据年龄）。
         var updatedAt = dataTimes.Count > 0 ? dataTimes.Min() : (DateTimeOffset?)null;
-        var block = TrayUsageFormatter.FormatBlock(providers, now, errors);
+        var rows = TrayUsageFormatter.BuildRows(providers, now);
         var staleNote = stale && updatedAt is not null
             ? TrayUsageFormatter.FormatStaleNote(updatedAt.Value)
             : null;
 
         // 记一行结果，方便排查「托盘为什么没显示/显示不对」（用量百分比不是敏感数据）。
-        _log($"[托盘用量] 提示文字：{block.Replace("\n", " | ")}{(staleNote is null ? string.Empty : " | " + staleNote)}");
-        Push(block, staleNote);
+        _log($"[托盘用量] {TrayUsageFormatter.FormatSummary(rows)}{(staleNote is null ? string.Empty : " | " + staleNote)}");
+        Push(rows, errors, staleNote);
     }
 
     /// <summary>结果归档：成功进缓存；失败回退这家的旧数据并标记过期。</summary>
@@ -365,5 +365,8 @@ public sealed class TokenUsageTrayService : IDisposable
             ? value.GetString() ?? fallback
             : fallback;
 
-    private void Push(string? block, string? staleNote = null) => _pushUsage(block, staleNote);
+    private void Push(
+        IReadOnlyList<UsageRow>? rows,
+        IReadOnlyList<string>? errors = null,
+        string? staleNote = null) => _pushUsage(rows, errors, staleNote);
 }

@@ -17,12 +17,14 @@ public sealed record UsageWindow(
 /// <param name="Id">provider 标识（minimax / mimo）。</param>
 /// <param name="Name">显示名（MiniMax / MiMo）。</param>
 /// <param name="Windows">额度窗口列表（至少一个）。</param>
-/// <param name="RemainingCredits">MiMo 的剩余 Credits（大整数，只用于显示「剩 X」），MiniMax 为 null。</param>
+/// <param name="RemainingCredits">MiMo 的剩余 Credits（大整数），MiniMax 为 null。</param>
+/// <param name="BrandColor">厂商主题色（#RRGGBB），托盘浮窗的进度条用它上色；null = 用默认色。</param>
 public sealed record UsageProvider(
     string Id,
     string Name,
     IReadOnlyList<UsageWindow> Windows,
-    double? RemainingCredits = null);
+    double? RemainingCredits = null,
+    string? BrandColor = null);
 
 /// <summary>解析结果：要么有 <see cref="Provider"/>，要么有 <see cref="Error"/>。</summary>
 public sealed record TokenUsageParseResult(UsageProvider? Provider, string? Error)

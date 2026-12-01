@@ -233,6 +233,11 @@ MiniMax 订阅 Key（M Plan）
 
 ## 托盘用量提示（2026-11-29 追加）
 
+> ⚠️ **本节的「托盘提示（tooltip）里显示用量」已被 [docs/design/24](24-tray-usage-popup.md) 取代**：
+> 系统 tooltip 是 shell 画的比例字体纯文本，三类信息（条形宽度 / 百分比位数 / 厂商名长度）永远对不齐 →
+> 2026-12-01 改成**宿主自绘的 WPF 浮窗**（分段五列、像素级对齐、连续渐变细条、低额度用颜色强调）。
+> 本节保留为「取数链路」的记录（数据/开关/孪生解析仍然有效），排版部分以 24 为准。
+
 > 需求：未接副屏（正常模式）时，悬停托盘图标在「ScreenMate — 正常模式」下方显示当前用量；
 > 插件设置里加开关（有些人不想显示）。文案排版自定，清晰可视化即可。
 
@@ -298,7 +303,7 @@ MiniMax 订阅 Key（M Plan）
 | Core（有单测） | `Usage/TrayUsageFormatter.cs` | 用量条 / Credits 短格式 / 文字块 / 127 截断 |
 | App（胶水） | `Tray/TokenUsageTrayService.cs` | 读设置 → 带密钥取数 → 解析 → 推托盘（走 RunInBackground） |
 | App | `Tray/TrayIconController.cs` | 模式行 + 用量块拼装（`SetUsageText`） |
-| 插件 | `plugins/token-usage/manifest.json` | `showInTray` 开关（1.1.0） |
+| 插件 | `plugins/token-usage/manifest.json` | `showInTray` 开关（1.1.0 引入 / 1.2.0 改文案为「用量浮窗」） |
 
 ### 验证（2026-11-29）
 

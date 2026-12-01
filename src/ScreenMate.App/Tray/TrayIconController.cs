@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using ScreenMate.App.Interop;
 using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Usage;
@@ -42,11 +43,29 @@ public sealed class TrayIconController : IDisposable
     /// <summary>托盘提示的第一行（模式行）。</summary>
     private string _tooltipMode = "ScreenMate";
 
-    /// <summary>托盘提示里的用量块（多行文字；null = 不显示）。</summary>
-    private string? _usageText;
+    /// <summary>托盘浮窗里的用量行（结构化；null / 空 = 不显示）。</summary>
+    private IReadOnlyList<UsageRow> _usageRows = Array.Empty<UsageRow>();
+
+    /// <summary>托盘浮窗里的错误行（每家一条，取数失败时显示）。</summary>
+    private IReadOnlyList<string> _usageErrors = Array.Empty<string>();
 
     /// <summary>旧数据标记（取数失败回退旧数据时显示；null = 数据新鲜）。</summary>
     private string? _staleNote;
+
+    /// <summary>自绘的用量浮窗（第一次需要时才创建，避免拖慢启动）。</summary>
+    private UsagePopupWindow? _usagePopup;
+
+    /// <summary>悬停轮询：托盘图标的悬停事件在溢出区不触发（见 TrayIconLocator），只能轮询光标位置。</summary>
+    private readonly System.Windows.Threading.DispatcherTimer _hoverTimer;
+
+    /// <summary>缓存的托盘图标矩形（UIA 查一次约 30ms → 缓存 2s）。</summary>
+    private NativeMethods.RECT _iconRect;
+
+    private bool _iconRectValid;
+    private DateTimeOffset _iconRectAt;
+
+    /// <summary>预览模式（--usage-preview）：浮窗摆在屏幕中央、不自动隐藏。</summary>
+    private bool _usagePreview;
 
     /// <summary>上次写进托盘的完整提示文字（没变化就别反复 Shell_NotifyIcon）。</summary>
     private string _lastTooltip = "ScreenMate";
@@ -144,6 +163,16 @@ public sealed class TrayIconController : IDisposable
                 _ = SafeToggleAsync();
             }
         };
+
+        // 悬停托盘图标 → 弹出自绘的用量浮窗（系统 tooltip 里不再放用量，两份信息会重叠）。
+        _hoverTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(250),
+        };
+        _hoverTimer.Tick += OnHoverTick;
+        _hoverTimer.Start();
+
+        _menu.Opening += (_, _) => _usagePopup?.HideNow();
     }
 
     /// <summary>重建右键菜单（场景列表可能随时变化，每次打开菜单时拉最新）。</summary>
@@ -211,6 +240,9 @@ public sealed class TrayIconController : IDisposable
         _tooltipMode = detail;
         UpdateTooltip();
 
+        // 模式变了 → 浮窗内容（标题行）要跟着变，先收起来避免显示旧模式。
+        _usagePopup?.HideNow();
+
         // 切换托盘图标（接管态一眼可辨）。
         if (_activeIcon is not null)
         {
@@ -219,22 +251,74 @@ public sealed class TrayIconController : IDisposable
     }
 
     /// <summary>
-    /// 设置/清空托盘提示里的用量块（多行文字，排版见 TrayUsageFormatter.FormatBlock）。
-    /// 悬停托盘图标时显示在模式行下方；传 null = 不显示用量。
+    /// 设置/清空托盘浮窗里的用量（悬停托盘图标时显示）。
     /// </summary>
-    /// <param name="usageText">用量文字块。</param>
-    /// <param name="staleNote">旧数据标记（如「旧数据 12:34」），放不下时会自动退化或不加。</param>
-    public void SetUsageText(string? usageText, string? staleNote = null)
+    /// <param name="rows">用量行（每个额度窗口一行）。</param>
+    /// <param name="errors">错误行（取数失败的提示）。</param>
+    /// <param name="staleNote">旧数据标记（如「旧数据 12:34」）；null = 数据新鲜。</param>
+    public void SetUsage(
+        IReadOnlyList<UsageRow>? rows,
+        IReadOnlyList<string>? errors = null,
+        string? staleNote = null)
     {
-        _usageText = usageText;
+        _usageRows = rows ?? Array.Empty<UsageRow>();
+        _usageErrors = errors ?? Array.Empty<string>();
         _staleNote = staleNote;
+
         UpdateTooltip();
+
+        // 浮窗正开着时数据变了 → 刷新内容（下次悬停也会重新拿）。
+        if (_usagePopup is not null)
+        {
+            _usagePopup.SetContent(_tooltipMode, _usageRows, _usageErrors, _staleNote);
+        }
+
+        if (_usagePreview)
+        {
+            ShowUsagePreview();
+        }
     }
 
-    /// <summary>拼装托盘提示：模式行 + 用量块（多行 \n；127 字符上限由 TrayUsageFormatter 兜底）。</summary>
+    /// <summary>预览模式：把浮窗摆在屏幕中央（--usage-preview），有真实数据用真实的，没数据用样例。</summary>
+    public void EnableUsagePreview()
+    {
+        _usagePreview = true;
+        ShowUsagePreview();
+    }
+
+    private void ShowUsagePreview()
+    {
+        try
+        {
+            _usagePopup ??= new UsagePopupWindow();
+            var rows = _usageRows.Count > 0 ? _usageRows : SampleRows();
+            _usagePopup.SetContent(_tooltipMode, rows, _usageErrors, _staleNote);
+            _usagePopup.ShowPreview();
+        }
+        catch (Exception)
+        {
+            // 预览失败不影响主流程。
+        }
+    }
+
+    /// <summary>没有真实数据时的样例行（只给预览用，列宽/对齐效果与真实数据一致）。</summary>
+    private static IReadOnlyList<UsageRow> SampleRows() =>
+        new[]
+        {
+            new UsageRow("minimax", "MiniMax", "#FF6452", "5h", 43, 57, "17:14重置"),
+            new UsageRow("minimax", "MiniMax", "#FF6452", "周", 92, 8, "11-30重置"),
+            new UsageRow("mimo", "MiMo", "#FB8147", "月", 78, 22, "12-18到期"),
+        };
+
+    /// <summary>拼装托盘提示文字。</summary>
     private void UpdateTooltip()
     {
-        var text = TrayUsageFormatter.Compose(_tooltipMode, _usageText, _staleNote);
+        // 有用量 → 系统提示文字只留模式行（空文本 = shell 不弹提示）：
+        // 用量改由自绘浮窗显示，避免系统提示与浮窗重叠成两份。
+        var hasUsage = _usageRows.Count > 0 || _usageErrors.Count > 0;
+        var text = hasUsage ? string.Empty : _tooltipMode;
+        text = TrayUsageFormatter.Truncate(text);
+
         if (string.Equals(text, _lastTooltip, StringComparison.Ordinal))
         {
             return;
@@ -242,6 +326,110 @@ public sealed class TrayIconController : IDisposable
 
         _lastTooltip = text;
         _notifyIcon.Text = text;
+    }
+
+    /// <summary>
+    /// 悬停轮询：光标在托盘图标上 → 显示浮窗；离开 → 隐藏。
+    /// （托盘图标的 MouseMove 在溢出区不触发，只能这样轮询。）
+    /// </summary>
+    private void OnHoverTick(object? sender, EventArgs e)
+    {
+        // 预览模式：浮窗常驻屏幕中央，不受悬停逻辑影响。
+        if (_usagePreview)
+        {
+            return;
+        }
+
+        var hasContent = _usageRows.Count > 0 || _usageErrors.Count > 0;
+        var visible = _usagePopup is { IsVisible: true };
+
+        if (!hasContent)
+        {
+            if (visible)
+            {
+                _usagePopup!.HideNow();
+            }
+
+            return;
+        }
+
+        if (!NativeMethods.GetCursorPos(out var cursor))
+        {
+            return;
+        }
+
+        if (!visible && !TrayIconLocator.IsNearTaskbar(cursor))
+        {
+            return;
+        }
+
+        if (!TryGetIconRect(out var iconRect))
+        {
+            if (visible)
+            {
+                _usagePopup!.HideNow();
+            }
+
+            return;
+        }
+
+        var overIcon = Contains(iconRect, cursor);
+        if (!visible)
+        {
+            if (overIcon)
+            {
+                ShowUsagePopup(iconRect);
+            }
+
+            return;
+        }
+
+        // 已显示：鼠标离开图标、也不在浮窗上 → 收起来。
+        if (!overIcon && !_usagePopup!.ContainsPoint(cursor.X, cursor.Y, 24))
+        {
+            _usagePopup.HideNow();
+        }
+    }
+
+    /// <summary>托盘图标矩形（UIA 查一次约 30ms → 缓存 2 秒）。</summary>
+    private bool TryGetIconRect(out NativeMethods.RECT rect)
+    {
+        if (_iconRectValid && DateTimeOffset.UtcNow - _iconRectAt < TimeSpan.FromSeconds(2))
+        {
+            rect = _iconRect;
+            return true;
+        }
+
+        if (TrayIconLocator.TryGetIconRect(out rect))
+        {
+            _iconRect = rect;
+            _iconRectValid = true;
+            _iconRectAt = DateTimeOffset.UtcNow;
+            return true;
+        }
+
+        _iconRectValid = false;
+        return false;
+    }
+
+    private static bool Contains(NativeMethods.RECT rect, NativeMethods.POINT point) =>
+        point.X >= rect.Left && point.X <= rect.Right
+        && point.Y >= rect.Top && point.Y <= rect.Bottom;
+
+    /// <summary>显示用量浮窗（锚在托盘图标上方）。</summary>
+    private void ShowUsagePopup(NativeMethods.RECT iconRect)
+    {
+        try
+        {
+            _usagePopup ??= new UsagePopupWindow();
+            _usagePopup.SetContent(_tooltipMode, _usageRows, _usageErrors, _staleNote);
+            _usagePopup.ShowNear(iconRect.Left, iconRect.Top, iconRect.Right, iconRect.Bottom);
+        }
+        catch (Exception)
+        {
+            // 浮窗起不来（例如会话受限）→ 静默降级，不影响托盘其它功能。
+            _usagePopup?.HideNow();
+        }
     }
 
     /// <summary>同步「模拟副屏」勾选状态（供外部切换时回写）。</summary>
@@ -288,6 +476,8 @@ public sealed class TrayIconController : IDisposable
 
     public void Dispose()
     {
+        _hoverTimer.Stop();
+        _usagePopup?.HideNow();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
     }

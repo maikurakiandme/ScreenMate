@@ -27,6 +27,18 @@ internal static class NativeMethods
 
     public const long WS_EX_TOPMOST = 0x00000008;
 
+    /// <summary>窗口不接收焦点（点它不会把当前窗口切走）。</summary>
+    public const long WS_EX_NOACTIVATE = 0x08000000;
+
+    /// <summary>工具窗口：不进任务栏、不进 Alt+Tab。</summary>
+    public const long WS_EX_TOOLWINDOW = 0x00000080;
+
+    /// <summary>鼠标点击穿透（浮窗只做展示，不能挡住下面的托盘图标）。</summary>
+    public const long WS_EX_TRANSPARENT = 0x00000020;
+
+    /// <summary>MonitorFromPoint：取离该点最近的显示器。</summary>
+    public const uint MONITOR_DEFAULTTONEAREST = 2;
+
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT
     {
@@ -432,9 +444,32 @@ internal static class NativeMethods
     [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
     private static extern int GetWindowLong32(IntPtr hWnd, int index);
 
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int index, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
+    private static extern int SetWindowLong32(IntPtr hWnd, int index, int dwNewLong);
+
     /// <summary>读取窗口样式（32/64 位都正确）。</summary>
     public static IntPtr GetWindowLongPtr(IntPtr hWnd, int index)
         => IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, index) : new IntPtr(GetWindowLong32(hWnd, index));
+
+    /// <summary>写回窗口样式（32/64 位都正确）。</summary>
+    public static void SetWindowLongPtr(IntPtr hWnd, int index, IntPtr dwNewLong)
+    {
+        if (IntPtr.Size == 8)
+        {
+            SetWindowLongPtr64(hWnd, index, dwNewLong);
+        }
+        else
+        {
+            SetWindowLong32(hWnd, index, dwNewLong.ToInt32());
+        }
+    }
+
+    /// <summary>取离某点最近的显示器（配合 GetMonitorInfo 拿工作区）。</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();

@@ -6,6 +6,7 @@ namespace ScreenMate.Core.Startup;
 /// <para>用法（AGENTS.md「验证」一节）：
 /// <c>--takeover</c> 启动即接管、<c>--settings</c> 启动即开设置、
 /// <c>--dev-sim [n]</c> 模拟 n 块副屏、<c>--dev-preview</c> 只显示仪表盘预览、
+/// <c>--usage-preview</c> 把托盘用量浮窗摆到屏幕中央（排版调试用）、
 /// <c>--edit-layout</c> 启动后进入布局编辑、<c>--scene &lt;名称或id&gt;</c> 按场景拉起、
 /// <c>--update-now</c> 跑一遍完整更新流程、<c>--update-source &lt;路径或URL&gt;</c> 指定更新源、
 /// <c>--diagnostics</c> 打开诊断模式（页面自检、帧率探测、DevTools）。</para>
@@ -33,6 +34,9 @@ public sealed class CommandLineOptions
 
     /// <summary>只显示仪表盘预览窗口（不接管）。</summary>
     public bool DevPreview { get; init; }
+
+    /// <summary>把托盘用量浮窗摆到屏幕中央（排版调试 / 目检用，不接管、不自动隐藏）。</summary>
+    public bool UsagePreview { get; init; }
 
     /// <summary>启动即进入接管模式。</summary>
     public bool Takeover { get; init; }
@@ -67,6 +71,7 @@ public sealed class CommandLineOptions
         var devSimulationCount = 1;
         var devSimulationSide = Display.SimulatedDisplayTopology.DefaultSide;
         var devPreview = false;
+        var usagePreview = false;
         var takeover = false;
         var openSettings = false;
         var editLayout = false;
@@ -114,6 +119,10 @@ public sealed class CommandLineOptions
             {
                 devPreview = true;
             }
+            else if (Is(arg, "--usage-preview"))
+            {
+                usagePreview = true;
+            }
             else if (Is(arg, "--takeover"))
             {
                 takeover = true;
@@ -144,6 +153,7 @@ public sealed class CommandLineOptions
             DevSimulationCount = devSimulationCount,
             DevSimulationSide = devSimulationSide,
             DevPreview = devPreview,
+            UsagePreview = usagePreview,
             Takeover = takeover,
             OpenSettings = openSettings,
             EditLayout = editLayout,

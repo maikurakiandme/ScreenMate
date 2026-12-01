@@ -527,7 +527,7 @@ public partial class App : Application
             () => _appSettings,
             _secrets!,
             message => _log?.Info(message),
-            (text, staleNote) => _tray?.SetUsageText(text, staleNote));
+            (rows, errors, staleNote) => _tray?.SetUsage(rows, errors, staleNote));
         RunInBackground(_tokenTray.RunAsync, "托盘用量轮询");
 
         WritePluginManifest();
@@ -581,6 +581,12 @@ public partial class App : Application
         if (options.DevPreview)
         {
             RunInBackground(ShowDevPreviewAsync, "开发预览窗口");
+        }
+
+        if (options.UsagePreview)
+        {
+            // --usage-preview：托盘用量浮窗摆到屏幕中央（排版目检用，不接管）。
+            _tray?.EnableUsagePreview();
         }
 
         // 启动对账（before = null）：按记忆意图 / 强制开关决定要不要一上来就自动接管

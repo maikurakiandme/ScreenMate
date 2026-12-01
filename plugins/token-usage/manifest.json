@@ -3,7 +3,7 @@
   "name": "Token 用量",
   "icon": "📈",
   "description": "AI 订阅额度用量（MiniMax / MiMo）",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
@@ -18,7 +18,7 @@
     {
       "key": "showInTray",
       "type": "boolean",
-      "label": "在托盘图标提示里显示用量（鼠标悬停托盘图标时）",
+      "label": "悬停托盘图标时显示用量浮窗",
       "default": true
     },
     {
