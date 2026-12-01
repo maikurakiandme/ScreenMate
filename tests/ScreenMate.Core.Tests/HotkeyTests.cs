@@ -41,28 +41,52 @@ public class HotkeyWatcherTests
     [Fact]
     public void ComboPressed_TriggersOnce()
     {
+        // 按键状态会被轮询线程读、被测试线程写 → 加锁（HashSet 并发读写不安全）。
+        var gate = new object();
         var down = new HashSet<int>();
+        bool IsDown(int vk)
+        {
+            lock (gate)
+            {
+                return down.Contains(vk);
+            }
+        }
+
         using var watcher = new HotkeyWatcher(
             HotkeyGesture.Parse("Ctrl+Alt+M")!,
-            vk => down.Contains(vk),
+            IsDown,
             TimeSpan.FromMilliseconds(10));
 
         var triggered = 0;
-        watcher.Triggered += () => triggered++;
+        var fired = new ManualResetEventSlim();
+        watcher.Triggered += () =>
+        {
+            Interlocked.Increment(ref triggered);
+            fired.Set();
+        };
 
-        down.Add(VK_CONTROL);
-        down.Add(VK_MENU);
-        down.Add((int)'M');
-        Thread.Sleep(80);
-        Assert.Equal(1, triggered);
+        lock (gate)
+        {
+            down.Add(VK_CONTROL);
+            down.Add(VK_MENU);
+            down.Add((int)'M');
+        }
+
+        // 等事件真的到达，而不是赌轮询定时器能在固定睡眠里跑起来
+        // （CI 机器一忙，定时器回调就被排队 → 旧写法会假失败）。
+        Assert.True(fired.Wait(TimeSpan.FromSeconds(5)), "按下组合键后 5 秒内没有触发");
 
         // 保持按住不应重复触发
-        Thread.Sleep(80);
-        Assert.Equal(1, triggered);
+        Thread.Sleep(120);
+        Assert.Equal(1, Volatile.Read(ref triggered));
 
-        down.Clear();
-        Thread.Sleep(80);
-        Assert.Equal(1, triggered);
+        lock (gate)
+        {
+            down.Clear();
+        }
+
+        Thread.Sleep(120);
+        Assert.Equal(1, Volatile.Read(ref triggered));
     }
 
     [Fact]
