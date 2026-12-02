@@ -87,10 +87,43 @@ v1 方法表（宿主实现）：
 | `net.fetchSecret(opts)` | net | 宿主带密钥发请求（`{secret, url, method?, headers?, body?, timeoutMs?, authHeader?, authPrefix?}`）；插件拿不到密钥本身 |
 | `settings.get()` / `settings.set(patch)` | 无 | 读写本插件设置（触发 onSettingsChanged） |
 | `ui.setSize(w, h)` | 无 | 运行时申请调整网格占用 |
+| `tray.publish({sections})` | tray | 往**托盘信息区**发布内容（悬停托盘图标时显示）；宿主强制校验上限，详见 docs/design/25 |
+| `tray.clear()` | tray | 清掉本插件在托盘信息区里的内容 |
 | `log(...)` | 无 | 进插件日志 |
 
 - 桥调用会自动带上调用方插件身份（`pluginId`）：宿主用 `ctx.bridge.scoped(pluginId)` 生成的桥，
   插件自己用 `ScreenMate.bridge.call` 时请自行带上 `pluginId`，否则权限与设置读写拿不到身份。
+
+### 托盘信息区（v1.8 新增）
+
+托盘是**宿主的能力**：宿主负责材质、位置、浅色/深色、悬停延迟、右键菜单互斥；
+插件只提供**内容**（结构化分区）。完整规则与例子见 `docs/design/25-tray-info-panel.md`
+与 `examples/plugins/tray-demo`。
+
+```js
+await ctx.bridge.call("tray.publish", {
+  sections: [{
+    id: "clock", title: "本机时间", icon: "🕒", accent: "#4C8DFF",
+    entries: [{ label: "现在", text: "12:30:00" }],
+  }],
+});
+```
+
+- manifest 要声明 `"permissions": ["tray"]`。
+- **来源 id 由宿主按桥调用身份确定**，payload 不能指定别人的来源。
+- 一次发布 = 本插件的**全量**分区（宿主整体替换，不留残影）。
+- 宿主硬上限：分区 ≤8、每分区条目 ≤20、文本 ≤64 字、颜色必须 `#RRGGBB`、百分比钳到 0..100。
+
+### 品牌主题（manifest `theme`）
+
+品牌色**只有一份来源** = manifest 的 `theme.providers`；宿主把它透传给插件（`ctx.theme`），
+副屏卡片与托盘信息区读同一份，避免两边各写一份常量又对不上（docs/design/25 根因①）。
+
+```json
+"theme": { "providers": { "minimax": { "name": "MiniMax", "accent": "#FF6452", "accentTo": "#9A0010" } } }
+```
+
+`accentTo` 是渐变终点（不写就是纯色）。老 manifest 没有 `theme` 照常加载。
 
 宿主 → 插件事件：`settingsChanged` / `inputModeChanged` / `visibilityChanged` / `tick`（低频心跳，默认 1s）。插件自己的高频刷新用 `setTimer` 自管，但须在 `onVisibilityChanged(false)` 时降频或暂停（后台不空转）。
 

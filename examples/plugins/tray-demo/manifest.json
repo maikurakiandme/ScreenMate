@@ -1,0 +1,26 @@
+{
+  "id": "tray-demo",
+  "name": "托盘信息区演示",
+  "icon": "🪟",
+  "description": "演示插件如何往托盘信息区发布内容（悬停托盘图标可见）",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "style": "style.css",
+  "size": {
+    "w": 2,
+    "h": 1
+  },
+  "settings": [],
+  "permissions": [
+    "tray"
+  ],
+  "theme": {
+    "providers": {
+      "clock": {
+        "name": "本机时间",
+        "accent": "#4C8DFF"
+      }
+    }
+  }
+}

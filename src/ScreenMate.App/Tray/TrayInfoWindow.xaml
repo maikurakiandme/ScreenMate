@@ -1,0 +1,27 @@
+<Window x:Class="ScreenMate.App.Tray.TrayInfoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ScreenMate"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        Background="{x:Null}"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ResizeMode="NoResize"
+        ShowActivated="False"
+        Focusable="False"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="Manual"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+    <!-- 托盘信息区（宿主所有，docs/design/25）：
+         - 视觉基准 = 系统托盘气泡（悬停任务栏图标时 Windows 自己弹的那个）：
+           系统级 Acrylic 材质 + DWM 圆角 + DWM 阴影 + 约 88% 的浅色遮罩；
+         - AllowsTransparency 必须关掉：分层窗口不支持系统 backdrop，圆角改由 DWM 裁剪；
+         - Background 留空 → 未绘制区域透出系统 backdrop；
+         - 内容全部代码构建（分区是动态的），排版规则见 TrayInfoWindow.xaml.cs。 -->
+    <Border x:Name="Card" Padding="14,10,14,12">
+        <StackPanel x:Name="Root" />
+    </Border>
+</Window>

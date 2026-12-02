@@ -4,6 +4,7 @@ using ScreenMate.Core.Diagnostics;
 using ScreenMate.Core.Net;
 using ScreenMate.Core.Secrets;
 using ScreenMate.Core.Settings;
+using ScreenMate.Core.Tray;
 using ScreenMate.Plugins;
 
 namespace ScreenMate.App.Hosting;
@@ -38,6 +39,9 @@ public sealed class PluginBridge
     private readonly NetProxy _netProxy;
     private readonly SecretUsageLimiter _secretLimiter;
 
+    /// <summary>托盘信息区（宿主所有；插件通过 tray.publish 往里发布内容）。</summary>
+    private readonly TrayInfoService _trayInfo;
+
     public PluginBridge(
         BridgeDispatcher dispatcher,
         PluginCatalog catalog,
@@ -53,7 +57,8 @@ public sealed class PluginBridge
         Func<string> primaryScreen,
         Func<string[]> secondaryScreens,
         NetProxy? netProxy = null,
-        SecretUsageLimiter? secretLimiter = null)
+        SecretUsageLimiter? secretLimiter = null,
+        TrayInfoService? trayInfo = null)
     {
         _dispatcher = dispatcher;
         _catalog = catalog;
@@ -70,6 +75,7 @@ public sealed class PluginBridge
         _secondaryScreens = secondaryScreens;
         _netProxy = netProxy ?? new NetProxy();
         _secretLimiter = secretLimiter ?? new SecretUsageLimiter();
+        _trayInfo = trayInfo ?? new TrayInfoService();
     }
 
     /// <summary>把全部桥方法注册到分发器。</summary>
@@ -131,6 +137,44 @@ public sealed class PluginBridge
         });
 
         _dispatcher.Register("ui.setSize", _ => true);
+
+        // ---- 托盘信息区（docs/design/25）----------------------------------------
+        // 托盘是**宿主的能力**：宿主负责渲染、定位、主题、显隐，插件只提供内容。
+        // 插件通过 tray.publish 提交结构化分区；内容校验全在宿主（上限、长度、颜色格式）。
+
+        _dispatcher.Register("tray.publish", parameters =>
+        {
+            var pluginId = BridgeParameters.ReadPluginId(parameters);
+            if (string.IsNullOrEmpty(pluginId))
+            {
+                throw new InvalidOperationException("tray.publish 缺少 pluginId。");
+            }
+
+            if (!TrayInfoParser.TryParse(parameters, pluginId, out var sections, out var error))
+            {
+                throw new InvalidOperationException(error);
+            }
+
+            if (_trayInfo.Publish(pluginId, sections))
+            {
+                _log.Info($"[tray.publish] 插件 {pluginId} 发布了 {sections.Count} 个分区。");
+            }
+
+            return true;
+        }, "tray");
+
+        _dispatcher.Register("tray.clear", parameters =>
+        {
+            var pluginId = BridgeParameters.ReadPluginId(parameters);
+            if (string.IsNullOrEmpty(pluginId))
+            {
+                throw new InvalidOperationException("tray.clear 缺少 pluginId。");
+            }
+
+            _trayInfo.Clear(pluginId);
+            _log.Info($"[tray.clear] 插件 {pluginId} 清空了托盘内容。");
+            return true;
+        }, "tray");
 
         // ---- 副屏布局（docs/design/13-cursor-boundary-and-layout.md）----
         // 页面在编辑模式下把卡片的位置尺寸回传（比例 0..1）；宿主落盘并重写 layout.json。

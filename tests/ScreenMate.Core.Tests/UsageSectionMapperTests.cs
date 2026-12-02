@@ -1,14 +1,15 @@
+using ScreenMate.Core.Tray;
 using ScreenMate.Core.Usage;
 
 namespace ScreenMate.Core.Tests;
 
 /// <summary>
-/// 托盘用量浮窗的排版逻辑：行模型（厂商/窗口/百分比/重置各占一列）、百分比格式、重置文案、低额度判定。
+/// 用量 → 托盘信息区分区的映射：分区结构、品牌色来源（theme）、低额度判定、摘要文案。
 ///
-/// <para>对齐本身不在这里测：列宽/对齐由浮窗的 WPF Grid 保证（列宽 = 该列所有单元格的最大宽度），
-/// 这里只钉住「每格显示什么」。</para>
+/// <para>对齐本身不在这里测：列宽/对齐由信息区窗口的 WPF Grid 保证
+/// （列宽 = 该列所有单元格的最大宽度），这里只钉住「每格显示什么」。</para>
 /// </summary>
-public class TrayUsageFormatterTests
+public class UsageSectionMapperTests
 {
     private static readonly DateTimeOffset Now =
         new(2026, 11, 29, 10, 0, 0, TimeSpan.FromHours(8));
@@ -32,10 +33,16 @@ public class TrayUsageFormatterTests
         new("mimo", "MiMo",
             new[] { new UsageWindow("月", usedPercent, 100 - usedPercent, expiresAt, IsExpiry: true) });
 
-    // ---- 行模型 ---------------------------------------------------------------
+    private static Dictionary<string, TrayProviderTheme> Themes() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["minimax"] = new TrayProviderTheme("MiniMax", "#FF6452", "#9A0010"),
+        ["mimo"] = new TrayProviderTheme("MiMo", "#FB8147"),
+    };
+
+    // ---- 分区结构 -------------------------------------------------------------
 
     [Fact]
-    public void BuildRows_每个额度窗口一行_厂商名与窗口名分列()
+    public void Build_每个provider一个分区_额度窗口是分区里的条目()
     {
         var providers = new[]
         {
@@ -45,38 +52,58 @@ public class TrayUsageFormatterTests
             Mimo(58, ExpiryYearEnd),
         };
 
-        var rows = TrayUsageFormatter.BuildRows(providers, Now);
+        var sections = UsageSectionMapper.Build(providers, Now);
 
-        Assert.Equal(3, rows.Count);
-
-        // 厂商名、窗口名各占一列（不再拼成一段文字）→ 浮窗里两列都能对齐。
-        Assert.Equal("MiniMax", rows[0].ProviderName);
-        Assert.Equal("5h", rows[0].WindowLabel);
-        Assert.Equal("MiniMax", rows[1].ProviderName);
-        Assert.Equal("周", rows[1].WindowLabel);
-        Assert.Equal("MiMo", rows[2].ProviderName);
-        Assert.Equal("月", rows[2].WindowLabel);
+        Assert.Equal(2, sections.Count);
+        Assert.Equal("minimax", sections[0].SectionId);
+        Assert.Equal(2, sections[0].Entries.Count);
+        Assert.Equal("5h", sections[0].Entries[0].Label);
+        Assert.Equal("周", sections[0].Entries[1].Label);
+        Assert.Equal("mimo", sections[1].SectionId);
+        Assert.Equal("月", sections[1].Entries[0].Label);
     }
 
     [Fact]
-    public void BuildRows_带厂商主题色_供进度条上色()
-    {
-        var providers = new[]
-        {
-            new UsageProvider("minimax", "MiniMax", new[] { new UsageWindow("5h", 10, 90) }, BrandColor: "#FF6452"),
-        };
-
-        var row = TrayUsageFormatter.BuildRows(providers, Now).Single();
-
-        Assert.Equal("#FF6452", row.BrandColor);
-    }
-
-    [Fact]
-    public void BuildRows_没有窗口名_占位破折号()
+    public void Build_没有窗口名_占位破折号()
     {
         var providers = new[] { new UsageProvider("x", "X", new[] { new UsageWindow("", 10, 90) }) };
 
-        Assert.Equal("—", TrayUsageFormatter.BuildRows(providers, Now).Single().WindowLabel);
+        Assert.Equal("—", UsageSectionMapper.Build(providers, Now).Single().Entries[0].Label);
+    }
+
+    [Fact]
+    public void Build_品牌色来自theme_渐变与纯色都按声明来()
+    {
+        var providers = new[] { Minimax(new UsageWindow("5h", 10, 90)), Mimo(20) };
+
+        var sections = UsageSectionMapper.Build(providers, Now, Themes());
+
+        // MiniMax 声明了渐变终点 → 渐变；MiMo 没声明 → 纯色（副屏就是这样）。
+        Assert.Equal("#FF6452", sections[0].Accent);
+        Assert.Equal("#9A0010", sections[0].AccentTo);
+        Assert.Equal("#FB8147", sections[1].Accent);
+        Assert.Null(sections[1].AccentTo);
+    }
+
+    [Fact]
+    public void Build_没有theme_不用品牌色()
+    {
+        var providers = new[] { Minimax(new UsageWindow("5h", 10, 90)) };
+
+        var section = UsageSectionMapper.Build(providers, Now).Single();
+
+        Assert.Null(section.Accent);
+        Assert.Null(section.AccentTo);
+    }
+
+    [Fact]
+    public void Build_theme里的名字覆盖默认名()
+    {
+        var providers = new[] { new UsageProvider("minimax", "旧名字", new[] { new UsageWindow("5h", 10, 90) }) };
+
+        var section = UsageSectionMapper.Build(providers, Now, Themes()).Single();
+
+        Assert.Equal("MiniMax", section.Title);
     }
 
     // ---- 百分比 ---------------------------------------------------------------
@@ -134,7 +161,7 @@ public class TrayUsageFormatterTests
     {
         var providers = new[] { Minimax(new UsageWindow("5h", 92, 8, ResetToday)) };
 
-        Assert.True(TrayUsageFormatter.BuildRows(providers, Now).Single().IsLow);
+        Assert.True(UsageSectionMapper.Build(providers, Now).Single().Entries[0].Low);
     }
 
     [Fact]
@@ -142,7 +169,7 @@ public class TrayUsageFormatterTests
     {
         var providers = new[] { Minimax(new UsageWindow("5h", 90, 10)) };
 
-        Assert.True(TrayUsageFormatter.BuildRows(providers, Now).Single().IsLow);
+        Assert.True(UsageSectionMapper.Build(providers, Now).Single().Entries[0].Low);
     }
 
     [Fact]
@@ -150,7 +177,30 @@ public class TrayUsageFormatterTests
     {
         var providers = new[] { Minimax(new UsageWindow("5h", 17, 83)) };
 
-        Assert.False(TrayUsageFormatter.BuildRows(providers, Now).Single().IsLow);
+        Assert.False(UsageSectionMapper.Build(providers, Now).Single().Entries[0].Low);
+    }
+
+    // ---- 错误与旧数据标记 ------------------------------------------------------
+
+    [Fact]
+    public void Build_取数失败_错误挂在对应分区上()
+    {
+        var providers = new[] { Minimax(new UsageWindow("5h", 38, 62, ResetToday)) };
+        var errors = new Dictionary<string, string> { ["minimax"] = "MiniMax：请求失败" };
+
+        var section = UsageSectionMapper.Build(providers, Now, null, errors).Single();
+
+        Assert.Equal("MiniMax：请求失败", section.Error);
+    }
+
+    [Fact]
+    public void Build_旧数据标记挂在分区上()
+    {
+        var providers = new[] { Minimax(new UsageWindow("5h", 38, 62, ResetToday)) };
+
+        var section = UsageSectionMapper.Build(providers, Now, null, null, "旧数据 12:34").Single();
+
+        Assert.Equal("旧数据 12:34", section.Note);
     }
 
     // ---- 日志摘要与截断 -------------------------------------------------------
@@ -164,7 +214,7 @@ public class TrayUsageFormatterTests
             Mimo(58, ExpiryYearEnd),
         };
 
-        var summary = TrayUsageFormatter.FormatSummary(TrayUsageFormatter.BuildRows(providers, Now));
+        var summary = TrayUsageFormatter.FormatSummary(UsageSectionMapper.Build(providers, Now));
 
         Assert.Equal("MiniMax 5h 38% 12:34重置 | MiMo 月 58% 12-31到期", summary);
     }

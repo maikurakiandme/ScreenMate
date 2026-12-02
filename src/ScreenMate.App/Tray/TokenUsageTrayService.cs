@@ -2,6 +2,7 @@ using System.Text.Json;
 using ScreenMate.Core.Net;
 using ScreenMate.Core.Secrets;
 using ScreenMate.Core.Settings;
+using ScreenMate.Core.Tray;
 using ScreenMate.Core.Usage;
 using ScreenMate.Plugins;
 
@@ -33,7 +34,10 @@ public sealed class TokenUsageTrayService : IDisposable
     private readonly Func<AppSettings> _settings;
     private readonly SecretStore _secrets;
     private readonly Action<string> _log;
-    private readonly Action<IReadOnlyList<UsageRow>?, IReadOnlyList<string>?, string?> _pushUsage;
+
+    /// <summary>托盘信息区（宿主所有；本服务只是往里发布 token-usage 的分区）。</summary>
+    private readonly TrayInfoService _trayInfo;
+
     private readonly NetProxy _net = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly object _gate = new();
@@ -50,13 +54,13 @@ public sealed class TokenUsageTrayService : IDisposable
         Func<AppSettings> settings,
         SecretStore secrets,
         Action<string> log,
-        Action<IReadOnlyList<UsageRow>?, IReadOnlyList<string>?, string?> pushUsage)
+        TrayInfoService trayInfo)
     {
         _descriptor = descriptor;
         _settings = settings;
         _secrets = secrets;
         _log = log;
-        _pushUsage = pushUsage;
+        _trayInfo = trayInfo;
     }
 
     /// <summary>后台轮询入口（用 <c>App.RunInBackground</c> 启动）。跑完即退出，不会自己结束。</summary>
@@ -116,7 +120,7 @@ public sealed class TokenUsageTrayService : IDisposable
         if (!enabled)
         {
             _lastAttempt = null; // 再开启时立即取数，不等间隔。
-            Push(null);
+            Clear();
             return;
         }
 
@@ -134,7 +138,7 @@ public sealed class TokenUsageTrayService : IDisposable
     private async Task RefreshAsync(PluginDescriptor descriptor, DateTimeOffset now)
     {
         var providers = new List<UsageProvider>();
-        var errors = new List<string>();
+        var errors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var dataTimes = new List<DateTimeOffset>();
         var stale = false;
 
@@ -157,21 +161,40 @@ public sealed class TokenUsageTrayService : IDisposable
         if (providers.Count == 0 && errors.Count == 0)
         {
             // 两个 Key 都没配：不显示（没用过这个插件的人不该被提示打扰）。
-            Push(null);
+            Clear();
             return;
         }
 
-        // 「旧数据」标记由 Compose 拼接时按 127 预算决定用完整版/短版/不加。
-        // 数据时间取各家最旧的那份（混入旧数据时它就是块里最老的数据年龄）。
+        // 「旧数据」标记：数据时间取各家最旧的那份（混入旧数据时它就是块里最老的数据年龄）。
         var updatedAt = dataTimes.Count > 0 ? dataTimes.Min() : (DateTimeOffset?)null;
-        var rows = TrayUsageFormatter.BuildRows(providers, now);
         var staleNote = stale && updatedAt is not null
             ? TrayUsageFormatter.FormatStaleNote(updatedAt.Value)
             : null;
 
+        // 品牌色从插件 manifest 的 theme 取（颜色单一来源，副屏与托盘同源）。
+        var sections = UsageSectionMapper.Build(providers, now, descriptor.Theme, errors, staleNote);
+
+        // 取数彻底失败（连旧数据都没有）的 provider → 单独一个分区，只显示错误。
+        foreach (var (id, error) in errors)
+        {
+            if (providers.Any(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var title = descriptor.Theme is not null
+                && descriptor.Theme.TryGetValue(id, out var themed)
+                    ? themed.Name
+                    : id;
+
+            sections = sections
+                .Append(new TrayInfoSection(UsageTraySource.Id, id, title, Array.Empty<TrayInfoEntry>(), Error: error))
+                .ToList();
+        }
+
         // 记一行结果，方便排查「托盘为什么没显示/显示不对」（用量百分比不是敏感数据）。
-        _log($"[托盘用量] {TrayUsageFormatter.FormatSummary(rows)}{(staleNote is null ? string.Empty : " | " + staleNote)}");
-        Push(rows, errors, staleNote);
+        _log($"[托盘用量] {TrayUsageFormatter.FormatSummary(sections)}{(staleNote is null ? string.Empty : " | " + staleNote)}");
+        Publish(sections);
     }
 
     /// <summary>结果归档：成功进缓存；失败回退这家的旧数据并标记过期。</summary>
@@ -182,7 +205,7 @@ public sealed class TokenUsageTrayService : IDisposable
         string? error,
         DateTimeOffset now,
         List<UsageProvider> providers,
-        List<string> errors,
+        Dictionary<string, string> errors,
         List<DateTimeOffset> dataTimes)
     {
         if (provider is not null)
@@ -210,7 +233,7 @@ public sealed class TokenUsageTrayService : IDisposable
 
         if (!string.IsNullOrWhiteSpace(error))
         {
-            errors.Add($"{name}：{error!.Trim()}");
+            errors[id] = $"{name}：{error!.Trim()}";
         }
 
         return stale;
@@ -365,8 +388,10 @@ public sealed class TokenUsageTrayService : IDisposable
             ? value.GetString() ?? fallback
             : fallback;
 
-    private void Push(
-        IReadOnlyList<UsageRow>? rows,
-        IReadOnlyList<string>? errors = null,
-        string? staleNote = null) => _pushUsage(rows, errors, staleNote);
+    /// <summary>把分区发布到托盘信息区（宿主所有；插件只提供内容）。</summary>
+    private void Publish(IReadOnlyList<TrayInfoSection> sections) =>
+        _trayInfo.Publish(UsageTraySource.Id, sections);
+
+    /// <summary>清掉 token-usage 在信息区里的内容（插件关掉 / 密钥删了）。</summary>
+    private void Clear() => _trayInfo.Clear(UsageTraySource.Id);
 }

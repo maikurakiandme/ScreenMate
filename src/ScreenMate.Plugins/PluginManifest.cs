@@ -1,5 +1,7 @@
 using System.Text.Json;
 
+using ScreenMate.Core.Tray;
+
 namespace ScreenMate.Plugins;
 
 /// <summary>manifest 里声明的一个控制台入口（设置窗口的「打开控制台」按钮）。</summary>
@@ -45,6 +47,10 @@ public sealed record PluginSetting(
 }
 
 /// <summary>插件 manifest.json 的强类型视图（契约见 docs/design/02-plugin-api-v1.md）。</summary>
+/// <param name="Theme">
+/// 品牌主题（provider id → 主题）。<b>颜色只有这一份来源</b>：副屏 JS 与宿主托盘都读它，
+/// 避免两边各写一份常量又对不上（docs/design/25 根因①）。老 manifest 没有这个字段照常加载。
+/// </param>
 public sealed record PluginManifest(
     string Id,
     string Name,
@@ -58,7 +64,8 @@ public sealed record PluginManifest(
     IReadOnlyList<PluginSetting> Settings,
     IReadOnlyList<PluginSecret> Secrets,
     string? Description = null,
-    string? Icon = null);
+    string? Icon = null,
+    IReadOnlyDictionary<string, TrayProviderTheme>? Theme = null);
 public sealed class PluginManifestException(string message) : Exception(message);
 
 public static class PluginManifestParser
@@ -234,6 +241,9 @@ public static class PluginManifestParser
             ? iconEl.GetString()
             : null;
 
+        // 可选字段：品牌主题（颜色单一来源，副屏 JS 与宿主托盘都读它）。
+        var theme = ParseTheme(root);
+
         return new PluginManifest(
             id,
             name,
@@ -247,7 +257,64 @@ public static class PluginManifestParser
             settings,
             secrets,
             description,
-            icon);
+            icon,
+            theme);
+    }
+
+    /// <summary>
+    /// 解析 manifest 的 <c>theme.providers</c>（provider id → 品牌主题）。
+    /// 颜色格式不对的条目直接丢掉（回落到默认色），不让整个插件拒载。
+    /// </summary>
+    private static IReadOnlyDictionary<string, TrayProviderTheme>? ParseTheme(JsonElement root)
+    {
+        if (!root.TryGetProperty("theme", out var themeEl) || themeEl.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (!themeEl.TryGetProperty("providers", out var providersEl) || providersEl.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var result = new Dictionary<string, TrayProviderTheme>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var provider in providersEl.EnumerateObject())
+        {
+            if (provider.Value.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var accent = provider.Value.TryGetProperty("accent", out var accentEl) && accentEl.ValueKind == JsonValueKind.String
+                ? accentEl.GetString()
+                : null;
+
+            if (!TrayProviderTheme.IsValidHex(accent))
+            {
+                continue;
+            }
+
+            var name = provider.Value.TryGetProperty("name", out var nameEl) && nameEl.ValueKind == JsonValueKind.String
+                ? nameEl.GetString()
+                : null;
+
+            var accentTo = provider.Value.TryGetProperty("accentTo", out var accentToEl) && accentToEl.ValueKind == JsonValueKind.String
+                ? accentToEl.GetString()
+                : null;
+
+            if (!TrayProviderTheme.IsValidHex(accentTo))
+            {
+                accentTo = null;
+            }
+
+            result[provider.Name] = new TrayProviderTheme(
+                string.IsNullOrWhiteSpace(name) ? provider.Name : name!,
+                accent!.Trim().ToUpperInvariant(),
+                accentTo?.Trim().ToUpperInvariant());
+        }
+
+        return result.Count == 0 ? null : result;
     }
 
     private static string RequiredString(JsonElement root, string name)

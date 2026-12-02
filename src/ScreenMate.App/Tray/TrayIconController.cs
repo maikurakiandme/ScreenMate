@@ -3,6 +3,7 @@ using System.Windows.Forms;
 using ScreenMate.App.Interop;
 using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
+using ScreenMate.Core.Tray;
 using ScreenMate.Core.Usage;
 
 namespace ScreenMate.App.Tray;
@@ -10,9 +11,23 @@ namespace ScreenMate.App.Tray;
 /// <summary>
 /// 托盘图标：左键切换接管/正常，右键菜单（接管、重新加载、导入插件、设置、场景、退出）。
 /// 「场景」子菜单在每次打开菜单时重建，永远反映最新场景列表。
+///
+/// <para><b>托盘信息区</b>（docs/design/25）：悬停托盘图标 → 弹出宿主的信息区窗口，
+/// 内容由插件/宿主往 <see cref="TrayInfoService"/> 里发布；本类只管
+/// <b>什么时候弹、弹在哪、什么时候收</b>。</para>
+///
+/// <para>三条硬规矩（都是踩过的坑）：
+/// <list type="bullet">
+/// <item>悬停 <b>500ms</b> 才弹（跟系统气泡一个节奏，鼠标扫过不弹）；</item>
+/// <item><b>右键菜单打开期间不弹</b>（v1.7.1 的浮窗会盖住菜单，菜单点不动）；</item>
+/// <item>浮窗底边贴在<b>容器顶边 - 4 DIP</b>（容器 = 任务栏 / 溢出浮层面板），与系统气泡对齐。</item>
+/// </list></para>
 /// </summary>
 public sealed class TrayIconController : IDisposable
 {
+    /// <summary>悬停多久才弹信息区（与系统气泡节奏一致）。</summary>
+    private static readonly TimeSpan HoverDelay = TimeSpan.FromMilliseconds(500);
+
     private readonly NotifyIcon _notifyIcon;
     private readonly Icon? _idleIcon;
     private readonly Icon? _activeIcon;
@@ -40,23 +55,23 @@ public sealed class TrayIconController : IDisposable
     private readonly Action<string>? _onDisplaySelected;
     private readonly Action? _onLayoutEdit;
 
+    /// <summary>托盘信息区（宿主所有；插件往这里发布内容）。</summary>
+    private readonly TrayInfoService _trayInfo;
+
+    /// <summary>UI 线程调度器（发布方可能在后台线程 → 要切回来）。</summary>
+    private readonly System.Windows.Threading.Dispatcher _dispatcher;
+
     /// <summary>托盘提示的第一行（模式行）。</summary>
     private string _tooltipMode = "ScreenMate";
 
-    /// <summary>托盘浮窗里的用量行（结构化；null / 空 = 不显示）。</summary>
-    private IReadOnlyList<UsageRow> _usageRows = Array.Empty<UsageRow>();
-
-    /// <summary>托盘浮窗里的错误行（每家一条，取数失败时显示）。</summary>
-    private IReadOnlyList<string> _usageErrors = Array.Empty<string>();
-
-    /// <summary>旧数据标记（取数失败回退旧数据时显示；null = 数据新鲜）。</summary>
-    private string? _staleNote;
-
-    /// <summary>自绘的用量浮窗（第一次需要时才创建，避免拖慢启动）。</summary>
-    private UsagePopupWindow? _usagePopup;
+    /// <summary>自绘的信息区窗口（第一次需要时才创建，避免拖慢启动）。</summary>
+    private TrayInfoWindow? _infoWindow;
 
     /// <summary>悬停轮询：托盘图标的悬停事件在溢出区不触发（见 TrayIconLocator），只能轮询光标位置。</summary>
     private readonly System.Windows.Threading.DispatcherTimer _hoverTimer;
+
+    /// <summary>光标开始停在托盘图标上的时刻（用于 500ms 延迟）。</summary>
+    private DateTimeOffset? _hoverSince;
 
     /// <summary>缓存的托盘图标矩形（UIA 查一次约 30ms → 缓存 2s）。</summary>
     private NativeMethods.RECT _iconRect;
@@ -64,14 +79,15 @@ public sealed class TrayIconController : IDisposable
     private bool _iconRectValid;
     private DateTimeOffset _iconRectAt;
 
-    /// <summary>预览模式（--usage-preview）：浮窗摆在屏幕中央、不自动隐藏。</summary>
-    private bool _usagePreview;
+    /// <summary>预览模式（--tray-preview）：信息区摆在屏幕中央、不自动隐藏。</summary>
+    private bool _trayPreview;
 
     /// <summary>上次写进托盘的完整提示文字（没变化就别反复 Shell_NotifyIcon）。</summary>
     private string _lastTooltip = "ScreenMate";
 
     public TrayIconController(
         string iconPath,
+        TrayInfoService trayInfo,
         Func<Task> onToggle,
         Action onReload,
         Action onSettings,
@@ -88,6 +104,8 @@ public sealed class TrayIconController : IDisposable
         string? activeIconPath = null,
         Action? onLayoutEdit = null)
     {
+        _trayInfo = trayInfo;
+        _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         _onToggle = onToggle;
         _onReload = onReload;
         _onSettings = onSettings;
@@ -164,7 +182,7 @@ public sealed class TrayIconController : IDisposable
             }
         };
 
-        // 悬停托盘图标 → 弹出自绘的用量浮窗（系统 tooltip 里不再放用量，两份信息会重叠）。
+        // 悬停托盘图标 → 弹出信息区（系统提示里不再放内容，两份信息会重叠）。
         _hoverTimer = new System.Windows.Threading.DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(250),
@@ -172,7 +190,11 @@ public sealed class TrayIconController : IDisposable
         _hoverTimer.Tick += OnHoverTick;
         _hoverTimer.Start();
 
-        _menu.Opening += (_, _) => _usagePopup?.HideNow();
+        // 菜单打开时收信息区；菜单可见期间也不再弹（否则浮窗盖住菜单，菜单点不动）。
+        _menu.Opening += (_, _) => CloseInfoWindow();
+
+        // 插件/宿主发布了新内容 → 刷新已打开的信息区。
+        _trayInfo.Changed += OnTrayInfoChanged;
     }
 
     /// <summary>重建右键菜单（场景列表可能随时变化，每次打开菜单时拉最新）。</summary>
@@ -240,8 +262,8 @@ public sealed class TrayIconController : IDisposable
         _tooltipMode = detail;
         UpdateTooltip();
 
-        // 模式变了 → 浮窗内容（标题行）要跟着变，先收起来避免显示旧模式。
-        _usagePopup?.HideNow();
+        // 模式变了 → 信息区内容（标题行）要跟着变，先收起来避免显示旧模式。
+        CloseInfoWindow();
 
         // 切换托盘图标（接管态一眼可辨）。
         if (_activeIcon is not null)
@@ -250,50 +272,52 @@ public sealed class TrayIconController : IDisposable
         }
     }
 
-    /// <summary>
-    /// 设置/清空托盘浮窗里的用量（悬停托盘图标时显示）。
-    /// </summary>
-    /// <param name="rows">用量行（每个额度窗口一行）。</param>
-    /// <param name="errors">错误行（取数失败的提示）。</param>
-    /// <param name="staleNote">旧数据标记（如「旧数据 12:34」）；null = 数据新鲜。</param>
-    public void SetUsage(
-        IReadOnlyList<UsageRow>? rows,
-        IReadOnlyList<string>? errors = null,
-        string? staleNote = null)
+    /// <summary>信息区内容变了 → 刷新窗口（开着的时候）与托盘提示。</summary>
+    private void OnTrayInfoChanged()
     {
-        _usageRows = rows ?? Array.Empty<UsageRow>();
-        _usageErrors = errors ?? Array.Empty<string>();
-        _staleNote = staleNote;
+        // 发布方可能是后台取数线程（TokenUsage 的轮询）→ WPF/WinForms 对象只能在 UI 线程碰，
+        // 这里必须切回 UI 线程（AGENTS.md：跨线程异常会变成「功能默默不生效」）。
+        if (_dispatcher.CheckAccess())
+        {
+            ApplyTrayInfoChange();
+            return;
+        }
 
+        _dispatcher.BeginInvoke(new Action(ApplyTrayInfoChange));
+    }
+
+    private void ApplyTrayInfoChange()
+    {
         UpdateTooltip();
 
-        // 浮窗正开着时数据变了 → 刷新内容（下次悬停也会重新拿）。
-        if (_usagePopup is not null)
+        if (_infoWindow is not null)
         {
-            _usagePopup.SetContent(_tooltipMode, _usageRows, _usageErrors, _staleNote);
+            _infoWindow.SetContent(_tooltipMode, _trayInfo.Snapshot());
         }
 
-        if (_usagePreview)
+        if (_trayPreview)
         {
-            ShowUsagePreview();
+            ShowTrayPreview();
         }
     }
 
-    /// <summary>预览模式：把浮窗摆在屏幕中央（--usage-preview），有真实数据用真实的，没数据用样例。</summary>
-    public void EnableUsagePreview()
+    /// <summary>预览模式：把信息区摆在屏幕中央（--tray-preview），有真实数据用真实的，没数据用样例。</summary>
+    public void EnableTrayPreview()
     {
-        _usagePreview = true;
-        ShowUsagePreview();
+        _trayPreview = true;
+        ShowTrayPreview();
     }
 
-    private void ShowUsagePreview()
+    private void ShowTrayPreview()
     {
         try
         {
-            _usagePopup ??= new UsagePopupWindow();
-            var rows = _usageRows.Count > 0 ? _usageRows : SampleRows();
-            _usagePopup.SetContent(_tooltipMode, rows, _usageErrors, _staleNote);
-            _usagePopup.ShowPreview();
+            _infoWindow ??= new TrayInfoWindow();
+            var sections = _trayInfo.Snapshot();
+            _infoWindow.SetContent(
+                _tooltipMode,
+                sections.Count > 0 ? sections : SampleSections());
+            _infoWindow.ShowPreview();
         }
         catch (Exception)
         {
@@ -301,22 +325,42 @@ public sealed class TrayIconController : IDisposable
         }
     }
 
-    /// <summary>没有真实数据时的样例行（只给预览用，列宽/对齐效果与真实数据一致）。</summary>
-    private static IReadOnlyList<UsageRow> SampleRows() =>
+    /// <summary>没有真实数据时的样例分区（只给预览用，排版效果与真实数据一致）。</summary>
+    private static IReadOnlyList<TrayInfoSection> SampleSections() =>
         new[]
         {
-            new UsageRow("minimax", "MiniMax", "#FF6452", "5h", 43, 57, "17:14重置"),
-            new UsageRow("minimax", "MiniMax", "#FF6452", "周", 92, 8, "11-30重置"),
-            new UsageRow("mimo", "MiMo", "#FB8147", "月", 78, 22, "12-18到期"),
+            new TrayInfoSection(
+                "token-usage", "minimax", "MiniMax",
+                new[]
+                {
+                    new TrayInfoEntry("5h", 43, "17:14重置"),
+                    new TrayInfoEntry("周", 92, "11-30重置", Low: true),
+                },
+                Accent: "#FF6452",
+                AccentTo: "#9A0010"),
+            new TrayInfoSection(
+                "token-usage", "mimo", "MiMo",
+                new[]
+                {
+                    new TrayInfoEntry("月", 78, "12-18到期"),
+                },
+                Accent: "#FB8147"),
+            new TrayInfoSection(
+                "sample", "weather", "天气",
+                new[]
+                {
+                    new TrayInfoEntry("北京", null, "26° 多云"),
+                },
+                Icon: "🌤"),
         };
 
     /// <summary>拼装托盘提示文字。</summary>
     private void UpdateTooltip()
     {
-        // 有用量 → 系统提示文字只留模式行（空文本 = shell 不弹提示）：
-        // 用量改由自绘浮窗显示，避免系统提示与浮窗重叠成两份。
-        var hasUsage = _usageRows.Count > 0 || _usageErrors.Count > 0;
-        var text = hasUsage ? string.Empty : _tooltipMode;
+        // 有内容 → 系统提示文字只留模式行（空文本 = shell 不弹提示）：
+        // 内容改由自绘信息区显示，避免系统提示与浮窗重叠成两份。
+        var hasContent = _trayInfo.HasContent;
+        var text = hasContent ? string.Empty : _tooltipMode;
         text = TrayUsageFormatter.Truncate(text);
 
         if (string.Equals(text, _lastTooltip, StringComparison.Ordinal))
@@ -329,27 +373,39 @@ public sealed class TrayIconController : IDisposable
     }
 
     /// <summary>
-    /// 悬停轮询：光标在托盘图标上 → 显示浮窗；离开 → 隐藏。
+    /// 悬停轮询：光标停在托盘图标上 500ms → 显示信息区；离开 → 收起。
     /// （托盘图标的 MouseMove 在溢出区不触发，只能这样轮询。）
     /// </summary>
     private void OnHoverTick(object? sender, EventArgs e)
     {
-        // 预览模式：浮窗常驻屏幕中央，不受悬停逻辑影响。
-        if (_usagePreview)
+        // 预览模式：信息区常驻屏幕中央，不受悬停逻辑影响。
+        if (_trayPreview)
         {
             return;
         }
 
-        var hasContent = _usageRows.Count > 0 || _usageErrors.Count > 0;
-        var visible = _usagePopup is { IsVisible: true };
+        var visible = _infoWindow is { IsVisible: true };
 
-        if (!hasContent)
+        // 右键菜单打开期间一律不弹信息区（浮窗会盖住菜单 → 菜单点不动）。
+        if (_menu.Visible)
         {
             if (visible)
             {
-                _usagePopup!.HideNow();
+                CloseInfoWindow();
             }
 
+            _hoverSince = null;
+            return;
+        }
+
+        if (!_trayInfo.HasContent)
+        {
+            if (visible)
+            {
+                CloseInfoWindow();
+            }
+
+            _hoverSince = null;
             return;
         }
 
@@ -360,6 +416,7 @@ public sealed class TrayIconController : IDisposable
 
         if (!visible && !TrayIconLocator.IsNearTaskbar(cursor))
         {
+            _hoverSince = null;
             return;
         }
 
@@ -367,27 +424,38 @@ public sealed class TrayIconController : IDisposable
         {
             if (visible)
             {
-                _usagePopup!.HideNow();
+                CloseInfoWindow();
             }
 
+            _hoverSince = null;
             return;
         }
 
         var overIcon = Contains(iconRect, cursor);
+
         if (!visible)
         {
-            if (overIcon)
+            if (!overIcon)
             {
-                ShowUsagePopup(iconRect);
+                _hoverSince = null;
+                return;
             }
 
+            // 悬停延迟：跟系统气泡一个节奏（鼠标扫过不弹）。
+            _hoverSince ??= DateTimeOffset.UtcNow;
+            if (DateTimeOffset.UtcNow - _hoverSince.Value < HoverDelay)
+            {
+                return;
+            }
+
+            ShowInfoWindow(iconRect);
             return;
         }
 
-        // 已显示：鼠标离开图标、也不在浮窗上 → 收起来。
-        if (!overIcon && !_usagePopup!.ContainsPoint(cursor.X, cursor.Y, 24))
+        // 已显示：鼠标离开图标、也不在信息区上 → 收起来。
+        if (!overIcon && !_infoWindow!.ContainsPoint(cursor.X, cursor.Y, 24))
         {
-            _usagePopup.HideNow();
+            CloseInfoWindow();
         }
     }
 
@@ -416,20 +484,28 @@ public sealed class TrayIconController : IDisposable
         point.X >= rect.Left && point.X <= rect.Right
         && point.Y >= rect.Top && point.Y <= rect.Bottom;
 
-    /// <summary>显示用量浮窗（锚在托盘图标上方）。</summary>
-    private void ShowUsagePopup(NativeMethods.RECT iconRect)
+    /// <summary>显示信息区（锚在托盘图标上方，底边对齐系统气泡）。</summary>
+    private void ShowInfoWindow(NativeMethods.RECT iconRect)
     {
         try
         {
-            _usagePopup ??= new UsagePopupWindow();
-            _usagePopup.SetContent(_tooltipMode, _usageRows, _usageErrors, _staleNote);
-            _usagePopup.ShowNear(iconRect.Left, iconRect.Top, iconRect.Right, iconRect.Bottom);
+            _infoWindow ??= new TrayInfoWindow();
+            _infoWindow.SetContent(_tooltipMode, _trayInfo.Snapshot());
+            var (anchor, anchorTop) = TrayIconLocator.GetAnchor(iconRect);
+            _infoWindow.ShowNear(iconRect, anchor, anchorTop);
         }
         catch (Exception)
         {
-            // 浮窗起不来（例如会话受限）→ 静默降级，不影响托盘其它功能。
-            _usagePopup?.HideNow();
+            // 信息区起不来（例如会话受限）→ 静默降级，不影响托盘其它功能。
+            CloseInfoWindow();
         }
+    }
+
+    /// <summary>收起信息区（并重置悬停计时）。</summary>
+    private void CloseInfoWindow()
+    {
+        _infoWindow?.HideNow();
+        _hoverSince = null;
     }
 
     /// <summary>同步「模拟副屏」勾选状态（供外部切换时回写）。</summary>
@@ -477,7 +553,8 @@ public sealed class TrayIconController : IDisposable
     public void Dispose()
     {
         _hoverTimer.Stop();
-        _usagePopup?.HideNow();
+        _trayInfo.Changed -= OnTrayInfoChanged;
+        _infoWindow?.HideNow();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
     }

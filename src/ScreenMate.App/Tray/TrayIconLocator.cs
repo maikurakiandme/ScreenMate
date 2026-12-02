@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Automation;
 using ScreenMate.App.Interop;
 
@@ -78,20 +80,117 @@ internal static class TrayIconLocator
         return false;
     }
 
+    /// <summary>托盘信息区的锚点：浮窗底边贴在哪。</summary>
+    public enum TrayAnchor
+    {
+        /// <summary>图标在任务栏可见区 → 底边贴在任务栏顶边上方。</summary>
+        Taskbar,
+
+        /// <summary>图标在溢出区浮层面板里 → 底边贴在图标上方（跟系统气泡一样）。</summary>
+        OverflowIcon,
+    }
+
+    /// <summary>
+    /// 浮窗底边的锚点（物理像素）。
+    ///
+    /// <para><b>为什么分两种</b>（实测 Win11 托盘气泡，2880×1800 @200%）：
+    /// <list type="bullet">
+    /// <item>图标在**溢出区**（浮层面板里）→ 系统气泡底边 = **图标顶边 − 28 物理 px（14 DIP）**
+    /// （实测：图标顶边 1350，气泡底边 1322）；</item>
+    /// <item>图标在**任务栏可见区** → 气泡就贴在任务栏顶边上方一点点（≈4 DIP）。</item>
+    /// </list>
+    /// 可见区的托盘按钮 UIA 矩形是**整条任务栏高度**（96 物理 px），
+    /// 所以不能直接拿「图标顶边 − 14 DIP」用（会飘太高）。</para>
+    /// </summary>
+    public static (TrayAnchor Anchor, int Top) GetAnchor(NativeMethods.RECT iconRect)
+    {
+        var taskbars = Taskbars();
+        var taskbar = NearestTaskbar(taskbars, iconRect);
+        if (taskbar is { } bar
+            && iconRect.Top >= bar.Top
+            && iconRect.Bottom <= bar.Bottom)
+        {
+            return (TrayAnchor.Taskbar, bar.Top);
+        }
+
+        // 溢出区：浮窗底边跟着图标走（图标在面板内部，比面板顶边低一截）。
+        return (TrayAnchor.OverflowIcon, iconRect.Top);
+    }
+
+    /// <summary>所有任务栏的矩形（多显示器时每块屏都可能有）。</summary>
+    private static List<NativeMethods.RECT> Taskbars()
+    {
+        var result = new List<NativeMethods.RECT>();
+
+        NativeMethods.EnumWindows((hwnd, _) =>
+        {
+            if (!NativeMethods.IsWindowVisible(hwnd))
+            {
+                return true;
+            }
+
+            var sb = new StringBuilder(256);
+            NativeMethods.GetClassName(hwnd, sb, 256);
+            if (!string.Equals(sb.ToString(), "Shell_TrayWnd", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (NativeMethods.GetWindowRect(hwnd, out var rect))
+            {
+                result.Add(rect);
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
+        return result;
+    }
+
+    /// <summary>离给定矩形最近的那条任务栏（没有任务栏时返回 null）。</summary>
+    private static NativeMethods.RECT? NearestTaskbar(List<NativeMethods.RECT> taskbars, NativeMethods.RECT iconRect)
+    {
+        NativeMethods.RECT? best = null;
+        long bestDistance = long.MaxValue;
+
+        foreach (var bar in taskbars)
+        {
+            var dx = iconRect.Left < bar.Left ? bar.Left - iconRect.Left
+                : iconRect.Right > bar.Right ? iconRect.Right - bar.Right
+                : 0;
+            var dy = iconRect.Top < bar.Top ? bar.Top - iconRect.Top
+                : iconRect.Bottom > bar.Bottom ? iconRect.Bottom - bar.Bottom
+                : 0;
+
+            var distance = (long)dx * dx + (long)dy * dy;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = bar;
+            }
+        }
+
+        return best;
+    }
+
     /// <summary>光标是否在托盘附近（任务栏本身，或任务栏外侧的溢出弹出窗区域）。</summary>
     public static bool IsNearTaskbar(NativeMethods.POINT cursor)
     {
-        var taskbar = FindWindow("Shell_TrayWnd", null);
-        if (taskbar == IntPtr.Zero)
+        // 多显示器时每块屏都可能有任务栏 → 逐个判。
+        foreach (var rect in Taskbars())
         {
-            return false;
+            if (IsInsideTaskbarArea(cursor, rect))
+            {
+                return true;
+            }
         }
 
-        if (!NativeMethods.GetWindowRect(taskbar, out var rect))
-        {
-            return false;
-        }
+        return false;
+    }
 
+    /// <summary>光标是否落在某条任务栏（或它上方的溢出弹出窗区域）里。</summary>
+    private static bool IsInsideTaskbarArea(NativeMethods.POINT cursor, NativeMethods.RECT rect)
+    {
         // 溢出弹出窗总是开在任务栏**背离屏幕中心**的那一侧 → 按任务栏朝向决定往哪扩。
         var screen = ScreenBounds();
         var horizontal = (rect.Bottom - rect.Top) <= (rect.Right - rect.Left);

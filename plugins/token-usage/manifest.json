@@ -14,6 +14,19 @@
   "permissions": [
     "net"
   ],
+  "theme": {
+    "providers": {
+      "minimax": {
+        "name": "MiniMax",
+        "accent": "#FF6452",
+        "accentTo": "#9A0010"
+      },
+      "mimo": {
+        "name": "MiMo",
+        "accent": "#FB8147"
+      }
+    }
+  },
   "settings": [
     {
       "key": "showInTray",

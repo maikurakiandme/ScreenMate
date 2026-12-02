@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ScreenMate.Core.Tray;
 
 namespace ScreenMate.Plugins;
 
@@ -18,7 +19,8 @@ public sealed record PluginDescriptor(
     IReadOnlyList<PluginSecret> Secrets,
     bool IsBuiltIn,
     string? Description = null,
-    string? Icon = null)
+    string? Icon = null,
+    IReadOnlyDictionary<string, TrayProviderTheme>? Theme = null)
 {
     /// <summary>列表里显示的标识（图标优先，否则用名字首字）。</summary>
     public string Badge => string.IsNullOrWhiteSpace(Icon)
@@ -163,6 +165,7 @@ public sealed class PluginLoader
             manifest.Secrets,
             source.IsBuiltIn,
             manifest.Description,
-            manifest.Icon);
+            manifest.Icon,
+            manifest.Theme);
     }
 }

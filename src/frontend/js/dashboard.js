@@ -92,6 +92,10 @@
         settings: meta.settings || {},
         size: meta.size || { w: 2, h: 1 },
         bridge: window.ScreenMate.bridge.scoped(meta.id),
+
+        // 品牌主题（颜色单一来源）：manifest 的 theme.providers → { id: {name, accent, accentTo} }。
+        // 副屏卡片与托盘信息区用同一份颜色（docs/design/25）。
+        theme: meta.theme || null,
       };
       if (def.init) def.init(ctx);
       if (def.start) def.start();

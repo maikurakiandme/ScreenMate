@@ -193,6 +193,16 @@ public sealed class DashboardHost
             style = d.StyleUrl,
             size = new { w = d.Width, h = d.Height },
             settings = d.Settings,
+
+            // 品牌主题（颜色单一来源）：插件从 ctx.theme 读它，副屏与托盘用同一份颜色。
+            theme = d.Theme is null
+                ? null
+                : new
+                {
+                    providers = d.Theme.ToDictionary(
+                        p => p.Key,
+                        p => new { name = p.Value.Name, accent = p.Value.Accent, accentTo = p.Value.AccentTo }),
+                },
         }), new JsonSerializerOptions { WriteIndented = true });
 
         Directory.CreateDirectory(_paths.WebDataRoot);

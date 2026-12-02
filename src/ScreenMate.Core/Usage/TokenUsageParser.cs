@@ -94,7 +94,7 @@ public static class TokenUsageParser
         return windows.Count == 0
             ? TokenUsageParseResult.Fail("返回内容里没有可展示的额度窗口")
             : TokenUsageParseResult.Success(
-                new UsageProvider("minimax", "MiniMax", windows, BrandColor: "#FF6452"));
+                new UsageProvider("minimax", "MiniMax", windows));
     }
 
     /// <summary>MiMo（Token Plan）的 <c>/v1/platform/token_plan</c> 响应体。</summary>
@@ -140,7 +140,7 @@ public static class TokenUsageParser
             IsExpiry: true);
 
         return TokenUsageParseResult.Success(
-            new UsageProvider("mimo", "MiMo", new[] { window }, remaining, BrandColor: "#FB8147"));
+            new UsageProvider("mimo", "MiMo", new[] { window }, remaining));
     }
 
     // ---- 内部工具 -------------------------------------------------------------

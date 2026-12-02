@@ -6,9 +6,27 @@
 // - 请求域名必须在插件 manifest 的 hosts 白名单里，否则宿主直接拒绝。
 (function () {
   const CACHE_PREFIX = "screenmate-token-usage:";
-  const MINIMAX_DOT = "#FF6452";
-  const MINIMAX_GRADIENT = "linear-gradient(90deg, #FF6452 0%, #9A0010 100%)";
-  const MIMO_COLOR = "#FB8147";
+
+  // 品牌色**只有一份来源** = manifest 的 theme.providers（docs/design/25）。
+  // 下面的常量只是没拿到 manifest 时的回落值（老 manifest / 单独调试）。
+  const FALLBACK_THEME = {
+    minimax: { name: "MiniMax", accent: "#FF6452", accentTo: "#9A0010" },
+    mimo: { name: "MiMo", accent: "#FB8147" },
+  };
+
+  function providerTheme(ctx, id) {
+    const providers = (ctx && ctx.theme && ctx.theme.providers) || null;
+    const theme = providers && providers[id] ? providers[id] : null;
+    return theme || FALLBACK_THEME[id] || { name: id, accent: "#7C8794" };
+  }
+
+  // 渐变条：theme 声明了 accentTo 才是渐变，否则纯色（与托盘信息区同一套规则）。
+  function barFill(theme) {
+    if (!theme.accentTo) {
+      return theme.accent;
+    }
+    return "linear-gradient(90deg, " + theme.accent + " 0%, " + theme.accentTo + " 100%)";
+  }
 
   let timer = null;
   let inFlight = false;
@@ -258,6 +276,7 @@
 
   async function loadMinimax(ctx, region) {
     const endpoints = minimaxEndpoints(region);
+    const theme = providerTheme(ctx, "minimax");
     let lastError = null;
 
     for (let i = 0; i < endpoints.length; i++) {
@@ -266,10 +285,10 @@
         const parsed = parseMinimax(payload);
         return {
           id: "minimax",
-          name: "MiniMax",
+          name: theme.name || "MiniMax",
           tag: region,
-          dot: MINIMAX_DOT,
-          fill: MINIMAX_GRADIENT,
+          dot: theme.accent,
+          fill: barFill(theme),
           windows: parsed.windows,
         };
       } catch (err) {
@@ -337,15 +356,16 @@
 
   async function loadMimo(ctx, region) {
     const host = region === "新加坡" ? "token-plan-sgp.xiaomimimo.com" : "token-plan-cn.xiaomimimo.com";
+    const theme = providerTheme(ctx, "mimo");
     const payload = await fetchWithSecret(ctx, "mimoKey", "https://" + host + "/v1/platform/token_plan");
     const parsed = parseMimo(payload);
 
     return {
       id: "mimo",
-      name: "MiMo",
+      name: theme.name || "MiMo",
       tag: parsed.planCode ? region + " · " + parsed.planCode : region,
-      dot: MIMO_COLOR,
-      fill: MIMO_COLOR,
+      dot: theme.accent,
+      fill: theme.accent,
       windows: parsed.windows,
       expiresAt: parsed.expiresAt,
     };

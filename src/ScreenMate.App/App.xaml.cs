@@ -14,6 +14,7 @@ using ScreenMate.Core.Secrets;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Startup;
 using ScreenMate.Core.Takeover;
+using ScreenMate.Core.Tray;
 using ScreenMate.Core.Update;
 using ScreenMate.Plugins;
 using ScreenMate.App.Update;
@@ -42,6 +43,9 @@ public partial class App : Application
     private FileAppLog? _log;
     private TrayIconController? _tray;
     private TokenUsageTrayService? _tokenTray;
+
+    /// <summary>托盘信息区（宿主能力；插件往里发布内容，docs/design/25）。</summary>
+    private readonly TrayInfoService _trayInfo = new();
     private TakeoverController? _controller;
     private SimulatedDisplayTopology? _topology;
     private ScreenContainerWindow? _container;
@@ -377,7 +381,8 @@ public partial class App : Application
             SaveLayoutEditorPrefsFromBridge,
             _log,
             () => _topology?.Primary.ToString() ?? string.Empty,
-            () => _topology?.SecondaryScreens.Select(s => s.ToString()).ToArray() ?? Array.Empty<string>())
+            () => _topology?.SecondaryScreens.Select(s => s.ToString()).ToArray() ?? Array.Empty<string>(),
+            trayInfo: _trayInfo)
             .Register();
 
         _dashboard = new DashboardHost(_paths, CreatePluginLoader, _bridge, _log, Dispatcher, PluginSources, options.Diagnostics);
@@ -500,6 +505,7 @@ public partial class App : Application
 
         _tray = new TrayIconController(
             Path.Combine(AppContext.BaseDirectory, "tray.ico"),
+            _trayInfo,
             () => _controller!.ToggleAsync(),
             () => _container!.ReloadDashboard(),
             ShowSettingsWindow,
@@ -522,12 +528,13 @@ public partial class App : Application
 
         // 托盘用量提示：正常模式下仪表盘不跑（WebView2 不创建）、插件 JS 不执行，
         // Token 用量由宿主侧用同一批密钥取数（docs/design/12「托盘用量提示」）。
+        // 宿主取到的数据发布到**托盘信息区**（宿主能力，插件只提供内容，docs/design/25）。
         _tokenTray = new TokenUsageTrayService(
             () => _pluginCatalog?.Find(TokenUsageTrayService.PluginId),
             () => _appSettings,
             _secrets!,
             message => _log?.Info(message),
-            (rows, errors, staleNote) => _tray?.SetUsage(rows, errors, staleNote));
+            _trayInfo);
         RunInBackground(_tokenTray.RunAsync, "托盘用量轮询");
 
         WritePluginManifest();
@@ -585,8 +592,8 @@ public partial class App : Application
 
         if (options.UsagePreview)
         {
-            // --usage-preview：托盘用量浮窗摆到屏幕中央（排版目检用，不接管）。
-            _tray?.EnableUsagePreview();
+            // --tray-preview：托盘信息区摆到屏幕中央（排版目检用，不接管）。
+            _tray?.EnableTrayPreview();
         }
 
         // 启动对账（before = null）：按记忆意图 / 强制开关决定要不要一上来就自动接管

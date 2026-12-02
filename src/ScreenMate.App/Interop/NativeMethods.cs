@@ -39,6 +39,54 @@ internal static class NativeMethods
     /// <summary>MonitorFromPoint：取离该点最近的显示器。</summary>
     public const uint MONITOR_DEFAULTTONEAREST = 2;
 
+    // ---- DWM（系统材质 / 圆角 / 深色模式）-------------------------------------
+
+    /// <summary>DWMWA_USE_IMMERSIVE_DARK_MODE：窗口是否用深色模式（决定 Acrylic 是深是浅）。</summary>
+    public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+
+    /// <summary>DWMWA_WINDOW_CORNER_PREFERENCE：圆角偏好。</summary>
+    public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+
+    /// <summary>DWMWA_SYSTEMBACKDROP_TYPE：系统背景材质（Windows 11 22H2+）。</summary>
+    public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+
+    /// <summary>圆角偏好：小圆角。</summary>
+    public const int DWMWCP_ROUND_SMALL = 3;
+
+    /// <summary>圆角偏好：默认圆角（半径跟系统走）。</summary>
+    public const int DWMWCP_ROUND = 2;
+
+    /// <summary>背景材质：无。</summary>
+    public const int DWMSBT_NONE = 1;
+
+    /// <summary>背景材质：云母（Mica，主窗口用）。</summary>
+    public const int DWMSBT_MAINWINDOW = 2;
+
+    /// <summary>背景材质：亚克力（Acrylic，临时窗口/浮层用 → 与系统气泡观感一致）。</summary>
+    public const int DWMSBT_TRANSIENTWINDOW = 3;
+
+    /// <summary>设置窗口属性（DWM）。返回 0 = 成功。</summary>
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    /// <summary>读回窗口属性（DWM）。返回 0 = 成功。</summary>
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
+    /// <summary>DWM 边框扩展（用来拿到 DWM 的窗口阴影）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MARGINS
+    {
+        public int cxLeftWidth;
+        public int cxRightWidth;
+        public int cyTopHeight;
+        public int cyBottomHeight;
+    }
+
+    /// <summary>把 DWM 边框扩展到客户区（1px 透明边框 → DWM 画阴影）。</summary>
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    public static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT
     {
