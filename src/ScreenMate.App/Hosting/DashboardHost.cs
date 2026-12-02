@@ -376,36 +376,27 @@ public sealed class DashboardHost
         }
 
         // WebView2 对象只能在 UI 线程使用。
-        _dispatcher.InvokeAsync(() =>
-        {
-            _core?.SetVirtualHostNameToFolderMapping(host, folder, CoreWebView2HostResourceAccessKind.Allow);
-        });
+        _dispatcher.InvokeAsync(() => TryUseCore(
+            core => core.SetVirtualHostNameToFolderMapping(host, folder, CoreWebView2HostResourceAccessKind.Allow),
+            "重映射虚拟目录"));
     }
 
     /// <summary>按当前设置重新导航（列数等配置随 URL 传入，页面状态保持无服务端依赖）。</summary>
     public void ApplyColumns(int columns)
-        => _dispatcher.InvokeAsync(() => _core?.Navigate(BuildUrl(columns)));
+        => _dispatcher.InvokeAsync(() => TryUseCore(core => core.Navigate(BuildUrl(columns)), "重新导航"));
 
     private static string BuildUrl(int columns)
         => $"https://{BuiltInHost}/index.html?columns={Math.Clamp(columns, 1, 6)}";
 
     /// <summary>重新加载仪表盘（插件变更后调用）。</summary>
-    public void Reload() => _dispatcher.InvokeAsync(() => _core?.Reload());
+    public void Reload() => _dispatcher.InvokeAsync(() => TryUseCore(core => core.Reload(), "重新加载"));
 
     /// <summary>向页面推送宿主事件（settingsChanged / inputModeChanged / visibilityChanged / wallpaperChanged）。</summary>
     public void SendEvent(string type, object payload)
     {
         // WebView2 只能在 UI 线程使用：后台线程（如壁纸轮播）推事件时切回 UI 线程。
-        _dispatcher.InvokeAsync(() =>
-        {
-            var core = _core;
-            if (core is null)
-            {
-                return;
-            }
-
-            core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type, payload }));
-        });
+        var json = JsonSerializer.Serialize(new { type, payload });
+        _dispatcher.InvokeAsync(() => TryUseCore(core => core.PostWebMessageAsJson(json), "推送事件"));
     }
 
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -418,11 +409,38 @@ public sealed class DashboardHost
 
         try
         {
-            await _bridge.HandleAsync(e.WebMessageAsJson, response => core.PostWebMessageAsJson(response));
+            await _bridge.HandleAsync(
+                e.WebMessageAsJson,
+                response => TryUseCore(c => c.PostWebMessageAsJson(response), "回复桥消息"));
         }
         catch (Exception ex)
         {
             _log.Error("数据桥消息处理失败。", ex);
+        }
+    }
+
+    /// <summary>
+    /// 用当前 WebView2 做一件事；控件已销毁/正在换窗口时**静默丢弃**，不抛。
+    ///
+    /// <para>必须不抛：渲染目标恢复会换掉整个容器窗口（docs/design/26），
+    /// 旧 WebView2 上的在途桥消息回复时目标已经没了——<c>respond</c> 一抛，
+    /// BridgeDispatcher 会把它当调用失败再回一次错，连环报两串错误。</para>
+    /// </summary>
+    private void TryUseCore(Action<CoreWebView2> action, string what)
+    {
+        var core = _core;
+        if (core is null)
+        {
+            return;
+        }
+
+        try
+        {
+            action(core);
+        }
+        catch (Exception ex)
+        {
+            _log.Info($"{what}已丢弃（WebView2 已销毁或正在重建）：{ex.Message}");
         }
     }
 }

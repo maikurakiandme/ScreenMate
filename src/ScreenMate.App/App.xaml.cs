@@ -85,6 +85,16 @@ public partial class App : Application
     /// <summary>开发预览窗是否在展示（被「无条件清理」撤掉后要补回来）。</summary>
     private bool _devPreviewShown;
 
+    /// <summary>
+    /// 未处理异常的提醒节流（同一错误 10 分钟内只弹一次托盘；docs/design/26）。
+    /// 没有它，渲染目标死掉后每条窗口消息都抛一次 → 托盘被几十条「未知错误」轰炸。
+    /// </summary>
+    private readonly Core.Diagnostics.ErrorAlertThrottle _errorAlerts =
+        new(TimeSpan.FromMinutes(10));
+
+    /// <summary>上次渲染目标恢复（重建窗口）的时间：重建本身可能再抛，3 分钟内不重试。</summary>
+    private DateTime _lastRenderRecovery = DateTime.MinValue;
+
     /// <summary>插件目录缓存（避免每次桥调用都扫盘，docs/design/15 §P1-1）。</summary>
     private PluginCatalog? _pluginCatalog;
 
@@ -188,12 +198,98 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    /// <summary>UI 线程未处理异常：记录后继续运行，不让整个程序（含接管模式）死掉。</summary>
+    /// <summary>
+    /// UI 线程未处理异常：记录后继续运行，不让整个程序（含接管模式）死掉。
+    ///
+    /// <para><b>同一个错误不连环弹</b>（docs/design/26）：2026-12-02 真机事故，WPF 渲染目标死掉后
+    /// 每条窗口消息都抛同一个 OutOfMemoryException → 每次都弹托盘 → 用户被几十条
+    /// 「出现了一个未处理的错误」轰炸。现在：同一错误 10 分钟内只提醒一次，重复的计数、
+    /// 随下次提醒汇总；渲染目标死掉则直接重建窗口自愈。</para>
+    /// </summary>
     private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
     {
-        _log?.Error("UI 线程未处理异常（已拦截，程序继续运行）。", e.Exception);
-        _tray?.Notify("ScreenMate", $"出现了一个未处理的错误（已记录到日志）：{e.Exception.Message}");
+        var exception = e.Exception;
+        var renderFailure = Core.Diagnostics.RenderFailureClassifier.IsRenderTargetFailure(exception);
+        var decision = _errorAlerts.Register(Core.Diagnostics.ErrorAlertThrottle.KeyOf(exception), DateTimeOffset.Now);
+
+        if (decision.IsNewBurst)
+        {
+            _log?.Error("UI 线程未处理异常（已拦截，程序继续运行）。", exception);
+            if (decision.SuppressedSinceLastAlert > 0)
+            {
+                _log?.Warn($"同一错误在此前的冷却窗口内重复 {decision.SuppressedSinceLastAlert} 次（重复记录与提醒已抑制）。 ");
+            }
+        }
+
+        if (renderFailure)
+        {
+            // 渲染目标死掉的唯一恢复方式是换新窗口（新 HwndTarget）；内部自限频。
+            RecoverFromRenderFailure();
+        }
+
+        if (decision.ShouldAlert)
+        {
+            _tray?.Notify("ScreenMate", renderFailure
+                ? "界面渲染出现异常，已尝试自动重建窗口（详情见日志）。"
+                : $"出现了一个未处理的错误（已记录到日志）：{exception.Message}");
+        }
+
         e.Handled = true;
+    }
+
+    /// <summary>容器窗口的系统事件接线（重建窗口后要对新窗口重接）。</summary>
+    private void WireContainerEvents(Windows.ScreenContainerWindow container)
+    {
+        container.DisplayConfigurationChanged += (_, _) => _topology?.Refresh();
+        container.PowerResumed += (_, _) => HandlePowerResumed();
+    }
+
+    /// <summary>
+    /// 渲染目标恢复：丢掉死掉的窗口、换新窗口重建（docs/design/26）。
+    ///
+    /// <para>WPF 的 HwndTarget 渲染目标死掉后不会自愈：该窗口的每条窗口消息都会抛
+    /// OutOfMemoryException。唯一可靠恢复是换一个新窗口（新 HwndTarget）。托盘信息区
+    /// 跟着丢弃（下次悬停自动重建）。3 分钟内不重试：GPU 真没恢复时重建也是白建。</para>
+    /// </summary>
+    private void RecoverFromRenderFailure()
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastRenderRecovery < TimeSpan.FromMinutes(3))
+        {
+            return;
+        }
+
+        _lastRenderRecovery = now;
+
+        RunInBackground(async () =>
+        {
+            _tray?.DropInfoWindow();
+
+            var old = _container;
+            if (old is null)
+            {
+                return;
+            }
+
+            var placement = old.CapturePlacement();
+            var wasVisible = old.IsVisible;
+            var window = new Windows.ScreenContainerWindow(_dashboard!, () => _topology?.Primary ?? default);
+            WireContainerEvents(window);
+            _container = window;
+            old.DisposeSurface();
+
+            // 摆位状态迁移：预览态 / 上屏目标都带过去；只在原本可见时重新上屏
+            // （退出接管后隐藏的容器不能被误显示）。
+            placement.RestoreTo(window);
+            var target = placement.PreviewMode ? placement.PreviewTarget : placement.LastTarget;
+            if (wasVisible && !target.IsEmpty)
+            {
+                // WebView2 跟着重建：仪表盘会重新加载（DashboardReady 会补发接管/编辑状态）。
+                await window.ShowOnScreenAsync(target, _appSettings.DashboardColumns, _wallpaper?.RootFolder);
+            }
+
+            _log?.Warn("渲染目标已恢复：容器窗口与托盘信息区已重建。");
+        }, "渲染目标恢复（重建窗口）");
     }
 
     /// <summary>
@@ -391,7 +487,8 @@ public partial class App : Application
 
         _container = new ScreenContainerWindow(_dashboard, () => _topology?.Primary ?? default);
         var surface = new ContainerSurface(
-            _container,
+            // 取活的窗口引用：渲染目标死掉后整个窗口会被换新（docs/design/26）。
+            () => _container!,
             () => _appSettings.DashboardColumns,
             () => _wallpaper?.RootFolder);
 
@@ -478,8 +575,7 @@ public partial class App : Application
         };
 
         _topology.Changed += OnTopologyChanged;
-        _container.DisplayConfigurationChanged += (_, _) => _topology.Refresh();
-        _container.PowerResumed += (_, _) => HandlePowerResumed();
+        WireContainerEvents(_container);
         _dashboard.DashboardReady += (_, _) =>
         {
             _wallpaper?.StartRotation();

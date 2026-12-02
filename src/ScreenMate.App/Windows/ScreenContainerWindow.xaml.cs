@@ -122,6 +122,52 @@ public partial class ScreenContainerWindow : Window
 
     public void HideSurface() => Hide();
 
+    /// <summary>当前摆位快照（重建窗口时迁移用，见 docs/design/26）。</summary>
+    public ContainerPlacement CapturePlacement() => new(
+        _previewMode,
+        _previewTarget,
+        _lastTarget);
+
+    /// <summary>
+    /// 撤下并释放窗口（含 WebView2）。
+    /// 渲染目标死掉后恢复用：旧窗口整个丢弃，新窗口重新建（新的 HwndTarget = 新渲染目标）。
+    /// </summary>
+    public void DisposeSurface()
+    {
+        try
+        {
+            if (IsVisible)
+            {
+                Hide();
+            }
+
+            // WebView2 要显式释放，否则浏览器进程会赖着不走（换窗口 = 换渲染目标，也换浏览器实例）。
+            Browser.Dispose();
+            Close();
+        }
+        catch (Exception)
+        {
+            // 关旧窗口失败不能影响新窗口；调用方已换绑到新窗口。
+        }
+    }
+
+    /// <summary>摆位快照（预览态 / 预览目标 / 上屏目标）。</summary>
+    public readonly record struct ContainerPlacement(bool PreviewMode, ScreenRect PreviewTarget, ScreenRect LastTarget)
+    {
+        /// <summary>恢复到新窗口。</summary>
+        public void RestoreTo(ScreenContainerWindow window)
+        {
+            if (PreviewMode)
+            {
+                window.SetPreviewMode(true, PreviewTarget);
+            }
+            else
+            {
+                window.SetPreviewMode(false, PreviewTarget);
+            }
+        }
+    }
+
     public void ReloadDashboard() => _dashboard.Reload();
 
     /// <summary>

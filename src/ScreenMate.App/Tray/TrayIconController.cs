@@ -508,6 +508,32 @@ public sealed class TrayIconController : IDisposable
         _hoverSince = null;
     }
 
+    /// <summary>
+    /// 丢弃信息区窗口（下次悬停自动重建）。
+    /// 渲染目标死掉后恢复用（docs/design/26）：旧窗口的每一条窗口消息都会抛异常，
+    /// 只能换新窗口（新的 HwndTarget）。
+    /// </summary>
+    public void DropInfoWindow()
+    {
+        var window = _infoWindow;
+        _infoWindow = null;
+        _hoverSince = null;
+
+        if (window is null)
+        {
+            return;
+        }
+
+        try
+        {
+            window.Close();
+        }
+        catch (Exception)
+        {
+            // 旧窗口已经不可救药；重建才是目的。
+        }
+    }
+
     /// <summary>同步「模拟副屏」勾选状态（供外部切换时回写）。</summary>
     public void SetSimulationState(bool enabled)
     {
