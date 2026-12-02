@@ -149,10 +149,17 @@ Start-Sleep -Milliseconds 500
 $rect = Find-TrayButton
 if (-not $rect) {
     Write-Host 'icon not in visible tray area -> open overflow panel.'
-    if (Open-Overflow) {
-        for ($i = 0; $i -lt 10 -and -not $rect; $i++) {
-            Start-Sleep -Milliseconds 500
-            $rect = Find-TrayButton
+    # 溢出区弹层是「开关」：可能本来就开着（点一下反而关上）→ 最多试 3 轮。
+    for ($round = 0; $round -lt 3 -and -not $rect; $round++) {
+        if (Open-Overflow) {
+            for ($i = 0; $i -lt 10 -and -not $rect; $i++) {
+                Start-Sleep -Milliseconds 500
+                $rect = Find-TrayButton
+            }
+        }
+
+        if (-not $rect) {
+            Write-Host '  still not found -> toggle overflow panel again.'
         }
     }
 }
