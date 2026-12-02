@@ -17,6 +17,12 @@ namespace ScreenMate.App.Interop;
 /// ③ 光标高度有两种形态：32 位彩色光标的掩码是 1× 高，单色光标的掩码是「AND+XOR」2× 高
 ///    → 有颜色位图时用颜色位图的高度，没有才取掩码高度的一半。
 /// </para>
+///
+/// <para><b>④ GetIconInfo 会新建两张位图，必须 DeleteObject</b>（2026-12-02 真机事故）：
+/// MSDN 明写「the calling application must manage these bitmaps and delete them with
+/// DeleteObject」。不删 → 每次读光标位图漏 2 个 GDI 对象；光标度量 200ms 采一次样
+/// → 约 10 个/秒 → 17 分钟打满 10000 个 GDI 对象 → 托盘右键菜单画不出来、
+/// 托盘信息区变白板、进程崩掉（docs/design/28）。</para>
 /// </summary>
 public static class SystemCursorReader
 {
@@ -87,6 +93,27 @@ public static class SystemCursorReader
             return null;
         }
 
+        try
+        {
+            return ReadBitmaps(icon);
+        }
+        finally
+        {
+            // GetIconInfo 会**新建** hbmMask / hbmColor 两张位图（MSDN 明确写了
+            // “The calling application must manage these bitmaps and delete them with
+            // DeleteObject when they are no longer necessary.”）。
+            //
+            // 不删的后果（2026-12-02 真机事故）：光标度量每 200ms 采一次样 → 每次漏 2 个 GDI 对象
+            // → 约 10 个/秒 → 17 分钟就把进程的 10000 个 GDI 对象打满 →
+            // 托盘右键菜单画不出来（ToolStrip.OnPaint 抛 ExternalException）、
+            // 托盘信息区变白板（WPF 渲染目标 GetDC 失败）、最后进程崩掉。
+            DeleteIconBitmaps(icon);
+        }
+    }
+
+    /// <summary>读回 GetIconInfo 给的两张位图（掩码 + 颜色），合成成像素。</summary>
+    private static CursorImage? ReadBitmaps(NativeMethods.ICONINFO icon)
+    {
         if (NativeMethods.GetObject(icon.hbmMask, Marshal.SizeOf<NativeMethods.BITMAP>(), out var maskInfo) == IntPtr.Zero)
         {
             LastFailureReason = $"GetObject 取不到掩码位图（handle=0x{icon.hbmMask.ToInt64():X}）";
@@ -298,6 +325,40 @@ public static class SystemCursorReader
 
     /// <summary>尺寸是否在合理范围内（野数据会让后续 GDI 调用踩内存）。</summary>
     private static bool IsSaneSize(int value) => value > 0 && value <= MaxCursorSize;
+
+    /// <summary>
+    /// 释放 GetIconInfo 新建的两张位图。
+    ///
+    /// <para><b>为什么必须删</b>：GetIconInfo 每次调用都**新建** hbmMask / hbmColor，
+    /// 由调用方负责 DeleteObject（MSDN 明写）。不删就是每次漏 2 个 GDI 对象 ——
+    /// 见 <see cref="Read"/> 的注释（真机事故：GDI 对象打满 → 菜单画不出来 → 崩溃）。</para>
+    ///
+    /// <para><b>为什么不会误删系统的位图</b>：GetIconInfo 给的是**副本**，
+    /// 与光标资源本身无关（光标照常显示）。</para>
+    /// </summary>
+    private static void DeleteIconBitmaps(NativeMethods.ICONINFO icon)
+    {
+        TryDelete(icon.hbmMask);
+        TryDelete(icon.hbmColor);
+    }
+
+    /// <summary>删一张位图（失败就算了：不能因为清理失败把异常抛进读取路径）。</summary>
+    private static void TryDelete(IntPtr bitmap)
+    {
+        if (bitmap == IntPtr.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            NativeMethods.DeleteObject(bitmap);
+        }
+        catch (Exception)
+        {
+            // 清理失败不影响读图结果。
+        }
+    }
 
     /// <summary>
     /// 位图行宽（字节）：优先用 GetObject 给的 bmWidthBytes，

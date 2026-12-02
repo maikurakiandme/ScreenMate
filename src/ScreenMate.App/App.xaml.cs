@@ -1,4 +1,6 @@
-﻿using System.Windows;
+﻿using System;
+using System.Linq;
+using System.Windows;
 using ScreenMate.App.Diagnostics;
 using ScreenMate.App.Hosting;
 using ScreenMate.App.Interop;
@@ -76,6 +78,9 @@ public partial class App : Application
     private bool _environmentErrorShown;
     private VelopackUpdateService? _updateService;
 
+    /// <summary>GDI 对象数看门狗（句柄泄漏的早期预警，docs/design/28）。</summary>
+    private Diagnostics.GdiUsageWatcher? _gdiWatcher;
+
     /// <summary>上次拓扑对账时的快照（拓扑变化计划器比较前后用；null = 还没对过账）。</summary>
     private TopologySnapshot? _lastTopologySnapshot;
 
@@ -135,6 +140,13 @@ public partial class App : Application
         // 必须在这里就分流：不能进 WPF 主程序（会抢单实例互斥体）。
         if (CursorGuard.TryRunGuard(args, message => _bootstrapLog?.Info(message)))
         {
+            return;
+        }
+
+        // GDI 泄漏探针（诊断工具）：在单实例互斥体之前分流，不影响正在运行的实例。
+        if (args.Any(a => a.Equals("--gdi-probe", StringComparison.OrdinalIgnoreCase)))
+        {
+            Diagnostics.GdiProbe.Run(message => _bootstrapLog?.Info(message));
             return;
         }
 
@@ -351,6 +363,27 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// <summary>
+    /// 后台线程 → UI 线程的托盘提示（托盘是 WinForms 对象，只能在 UI 线程碰）。
+    /// 退出过程中调度器可能已经关了 → 那就不提示了，不能因此抛异常。
+    /// </summary>
+    private void NotifyFromBackground(string message)
+    {
+        try
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            {
+                return;
+            }
+
+            Dispatcher.Invoke(() => _tray?.Notify("ScreenMate", message));
+        }
+        catch (Exception)
+        {
+            // 提示失败不影响主流程。
+        }
+    }
+
     /// 退出前的清理：把托管窗口还原到原位置（否则用户找不到那个窗口）、停掉后台定时器。
     /// 更新重启走的是进程直接退出（不经过 OnExit），所以那里也要显式调一次。
     /// </summary>
@@ -368,6 +401,7 @@ public partial class App : Application
         _foregroundWatcher?.Dispose();
         _tokenTray?.Dispose();
         _tray?.Dispose();
+        _gdiWatcher?.Dispose();
         _showRequestEvent?.Dispose();
         _instanceMutex?.Dispose();
 
@@ -668,6 +702,12 @@ public partial class App : Application
             message => _log?.Info(message),
             _trayInfo);
         RunInBackground(_tokenTray.RunAsync, "托盘用量轮询");
+
+        // GDI 对象数看门狗：句柄泄漏打满 10000 个 GDI 对象时，托盘菜单会画不出来、
+        // 窗口会变白板、最后进程崩（docs/design/28）。这里提前发现并告警。
+        _gdiWatcher = new Diagnostics.GdiUsageWatcher(
+            message => _log?.Warn(message),
+            NotifyFromBackground);
 
         WritePluginManifest();
         WriteLayoutFile();
