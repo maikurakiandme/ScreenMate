@@ -138,6 +138,41 @@ public partial class App : Application
             return;
         }
 
+        // WinForms 的未处理异常：绝不能让 WinForms 弹自己的错误对话框。
+        //
+        // <para><b>为什么必须在这里</b>（2026-12-02 真机事故）：WinForms 的
+        // <see cref="System.Windows.Forms.Application.ThreadException"/> 默认行为是弹
+        // <c>ThreadExceptionDialog</c>；而这个对话框的构造函数会去取系统图标
+        // （<c>SystemIcons.GetStockIcon</c>），在本机它抛
+        // 「Win32 handle that was passed to Icon is not valid or is the wrong type」
+        // → 二次异常从 WndProc 里逃出去 → 整个进程直接崩掉（0xc000041d）。
+        // 也就是说：<b>一个本可恢复的小异常，会被 WinForms 的错误对话框变成致命崩溃</b>。
+        // 这里改成「自己处理、只记日志」，WPF 侧的错误处理链（DispatcherUnhandledException）同理。</para>
+        try
+        {
+            System.Windows.Forms.Application.SetUnhandledExceptionMode(
+                System.Windows.Forms.UnhandledExceptionMode.CatchException);
+            System.Windows.Forms.Application.ThreadException += (_, e) =>
+                _bootstrapLog?.Error("WinForms 线程异常（已拦截，不弹窗）。", e.Exception);
+        }
+        catch (Exception ex)
+        {
+            _bootstrapLog?.Error("设置 WinForms 异常处理模式失败。", ex);
+        }
+
+        // 其它两层「最后一根稻草」的异常源：只记日志（记不记得住另说，但别静默）。
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            var ex = e.ExceptionObject as Exception;
+            _bootstrapLog?.Error($"AppDomain 未处理异常（terminating={e.IsTerminating}）。", ex);
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            _bootstrapLog?.Error("未观察到的 Task 异常。", e.Exception);
+            e.SetObserved();
+        };
+
         var app = new App();
         app.InitializeComponent();
         app.Run();
@@ -616,7 +651,8 @@ public partial class App : Application
             () => _appSettings.SecondaryScreenId,
             SelectSecondaryScreen,
             onLayoutEdit: ToggleLayoutEditMode,
-            activeIconPath: Path.Combine(AppContext.BaseDirectory, "tray-active.ico"));
+            activeIconPath: Path.Combine(AppContext.BaseDirectory, "tray-active.ico"),
+            log: message => _log?.Warn(message));
 
         RegisterHotkey(_appSettings.EmergencyHotkey);
 

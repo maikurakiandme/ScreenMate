@@ -55,6 +55,9 @@ public sealed class TrayIconController : IDisposable
     private readonly Action<string>? _onDisplaySelected;
     private readonly Action? _onLayoutEdit;
 
+    /// <summary>日志（诊断用；可空）。</summary>
+    private readonly Action<string>? _log;
+
     /// <summary>托盘信息区（宿主所有；插件往这里发布内容）。</summary>
     private readonly TrayInfoService _trayInfo;
 
@@ -70,14 +73,38 @@ public sealed class TrayIconController : IDisposable
     /// <summary>悬停轮询：托盘图标的悬停事件在溢出区不触发（见 TrayIconLocator），只能轮询光标位置。</summary>
     private readonly System.Windows.Threading.DispatcherTimer _hoverTimer;
 
-    /// <summary>光标开始停在托盘图标上的时刻（用于 500ms 延迟）。</summary>
-    private DateTimeOffset? _hoverSince;
+    /// <summary>悬停判定（纯逻辑，在 Core，可单测）。</summary>
+    private readonly TrayHoverDetector _hoverDetector = new();
 
-    /// <summary>缓存的托盘图标矩形（UIA 查一次约 30ms → 缓存 2s）。</summary>
+    /// <summary>托盘图标矩形的缓存（UIA 查询在后台线程跑，结果放这里）。</summary>
+    private readonly object _iconRectGate = new();
+
     private NativeMethods.RECT _iconRect;
 
     private bool _iconRectValid;
+
     private DateTimeOffset _iconRectAt;
+
+    /// <summary>后台 UIA 查询是否正在跑。</summary>
+    private bool _iconLookupRunning;
+
+    /// <summary>当前这轮查询的开始时刻（TickCount64）。</summary>
+    private long _iconLookupStartedAt;
+
+    /// <summary>查询代次（用来识别「旧查询回来时别覆盖新状态」）。</summary>
+    private long _iconLookupGeneration;
+
+    /// <summary>查询卡死后暂停发起新查询到什么时候（TickCount64）。</summary>
+    private long _iconLookupPausedUntil;
+
+    /// <summary>图标矩形缓存的最长使用时长（超过就重新查）。</summary>
+    private static readonly TimeSpan IconRectCacheAge = TimeSpan.FromMilliseconds(700);
+
+    /// <summary>查询超过这么久没回来就当它卡死了。</summary>
+    private const long StuckLookupMs = 15_000;
+
+    /// <summary>查询卡死后，暂停发起新查询的时长。</summary>
+    private const long StuckLookupCooldownMs = 30_000;
 
     /// <summary>预览模式（--tray-preview）：信息区摆在屏幕中央、不自动隐藏。</summary>
     private bool _trayPreview;
@@ -102,9 +129,11 @@ public sealed class TrayIconController : IDisposable
         Func<string>? selectedDisplayId = null,
         Action<string>? onDisplaySelected = null,
         string? activeIconPath = null,
-        Action? onLayoutEdit = null)
+        Action? onLayoutEdit = null,
+        Action<string>? log = null)
     {
         _trayInfo = trayInfo;
+        _log = log;
         _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         _onToggle = onToggle;
         _onReload = onReload;
@@ -125,37 +154,37 @@ public sealed class TrayIconController : IDisposable
         {
             CheckOnClick = false,
         };
-        _takeoverItem.Click += (_, _) => _ = SafeToggleAsync();
+        _takeoverItem.Click += (_, _) => Guard("托盘菜单：接管模式", () => _ = SafeToggleAsync());
 
         _reloadItem = new ToolStripMenuItem("重新加载副屏内容");
-        _reloadItem.Click += (_, _) => _onReload();
+        _reloadItem.Click += (_, _) => Guard("托盘菜单：重新加载副屏内容", _onReload);
 
         _layoutEditItem = new ToolStripMenuItem("编辑副屏布局…")
         {
             CheckOnClick = false,
         };
-        _layoutEditItem.Click += (_, _) => _onLayoutEdit?.Invoke();
+        _layoutEditItem.Click += (_, _) => Guard("托盘菜单：编辑副屏布局", () => _onLayoutEdit?.Invoke());
 
         _importItem = new ToolStripMenuItem("导入插件…");
-        _importItem.Click += (_, _) => _onImportPlugin?.Invoke();
+        _importItem.Click += (_, _) => Guard("托盘菜单：导入插件", () => _onImportPlugin?.Invoke());
 
         _settingsItem = new ToolStripMenuItem("设置…");
-        _settingsItem.Click += (_, _) => _onSettings();
+        _settingsItem.Click += (_, _) => Guard("托盘菜单：设置", _onSettings);
 
         _logItem = new ToolStripMenuItem("打开日志目录");
-        _logItem.Click += (_, _) => _onOpenLogDirectory?.Invoke();
+        _logItem.Click += (_, _) => Guard("托盘菜单：打开日志目录", () => _onOpenLogDirectory?.Invoke());
 
         _simulationItem = new ToolStripMenuItem("开发：模拟副屏（无外接屏调试）")
         {
             CheckOnClick = true,
         };
-        _simulationItem.Click += (_, _) => _onSimulationChanged?.Invoke(_simulationItem.Checked);
+        _simulationItem.Click += (_, _) => Guard("托盘菜单：模拟副屏", () => _onSimulationChanged?.Invoke(_simulationItem.Checked));
 
         _exitItem = new ToolStripMenuItem("退出 ScreenMate");
-        _exitItem.Click += (_, _) => _onExit();
+        _exitItem.Click += (_, _) => Guard("托盘菜单：退出", _onExit);
 
         _menu = new ContextMenuStrip();
-        _menu.Opening += (_, _) => RebuildMenu();
+        _menu.Opening += (_, _) => Guard("托盘菜单：重建", RebuildMenu);
         RebuildMenu();
 
         _notifyIcon = new NotifyIcon
@@ -178,7 +207,7 @@ public sealed class TrayIconController : IDisposable
         {
             if (e.Button == MouseButtons.Left)
             {
-                _ = SafeToggleAsync();
+                Guard("托盘图标：左键切换接管", () => _ = SafeToggleAsync());
             }
         };
 
@@ -191,7 +220,7 @@ public sealed class TrayIconController : IDisposable
         _hoverTimer.Start();
 
         // 菜单打开时收信息区；菜单可见期间也不再弹（否则浮窗盖住菜单，菜单点不动）。
-        _menu.Opening += (_, _) => CloseInfoWindow();
+        _menu.Opening += (_, _) => Guard("托盘菜单：收起信息区", CloseInfoWindow);
 
         // 插件/宿主发布了新内容 → 刷新已打开的信息区。
         _trayInfo.Changed += OnTrayInfoChanged;
@@ -375,6 +404,10 @@ public sealed class TrayIconController : IDisposable
     /// <summary>
     /// 悬停轮询：光标停在托盘图标上 500ms → 显示信息区；离开 → 收起。
     /// （托盘图标的 MouseMove 在溢出区不触发，只能这样轮询。）
+    ///
+    /// <para><b>本方法必须在 UI 线程上快进快出</b>：它只做「读光标位置 + 读缓存 + 判定」，
+    /// 真正去找托盘图标（UIA）的活儿交给后台线程 —— UI 线程等一次 UIA 查询就可能被
+    /// 第三方窗口的 provider 拖死 9~20 秒（真机事故，docs/design/27）。</para>
     /// </summary>
     private void OnHoverTick(object? sender, EventArgs e)
     {
@@ -394,7 +427,7 @@ public sealed class TrayIconController : IDisposable
                 CloseInfoWindow();
             }
 
-            _hoverSince = null;
+            _hoverDetector.Reset();
             return;
         }
 
@@ -405,7 +438,7 @@ public sealed class TrayIconController : IDisposable
                 CloseInfoWindow();
             }
 
-            _hoverSince = null;
+            _hoverDetector.Reset();
             return;
         }
 
@@ -414,69 +447,126 @@ public sealed class TrayIconController : IDisposable
             return;
         }
 
-        if (!visible && !TrayIconLocator.IsNearTaskbar(cursor))
+        // 光标在托盘区域（任务栏 / 溢出区弹层）里才需要找图标 → 后台刷新一次缓存。
+        if (TrayIconLocator.IsInTrayArea(cursor))
         {
-            _hoverSince = null;
-            return;
+            RequestIconRectRefresh();
         }
 
-        if (!TryGetIconRect(out var iconRect))
+        var hasRect = TryGetCachedIconRect(out var iconRect);
+        var overIcon = hasRect && Contains(iconRect, cursor);
+        var overPanel = visible && _infoWindow!.ContainsPoint(cursor.X, cursor.Y, 24);
+
+        var action = _hoverDetector.Evaluate(
+            overIcon,
+            overPanel,
+            visible,
+            DateTimeOffset.UtcNow,
+            HoverDelay);
+
+        switch (action)
         {
-            if (visible)
-            {
+            case TrayHoverAction.Show:
+                ShowInfoWindow(iconRect);
+                break;
+            case TrayHoverAction.Hide:
                 CloseInfoWindow();
-            }
-
-            _hoverSince = null;
-            return;
-        }
-
-        var overIcon = Contains(iconRect, cursor);
-
-        if (!visible)
-        {
-            if (!overIcon)
-            {
-                _hoverSince = null;
-                return;
-            }
-
-            // 悬停延迟：跟系统气泡一个节奏（鼠标扫过不弹）。
-            _hoverSince ??= DateTimeOffset.UtcNow;
-            if (DateTimeOffset.UtcNow - _hoverSince.Value < HoverDelay)
-            {
-                return;
-            }
-
-            ShowInfoWindow(iconRect);
-            return;
-        }
-
-        // 已显示：鼠标离开图标、也不在信息区上 → 收起来。
-        if (!overIcon && !_infoWindow!.ContainsPoint(cursor.X, cursor.Y, 24))
-        {
-            CloseInfoWindow();
+                break;
         }
     }
 
-    /// <summary>托盘图标矩形（UIA 查一次约 30ms → 缓存 2 秒）。</summary>
-    private bool TryGetIconRect(out NativeMethods.RECT rect)
+    /// <summary>
+    /// 后台刷新托盘图标矩形（UIA 查询）。
+    ///
+    /// <para>为什么要后台：UIA 子树的大小由<em>别的程序</em>决定（本机某个浏览器宿主
+    /// 一棵子树 9.2 秒）。UI 线程一旦等它，界面就卡死 → 托盘浮窗永远弹不出来、
+    /// 系统整体发卡。放在后台线程后，最坏情况只是「图标位置晚几十毫秒拿到」。</para>
+    ///
+    /// <para>还要防「provider 彻底卡死」：查询线程可能永远不回来。
+    /// 超过 <see cref="StuckLookupMs"/> 还没结束就当它死了，本轮放弃并在
+    /// <see cref="StuckLookupCooldownMs"/> 内不再发起（免得越堆越多卡死的线程）。</para>
+    /// </summary>
+    private void RequestIconRectRefresh()
     {
-        if (_iconRectValid && DateTimeOffset.UtcNow - _iconRectAt < TimeSpan.FromSeconds(2))
+        long generation;
+        lock (_iconRectGate)
         {
-            rect = _iconRect;
-            return true;
+            if (_iconRectValid && DateTimeOffset.UtcNow - _iconRectAt < IconRectCacheAge)
+            {
+                return;
+            }
+
+            var now = Environment.TickCount64;
+            if (now < _iconLookupPausedUntil)
+            {
+                return;
+            }
+
+            if (_iconLookupRunning)
+            {
+                if (now - _iconLookupStartedAt < StuckLookupMs)
+                {
+                    return;
+                }
+
+                // 查询卡死了：本轮放弃，冷却一段时间内不再发起。
+                _iconLookupPausedUntil = now + StuckLookupCooldownMs;
+                _log?.Invoke($"查找托盘图标超过 {StuckLookupMs}ms 未返回（已放弃并冷却 {StuckLookupCooldownMs}ms）。");
+                return;
+            }
+
+            _iconLookupRunning = true;
+            _iconLookupStartedAt = now;
+            generation = ++_iconLookupGeneration;
         }
 
-        if (TrayIconLocator.TryGetIconRect(out rect))
+        _ = Task.Run(() =>
         {
-            _iconRect = rect;
-            _iconRectValid = true;
-            _iconRectAt = DateTimeOffset.UtcNow;
-            return true;
+            var started = Environment.TickCount64;
+            var found = TrayIconLocator.TryGetIconRect(out var rect);
+            var elapsed = Environment.TickCount64 - started;
+
+            lock (_iconRectGate)
+            {
+                if (generation == _iconLookupGeneration)
+                {
+                    _iconLookupRunning = false;
+                }
+
+                if (found)
+                {
+                    _iconRect = rect;
+                    _iconRectValid = true;
+                    _iconRectAt = DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    // 没找到：图标可能被折叠进溢出区、或者浮层刚关。
+                    // 保留旧矩形但标记为「无效」→ 悬停判定会认为图标不在那儿。
+                    _iconRectValid = false;
+                }
+            }
+
+            if (elapsed > 1000)
+            {
+                _log?.Invoke($"查找托盘图标耗时 {elapsed}ms（UIA 查询偏慢，托盘浮窗会延迟出现）。");
+            }
+        });
+    }
+
+    /// <summary>读缓存里的托盘图标矩形（没有就返回 false）。</summary>
+    private bool TryGetCachedIconRect(out NativeMethods.RECT rect)
+    {
+        lock (_iconRectGate)
+        {
+            if (_iconRectValid)
+            {
+                rect = _iconRect;
+                return true;
+            }
         }
 
-        _iconRectValid = false;
+        rect = default;
         return false;
     }
 
@@ -505,7 +595,39 @@ public sealed class TrayIconController : IDisposable
     private void CloseInfoWindow()
     {
         _infoWindow?.HideNow();
-        _hoverSince = null;
+        _hoverDetector.Reset();
+    }
+
+    /// <summary>
+    /// 包住所有 <b>WinForms 回调</b>（菜单项 Click、菜单 Opening、托盘图标 MouseClick）。
+    ///
+    /// <para><b>为什么必须包</b>（2026-12-02 真机事故，docs/design/27）：
+    /// WinForms 的消息回调里抛出的异常会走 <c>Application.ThreadContext.OnThreadException</c>，
+    /// 它默认弹自己的 <c>ThreadExceptionDialog</c>；而这个对话框的构造函数会去取系统图标
+    /// （<c>SystemIcons.GetStockIcon</c>），在本机它抛
+    /// 「Win32 handle that was passed to Icon is not valid or is the wrong type」
+    /// → 二次异常从 WndProc 里逃出去 → <b>整个进程直接崩掉</b>（0xc000041d）。
+    /// 也就是说：一个本可恢复的小异常，会被 WinForms 的错误对话框变成致命崩溃。
+    /// 这里先自己兜住（记日志 + 提示），让异常根本没有机会逃到 WinForms 那一层。</para>
+    /// </summary>
+    private void Guard(string what, Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            _log?.Invoke($"{what} 失败（已拦截，程序继续运行）。 :: {ex}");
+            try
+            {
+                _notifyIcon?.ShowBalloonTip(2000, "ScreenMate", $"{what}失败：{ex.Message}", ToolTipIcon.Warning);
+            }
+            catch (Exception)
+            {
+                // 连提示都弹不出来就算了（不能在这里再抛）。
+            }
+        }
     }
 
     /// <summary>
@@ -517,7 +639,7 @@ public sealed class TrayIconController : IDisposable
     {
         var window = _infoWindow;
         _infoWindow = null;
-        _hoverSince = null;
+        _hoverDetector.Reset();
 
         if (window is null)
         {
@@ -547,11 +669,33 @@ public sealed class TrayIconController : IDisposable
         _layoutEditItem.Text = enabled ? "退出布局编辑" : "编辑副屏布局…";
     }
 
+    /// <summary>
+    /// 弹一个托盘气泡提示。
+    ///
+    /// <para><b>为什么必须包异常</b>：WinForms 的 <c>ShowBalloonTip</c> 在提示文字为空时
+    /// 直接抛 <c>ArgumentException</c>（「提示文字不能为空」）；而本方法的调用方里
+    /// 有托盘菜单回调（WinForms 消息回调）—— 那里抛出的异常会走 WinForms 的
+    /// 错误对话框路径，二次异常直接把进程带走（docs/design/27）。
+    /// 另外气泡只是「锦上添花」，它失败绝不能连累主流程。</para>
+    /// </summary>
     public void Notify(string title, string message)
     {
-        _notifyIcon.BalloonTipTitle = title;
-        _notifyIcon.BalloonTipText = message;
-        _notifyIcon.ShowBalloonTip(2000);
+        try
+        {
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                // WinForms 不接受空提示文字；退化成标题。
+                message = string.IsNullOrWhiteSpace(title) ? "ScreenMate" : title;
+            }
+
+            _notifyIcon.BalloonTipTitle = title;
+            _notifyIcon.BalloonTipText = message;
+            _notifyIcon.ShowBalloonTip(2000);
+        }
+        catch (Exception ex)
+        {
+            _log?.Invoke($"托盘气泡提示失败（已忽略）。 :: {ex}");
+        }
     }
 
     private async Task SafeToggleAsync()
@@ -566,14 +710,34 @@ public sealed class TrayIconController : IDisposable
         }
     }
 
+    /// <summary>
+    /// 加载托盘图标。图标文件坏了也不能带崩整个程序（托盘图标只是锦上添花）。
+    /// </summary>
     private static Icon LoadIcon(string path)
     {
-        if (File.Exists(path))
+        try
         {
-            return new Icon(path);
+            if (File.Exists(path))
+            {
+                return new Icon(path);
+            }
+        }
+        catch (Exception)
+        {
+            // 图标文件损坏 → 退到系统图标。
         }
 
-        return SystemIcons.Application;
+        try
+        {
+            return SystemIcons.Application;
+        }
+        catch (Exception)
+        {
+            // 系统图标也拿不到 → 造一个空白图标（托盘位置会是个默认图标）。
+            // 这里的位图故意不释放：句柄要留给图标用（只在“绝不可能发生”的路径上走到）。
+            var bitmap = new Bitmap(16, 16);
+            return Icon.FromHandle(bitmap.GetHicon());
+        }
     }
 
     public void Dispose()
