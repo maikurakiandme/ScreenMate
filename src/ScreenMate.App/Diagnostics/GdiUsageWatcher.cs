@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using ScreenMate.App.Interop;
+using ScreenMate.Core.Diagnostics;
 
 namespace ScreenMate.App.Diagnostics;
 
@@ -14,27 +15,18 @@ namespace ScreenMate.App.Diagnostics;
 /// 这个看门狗把「GDI 对象数异常增长」变成一条明确的日志 + 一次托盘提示 ——
 /// 同样的事故下次能一眼定位，而不是靠猜。</para>
 ///
-/// <para>纯计数 + 阈值判定，不做任何清理（别人的 GDI 对象我们也没法清）。</para>
+/// <para>判定规则在 <see cref="GdiUsagePolicy"/>（纯逻辑，有单测）；本类只负责取数与提示。</para>
 /// </summary>
 internal sealed class GdiUsageWatcher : IDisposable
 {
     /// <summary>检查间隔（秒）。</summary>
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 
-    /// <summary>告警阈值：超过这个数就说明有东西在漏（正常 WPF 应用只有几十~几百）。</summary>
-    private const uint WarnThreshold = 1000;
-
-    /// <summary>严重阈值：快打满了，必须让人知道。</</summary>
-    private const uint CriticalThreshold = 5000;
-
-    /// <summary>同一档位的告警间隔（分钟）——避免刷屏。</summary>
-    private static readonly TimeSpan AlertCooldown = TimeSpan.FromMinutes(10);
-
     private readonly Action<string>? _log;
     private readonly Action<string>? _notify;
     private readonly Timer _timer;
-    private DateTime _lastWarn = DateTime.MinValue;
-    private DateTime _lastCritical = DateTime.MinValue;
+    private DateTimeOffset _lastWarn = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastCritical = DateTimeOffset.MinValue;
     private bool _disposed;
 
     /// <param name="log">日志回调（记一行告警）。</param>
@@ -57,26 +49,30 @@ internal sealed class GdiUsageWatcher : IDisposable
         {
             var gdi = GdiUsage.GdiObjects();
             var user = GdiUsage.UserObjects();
+            var level = GdiUsagePolicy.Classify(gdi);
+            var now = DateTimeOffset.UtcNow;
 
-            if (gdi >= CriticalThreshold)
+            if (level == GdiUsageLevel.Critical)
             {
-                if (DateTime.UtcNow - _lastCritical >= AlertCooldown)
+                if (!GdiUsagePolicy.ShouldAlert(level, _lastCritical, now, GdiUsagePolicy.AlertCooldown))
                 {
-                    _lastCritical = DateTime.UtcNow;
-                    _log?.Invoke(
-                        $"GDI 对象数 {gdi}（上限 {GdiUsage.DefaultQuota}，USER {user}）→ 疑似句柄泄漏，"
-                        + "绘制相关功能（托盘菜单 / 窗口渲染）可能开始失败。");
-                    _notify?.Invoke(
-                        $"GDI 对象数已达 {gdi}（上限 {GdiUsage.DefaultQuota}），疑似资源泄漏；"
-                        + "托盘菜单与界面可能异常，请重启 ScreenMate。");
+                    return;
                 }
 
+                _lastCritical = now;
+                _log?.Invoke(
+                    $"GDI 对象数 {gdi}（上限 {GdiUsage.DefaultQuota}，USER {user}）→ 疑似句柄泄漏，"
+                    + "绘制相关功能（托盘菜单 / 窗口渲染）可能开始失败。");
+                _notify?.Invoke(
+                    $"GDI 对象数已达 {gdi}（上限 {GdiUsage.DefaultQuota}），疑似资源泄漏；"
+                    + "托盘菜单与界面可能异常，请重启 ScreenMate。");
                 return;
             }
 
-            if (gdi >= WarnThreshold && DateTime.UtcNow - _lastWarn >= AlertCooldown)
+            if (level == GdiUsageLevel.Warn
+                && GdiUsagePolicy.ShouldAlert(level, _lastWarn, now, GdiUsagePolicy.AlertCooldown))
             {
-                _lastWarn = DateTime.UtcNow;
+                _lastWarn = now;
                 _log?.Invoke($"GDI 对象数 {gdi}（USER {user}）偏高，持续增长说明有句柄泄漏。");
             }
         }

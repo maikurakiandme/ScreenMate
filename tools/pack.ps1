@@ -289,8 +289,10 @@ if (-not $SkipSmoke) {
         }
     }
 
+    # 只收**自己拉起的那个**进程（精确 PID）：按镜像名收会把用户正在跑的正式实例一起杀掉
+    # （AGENTS.md「验证」一节的硬规矩：禁止 taskkill //IM）。
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-    Get-Process -Name 'ScreenMate.App' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
 
     if ($ok) {
         $smoke = '通过（接管已启用 + 仪表盘自检出结果）'

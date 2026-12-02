@@ -323,6 +323,8 @@ ScreenMate/
 - **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）
 - **托盘悬停回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-hover-check.ps1`（找到托盘图标 → 悬停 → 断言「无 CPU 尖峰」且「信息区浮窗出现」；docs/design/27）
 - **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径并打印 GDI 对象增量，**任何一段的增量都必须是 0**；改了 Win32 互操作路径必跑（docs/design/28）
+- **托盘右键菜单回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-context-menu-check.ps1`（右键托盘图标 → 断言 ToolStrip 下拉窗口真的出现 + 新日志里没有绘制类异常；docs/design/28）
+- **GDI 对象数观察**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/gdi-usage-watch.ps1 -Minutes 20`（接管模式下连看 20 分钟，GDI 对象数必须**不涨**；旧实现 17 分钟就打满 10000）
 - 发版前手动冒烟清单：见 `docs/design/01-v1-architecture.md`「验证计划」与两处「实现进度 → 实测通过」
 - **收冒烟进程只按精确 PID 杀自己启动的那个，禁止 `taskkill //IM` 按镜像名**：
   镜像名会把用户正在跑的正式实例一并杀掉（真机事故 2026-11-29：dev 冒烟收尾误杀接管中的正式实例）。
