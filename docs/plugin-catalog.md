@@ -28,7 +28,7 @@
 
 ## 示例插件（随程序发布，点一下就能装）
 
-这三个是**示例**：代码短、注释全，专门用来演示插件 API 的三种典型用法。
+这几个是**示例**：代码短、注释全，专门用来演示插件 API 的几种典型用法。
 装在副屏上也是真能用的，不是摆设。
 
 | 插件 | 演示什么 | 要配置吗 |
@@ -36,6 +36,7 @@
 | 🍅 番茄钟 | 计时状态持久化（`settings.set`）+ 副屏交互 + 定时器收尾 | 不用（时长可改） |
 | 📝 速记 | 副屏上直接输入并保存 | 不用 |
 | 💬 每日一句 | `net.fetch` 联网取数 + 缓存 + 断网降级 | 不用（走公开接口） |
+| 🪟 托盘信息区演示 | `tray.publish` 往**托盘**里发布内容（悬停任务栏里的 ScreenMate 图标可见） | 不用 |
 
 > 示例插件**不需要任何 API Key**——这是刻意约束：装完就能用。
 
@@ -75,6 +76,59 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Pa
 
 把 zip 放到任何能让人下载到的地方（GitHub Release、网盘、IM 里发文件都行），
 告诉对方「ScreenMate → 托盘右键『导入插件…』→ 选这个 zip」。
+
+## 往托盘里放信息（`tray.publish`）
+
+托盘（悬停任务栏里的 ScreenMate 图标弹出的那块）是**宿主的能力**：
+宿主负责材质、位置、浅色/深色、什么时候弹；**插件只负责内容**。
+所以插件不能自己画窗口，只能提交结构化条目，宿主统一渲染（列宽对齐、圆角、阴影都由宿主保证）。
+
+**① manifest 声明权限**
+
+```json
+{
+  "id": "my-plugin",
+  "permissions": ["tray"],
+  "theme": {
+    "providers": {
+      "mykey": { "name": "我的数据", "accent": "#4C8DFF" }
+    }
+  }
+}
+```
+
+- `theme.providers` 是**品牌色的唯一来源**：副屏卡片和托盘读同一份，两边不会各画各的。
+  `accentTo` 写了就是渐变（`{"accent":"#FF6452","accentTo":"#9A0010"}`），不写就是纯色。
+  老 manifest 没有 `theme` 照常加载。
+
+**② 发布内容**
+
+```js
+await ctx.bridge.call("tray.publish", {
+  sections: [{
+    id: "mykey",                       // 本插件内唯一
+    title: "我的数据",                  // 分区标题
+    icon: "📈",                        // 可选
+    accent: "#4C8DFF",                 // 品牌色（也可以直接用 ctx.theme 里的那份）
+    entries: [
+      { label: "额度", percent: 43, text: "17:14重置" },  // 带进度条
+      { label: "北京", text: "26° 多云" }                   // 纯文本（没有进度条也行）
+    ],
+  }],
+});
+```
+
+清掉自己的内容：`await ctx.bridge.call("tray.clear", {})`。
+
+**③ 规矩（宿主强制）**
+
+- 一次发布 = 本插件的**全量**分区（宿主整体替换，不会留上次的残影）；
+- 来源 id 由宿主按调用身份确定，payload 里不能指定别人的来源；
+- 上限：分区 ≤8、每分区条目 ≤20、文本 ≤64 字、颜色必须 `#RRGGBB`、百分比钳到 0..100。
+
+**已知边界**：托盘信息区需要仪表盘在跑（接管副屏时才有 WebView2），
+所以**未接管副屏时插件推的内容不会出现**——正常模式下托盘里只有宿主自己取到的数据
+（比如内置的 Token 用量）。完整规则见 [docs/design/25-tray-info-panel.md](design/25-tray-info-panel.md)。
 
 ## 目录维护约定
 
