@@ -84,14 +84,6 @@ $found = Find-TrayButton
 
 if (-not $found) {
     Write-Host '托盘可见区没找到图标 → 打开溢出区弹层再找。'
-    Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class TrayClick {
-    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
-}
-'@
     # 找「显示隐藏的图标」按钮（UIA，不写死坐标 —— 不同分辨率/任务栏布局位置不同）
     $chevron = $null
     $root = [System.Windows.Automation.AutomationElement]::RootElement
@@ -118,41 +110,26 @@ public static class TrayClick {
     $cy = [int](($chevron.Top + $chevron.Bottom) / 2)
     Write-Host ("点开溢出区弹层：{0},{1}" -f $cx, $cy)
 
-    # 弹层可能本来就开着 → 先探测，开着就别点（点了反而会关掉）。
-    $flyoutOpen = $false
-    Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class Flyout {
-    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
-    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-    public delegate bool EnumProc(IntPtr h, IntPtr l);
-    public static bool Open() {
-        bool found = false;
-        EnumWindows((h, l) => {
-            var c = new StringBuilder(256); GetClassName(h, c, 256);
-            if (c.ToString() == "TopLevelWindowForOverflowXamlIsland" && IsWindowVisible(h)) found = true;
-            return true;
-        }, IntPtr.Zero);
-        return found;
-    }
-}
-'@
-    $flyoutOpen = [Flyout]::Open()
+    # ⚠️ 不能用合成点击打开溢出区弹层：它是 XAML island，**只认真实指针输入**
+    # （合成 SetCursorPos / mouse_event 打不开）——和「悬停 tooltip」是同一个坑
+    # （docs/design/29 §测量方法教训）。
+    # → 这里明确告诉用户手动开弹层，再重试。
+    Write-Host ''
+    Write-Host '[需要手动操作] 托盘图标在溢出区（^）里，而 Win11 的溢出区弹层是 XAML island，'
+    Write-Host '                **不接受合成点击**（打不开）。请手动：'
+    Write-Host '                  1) 点开任务栏右下角的「^」（显示隐藏的图标）；'
+    Write-Host '                  2) 鼠标悬停在 ScreenMate 图标上；'
+    Write-Host '                然后回车重试（脚本会重新读 UIA 可访问名）。'
+    Write-Host ''
+    Write-Host ("  溢出区按钮位置：{0},{1}（供你点开）" -f $cx, $cy)
 
-    if (-not $flyoutOpen) {
-        [TrayClick]::SetCursorPos($cx, $cy) | Out-Null
-        Start-Sleep -Milliseconds 400
-        [TrayClick]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
-        Start-Sleep -Milliseconds 120
-        [TrayClick]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
-        Start-Sleep -Milliseconds 2500
-    } else {
-        Write-Host '溢出区弹层本来就开着 → 不点（点了反而会关掉）。'
+    $answer = Read-Host '  手动操作完成了吗？输入 y 继续'
+    if ($answer -notmatch '^[yY]') {
+        Write-Host '[SKIP] 用户未确认手动打开溢出区弹层 → 跳过。'
+        exit 2
     }
 
+    Start-Sleep -Milliseconds 500
     $found = Find-TrayButton
 }
 
