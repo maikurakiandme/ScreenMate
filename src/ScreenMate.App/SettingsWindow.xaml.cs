@@ -13,8 +13,6 @@ namespace ScreenMate.App;
 /// <summary>设置窗口需要的上下文（由组合根提供）。</summary>
 public sealed class SettingsContext
 {
-    public required SettingsStore Store { get; init; }
-
     public required AppSettings Settings { get; init; }
 
     /// <summary>插件管理服务（导入 / 卸载 / 列表）。</summary>
@@ -41,8 +39,20 @@ public sealed class SettingsContext
     /// <summary>捕获当前前台窗口（返回进程名与标题；无前台窗口返回 null）。</summary>
     public required Func<(string ProcessName, string Title)?> CaptureForegroundWindow { get; init; }
 
-    /// <summary>设置保存后由组合根执行（热键重注册、壁纸重载、仪表盘重载）。</summary>
-    public required Action<AppSettings> OnSaved { get; init; }
+    /// <summary>
+    /// 设置保存后由组合根执行（热键重注册、壁纸重载、仪表盘重载）。
+    ///
+    /// <para>参数：<c>before</c> = 保存前的生效设置，<c>after</c> = 保存后的草稿。
+    /// **两者必须是不同的对象**——组合根靠它们算「改了什么」（如换副屏要重启接管），
+    /// 传同一个引用会让判定恒为 false（真机 bug：换副屏后接管不迁移）。</para>
+    /// </summary>
+    public required Action<AppSettings, AppSettings> OnSaved { get; init; }
+
+    /// <summary>
+    /// 写时复制保存（写盘成功才提交；失败不污染生效中的设置）。
+    /// 见 <see cref="SettingsSaveService" />。
+    /// </summary>
+    public required SettingsSaveService SettingsSaver { get; init; }
 
     /// <summary>更新服务（供「关于」页签的检查更新使用）。</summary>
     public required IUpdateService Update { get; init; }
@@ -319,16 +329,37 @@ public partial class SettingsWindow : Window
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
-        var settings = _context.Settings;
+        // 写时复制：界面改动写到**草稿**上，生效中的设置保持不动。
+        // → 写盘失败时内存里的设置没被污染（用户看到的还是保存前的值）；
+        // → 组合根拿 before（生效值）与 after（草稿）比较，能正确算出「改了什么」。
+        var before = _context.Settings;
+        AppSettings draft;
 
         try
         {
-            foreach (var page in _pages.Values.OfType<ISettingsPage>())
+            draft = _context.SettingsSaver.Save(before, target =>
             {
-                page.Capture(settings);
-            }
+                foreach (var page in _pages.Values.OfType<ISettingsPage>())
+                {
+                    page.Capture(target);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                $"保存失败：{ex.Message}\n\n日志目录：{_context.LogDirectory}",
+                "ScreenMate",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return;
+        }
 
+        try
+        {
             // 插件自己的字段与密钥单独落盘（密钥走 DPAPI，不进 plugin-settings）。
+            // 放在主设置之后写：主设置写失败就什么都不生效，避免「一半生效」。
             foreach (var page in _pages.Values.OfType<PluginPage>())
             {
                 page.SavePluginValues();
@@ -347,8 +378,7 @@ public partial class SettingsWindow : Window
 
         try
         {
-            _context.Store.Save(settings);
-            _context.OnSaved(settings);
+            _context.OnSaved(before, draft);
         }
         catch (Exception ex)
         {

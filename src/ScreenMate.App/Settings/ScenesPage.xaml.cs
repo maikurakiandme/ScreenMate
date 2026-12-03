@@ -71,8 +71,8 @@ public partial class ScenesPage : UserControl, ISettingsPage
         // 「当前设置」= 窗口里此刻看到的这组值（含未保存的修改）。
         _context.CaptureAll?.Invoke();
         var scene = Scene.CreateFrom(_context.Settings, name, EnabledPluginIdsInUiOrder());
-        _context.Settings.Scenes.Add(scene);
-        _context.Store.Save(_context.Settings);
+        // 草稿保存：写盘失败不污染生效中的设置。
+        _context.SettingsSaver.SaveAndCommit(_context.Settings, s => s.Scenes.Add(scene));
 
         RefreshSceneList();
         ScenesList.SelectedItem = scene;
@@ -89,7 +89,7 @@ public partial class ScenesPage : UserControl, ISettingsPage
 
         _context.CaptureAll?.Invoke();
         scene.UpdateFrom(_context.Settings, EnabledPluginIdsInUiOrder());
-        _context.Store.Save(_context.Settings);
+        _context.SettingsSaver.SaveAndCommit(_context.Settings, s => s.Scenes.Remove(scene));
 
         SceneHint.Text = $"场景「{scene.Name}」已更新为当前设置（{scene.PluginIds.Count} 个插件）。";
     }
@@ -116,8 +116,15 @@ public partial class ScenesPage : UserControl, ISettingsPage
             return;
         }
 
-        scene.Name = name;
-        _context.Store.Save(_context.Settings);
+        // 草稿保存：按 id 找到草稿里对应的那一个改名（草稿是副本，不能改 live 里的对象）。
+        _context.SettingsSaver.SaveAndCommit(_context.Settings, s =>
+        {
+            var target = s.Scenes.FirstOrDefault(x => x.Id == scene.Id);
+            if (target is not null)
+            {
+                target.Name = name;
+            }
+        });
         RefreshSceneList();
         ScenesList.SelectedItem = scene;
         SceneHint.Text = $"场景已重命名为「{name}」。";
@@ -138,13 +145,14 @@ public partial class ScenesPage : UserControl, ISettingsPage
             return;
         }
 
-        _context.Settings.Scenes.Remove(scene);
-        if (string.Equals(_context.Settings.ActiveSceneId, scene.Id, StringComparison.OrdinalIgnoreCase))
+        _context.SettingsSaver.SaveAndCommit(_context.Settings, s =>
         {
-            _context.Settings.ActiveSceneId = string.Empty;
-        }
-
-        _context.Store.Save(_context.Settings);
+            s.Scenes.Remove(scene);
+            if (string.Equals(s.ActiveSceneId, scene.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                s.ActiveSceneId = string.Empty;
+            }
+        });
         RefreshSceneList();
         SceneHint.Text = $"已删除场景「{scene.Name}」。";
     }
@@ -158,10 +166,14 @@ public partial class ScenesPage : UserControl, ISettingsPage
         }
 
         // 应用 = 场景快照写回设置 → 保存 → 通知组合根生效（壁纸重载 + 清单重写 + 仪表盘重载）。
+        // 同样走草稿：写盘失败不污染生效中的设置。
         var installed = _context.PluginService.ListAll().Select(p => p.Id).ToList();
-        scene.ApplyTo(_context.Settings, installed);
-        _context.Store.Save(_context.Settings);
-        _context.OnSaved(_context.Settings);
+        var before = _context.Settings;
+        var draft = _context.SettingsSaver.Save(before, target =>
+        {
+            scene.ApplyTo(target, installed);
+        });
+        _context.OnSaved(before, draft);
 
         _context.CloseWindow?.Invoke();
     }

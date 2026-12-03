@@ -5,6 +5,9 @@
 > 方法：脚本做「预言机」——显示器矩形、窗口矩形、z 序都由脚本独立枚举（EnumDisplayMonitors / EnumWindows），
 > 不读 ScreenMate 自己的日志来证明自己；应用侧只作为被测对象。脚本见 `tools/regression/real-screen-regression.ps1`。
 
+> **⚠️ 记录停在 2026-11-29（v1.6.0）**：之后 v1.7.0 ~ v1.9.1 的改动**一次全量回归都没跑过**。
+> 发版前请按 [07 真机回归清单：v1.6.0 之后](07-regression-checklist-v1.7plus.md) 逐条跑。
+
 ## 1. 回归清单与结果
 
 脚本阶段（`.pi/generated-regression/phase-*.md` 为每次运行的报告；**跑完的原始报告要归档到

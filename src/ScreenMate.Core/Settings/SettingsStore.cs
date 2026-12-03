@@ -1,16 +1,11 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace ScreenMate.Core.Settings;
 
 /// <summary>settings.json 读写。原子写入（临时文件 + 替换），损坏时回退默认值。</summary>
 public sealed class SettingsStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-    };
+    private static readonly JsonSerializerOptions JsonOptions = SettingsJson.Options;
 
     private readonly string _path;
 

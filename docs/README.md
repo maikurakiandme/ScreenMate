@@ -24,6 +24,7 @@
 | 09 | [多副屏选择器 + 宿主应用窗口搬运](design/09-multi-display-and-hosted-app.md) | 现行 | 副屏身份与选择器、第三方窗口搬运 |
 | 11 | [自动更新（Velopack + GitHub Releases）](design/11-auto-update.md) | 现行 | 更新链路、**进程生命周期约定**（`--update-now` 必须退出进程等） |
 | 30 | [发版流程](design/30-release-process.md) | 现行 | 打包 → tag → Release → 本机增量升级实测；六个坑 + 检查清单 |
+| 31 | [设置保存：写时复制草稿 + 变更判定下沉](design/31-settings-draft-and-change-plan.md) | 现行 | 保存走草稿（写盘失败不污染生效值）；变更判定下沉 Core；**修「换副屏后接管不迁移」** |
 
 ### 插件体系
 
@@ -74,6 +75,7 @@
 | 04 | [视频壁纸解码管线选型](research/04-video-decode-pipeline.md) | 现行 | 页内 `<video>` + 系统硬解的实测数据 |
 | 05 | [真机回归记录](research/05-real-screen-regression.md) | 现行 | 混合 DPI 环境的回归清单与结果 |
 | — | [回归原始报告](research/regression-reports/README.md) | 现行 | 每次真机回归跑出来的断言表（`.pi/` 不进版本库，有价值的要归档到这里） |
+| 07 | [真机回归清单：v1.6.0 之后](research/07-regression-checklist-v1.7plus.md) | 现行 | **v1.9.2 发版前必跑**：五轮改动一次全量回归都没跑过，脚本覆盖不到的部分列在这里 |
 | 06 | [光标跨屏溢出调研](research/06-cursor-spill-across-monitors.md) | 现行 | MPO 硬件光标平面的根因分析 |
 
 ## 归档（`docs/archive/`）

@@ -145,8 +145,7 @@ public partial class SchedulePage : UserControl, ISettingsPage
             Days = days,
             Enabled = enabled,
         };
-        _context.Settings.SceneSchedules.Add(schedule);
-        _context.Store.Save(_context.Settings);
+        _context.SettingsSaver.SaveAndCommit(_context.Settings, s => s.SceneSchedules.Add(schedule));
 
         RefreshScheduleList();
         SchedulesList.SelectedItem = SchedulesList.Items[^1];
@@ -166,11 +165,20 @@ public partial class SchedulePage : UserControl, ISettingsPage
             return;
         }
 
-        schedule.SceneId = scene.Id;
-        schedule.Time = time;
-        schedule.Days = days;
-        schedule.Enabled = enabled;
-        _context.Store.Save(_context.Settings);
+        // 草稿保存：按 id 找到草稿里对应的那一条改（草稿是副本，不能改 live 里的对象）。
+        _context.SettingsSaver.SaveAndCommit(_context.Settings, s =>
+        {
+            var target = s.SceneSchedules.FirstOrDefault(x => x.Id == schedule.Id);
+            if (target is null)
+            {
+                return;
+            }
+
+            target.SceneId = scene.Id;
+            target.Time = time;
+            target.Days = days;
+            target.Enabled = enabled;
+        });
 
         RefreshScheduleList();
         ScheduleHint.Text = $"已更新定时：{time:hh\\:mm} → {scene.Name}。";
@@ -191,8 +199,7 @@ public partial class SchedulePage : UserControl, ISettingsPage
             return;
         }
 
-        _context.Settings.SceneSchedules.Remove(schedule);
-        _context.Store.Save(_context.Settings);
+        _context.SettingsSaver.SaveAndCommit(_context.Settings, s => s.SceneSchedules.Remove(schedule));
         RefreshScheduleList();
         ScheduleHint.Text = "已删除定时规则。";
     }

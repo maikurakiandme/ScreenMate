@@ -23,6 +23,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）。
 - **架构里程碑**：M1–M16 已落地并实测通过（里程碑索引见 docs/design/01「实现进度（里程碑索引）」）。
 - 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥**视频壁纸 = 仪表盘页内 `<video>` 背景层**（系统硬解，实测见 docs/research/04-video-decode-pipeline.md），独立解码进程降为备选；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）
+- 下一步（**v1.9.2 质量补丁**，不改用户可见行为）：
+  ① **全量真机回归**——v1.6.0 之后的五轮改动一次都没回归过，清单见 docs/research/07；
+  ② **设置保存链路重构**（已完成，docs/design/31）：写时复制草稿 + 变更判定下沉 Core，
+     顺带修掉「换副屏后接管不迁移」的真机 bug；
+  ③ 发版（v1.9.x 补丁版：自测 + 增量升级实测通过即可直接发，不必再问）。
 - 下一步：**不再做 winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
   我们控制不了节奏，维护成本不划算 → 已关掉两个 PR（#491687 / #491790），清单与提交脚本已删除。
   分发只留两条路：**GitHub Releases 安装包** + **应用内检查更新**（Velopack 差分包）
@@ -88,6 +93,17 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     已经搬走的见 `Core/Secrets/SecretProbe.cs`、`Plugins/PluginSettingValue.cs`、
     `Core/Settings/Scene.TryValidateName`、`Core/Settings/SceneSchedule.TryParseTime`。
     需要留 WPF 依赖的（控件树、文件对话框、Process.Start）才允许留在 App 层
+  - **设置保存一律走「写时复制」草稿**（docs/design/31）：
+    界面改动先写到**草稿**（`SettingsSaveService.Save` / `SaveAndCommit`），写盘成功才提交为生效值。
+    **禁止**直接 `Capture(生效设置)` 或 `Store.Save(生效设置)`——
+    ① 写盘失败会污染生效中的设置（用户看到的与实际生效的对不上）；
+    ② 变更判定（如「换副屏了 → 重启接管」）需要 before/after **两个不同的对象**，
+    传同一个引用会让判定恒为 false（真机 bug：换副屏后接管不迁移）。
+    **提交用拷值不换引用**（`AppSettingsClone.CopyInto`）：组合根把生效设置的引用交给了 `PluginService`，
+    换引用会让它们手里的对象与生效值分叉。
+  - **变更判定一律下沉 Core**：`SettingsChangePlanner`（纯逻辑 + 单测），
+    不要在 App 层写「改了 X 就要做 Y」的内联比较——那种判定没有回归网，
+    且容易依赖「传进来的是不是同一个对象」这种脆弱前提
   - **后台任务必须兜异常**：未观察的 Task 异常会被静默吞掉 → 统一走 `App.RunInBackground`（记日志）
   - **未处理异常不连环弹；WPF 渲染目标死掉要换窗口自愈**（docs/design/26）：
     渲染目标死掉后**该窗口的每条窗口消息**都会抛 `OutOfMemoryException`（`HwndTarget.UpdateWindowSettings`，

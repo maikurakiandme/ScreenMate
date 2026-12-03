@@ -1068,7 +1068,7 @@ public partial class App : Application
         var installed = _pluginService.ListAll().Select(p => p.Id).ToList();
         scene.ApplyTo(_appSettings, installed);
         _settingsStore.Save(_appSettings);
-        ApplySettings(_appSettings);
+        ApplySettings(_appSettings, _appSettings);
         _log?.Info($"已切换场景：{scene.Name}（插件 {string.Join(", ", _appSettings.PluginOrder)}）。");
         _tray?.Notify("ScreenMate", $"已切换场景：{scene.Name}");
     }
@@ -1254,7 +1254,6 @@ public partial class App : Application
             var context = new SettingsContext
             {
                 // 用同一个 SettingsStore 实例（锁是实例级的，两个实例会绕开互斥）。
-                Store = _settingsStore!,
                 Settings = _appSettings,
                 PluginService = _pluginService,
                 PluginTemplatePath = _paths.PluginTemplateRoot,
@@ -1266,7 +1265,8 @@ public partial class App : Application
                 SecondaryScreens = () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
                 CaptureForegroundWindow = CaptureForegroundWindow,
                 Update = _updateService ?? VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, new Core.Diagnostics.ConsoleAppLog()),
-                OnSaved = ApplySettings,
+                OnSaved = (before, after) => ApplySettings(before, after),
+                SettingsSaver = new SettingsSaveService(_settingsStore!),
                 EditLayout = () => SetLayoutEditMode(true),
                 EnabledPluginIds = () => EnabledPluginIdsInUiOrder(),
                 CloseWindow = () => _settingsWindow?.Close(),
@@ -1302,14 +1302,20 @@ public partial class App : Application
     }
 
     /// <summary>设置保存后的生效：热键重注册 + 壁纸重载 + 仪表盘重载。</summary>
-    private void ApplySettings(AppSettings settings)
+    /// <summary>
+    /// 应用新设置。
+    /// </summary>
+    /// <param name="before">保存前的生效设置（<strong>内容必须还是旧值</strong>，用于算「改了什么」）。</param>
+    /// <param name="after">保存后的新设置（草稿）。</param>
+    private void ApplySettings(AppSettings before, AppSettings after)
     {
-        var screenChanged = !string.Equals(
-            _appSettings.SecondaryScreenId,
-            settings.SecondaryScreenId,
-            StringComparison.OrdinalIgnoreCase);
+        // 先算变更计划（必须在把草稿拷回生效值之前算，否则 before 已经是新值了）。
+        var plan = SettingsChangePlanner.Compare(before, after);
 
-        _appSettings = settings;
+        // 把草稿的值拷回生效设置（不换引用：组合根启动时把这份设置的引用交给了别的组件）。
+        AppSettingsClone.CopyInto(after, _appSettings);
+        var settings = _appSettings;
+
         _log?.Info($"设置已保存：列数 {settings.DashboardColumns}，手势 {settings.GestureModifier}，热键 {settings.EmergencyHotkey}，壁纸「{settings.WallpaperPath}」。");
 
         // 副屏选择变化 → 选择器立即生效；若正在接管，需要重新定位容器。
@@ -1331,7 +1337,7 @@ public partial class App : Application
         _dashboard?.ApplyColumns(settings.DashboardColumns);
         _container?.ReloadDashboard();
 
-        if (screenChanged)
+        if (plan.RequiresTakeoverRestart)
         {
             RestartTakeoverForScreenChange();
         }
