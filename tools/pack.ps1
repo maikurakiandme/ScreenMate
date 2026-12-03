@@ -77,6 +77,10 @@ if (-not $Version) {
 if ($Version -notmatch '^\d+(\.\d+){0,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$') {
     throw "版本号不符合 semver2（Velopack 不支持四段）：$Version"
 }
+# Velopack 另外要求版本 >= 0.0.1（0.0.0 会被它拒绝，报错信息很难懂）。
+if ($Version -notmatch '^0\.0\.[1-9]' -and $Version -notmatch '^[1-9]') {
+    throw "版本号必须 >= 0.0.1（Velopack 的硬性要求）：$Version"
+}
 Write-Host "版本号：$Version"
 if ($Version -match '-') {
     # 开发期版本号带预发布后缀（csproj 里是 <下一个版本>-dev）。

@@ -60,3 +60,32 @@ jobs:
       # 打包与真机回归需要本机环境（WebView2 运行时 + 全局工具 vpk + 真实副屏），
       # 不在 CI 里跑：见 AGENTS.md「验证」一节与 tools/pack.ps1。
       # tools/smoke/ 下的界面冒烟同样不入 CI（需要真实桌面会话，UIA 行为在 runner 上不稳定）。
+
+  # 「能不能出包」也要有门禁：打包链路出过事故（重打覆盖 delta 基包 → 用户退回 75MB 全量包）。
+  # 这个 job 只验证「干净环境能出包 + 产物齐全」，**不发布、不做产物冒烟**
+  # （产物自检要启动 GUI 应用，CI 上易 flaky；真机自检仍在本机跑）。
+  package-check:
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 准备 .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.404'
+
+      - name: 安装 vpk（Velopack CLI，版本须与 Velopack 包一致）
+        run: dotnet tool install -g vpk --version 1.2.161
+
+      - name: 打包（不发布）
+        # 版本号必须 >= 0.0.1（Velopack 的硬性要求，0.0.0 会被它拒）。
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version 0.0.1-ci -SkipSmoke
+
+      - name: 上传产物（供排查）
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenmate-package
+          path: dist/vp/*
+          retention-days: 3
