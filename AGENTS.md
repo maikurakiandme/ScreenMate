@@ -264,6 +264,7 @@ ScreenMate/
 │   ├── README.md              # 文档索引（每篇文档的状态列在这里，新增文档要登记）
 │   ├── design/                # 架构/设计文档（现行），命名 NN-主题.md（英文文件名）
 │   ├── research/              # 调研笔记，命名 NN-主题.md（英文文件名）
+│   ├── releases/              # 每次发版的用户向说明（release-notes-<版本>.md，入库）
 │   └── archive/               # 已被取代的方案（保留决策历史，不要照着实现）
 ├── src/
 │   ├── ScreenMate.App/        # WPF 主程序：托盘、容器窗口、设置窗口、组合根
@@ -280,7 +281,8 @@ ScreenMate/
 ├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
 ├── tests/                     # 单元测试（项目名 ScreenMate.Core.Tests 是历史遗留；实际覆盖 Core / Content / Plugins 三层）
 ├── assets/                    # 托盘图标等静态资源（用到时再建）
-└── tools/                     # spike 脚本等，不随包分发（用到时再建）
+└── tools/                     # 不随包分发：check.ps1（验证入口）/ pack.ps1（打包）/ publish_github_release.py
+                               #   / package-plugin.ps1 / regression\（真机回归）/ smoke\（界面冒烟）/ VideoSpike\（历史 spike）
 ```
 
 命名与语言：
@@ -303,11 +305,22 @@ ScreenMate/
 
 ## 验证
 
-- 构建：`dotnet build ScreenMate.slnx`
-- 测试：`dotnet test`（2026-12-03：546 项全过）+ 前端单测 `node --test "tests/frontend/*.test.mjs"`（布局引擎 38 项；注意用 glob，`--test` 接目录会报 MODULE_NOT_FOUND）
-- **CI**：`.github/workflows/ci.yml`（push / PR 自动在 windows-latest 上 build + test + 前端单测；打包与真机回归不入 CI）
+- **单一入口（本地与 CI 同一条路径）**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\check.ps1`
+  → 编译（Release）→ .NET 单测 → 格式检查 → 前端单测 → Markdown 链接检查；
+  可用 `-SkipFormat` / `-SkipFrontend` / `-SkipLinks` 跳步。**改完代码跑这一个就够**。
+- 分步命令（与上面一一对应）：
+  - 构建：`dotnet build ScreenMate.slnx`
+  - 测试：`dotnet test`（2026-12-03：546 项全过）+ 前端单测 `node --test "tests/frontend/*.test.mjs"`（布局引擎 38 项；注意用 glob，`--test` 接目录会报 MODULE_NOT_FOUND）
+  - 格式检查：`dotnet format ScreenMate.slnx --verify-no-changes`（**.editorconfig 是门禁不是装饰**；改法：`dotnet format ScreenMate.slnx`）
+  - 链接检查：`python tools\check-links.py`（docs/ 与 README 的内部链接不得断）
+- **CI**：`.github/workflows/ci.yml`（push / PR 自动在 windows-latest 上 build + test + **格式检查** + 前端单测；打包与真机回归不入 CI）。
+  SDK 版本**钉死** 10.0.404（dotnet format 的行为随 SDK 变，浮动版本会让门禁忽红忽绿）；
+  仓库根的 `.gitattributes`（`eol=lf`）是格式检查能成立的前提（否则 Windows runner 检出成 CRLF → 全量报错）
+- **界面冒烟（需本机真实桌面，不入 CI）**：`tools\smoke\*.ps1` —— 设置窗口页面构造 / 场景与定时的校验弹窗 / 示例插件一键安装；
+  说明见 `tools/smoke/README.md`。**前提：没有 ScreenMate 实例在跑**（单实例互斥体）
 - 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
-- 打包：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version x.y.z` → `dist\ScreenMate\`（发布目录）+ `dist\vp\`（Setup.exe / nupkg / releases.win-x64.json）；需全局工具 `vpk`（`dotnet tool install -g vpk --version 1.2.161`，版本须与 Velopack 包一致）
+- 打包：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version x.y.z` → `dist\ScreenMate\`（发布目录）+ `dist\vp\`（Setup.exe / nupkg / releases.win-x64.json）；需全局工具 `vpk`（`dotnet tool install -g vpk --version 1.2.161`，版本须与 Velopack 包一致）。
+  **发版说明写在 `docs\releases\release-notes-<版本>.md`（要入库）**，打包与建 Release 用同一份文件；见 docs/design/30
 - 验证自动更新（不碰 GitHub）：装 `dist\vp\ScreenMate-<版本>-win-x64-Setup.exe`（静默参数是 `--silent`，**`/quiet` 无效** —— 会弹 GUI 向导并卡住），再对本地目录跑 `ScreenMate.App.exe --update-now --update-source <dist\vp 绝对路径>`，看日志里的「[自更新]」与 `%LOCALAPPDATA%\ScreenMate\current\version.json`；方案见 docs/design/11-auto-update.md
 - **打包插件**（给插件作者）：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录>` → `dist\plugins\<id>-<version>.zip`（manifest.json 在包根）；现成插件清单见 `docs/plugin-catalog.md`
 - 无外接屏时调试：`--dev-sim [n]`（模拟 n 块副屏，默认 1；容器切窗口化预览）、`--dev-sim-side <摆位>`（模拟副屏摆位：right / left / top / bottom / topright / topleft / bottomright / bottomleft，验证任意拼接方向的接缝几何）、`--dev-preview`（只显示仪表盘预览窗口，不接管）；托盘右键「开发：模拟副屏」可随时开关。方案与验证清单见 docs/research/03-headless-debugging.md

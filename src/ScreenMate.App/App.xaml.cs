@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Windows;
 using ScreenMate.App.Diagnostics;
@@ -1069,7 +1069,7 @@ public partial class App : Application
         scene.ApplyTo(_appSettings, installed);
         _settingsStore.Save(_appSettings);
         ApplySettings(_appSettings);
-        _log?.Info($"已切换场景：{scene.Name}（插件 {string.Join(", ", _appSettings.PluginOrder)}）。" );
+        _log?.Info($"已切换场景：{scene.Name}（插件 {string.Join(", ", _appSettings.PluginOrder)}）。");
         _tray?.Notify("ScreenMate", $"已切换场景：{scene.Name}");
     }
 

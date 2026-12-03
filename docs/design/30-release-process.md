@@ -6,19 +6,23 @@
 ## 结论
 
 - **发版 = 四步，顺序不能乱**：
-  1. **先推 tag**（`git tag vX.Y.Z` + `git push origin vX.Y.Z`）→ 再建 Release；
+  1. **先写说明**（`docs\releases\release-notes-<版本>.md`，见下）→ 再提交 + 推 tag；
   2. `tools/pack.ps1 -Version X.Y.Z -ReleaseNotes <md>` 打包；
   3. `tools/publish_github_release.py --version X.Y.Z --notes <md> --assets ...` 建 Release + 传附件；
   4. **本机增量升级实测**（这是发版的验收条件，不是可选项）。
+- **说明要入库**（2026-12-03 补）：发版说明写在 `docs\releases\release-notes-<版本>.md`，
+  **不要只放 `.pi\`**（那里不进版本库，清一次就没了，GitHub Release 上的文字会成了唯一副本）。
+  打包与建 Release 用的是**同一份**这个文件。
 - **最容易踩的坑：tag 推晚了** → Release 会变成 `untagged-xxxx` → **客户端按 URL 下载索引会 404，
   所有人都更新不到**。已在 v1.9.1 踩过（详见「坑 ①」）。
 - **打包自检失败通常不是产物的问题**，是**正式实例占着单实例互斥体** → 产物启动即退（坑 ③）。
 
 ## 一、四步流程
 
-### ① 提交 + 推 tag
+### ① 写说明 + 提交 + 推 tag
 
 ```bash
+# 说明先写进版本库（docs\releases\release-notes-1.9.1.md）
 git add -A && git commit -m "..."
 git push origin main
 
@@ -32,7 +36,7 @@ git push origin v1.9.1  # ★ 必须在建 Release 之前推
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 `
-  -Version 1.9.1 -ReleaseNotes .pi\release-notes-1.9.1.md
+  -Version 1.9.1 -ReleaseNotes docs\releases\release-notes-1.9.1.md
 ```
 
 产出（`dist\vp\`）：
@@ -50,7 +54,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 `
 
 ```bash
 PYTHONIOENCODING=utf-8 python tools/publish_github_release.py \
-  --version 1.9.1 --notes .pi/release-notes-1.9.1.md \
+  --version 1.9.1 --notes docs/releases/release-notes-1.9.1.md \
   --assets dist/vp/ScreenMate-1.9.1-win-x64-Setup.exe \
            dist/vp/ScreenMate-1.9.1-win-x64-full.nupkg \
            dist/vp/ScreenMate-1.9.1-win-x64-delta.nupkg \

@@ -88,3 +88,8 @@
 | [docs/plugin-catalog.md](plugin-catalog.md) | 插件作者 | 现成插件清单、怎么装、怎么把自己写的插件发出去、托盘通道用法 |
 | [CHANGELOG.md](../CHANGELOG.md) | 所有人 | 已发布版本的变更记录 |
 | [AGENTS.md](../AGENTS.md) | 开发者（**规范**） | 必须遵守的约束、验证命令、目录约定 |
+
+## 发版
+
+- [docs/releases/](releases/README.md) —— 每次发版的**用户向说明**存档（GitHub Release 上显示的就是它）。
+- [docs/design/30-release-process.md](design/30-release-process.md) —— 发版流程与六个坑。

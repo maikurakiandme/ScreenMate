@@ -15,10 +15,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # SDK 版本**钉死**（不是 10.0.x）：
+      # dotnet format 的行为会随 SDK 版本变化，浮动版本会让「格式检查」这一步
+      # 在不同周之间忽红忽绿 → 门禁一旦不稳定就等于没有门禁。
+      # 升级 SDK 时记得同步改这里，并本地跑一遍 tools/check.ps1。
       - name: 准备 .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '10.0.404'
+
+      - name: 缓存 NuGet 包
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - name: 还原依赖
         run: dotnet restore ScreenMate.slnx
@@ -28,6 +39,13 @@ jobs:
 
       - name: 单元测试
         run: dotnet test ScreenMate.slnx -c Release --no-build --nologo
+
+      # 格式检查：.editorconfig 的规则此前只是「写了没人执行」，
+      # 现在它是一条真正的门禁。本地同款命令见 tools/check.ps1。
+      # 依赖仓库根的 .gitattributes（eol=lf）——否则 Windows runner 检出成 CRLF，
+      # 这个检查会把每个文件都判为需要格式化。
+      - name: 格式检查（.editorconfig）
+        run: dotnet format ScreenMate.slnx --verify-no-changes --no-restore
 
       # 前端布局引擎（吸附/对齐/分布/撤销）单测：Node 内置 test runner，零依赖（docs/design/23）。
       # 注意：用 glob 而不是目录参数（这版 Node 的 --test 接目录会报 MODULE_NOT_FOUND）。
@@ -41,3 +59,4 @@ jobs:
 
       # 打包与真机回归需要本机环境（WebView2 运行时 + 全局工具 vpk + 真实副屏），
       # 不在 CI 里跑：见 AGENTS.md「验证」一节与 tools/pack.ps1。
+      # tools/smoke/ 下的界面冒烟同样不入 CI（需要真实桌面会话，UIA 行为在 runner 上不稳定）。

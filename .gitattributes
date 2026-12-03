@@ -1,0 +1,23 @@
+# 行尾统一 LF（与 .editorconfig 的 end_of_line = lf 一致）。
+#
+# 为什么需要这一条：
+#   Windows 的 git 默认 core.autocrlf=true → 检出后工作区是 CRLF。
+#   而 .editorconfig 要求 LF，dotnet format --verify-no-changes 会把**每个文件**
+#   都判为「需要格式化」→ CI 恒红，格式检查形同虚设。
+#   显式声明 eol=lf 后，任何机器、任何 checkout 方式拿到的都是 LF，检查结果一致。
+* text=auto eol=lf
+
+# 二进制资源不参与行尾转换
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.mp4 binary
+*.webm binary
+*.zip binary
+*.nupkg binary
+*.exe binary
+*.dll binary
+*.pdf binary
