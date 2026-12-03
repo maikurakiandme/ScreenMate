@@ -4,7 +4,7 @@ using ScreenMate.Core.Usage;
 namespace ScreenMate.Core.Tests;
 
 /// <summary>
-/// 用量 → 托盘信息区分区的映射：分区结构、品牌色来源（theme）、低额度判定、摘要文案。
+/// 用量 → 托盘提示分区的映射：分区结构、品牌色来源（theme）、低额度判定、摘要文案。
 ///
 /// <para>对齐本身不在这里测：列宽/对齐由信息区窗口的 WPF Grid 保证
 /// （列宽 = 该列所有单元格的最大宽度），这里只钉住「每格显示什么」。</para>
@@ -222,7 +222,22 @@ public class UsageSectionMapperTests
     [Fact]
     public void Truncate_超过上限_截断()
     {
-        Assert.Equal(TrayUsageFormatter.MaxTooltipChars, TrayUsageFormatter.Truncate(new string('x', 200)).Length);
-        Assert.Equal("abc", TrayUsageFormatter.Truncate("abc"));
+        // 托盘提示的截断兜底已迁到 TrayTooltipText（docs/design/29）：
+        // 超长文本先在行内截到单行宽度预算 → 整段永远不超 127 字符上限。
+        var text = TrayTooltipText.Compose("探针", new[]
+        {
+            new TrayInfoSection("s", "s", "标题", new[]
+            {
+                new TrayInfoEntry("标签", 43, new string('x', 200)),
+            }),
+        });
+
+        Assert.True(text.Length <= TrayTooltipText.MaxChars, $"实际 {text.Length} 字符");
+        foreach (var line in text.Split('\n'))
+        {
+            Assert.True(
+                TrayTooltipText.EstimateWidth(line) <= TrayTooltipText.MaxLineWidth,
+                $"行宽 {TrayTooltipText.EstimateWidth(line)}：{line}");
+        }
     }
 }

@@ -3,7 +3,7 @@ using ScreenMate.Core.Tray;
 namespace ScreenMate.Core.Tests;
 
 /// <summary>
-/// 托盘信息区的注册表：发布 / 替换 / 清除 / 快照顺序。
+/// 托盘提示内容的注册表：发布 / 替换 / 清除 / 快照顺序。
 ///
 /// <para>「一次发布 = 该来源的全量分区」这条语义很关键：provider 没了 / 密钥删了，
 /// 上一次的残留必须跟着消失，不能留在托盘里当幽灵数据。</para>

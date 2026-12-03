@@ -31,7 +31,7 @@
     {
       "key": "showInTray",
       "type": "boolean",
-      "label": "悬停托盘图标时显示用量浮窗",
+      "label": "悬停托盘图标时显示用量",
       "default": true
     },
     {

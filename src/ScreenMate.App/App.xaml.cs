@@ -295,8 +295,8 @@ public partial class App : Application
     /// 渲染目标恢复：丢掉死掉的窗口、换新窗口重建（docs/design/26）。
     ///
     /// <para>WPF 的 HwndTarget 渲染目标死掉后不会自愈：该窗口的每条窗口消息都会抛
-    /// OutOfMemoryException。唯一可靠恢复是换一个新窗口（新 HwndTarget）。托盘信息区
-    /// 跟着丢弃（下次悬停自动重建）。3 分钟内不重试：GPU 真没恢复时重建也是白建。</para>
+    /// OutOfMemoryException。唯一可靠恢复是换一个新窗口（新 HwndTarget）。
+    /// 3 分钟内不重试：GPU 真没恢复时重建也是白建。</para>
     /// </summary>
     private void RecoverFromRenderFailure()
     {
@@ -310,8 +310,6 @@ public partial class App : Application
 
         RunInBackground(async () =>
         {
-            _tray?.DropInfoWindow();
-
             var old = _container;
             if (old is null)
             {
@@ -335,7 +333,7 @@ public partial class App : Application
                 await window.ShowOnScreenAsync(target, _appSettings.DashboardColumns, _wallpaper?.RootFolder);
             }
 
-            _log?.Warn("渲染目标已恢复：容器窗口与托盘信息区已重建。");
+            _log?.Warn("渲染目标已恢复：容器窗口已重建。");
         }, "渲染目标恢复（重建窗口）");
     }
 
@@ -764,7 +762,7 @@ public partial class App : Application
 
         if (options.UsagePreview)
         {
-            // --tray-preview：托盘信息区摆到屏幕中央（排版目检用，不接管）。
+            // --tray-preview：把最终托盘提示文字打到日志（排版目检用，不接管）。
             _tray?.EnableTrayPreview();
         }
 

@@ -1,8 +1,8 @@
 {
   "id": "tray-demo",
-  "name": "托盘信息区演示",
+  "name": "托盘提示演示",
   "icon": "🪟",
-  "description": "演示插件如何往托盘信息区发布内容（悬停托盘图标可见）",
+  "description": "演示插件如何往托盘提示发布内容（悬停托盘图标可见）",
   "version": "1.0.0",
   "apiVersion": 1,
   "entry": "index.js",

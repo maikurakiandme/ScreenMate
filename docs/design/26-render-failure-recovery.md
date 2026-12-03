@@ -46,11 +46,14 @@ System.OutOfMemoryException: Insufficient memory to continue the execution of th
 | --- | --- | --- |
 | 弹窗节流 | 同一错误指纹（类型 + 堆栈首帧）10 分钟内只提醒一次；重复的计数，随下次提醒汇总；日志同样按爆发段去重 | `Core/Diagnostics/ErrorAlertThrottle.cs`（纯逻辑，单测 8 项） |
 | 渲染失败判定 | OOM + 堆栈含 `HwndTarget`/`DUCE`、或 `UCEERR_RENDERTHREADFAILURE (0x88980406)`、或 InvalidOperationException 提 render thread | `Core/Diagnostics/RenderFailureClassifier.cs`（纯函数重载，单测 7 项） |
-| 自愈 | 判定为渲染目标死 → **换掉窗口**（新 HwndTarget = 新渲染目标）：容器窗口整个重建（WebView2 跟着重载，`DashboardReady` 会补发接管/编辑状态）；托盘信息区丢弃（下次悬停自动重建）。3 分钟内不重试（GPU 没恢复时重建也白建） | `App.xaml.cs` `RecoverFromRenderFailure()` |
+| 自愈 | 判定为渲染目标死 → **换掉窗口**（新 HwndTarget = 新渲染目标）：容器窗口整个重建（WebView2 跟着重载，`DashboardReady` 会补发接管/编辑状态）。3 分钟内不重试（GPU 没恢复时重建也白建） | `App.xaml.cs` `RecoverFromRenderFailure()` |
 | 在途桥消息 | 换窗口时旧 WebView2 上的在途响应会打到已释放的控件 → `respond` 一抛，`BridgeDispatcher` 又拿它当调用失败再回一次错（连环报两串）。改成 `TryUseCore`：目标没了就丢弃，不抛 | `Hosting/DashboardHost.cs` |
 
 恢复链路已实测（临时钩子触发）：`触发渲染目标恢复` → 1.5s 内新窗口 + 重载插件 +
-`渲染目标已恢复：容器窗口与托盘信息区已重建` → 新仪表盘导航成功，接管继续，无 ERROR。
+`渲染目标已恢复：容器窗口已重建` → 新仪表盘导航成功，接管继续，无 ERROR。
+
+> 📌 2026-12-03 更新（[29](29-tray-tooltip-fallback.md)）：自绘托盘浮窗已删除，
+> 恢复时不再需要丢弃「托盘信息区」，恢复只重建容器窗口。
 
 ## 四、为什么自愈只做「换窗口」
 
@@ -59,7 +62,7 @@ System.OutOfMemoryException: Insufficient memory to continue the execution of th
 - 换窗口 = 新 HwndTarget = 新渲染目标，是唯一确定性的恢复手段；
   代价是仪表盘重新加载 2~3 秒（可接受：本来已经黑屏/报错）。
 - 谁死换谁换不了——异常在窗口过程里抛出，到 Dispatcher 时**已经不知道是哪个窗口**；
-  所以容器 + 托盘信息区一起重建（托盘浮窗本来就是懒创建，丢弃零成本）。
+  所以容器整个重建（托盘提示是纯文本，没有窗口，不需要重建）。
 
 ## 五、遗留
 

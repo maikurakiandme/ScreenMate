@@ -43,21 +43,15 @@ internal static class GdiProbe
             SystemCursorReader.ReadCurrent();
         });
 
-        Measure(log, "TrayIconLocator.TryGetIconRect x40", 40, () =>
-        {
-            TrayIconLocator.TryGetIconRect(out _);
-        });
-
         var metrics = new Win32CursorMetrics((_, _) => 96);
         Measure(log, "Win32CursorMetrics.GetMetrics x300", 300, () =>
         {
             metrics.GetMetrics();
         });
 
-        Measure(log, "TrayInfoWindow.SetContent x200", 200, () =>
+        Measure(log, "TrayTooltipText.Compose x200", 200, () =>
         {
-            var window = new TrayInfoWindow();
-            window.SetContent("探针", new[]
+            TrayTooltipText.Compose("探针 — 正常模式", new[]
             {
                 new TrayInfoSection("probe", "brand", "Brand",
                     new[]
@@ -68,7 +62,6 @@ internal static class GdiProbe
                     Accent: "#FF6452",
                     AccentTo: "#9A0010"),
             });
-            window.Close();
         });
 
         Measure(log, "WinForms NotifyIcon + 菜单 x20", 20, () =>

@@ -2,6 +2,12 @@
 
 > 2026-12-02。承接 [25 托盘信息区](25-tray-info-panel.md)、[26 渲染失败恢复](26-render-failure-recovery.md)。
 > 用户报：**鼠标移到系统托盘图标上，原本的浮窗显示信息无法出现，然后整个系统出现卡顿，随后整个软件崩溃退出。**
+>
+> ⚠️ **本文描述的「自绘浮窗 + UIA 定位」方案已被 [29 托盘信息区回退到系统 tooltip](29-tray-tooltip-fallback.md) 取代**：
+> 2026-12-03 起自绘浮窗整套删除（`TrayInfoWindow` / `SystemTheme` / `TrayIconLocator` /
+> `TrayHoverDetector`），悬停时不再有任何自绘 UI，也不再做 UIA 定位 ——
+> 本文修的两个根因**随代码一起消失**。
+> 本文保留：WinForms 异常逃逸的坑（**仍在**，见下）与事故复盘思路。
 
 ## 结论（先说结论）
 

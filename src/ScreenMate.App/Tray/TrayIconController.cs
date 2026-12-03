@@ -1,10 +1,8 @@
 using System.Drawing;
 using System.Windows.Forms;
-using ScreenMate.App.Interop;
 using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Tray;
-using ScreenMate.Core.Usage;
 
 namespace ScreenMate.App.Tray;
 
@@ -12,22 +10,20 @@ namespace ScreenMate.App.Tray;
 /// 托盘图标：左键切换接管/正常，右键菜单（接管、重新加载、导入插件、设置、场景、退出）。
 /// 「场景」子菜单在每次打开菜单时重建，永远反映最新场景列表。
 ///
-/// <para><b>托盘信息区</b>（docs/design/25）：悬停托盘图标 → 弹出宿主的信息区窗口，
-/// 内容由插件/宿主往 <see cref="TrayInfoService"/> 里发布；本类只管
-/// <b>什么时候弹、弹在哪、什么时候收</b>。</para>
+/// <para><b>托盘信息区</b>（docs/design/29）：内容由插件/宿主往 <see cref="TrayInfoService"/>
+/// 里发布，本类把它排成<b>纯文本</b>写进 <c>NotifyIcon.Text</c>（系统托盘 tooltip）。
+/// 排版规则全在 Core 的 <see cref="TrayTooltipText"/>（纯逻辑，有单测）。</para>
 ///
 /// <para>三条硬规矩（都是踩过的坑）：
 /// <list type="bullet">
-/// <item>悬停 <b>500ms</b> 才弹（跟系统气泡一个节奏，鼠标扫过不弹）；</item>
-/// <item><b>右键菜单打开期间不弹</b>（v1.7.1 的浮窗会盖住菜单，菜单点不动）；</item>
-/// <item>浮窗底边贴在<b>容器顶边 - 4 DIP</b>（容器 = 任务栏 / 溢出浮层面板），与系统气泡对齐。</item>
+/// <item>提示文字总长 ≤ <b>127 字符</b>（.NET 6+ 超长抛异常）→ 由 <see cref="TrayTooltipText"/> 兜底；</item>
+/// <item>单行 ≤ <b>47 半角字符</b>（shell 按词折行，红线约 50）→ 超宽行会被拦腰折断；</item>
+/// <item>WinForms 的消息回调里抛异常会走它自己的错误对话框 → 二次异常直接把进程带走
+/// （0xc000041d，2026-12-02 真机事故）→ 所有回调都走 <see cref="Guard"/>。</item>
 /// </list></para>
 /// </summary>
 public sealed class TrayIconController : IDisposable
 {
-    /// <summary>悬停多久才弹信息区（与系统气泡节奏一致）。</summary>
-    private static readonly TimeSpan HoverDelay = TimeSpan.FromMilliseconds(500);
-
     private readonly NotifyIcon _notifyIcon;
     private readonly Icon? _idleIcon;
     private readonly Icon? _activeIcon;
@@ -67,50 +63,13 @@ public sealed class TrayIconController : IDisposable
     /// <summary>托盘提示的第一行（模式行）。</summary>
     private string _tooltipMode = "ScreenMate";
 
-    /// <summary>自绘的信息区窗口（第一次需要时才创建，避免拖慢启动）。</summary>
-    private TrayInfoWindow? _infoWindow;
-
-    /// <summary>悬停轮询：托盘图标的悬停事件在溢出区不触发（见 TrayIconLocator），只能轮询光标位置。</summary>
-    private readonly System.Windows.Threading.DispatcherTimer _hoverTimer;
-
-    /// <summary>悬停判定（纯逻辑，在 Core，可单测）。</summary>
-    private readonly TrayHoverDetector _hoverDetector = new();
-
-    /// <summary>托盘图标矩形的缓存（UIA 查询在后台线程跑，结果放这里）。</summary>
-    private readonly object _iconRectGate = new();
-
-    private NativeMethods.RECT _iconRect;
-
-    private bool _iconRectValid;
-
-    private DateTimeOffset _iconRectAt;
-
-    /// <summary>后台 UIA 查询是否正在跑。</summary>
-    private bool _iconLookupRunning;
-
-    /// <summary>当前这轮查询的开始时刻（TickCount64）。</summary>
-    private long _iconLookupStartedAt;
-
-    /// <summary>查询代次（用来识别「旧查询回来时别覆盖新状态」）。</summary>
-    private long _iconLookupGeneration;
-
-    /// <summary>查询卡死后暂停发起新查询到什么时候（TickCount64）。</summary>
-    private long _iconLookupPausedUntil;
-
-    /// <summary>图标矩形缓存的最长使用时长（超过就重新查）。</summary>
-    private static readonly TimeSpan IconRectCacheAge = TimeSpan.FromMilliseconds(700);
-
-    /// <summary>查询超过这么久没回来就当它卡死了。</summary>
-    private const long StuckLookupMs = 15_000;
-
-    /// <summary>查询卡死后，暂停发起新查询的时长。</summary>
-    private const long StuckLookupCooldownMs = 30_000;
-
-    /// <summary>预览模式（--tray-preview）：信息区摆在屏幕中央、不自动隐藏。</summary>
-    private bool _trayPreview;
-
     /// <summary>上次写进托盘的完整提示文字（没变化就别反复 Shell_NotifyIcon）。</summary>
     private string _lastTooltip = "ScreenMate";
+
+    /// <summary>
+    /// 预览模式（--tray-preview）：把最终提示文字打到日志（排版目检用，不接管）。
+    /// </summary>
+    private bool _trayPreview;
 
     public TrayIconController(
         string iconPath,
@@ -211,18 +170,7 @@ public sealed class TrayIconController : IDisposable
             }
         };
 
-        // 悬停托盘图标 → 弹出信息区（系统提示里不再放内容，两份信息会重叠）。
-        _hoverTimer = new System.Windows.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(250),
-        };
-        _hoverTimer.Tick += OnHoverTick;
-        _hoverTimer.Start();
-
-        // 菜单打开时收信息区；菜单可见期间也不再弹（否则浮窗盖住菜单，菜单点不动）。
-        _menu.Opening += (_, _) => Guard("托盘菜单：收起信息区", CloseInfoWindow);
-
-        // 插件/宿主发布了新内容 → 刷新已打开的信息区。
+        // 插件/宿主发布了新内容 → 重排提示文字。
         _trayInfo.Changed += OnTrayInfoChanged;
     }
 
@@ -291,9 +239,6 @@ public sealed class TrayIconController : IDisposable
         _tooltipMode = detail;
         UpdateTooltip();
 
-        // 模式变了 → 信息区内容（标题行）要跟着变，先收起来避免显示旧模式。
-        CloseInfoWindow();
-
         // 切换托盘图标（接管态一眼可辨）。
         if (_activeIcon is not null)
         {
@@ -301,10 +246,10 @@ public sealed class TrayIconController : IDisposable
         }
     }
 
-    /// <summary>信息区内容变了 → 刷新窗口（开着的时候）与托盘提示。</summary>
+    /// <summary>信息区内容变了 → 重排提示文字。</summary>
     private void OnTrayInfoChanged()
     {
-        // 发布方可能是后台取数线程（TokenUsage 的轮询）→ WPF/WinForms 对象只能在 UI 线程碰，
+        // 发布方可能是后台取数线程（TokenUsage 的轮询）→ WinForms 对象只能在 UI 线程碰，
         // 这里必须切回 UI 线程（AGENTS.md：跨线程异常会变成「功能默默不生效」）。
         if (_dispatcher.CheckAccess())
         {
@@ -319,78 +264,41 @@ public sealed class TrayIconController : IDisposable
     {
         UpdateTooltip();
 
-        if (_infoWindow is not null)
-        {
-            _infoWindow.SetContent(_tooltipMode, _trayInfo.Snapshot());
-        }
-
         if (_trayPreview)
         {
-            ShowTrayPreview();
+            LogTrayPreview();
         }
     }
 
-    /// <summary>预览模式：把信息区摆在屏幕中央（--tray-preview），有真实数据用真实的，没数据用样例。</summary>
+    /// <summary>预览模式：把最终提示文字打到日志（--tray-preview，排版目检用）。</summary>
     public void EnableTrayPreview()
     {
         _trayPreview = true;
-        ShowTrayPreview();
+        LogTrayPreview();
     }
 
-    private void ShowTrayPreview()
+    /// <summary>把当前提示文字打进日志（多行原样输出，便于目检对齐）。</summary>
+    private void LogTrayPreview()
     {
-        try
+        var text = ComposeTooltip();
+        _log?.Invoke($"[托盘提示] {text.Replace("\n", " ⏎ ")}");
+        _log?.Invoke($"[托盘提示] 长度 {text.Length}/{TrayTooltipText.MaxChars}，逐行：");
+        foreach (var line in text.Split('\n'))
         {
-            _infoWindow ??= new TrayInfoWindow();
-            var sections = _trayInfo.Snapshot();
-            _infoWindow.SetContent(
-                _tooltipMode,
-                sections.Count > 0 ? sections : SampleSections());
-            _infoWindow.ShowPreview();
-        }
-        catch (Exception)
-        {
-            // 预览失败不影响主流程。
+            _log?.Invoke($"  |{line}|  宽 {TrayTooltipText.EstimateWidth(line)}");
         }
     }
 
-    /// <summary>没有真实数据时的样例分区（只给预览用，排版效果与真实数据一致）。</summary>
-    private static IReadOnlyList<TrayInfoSection> SampleSections() =>
-        new[]
-        {
-            new TrayInfoSection(
-                "token-usage", "minimax", "MiniMax",
-                new[]
-                {
-                    new TrayInfoEntry("5h", 43, "17:14重置"),
-                    new TrayInfoEntry("周", 92, "11-30重置", Low: true),
-                },
-                Accent: "#FF6452",
-                AccentTo: "#9A0010"),
-            new TrayInfoSection(
-                "token-usage", "mimo", "MiMo",
-                new[]
-                {
-                    new TrayInfoEntry("月", 78, "12-18到期"),
-                },
-                Accent: "#FB8147"),
-            new TrayInfoSection(
-                "sample", "weather", "天气",
-                new[]
-                {
-                    new TrayInfoEntry("北京", null, "26° 多云"),
-                },
-                Icon: "🌤"),
-        };
+    /// <summary>
+    /// 拼装提示文字：模式行 + 信息区内容（排版规则见 Core 的 <see cref="TrayTooltipText"/>）。
+    /// </summary>
+    private string ComposeTooltip() =>
+        TrayTooltipText.Compose(_tooltipMode, _trayInfo.Snapshot());
 
-    /// <summary>拼装托盘提示文字。</summary>
+    /// <summary>把排好的文字写进托盘提示（没变化就不重复写，省 Shell_NotifyIcon 调用）。</summary>
     private void UpdateTooltip()
     {
-        // 有内容 → 系统提示文字只留模式行（空文本 = shell 不弹提示）：
-        // 内容改由自绘信息区显示，避免系统提示与浮窗重叠成两份。
-        var hasContent = _trayInfo.HasContent;
-        var text = hasContent ? string.Empty : _tooltipMode;
-        text = TrayUsageFormatter.Truncate(text);
+        var text = ComposeTooltip();
 
         if (string.Equals(text, _lastTooltip, StringComparison.Ordinal))
         {
@@ -398,204 +306,31 @@ public sealed class TrayIconController : IDisposable
         }
 
         _lastTooltip = text;
-        _notifyIcon.Text = text;
-    }
 
-    /// <summary>
-    /// 悬停轮询：光标停在托盘图标上 500ms → 显示信息区；离开 → 收起。
-    /// （托盘图标的 MouseMove 在溢出区不触发，只能这样轮询。）
-    ///
-    /// <para><b>本方法必须在 UI 线程上快进快出</b>：它只做「读光标位置 + 读缓存 + 判定」，
-    /// 真正去找托盘图标（UIA）的活儿交给后台线程 —— UI 线程等一次 UIA 查询就可能被
-    /// 第三方窗口的 provider 拖死 9~20 秒（真机事故，docs/design/27）。</para>
-    /// </summary>
-    private void OnHoverTick(object? sender, EventArgs e)
-    {
-        // 预览模式：信息区常驻屏幕中央，不受悬停逻辑影响。
-        if (_trayPreview)
-        {
-            return;
-        }
-
-        var visible = _infoWindow is { IsVisible: true };
-
-        // 右键菜单打开期间一律不弹信息区（浮窗会盖住菜单 → 菜单点不动）。
-        if (_menu.Visible)
-        {
-            if (visible)
-            {
-                CloseInfoWindow();
-            }
-
-            _hoverDetector.Reset();
-            return;
-        }
-
-        if (!_trayInfo.HasContent)
-        {
-            if (visible)
-            {
-                CloseInfoWindow();
-            }
-
-            _hoverDetector.Reset();
-            return;
-        }
-
-        if (!NativeMethods.GetCursorPos(out var cursor))
-        {
-            return;
-        }
-
-        // 光标在托盘区域（任务栏 / 溢出区弹层）里才需要找图标 → 后台刷新一次缓存。
-        if (TrayIconLocator.IsInTrayArea(cursor))
-        {
-            RequestIconRectRefresh();
-        }
-
-        var hasRect = TryGetCachedIconRect(out var iconRect);
-        var overIcon = hasRect && Contains(iconRect, cursor);
-        var overPanel = visible && _infoWindow!.ContainsPoint(cursor.X, cursor.Y, 24);
-
-        var action = _hoverDetector.Evaluate(
-            overIcon,
-            overPanel,
-            visible,
-            DateTimeOffset.UtcNow,
-            HoverDelay);
-
-        switch (action)
-        {
-            case TrayHoverAction.Show:
-                ShowInfoWindow(iconRect);
-                break;
-            case TrayHoverAction.Hide:
-                CloseInfoWindow();
-                break;
-        }
-    }
-
-    /// <summary>
-    /// 后台刷新托盘图标矩形（UIA 查询）。
-    ///
-    /// <para>为什么要后台：UIA 子树的大小由<em>别的程序</em>决定（本机某个浏览器宿主
-    /// 一棵子树 9.2 秒）。UI 线程一旦等它，界面就卡死 → 托盘浮窗永远弹不出来、
-    /// 系统整体发卡。放在后台线程后，最坏情况只是「图标位置晚几十毫秒拿到」。</para>
-    ///
-    /// <para>还要防「provider 彻底卡死」：查询线程可能永远不回来。
-    /// 超过 <see cref="StuckLookupMs"/> 还没结束就当它死了，本轮放弃并在
-    /// <see cref="StuckLookupCooldownMs"/> 内不再发起（免得越堆越多卡死的线程）。</para>
-    /// </summary>
-    private void RequestIconRectRefresh()
-    {
-        long generation;
-        lock (_iconRectGate)
-        {
-            if (_iconRectValid && DateTimeOffset.UtcNow - _iconRectAt < IconRectCacheAge)
-            {
-                return;
-            }
-
-            var now = Environment.TickCount64;
-            if (now < _iconLookupPausedUntil)
-            {
-                return;
-            }
-
-            if (_iconLookupRunning)
-            {
-                if (now - _iconLookupStartedAt < StuckLookupMs)
-                {
-                    return;
-                }
-
-                // 查询卡死了：本轮放弃，冷却一段时间内不再发起。
-                _iconLookupPausedUntil = now + StuckLookupCooldownMs;
-                _log?.Invoke($"查找托盘图标超过 {StuckLookupMs}ms 未返回（已放弃并冷却 {StuckLookupCooldownMs}ms）。");
-                return;
-            }
-
-            _iconLookupRunning = true;
-            _iconLookupStartedAt = now;
-            generation = ++_iconLookupGeneration;
-        }
-
-        _ = Task.Run(() =>
-        {
-            var started = Environment.TickCount64;
-            var found = TrayIconLocator.TryGetIconRect(out var rect);
-            var elapsed = Environment.TickCount64 - started;
-
-            lock (_iconRectGate)
-            {
-                if (generation == _iconLookupGeneration)
-                {
-                    _iconLookupRunning = false;
-                }
-
-                if (found)
-                {
-                    _iconRect = rect;
-                    _iconRectValid = true;
-                    _iconRectAt = DateTimeOffset.UtcNow;
-                }
-                else
-                {
-                    // 没找到：图标可能被折叠进溢出区、或者浮层刚关。
-                    // 保留旧矩形但标记为「无效」→ 悬停判定会认为图标不在那儿。
-                    _iconRectValid = false;
-                }
-            }
-
-            if (elapsed > 1000)
-            {
-                _log?.Invoke($"查找托盘图标耗时 {elapsed}ms（UIA 查询偏慢，托盘浮窗会延迟出现）。");
-            }
-        });
-    }
-
-    /// <summary>读缓存里的托盘图标矩形（没有就返回 false）。</summary>
-    private bool TryGetCachedIconRect(out NativeMethods.RECT rect)
-    {
-        lock (_iconRectGate)
-        {
-            if (_iconRectValid)
-            {
-                rect = _iconRect;
-                return true;
-            }
-        }
-
-        rect = default;
-        return false;
-    }
-
-    private static bool Contains(NativeMethods.RECT rect, NativeMethods.POINT point) =>
-        point.X >= rect.Left && point.X <= rect.Right
-        && point.Y >= rect.Top && point.Y <= rect.Bottom;
-
-    /// <summary>显示信息区（锚在托盘图标上方，底边对齐系统气泡）。</summary>
-    private void ShowInfoWindow(NativeMethods.RECT iconRect)
-    {
+        // NotifyIcon.Text 上限 127 字符，超了 .NET 6+ 直接抛异常 → 兜底（正常路径不会触发）。
         try
         {
-            _infoWindow ??= new TrayInfoWindow();
-            _infoWindow.SetContent(_tooltipMode, _trayInfo.Snapshot());
-            var (anchor, anchorTop) = TrayIconLocator.GetAnchor(iconRect);
-            _infoWindow.ShowNear(iconRect, anchor, anchorTop);
+            _notifyIcon.Text = text.Length <= TrayTooltipText.MaxChars
+                ? text
+                : text[..(TrayTooltipText.MaxChars - 1)] + TrayTooltipText.OverflowMarker;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // 信息区起不来（例如会话受限）→ 静默降级，不影响托盘其它功能。
-            CloseInfoWindow();
+            _log?.Invoke($"写托盘提示失败（已忽略）。 :: {ex}");
         }
     }
 
-    /// <summary>收起信息区（并重置悬停计时）。</summary>
-    private void CloseInfoWindow()
+    /// <summary>同步「模拟副屏」勾选状态（供外部切换时回写）。</summary>
+    public void SetSimulationState(bool enabled)
     {
-        _infoWindow?.HideNow();
-        _hoverDetector.Reset();
+        _simulationItem.Checked = enabled;
+    }
+
+    /// <summary>同步「编辑副屏布局」勾选状态（编辑模式开启时打勾）。</summary>
+    public void SetLayoutEditModeState(bool enabled)
+    {
+        _layoutEditItem.Checked = enabled;
+        _layoutEditItem.Text = enabled ? "退出布局编辑" : "编辑副屏布局…";
     }
 
     /// <summary>
@@ -628,45 +363,6 @@ public sealed class TrayIconController : IDisposable
                 // 连提示都弹不出来就算了（不能在这里再抛）。
             }
         }
-    }
-
-    /// <summary>
-    /// 丢弃信息区窗口（下次悬停自动重建）。
-    /// 渲染目标死掉后恢复用（docs/design/26）：旧窗口的每一条窗口消息都会抛异常，
-    /// 只能换新窗口（新的 HwndTarget）。
-    /// </summary>
-    public void DropInfoWindow()
-    {
-        var window = _infoWindow;
-        _infoWindow = null;
-        _hoverDetector.Reset();
-
-        if (window is null)
-        {
-            return;
-        }
-
-        try
-        {
-            window.Close();
-        }
-        catch (Exception)
-        {
-            // 旧窗口已经不可救药；重建才是目的。
-        }
-    }
-
-    /// <summary>同步「模拟副屏」勾选状态（供外部切换时回写）。</summary>
-    public void SetSimulationState(bool enabled)
-    {
-        _simulationItem.Checked = enabled;
-    }
-
-    /// <summary>同步「编辑副屏布局」勾选状态（编辑模式开启时打勾）。</summary>
-    public void SetLayoutEditModeState(bool enabled)
-    {
-        _layoutEditItem.Checked = enabled;
-        _layoutEditItem.Text = enabled ? "退出布局编辑" : "编辑副屏布局…";
     }
 
     /// <summary>
@@ -742,9 +438,7 @@ public sealed class TrayIconController : IDisposable
 
     public void Dispose()
     {
-        _hoverTimer.Stop();
         _trayInfo.Changed -= OnTrayInfoChanged;
-        _infoWindow?.HideNow();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
     }

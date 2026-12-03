@@ -87,17 +87,17 @@ v1 方法表（宿主实现）：
 | `net.fetchSecret(opts)` | net | 宿主带密钥发请求（`{secret, url, method?, headers?, body?, timeoutMs?, authHeader?, authPrefix?}`）；插件拿不到密钥本身 |
 | `settings.get()` / `settings.set(patch)` | 无 | 读写本插件设置（触发 onSettingsChanged） |
 | `ui.setSize(w, h)` | 无 | 运行时申请调整网格占用 |
-| `tray.publish({sections})` | tray | 往**托盘信息区**发布内容（悬停托盘图标时显示）；宿主强制校验上限，详见 docs/design/25 |
-| `tray.clear()` | tray | 清掉本插件在托盘信息区里的内容 |
+| `tray.publish({sections})` | tray | 往**托盘提示**发布内容（悬停托盘图标时显示）；宿主强制校验上限，详见 docs/design/25 + 29 |
+| `tray.clear()` | tray | 清掉本插件在托盘提示里的内容 |
 | `log(...)` | 无 | 进插件日志 |
 
 - 桥调用会自动带上调用方插件身份（`pluginId`）：宿主用 `ctx.bridge.scoped(pluginId)` 生成的桥，
   插件自己用 `ScreenMate.bridge.call` 时请自行带上 `pluginId`，否则权限与设置读写拿不到身份。
 
-### 托盘信息区（v1.8 新增）
+### 托盘提示（v1.8 新增，v1.9 回退为系统 tooltip）
 
-托盘是**宿主的能力**：宿主负责材质、位置、浅色/深色、悬停延迟、右键菜单互斥；
-插件只提供**内容**（结构化分区）。完整规则与例子见 `docs/design/25-tray-info-panel.md`
+托盘是**宿主的能力**：宿主负责排版、预算、显示顺序；插件只提供**内容**（结构化分区）。
+完整规则与例子见 `docs/design/25-tray-info-panel.md`、`docs/design/29-tray-tooltip-fallback.md`
 与 `examples/plugins/tray-demo`。
 
 ```js
@@ -113,6 +113,7 @@ await ctx.bridge.call("tray.publish", {
 - **来源 id 由宿主按桥调用身份确定**，payload 不能指定别人的来源。
 - 一次发布 = 本插件的**全量**分区（宿主整体替换，不留残影）。
 - 宿主硬上限：分区 ≤8、每分区条目 ≤20、文本 ≤64 字、颜色必须 `#RRGGBB`、百分比钳到 0..100。
+- **纯文本提示画不出颜色与图标** → `accent` / `icon` 被忽略（v1.9 起；副屏卡片仍读 `theme`）。
 
 ### 品牌主题（manifest `theme`）
 
