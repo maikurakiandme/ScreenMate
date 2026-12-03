@@ -171,16 +171,27 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 
 ## 开发者
 
+**一条命令跑完全部验证**（本地与 CI 走同一条路径）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check.ps1
+# → 编译（Release）→ .NET 单测 → 格式检查 → 前端单测 → Markdown 链接检查
+```
+
+分步来也行：
+
 ```
 构建：dotnet build ScreenMate.slnx
 测试：dotnet test
       node --test "tests/frontend/*.test.mjs"   # 布局引擎单测（吸附/对齐/撤销）
+格式：dotnet format ScreenMate.slnx --verify-no-changes   # 门禁：CI 也会跑这条
 打包：powershell -ExecutionPolicy Bypass -File tools\pack.ps1 -Version 1.0.0
       → dist\ScreenMate\（发布目录）+ dist\vp\（安装包 / 更新包 / 版本索引）
 ```
 
 打包需要全局工具 `vpk`（版本需与 Velopack 包一致）：`dotnet tool install -g vpk --version 1.2.161`。
 
+写插件看 [插件 API v1](docs/design/02-plugin-api-v1.md)；
 更新相关的设计见 [docs/design/11-auto-update.md](docs/design/11-auto-update.md)。
 
 没有外接屏时用内置模拟模式开发：`ScreenMate.App.exe --dev-sim`（模拟一块副屏，容器窗口化预览）、
@@ -189,6 +200,8 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\regression\real-screen-regression.ps1 -Phase basic|hosted|zorder|interact
 ```
+
+界面改动还要跑界面冒烟（需本机真实桌面）：`tools\smoke\*.ps1`，说明见 [tools/smoke/README.md](tools/smoke/README.md)。
 
 文档索引：
 
