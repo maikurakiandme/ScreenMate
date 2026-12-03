@@ -123,16 +123,63 @@ $script:Results = New-Object System.Collections.Generic.List[object]
 $script:LogOffset = 0
 
 function Add-Result {
-    param([string]$Item, [string]$Expect, [string]$Actual, [bool]$Pass, [string]$Note = '')
+    param([string]$Item, [string]$Expect, [string]$Actual, [bool]$Pass, [string]$Note = '', [switch]$Skip, [switch]$Info)
+    $verdict = $(if ($Info) { '信息' } elseif ($Skip) { '跳过' } elseif ($Pass) { '通过' } else { '不通过' })
     $script:Results.Add([pscustomobject]@{
             项目 = $Item
             期望 = $Expect
             实测 = $Actual
-            结论 = $(if ($Pass) { '通过' } else { '不通过' })
+            结论 = $verdict
             备注 = $Note
         })
-    $mark = $(if ($Pass) { '[PASS]' } else { '[FAIL]' })
-    Write-Host "$mark $Item | 期望: $Expect | 实测: $Actual $(if ($Note) { "| $Note" })" -ForegroundColor $(if ($Pass) { 'Green' } else { 'Red' })
+    $mark = $(if ($Info) { '[INFO]' } elseif ($Skip) { '[SKIP]' } elseif ($Pass) { '[PASS]' } else { '[FAIL]' })
+    $color = $(if ($Info) { 'Cyan' } elseif ($Skip) { 'DarkYellow' } elseif ($Pass) { 'Green' } else { 'Red' })
+    Write-Host "$mark $Item | 期望: $Expect | 实测: $Actual $(if ($Note) { "| $Note" })" -ForegroundColor $color
+}
+
+function Add-Skip {
+    param([string]$Item, [string]$Expect, [string]$Reason)
+    Add-Result -Item $Item -Expect $Expect -Actual '跳过' -Pass $false -Note $Reason -Skip
+}
+
+# ── 测试素材自给自足 ─────────────────────────────────────────────────────────
+# 素材放在 .pi/ 下（产物目录，会被清）→ 脚本必须能自己生成，不能依赖手工准备。
+function Ensure-TestAssets {
+    # 图片壁纸：用 System.Drawing 画一张（零外部依赖）
+    if (-not (Test-Path $ImageWallpaper)) {
+        New-Item -ItemType Directory -Force -Path (Split-Path $ImageWallpaper) | Out-Null
+        Add-Type -AssemblyName System.Drawing
+        $bmp = New-Object System.Drawing.Bitmap 1920, 1080
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+            (New-Object System.Drawing.Point 0, 0),
+            (New-Object System.Drawing.Point 1920, 1080),
+            [System.Drawing.Color]::FromArgb(32, 64, 128),
+            [System.Drawing.Color]::FromArgb(96, 160, 220))
+        $g.FillRectangle($brush, 0, 0, 1920, 1080)
+        $g.DrawString('ScreenMate 回归测试壁纸', (New-Object System.Drawing.Font 'Microsoft YaHei', 72), [System.Drawing.Brushes]::White, 200, 450)
+        $g.Dispose(); $brush.Dispose()
+        $bmp.Save($ImageWallpaper, [System.Drawing.Imaging.ImageFormat]::Png)
+        $bmp.Dispose()
+        Write-Host "已生成图片壁纸素材：$ImageWallpaper" -ForegroundColor DarkGray
+    }
+
+    # 视频壁纸：需要 ffmpeg；没有就跳过视频相关断言（而不是判 FAIL）
+    if (-not (Test-Path $VideoWallpaper)) {
+        $ffmpeg = Get-Command ffmpeg -ErrorAction SilentlyContinue
+        if (-not $ffmpeg) {
+            Write-Host '没装 ffmpeg → 视频壁纸相关断言将标记为「跳过」' -ForegroundColor DarkYellow
+            return $false
+        }
+        New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+        & $ffmpeg.Source -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=1280x720:rate=30' -t 10 -c:v libx264 -preset veryfast -pix_fmt yuv420p $VideoWallpaper
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "生成视频素材失败（exit $LASTEXITCODE）→ 视频断言将标记为「跳过」" -ForegroundColor DarkYellow
+            return $false
+        }
+        Write-Host "已生成视频壁纸素材：$VideoWallpaper" -ForegroundColor DarkGray
+    }
+    return $true
 }
 
 function Get-SmDisplays {
@@ -337,6 +384,17 @@ function Restore-Settings {
     }
 }
 
+function Get-SmSetting([string]$Name, $Default = '') {
+    if (-not (Test-Path $SettingsFile)) { return $Default }
+    try {
+        $existing = Get-Content $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $prop = $existing.PSObject.Properties[$Name]
+        if ($null -eq $prop) { return $Default }
+        return $prop.Value
+    }
+    catch { return $Default }
+}
+
 function Set-SmSetting {
     param([hashtable]$Values)
     $json = [ordered]@{}
@@ -419,6 +477,9 @@ function Invoke-BasicPhase {
     Reset-SmLogCursor
     Backup-Settings | Out-Null
 
+    # 测试素材自给自足（.pi/ 会被清，脚本不能依赖手工准备的素材）
+    $hasVideoAsset = Ensure-TestAssets
+
     $displays = Get-SmDisplays
     $primary = $displays | Where-Object { $_.IsPrimary } | Select-Object -First 1
     $secondary = $displays | Where-Object { -not $_.IsPrimary } | Select-Object -First 1
@@ -470,10 +531,25 @@ function Invoke-BasicPhase {
     Add-Result '数据桥往返' 'state=ok' $(if ($bridgeData) { "state=$($bridgeData.state)" } else { '无数据' }) ([bool]($bridgeData -and $bridgeData.state -eq 'ok'))
 
     # 光标裁剪
+    # 期望不能写死「== 主屏矩形」：v1.5.1 起有三种边界模式（docs/design/21）——
+    #   精确   = 裁剪 = 完整主屏
+    #   保守   = 与副屏相邻的边按光标墨迹宽度内缩
+    #   智能   = 接缝裁剪位图 + 位置不变式（热点可达边缘，差 2~3px）
+    # 硬要求只有一条：**裁剪矩形必须在主屏内**（不能越界，也不能完全没有）。
     $clip = Get-SmClipRect
-    $clipPass = $clip -and $clip.X -eq $primary.X -and $clip.Y -eq $primary.Y -and
-    $clip.Width -eq $primary.Width -and $clip.Height -eq $primary.Height
-    Add-Result '光标裁剪到主屏' (Format-Rect $primary) (Format-Rect $clip) $clipPass
+    $mode = [string](Get-SmSetting 'CursorBoundaryMode' 'unknown')
+    $clipInside = $clip -and
+        $clip.X -ge $primary.X -and $clip.Y -ge $primary.Y -and
+        ($clip.X + $clip.Width) -le ($primary.X + $primary.Width) -and
+        ($clip.Y + $clip.Height) -le ($primary.Y + $primary.Height)
+    $shrinkRight = $(if ($clip) { $primary.Width - $clip.Width } else { 0 })
+    $shrinkBottom = $(if ($clip) { $primary.Height - $clip.Height } else { 0 })
+    Add-Result '光标裁剪在主屏内' "主屏内（模式 $mode）" (Format-Rect $clip) $clipInside `
+        "右边内缩 ${shrinkRight}px / 下边内缩 ${shrinkBottom}px（保守/智能会内缩一个光标宽度）"
+    Add-Result '光标裁剪范围（信息）' $(Format-Rect $primary) (Format-Rect $clip) `
+        ($clip -and $clip.X -eq $primary.X -and $clip.Y -eq $primary.Y -and
+         $clip.Width -eq $primary.Width -and $clip.Height -eq $primary.Height) `
+        '不内缩 = 精确/智能（热点可达边缘）；内缩 = 保守，或智能退化为保守' -Info
 
     # 窗口守卫：把记事本拖到副屏 → 应被搬回主屏。
     # 不变量是「逻辑尺寸不变」（用户在屏幕上看到的相对大小）：物理尺寸随目标屏 DPI 按比例变，
@@ -583,6 +659,15 @@ function Invoke-BasicPhase {
     Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }
 
     # ── 子场景 2：视频壁纸 + 帧率 ─────────────────────────────────────────
+    if (-not $hasVideoAsset) {
+        Add-Skip '应用启动（视频壁纸）' '日志出现「ScreenMate 启动」' '没有视频素材（需 ffmpeg）'
+        Add-Skip '视频壁纸：接管启动' '日志出现「接管已启用」' '没有视频素材（需 ffmpeg）'
+        Add-Skip '视频壁纸层在播' 'wallpaper=video:playing' '没有视频素材（需 ffmpeg）'
+        Add-Skip '视频呈现帧率（真副屏）' '拿到帧率' '没有视频素材（需 ffmpeg）'
+        Stop-SmApp
+        Restore-Settings
+        return
+    }
     Set-Wallpaper $VideoWallpaper
     $app2 = Start-SmAppFresh @('--takeover')
     Add-Result '应用启动（视频壁纸）' '日志出现「ScreenMate 启动」' $(if ($app2.Started) { '已出现' } else { '未出现' }) $app2.Started
