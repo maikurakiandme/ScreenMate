@@ -16,9 +16,9 @@ namespace ScreenMate.App.Interop;
 /// 这是 NVIDIA 官方与微软支持给出的方案，代价是需要改注册表并重启，且关闭 MPO
 /// 可能影响视频/游戏的呈现性能。
 ///
-/// <para>所以应用层做的是：**探测它，然后按它选策略**——
+/// <para>所以应用层做的是：**探测它，然后按它选策略**（「自动」模式，见 CursorBoundaryModes）——
 /// MPO 关掉 → 用「精确」模式（热点到边缘，光标由 Windows 自己裁剪）；
-/// MPO 开着 → 用「保守」模式（「智能」待真机验证通过后接入，见 docs/design/21 §九）。
+/// MPO 开着 → 用「智能」模式（接缝裁剪位图，docs/design/21；2026-11-29 真机验证通过）。
 /// </para>
 /// </summary>
 public static class MultiPlaneOverlayProbe
