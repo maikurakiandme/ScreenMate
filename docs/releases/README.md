@@ -15,6 +15,7 @@
 
 | 版本 | 说明 |
 |---|---|
+| v1.9.2 | [release-notes-1.9.2.md](release-notes-1.9.2.md) |
 | v1.9.1 | [release-notes-1.9.1.md](release-notes-1.9.1.md) |
 | v1.9.0 | [release-notes-1.9.0.md](release-notes-1.9.0.md) |
 | v1.8.2 | [release-notes-1.8.2.md](release-notes-1.8.2.md) |
