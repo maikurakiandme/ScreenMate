@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace ScreenMate.Core.Tray;
 
 /// <summary>
-/// 解析插件通过 <c>tray.publish</c> 提交的内容（docs/design/25 通道 B）。
+/// 解析插件通过 <c>tray.publish</c> 提交的内容（docs/archive/25 通道 B）。
 ///
 /// <para><b>为什么要宿主强制校验</b>：插件是 Web 模块、身份不可信（docs/research/00 R8）。
 /// 信息区是宿主的地盘，插件不能塞爆它、不能塞超长文本、不能塞非法颜色。

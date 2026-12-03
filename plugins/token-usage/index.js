@@ -7,7 +7,7 @@
 (function () {
   const CACHE_PREFIX = "screenmate-token-usage:";
 
-  // 品牌色**只有一份来源** = manifest 的 theme.providers（docs/design/25）。
+  // 品牌色**只有一份来源** = manifest 的 theme.providers（docs/archive/25）。
   // 下面的常量只是没拿到 manifest 时的回落值（老 manifest / 单独调试）。
   const FALLBACK_THEME = {
     minimax: { name: "MiniMax", accent: "#FF6452", accentTo: "#9A0010" },

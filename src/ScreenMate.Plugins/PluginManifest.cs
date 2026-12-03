@@ -49,7 +49,7 @@ public sealed record PluginSetting(
 /// <summary>插件 manifest.json 的强类型视图（契约见 docs/design/02-plugin-api-v1.md）。</summary>
 /// <param name="Theme">
 /// 品牌主题（provider id → 主题）。<b>颜色只有这一份来源</b>：副屏 JS 与宿主托盘都读它，
-/// 避免两边各写一份常量又对不上（docs/design/25 根因①）。老 manifest 没有这个字段照常加载。
+/// 避免两边各写一份常量又对不上（docs/archive/25 根因①）。老 manifest 没有这个字段照常加载。
 /// </param>
 public sealed record PluginManifest(
     string Id,

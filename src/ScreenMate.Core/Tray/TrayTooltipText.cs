@@ -9,7 +9,7 @@ namespace ScreenMate.Core.Tray;
 /// （AGENTS.md：App 层不写可测逻辑）。</para>
 ///
 /// <para><b>排版目标</b>：系统托盘 tooltip 是 shell 画的<b>比例字体纯文本</b>，
-/// 列宽不可控 → 「像素级严格对齐」在系统 tooltip 内不可能（docs/design/24 实测）。
+/// 列宽不可控 → 「像素级严格对齐」在系统 tooltip 内不可能（docs/archive/24 实测）。
 /// 能做到的是「<b>用等宽字形把关键列钉住</b>」：
 /// <list type="bullet">
 /// <item><b>条形列</b>：用 <c>█</c>(U+2588) + <c>▒</c>(U+2592) 两种字形。

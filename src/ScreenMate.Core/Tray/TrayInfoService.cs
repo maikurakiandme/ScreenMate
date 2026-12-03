@@ -5,7 +5,7 @@ namespace ScreenMate.Core.Tray;
 /// <summary>
 /// 托盘信息区的注册表：谁（插件 / 宿主内置来源）发布了什么内容。
 ///
-/// <para><b>为什么在 Core</b>：信息区是宿主的能力（docs/design/25），
+/// <para><b>为什么在 Core</b>：信息区是宿主的能力（docs/archive/25），
 /// 「发布 / 替换 / 清除 / 快照」是可测的纯逻辑，App 层只负责把它画出来。</para>
 ///
 /// <para><b>替换语义</b>：一次 <see cref="Publish"/> 提交的是某个来源的<b>全量</b>分区

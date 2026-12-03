@@ -1,5 +1,7 @@
 # 18 输入代理 + 全程自绘光标（不依赖系统光标的终极方案）
 
+> 📦 **已归档**（2026-12-03，从 `docs/design/` 移入）——本文不是现行方案，不要照着实现。现行替代见 [docs/README.md 的归档清单](README.md)。
+
 > **状态：备选档案（2026-11-29）**：现行方案是**接缝裁剪位图**（docs/design/21），
 > 不需要隐藏系统光标、不需要自绘、不需要输入代理。
 > 只有当 21 的真机验证失败（位图替换到不了硬件平面）且用户坚持边缘完全可达时，才重启本方案。
@@ -85,7 +87,7 @@
 
 ## 四、与现有实现的关系
 
-现有实现（docs/design/17）已经有：
+现有实现（docs/archive/17）已经有：
 
 - `Win32SoftwareCursor`：自绘光标（分层窗口 + `UpdateLayeredWindow` + 位图裁剪）✅ 可直接复用；
 - `SystemCursorVisibility`：隐藏系统光标（MAG_FILTER + `MagShowSystemCursor`）✅ 可直接复用；

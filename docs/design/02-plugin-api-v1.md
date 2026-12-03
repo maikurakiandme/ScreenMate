@@ -87,7 +87,7 @@ v1 方法表（宿主实现）：
 | `net.fetchSecret(opts)` | net | 宿主带密钥发请求（`{secret, url, method?, headers?, body?, timeoutMs?, authHeader?, authPrefix?}`）；插件拿不到密钥本身 |
 | `settings.get()` / `settings.set(patch)` | 无 | 读写本插件设置（触发 onSettingsChanged） |
 | `ui.setSize(w, h)` | 无 | 运行时申请调整网格占用 |
-| `tray.publish({sections})` | tray | 往**托盘提示**发布内容（悬停托盘图标时显示）；宿主强制校验上限，详见 docs/design/25 + 29 |
+| `tray.publish({sections})` | tray | 往**托盘提示**发布内容（悬停托盘图标时显示）；宿主强制校验上限，详见 docs/archive/25 + 29 |
 | `tray.clear()` | tray | 清掉本插件在托盘提示里的内容 |
 | `log(...)` | 无 | 进插件日志 |
 
@@ -97,7 +97,7 @@ v1 方法表（宿主实现）：
 ### 托盘提示（v1.8 新增，v1.9 回退为系统 tooltip）
 
 托盘是**宿主的能力**：宿主负责排版、预算、显示顺序；插件只提供**内容**（结构化分区）。
-完整规则与例子见 `docs/design/25-tray-info-panel.md`、`docs/design/29-tray-tooltip-fallback.md`
+完整规则与例子见 `docs/archive/25-tray-info-panel.md`、`docs/design/29-tray-tooltip-fallback.md`
 与 `examples/plugins/tray-demo`。
 
 ```js
@@ -118,7 +118,7 @@ await ctx.bridge.call("tray.publish", {
 ### 品牌主题（manifest `theme`）
 
 品牌色**只有一份来源** = manifest 的 `theme.providers`；宿主把它透传给插件（`ctx.theme`），
-副屏卡片与托盘信息区读同一份，避免两边各写一份常量又对不上（docs/design/25 根因①）。
+副屏卡片与托盘信息区读同一份，避免两边各写一份常量又对不上（docs/archive/25 根因①）。
 
 ```json
 "theme": { "providers": { "minimax": { "name": "MiniMax", "accent": "#FF6452", "accentTo": "#9A0010" } } }

@@ -6,7 +6,7 @@ namespace ScreenMate.Core.Tray;
 /// 品牌色 / 渐变主题（来源：插件 manifest 的 <c>theme.providers</c>）。
 ///
 /// <para><b>为什么颜色要进 manifest</b>：v1.7.1 的托盘色是手写的第二份定义，
-/// 和副屏卡片对不上（副屏 MiMo 是纯色，托盘却成了渐变，见 docs/design/25 根因①）。
+/// 和副屏卡片对不上（副屏 MiMo 是纯色，托盘却成了渐变，见 docs/archive/25 根因①）。
 /// 颜色只有一份来源，副屏 JS 与宿主 C# 都读它，才不会再次漂移。</para>
 /// </summary>
 /// <param name="Name">来源显示名（"MiniMax" / "MiMo"）。</param>

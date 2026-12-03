@@ -1,9 +1,11 @@
 # 27 — 托盘悬停：浮窗不出现 / 系统卡顿 / 崩溃退出
 
-> 2026-12-02。承接 [25 托盘信息区](25-tray-info-panel.md)、[26 渲染失败恢复](26-render-failure-recovery.md)。
+> 📦 **已归档**（2026-12-03，从 `docs/design/` 移入）——本文不是现行方案，不要照着实现。现行替代见 [docs/README.md 的归档清单](README.md)。
+
+> 2026-12-02。承接 [25 托盘信息区](25-tray-info-panel.md)、[26 渲染失败恢复](../design/26-render-failure-recovery.md)。
 > 用户报：**鼠标移到系统托盘图标上，原本的浮窗显示信息无法出现，然后整个系统出现卡顿，随后整个软件崩溃退出。**
 >
-> ⚠️ **本文描述的「自绘浮窗 + UIA 定位」方案已被 [29 托盘信息区回退到系统 tooltip](29-tray-tooltip-fallback.md) 取代**：
+> ⚠️ **本文描述的「自绘浮窗 + UIA 定位」方案已被 [29 托盘信息区回退到系统 tooltip](../design/29-tray-tooltip-fallback.md) 取代**：
 > 2026-12-03 起自绘浮窗整套删除（`TrayInfoWindow` / `SystemTheme` / `TrayIconLocator` /
 > `TrayHoverDetector`），悬停时不再有任何自绘 UI，也不再做 UIA 定位 ——
 > 本文修的两个根因**随代码一起消失**。
@@ -121,7 +123,7 @@ System.ArgumentException: Win32 handle that was passed to Icon is not valid or i
 
 补充实测：`SystemIcons.GetStockIcon` 在**正常上下文**里是好的（单独跑一个小程序：Error/16/32/0/Warning 全部 ok），
 所以那次的失败是**进程当时的状态**造成的（那个时间点程序正处于被卡死、资源紧张的状态，
-而 v1.8.1 刚修过「渲染目标死掉 → OutOfMemoryException」那条线，见 [26](26-render-failure-recovery.md)）。
+而 v1.8.1 刚修过「渲染目标死掉 → OutOfMemoryException」那条线，见 [26](../design/26-render-failure-recovery.md)）。
 **结论不变：不能依赖 WinForms 的错误对话框，它在这台机器上随时可能二次崩溃。**
 
 修法：

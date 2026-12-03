@@ -46,7 +46,7 @@ public partial class App : Application
     private TrayIconController? _tray;
     private TokenUsageTrayService? _tokenTray;
 
-    /// <summary>托盘信息区（宿主能力；插件往里发布内容，docs/design/25）。</summary>
+    /// <summary>托盘信息区（宿主能力；插件往里发布内容，docs/archive/25）。</summary>
     private readonly TrayInfoService _trayInfo = new();
     private TakeoverController? _controller;
     private SimulatedDisplayTopology? _topology;
@@ -692,7 +692,7 @@ public partial class App : Application
 
         // 托盘用量提示：正常模式下仪表盘不跑（WebView2 不创建）、插件 JS 不执行，
         // Token 用量由宿主侧用同一批密钥取数（docs/design/12「托盘用量提示」）。
-        // 宿主取到的数据发布到**托盘信息区**（宿主能力，插件只提供内容，docs/design/25）。
+        // 宿主取到的数据发布到**托盘信息区**（宿主能力，插件只提供内容，docs/archive/25）。
         _tokenTray = new TokenUsageTrayService(
             () => _pluginCatalog?.Find(TokenUsageTrayService.PluginId),
             () => _appSettings,

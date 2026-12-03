@@ -1,5 +1,7 @@
 # 20 光标跨屏碎片：完整战报与交接（2026-11-29）
 
+> 📦 **已归档**（2026-12-03，从 `docs/design/` 移入）——本文不是现行方案，不要照着实现。现行替代见 [docs/README.md 的归档清单](README.md)。
+
 > **⚠️ 阅读前先看 docs/design/21**（2026-11-29 晚）：本战报之后，方案换了一条路——
 > 不再跟硬件平面抢时序，而是**把光标位图在接缝侧裁透明**（碎片在物理上不存在）。
 > 战报里 8 连败的共同死因（隐藏/替换被 `SetCursor` 恢复）被结构性绕开。
@@ -108,5 +110,5 @@
 | `src/ScreenMate.App/Interop/CursorGuard.cs` | ✅ 新增 | 崩溃恢复光标看门狗 |
 | `src/ScreenMate.App/Interop/MultiPlaneOverlayProbe.cs` | ✅ 新增 | MPO 状态探测 |
 | `docs/research/06-cursor-spill-across-monitors.md` | ✅ | 完整调研 |
-| `docs/design/17-cursor-seam-software-cursor.md` | ✅ | 智能模式方案 |
-| `docs/design/18-mouse-input-proxy.md` | ✅ | 输入代理设计（未完全实现） |
+| `docs/archive/17-cursor-seam-software-cursor.md` | ✅ | 智能模式方案 |
+| `docs/archive/18-mouse-input-proxy.md` | ✅ | 输入代理设计（未完全实现） |

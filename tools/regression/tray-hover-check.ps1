@@ -38,7 +38,7 @@ function Get-AppProcess {
 
 function Find-TrayButton {
     # 托盘按钮的 UIA 类名是 SystemTray.*；只按名字找会命中同名的容器窗口。
-    # 只在顶层窗口的子树里找（不遍历全桌面子树 —— docs/design/27 的卡死根因）。
+    # 只在顶层窗口的子树里找（不遍历全桌面子树 —— docs/archive/27 的卡死根因）。
     #
     # 匹配：名字里含 'ScreenMate'。
     # 注意：shell 会在 accessible Name 前面加一段应用名（实测是 'ScreenMate '），

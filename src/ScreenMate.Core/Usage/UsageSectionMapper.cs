@@ -9,7 +9,7 @@ namespace ScreenMate.Core.Usage;
 /// 真正的排版在宿主浮窗里做，这里只负责「每格显示什么」。</para>
 ///
 /// <para><b>品牌色从 theme 来</b>（插件 manifest 的 <c>theme.providers</c>）——
-/// 颜色只有一份来源，副屏 JS 与宿主读的是同一份（docs/design/25 根因①）。
+/// 颜色只有一份来源，副屏 JS 与宿主读的是同一份（docs/archive/25 根因①）。
 /// 没有 theme 时回落到无品牌色（宿主用默认色）。</para>
 /// </summary>
 public static class UsageSectionMapper

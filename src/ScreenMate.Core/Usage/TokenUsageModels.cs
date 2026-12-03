@@ -20,7 +20,7 @@ public sealed record UsageWindow(
 /// <param name="RemainingCredits">MiMo 的剩余 Credits（大整数），MiniMax 为 null。</param>
 /// <remarks>
 /// 厂商主题色**不在这里**：品牌色只有一份来源 = 插件 manifest 的 <c>theme.providers</c>
-/// （副屏 JS 与宿主都读它）。见 docs/design/25 根因①。
+/// （副屏 JS 与宿主都读它）。见 docs/archive/25 根因①。
 /// </remarks>
 public sealed record UsageProvider(
     string Id,

@@ -192,6 +192,8 @@ powershell -ExecutionPolicy Bypass -File tools\regression\real-screen-regression
 
 文档索引：
 
+- **[docs/README.md 文档总索引](docs/README.md)**（每篇文档的状态列都在那里）
+- [更新日志 CHANGELOG.md](CHANGELOG.md)（已发布版本的变更）
 - [架构与实现进度](docs/design/01-v1-architecture.md)
 - [插件 API v1](docs/design/02-plugin-api-v1.md)
 - [插件目录（现成插件 + 如何发布自己的）](docs/plugin-catalog.md)

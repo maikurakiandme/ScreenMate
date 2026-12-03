@@ -131,7 +131,7 @@ await ctx.bridge.call("tray.publish", {
 
 **已知边界**：托盘提示需要仪表盘在跑（接管副屏时才有 WebView2），
 所以**未接管副屏时插件推的内容不会出现**——正常模式下托盘里只有宿主自己取到的数据
-（比如内置的 Token 用量）。完整规则见 [docs/design/25-tray-info-panel.md](design/25-tray-info-panel.md)。
+（比如内置的 Token 用量）。完整规则见 [docs/archive/25-tray-info-panel.md](archive/25-tray-info-panel.md)。
 
 ## 目录维护约定
 

@@ -525,7 +525,7 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int index);
 
-    // ── 鼠标输入代理（docs/design/18-mouse-input-proxy.md）────────────────────
+    // ── 鼠标输入代理（docs/archive/18-mouse-input-proxy.md）────────────────────
 
     /// <summary>把鼠标捕获到指定窗口（所有鼠标输入都送到它）。</summary>
     [DllImport("user32.dll")]

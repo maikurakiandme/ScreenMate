@@ -336,7 +336,7 @@ public sealed class TrayIconController : IDisposable
     /// <summary>
     /// 包住所有 <b>WinForms 回调</b>（菜单项 Click、菜单 Opening、托盘图标 MouseClick）。
     ///
-    /// <para><b>为什么必须包</b>（2026-12-02 真机事故，docs/design/27）：
+    /// <para><b>为什么必须包</b>（2026-12-02 真机事故，docs/archive/27）：
     /// WinForms 的消息回调里抛出的异常会走 <c>Application.ThreadContext.OnThreadException</c>，
     /// 它默认弹自己的 <c>ThreadExceptionDialog</c>；而这个对话框的构造函数会去取系统图标
     /// （<c>SystemIcons.GetStockIcon</c>），在本机它抛
@@ -371,7 +371,7 @@ public sealed class TrayIconController : IDisposable
     /// <para><b>为什么必须包异常</b>：WinForms 的 <c>ShowBalloonTip</c> 在提示文字为空时
     /// 直接抛 <c>ArgumentException</c>（「提示文字不能为空」）；而本方法的调用方里
     /// 有托盘菜单回调（WinForms 消息回调）—— 那里抛出的异常会走 WinForms 的
-    /// 错误对话框路径，二次异常直接把进程带走（docs/design/27）。
+    /// 错误对话框路径，二次异常直接把进程带走（docs/archive/27）。
     /// 另外气泡只是「锦上添花」，它失败绝不能连累主流程。</para>
     /// </summary>
     public void Notify(string title, string message)

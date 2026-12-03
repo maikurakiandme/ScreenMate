@@ -1,0 +1,90 @@
+# ScreenMate 文档索引
+
+> 本文件是 `docs/` 的入口。**规则**：改文档前先在这里确认状态；
+> 新增文档要在这里登记一行；文档被取代时移入 [archive/](archive/)，不要留在现行目录里冒充有效结论。
+
+## 状态标记
+
+| 标记 | 含义 |
+|---|---|
+| **现行** | 当前有效，是这个主题的权威说明 |
+| **部分现行** | 主体有效，但有部分内容已被后续方案取代（文件头会写明哪部分失效） |
+| **历史** | 决策过程或调研记录，结论已被别的文档取代，**不要照着做** |
+
+## 设计文档（`docs/design/`）
+
+按主题分组，编号即创建顺序（编号大 = 晚）。
+
+### 架构与产品
+
+| 编号 | 文档 | 状态 | 一句话 |
+|---|---|---|---|
+| 01 | [v1 架构设计](design/01-v1-architecture.md) | 现行 | 架构总览、状态机、目录结构、**实现进度**（M1–M16 的逐轮记录） |
+| 08 | [产品化收尾](design/08-productization.md) | 现行 | 首次运行引导、错误提示人话、日志、本地打包 |
+| 09 | [多副屏选择器 + 宿主应用窗口搬运](design/09-multi-display-and-hosted-app.md) | 现行 | 副屏身份与选择器、第三方窗口搬运 |
+| 11 | [自动更新（Velopack + GitHub Releases）](design/11-auto-update.md) | 现行 | 更新链路、**进程生命周期约定**（`--update-now` 必须退出进程等） |
+| 30 | [发版流程](design/30-release-process.md) | 现行 | 打包 → tag → Release → 本机增量升级实测；六个坑 + 检查清单 |
+
+### 插件体系
+
+| 编号 | 文档 | 状态 | 一句话 |
+|---|---|---|---|
+| 02 | [插件 API v1](design/02-plugin-api-v1.md) | 现行 | **契约文档**（插件作者视角）：manifest、生命周期、数据桥、托盘通道、主题 |
+| 03 | [插件管理](design/03-plugin-management.md) | 现行 | 导入 / 排序 / 卸载 |
+| 04 | [插件生态](design/04-plugin-ecosystem.md) | 现行 | `net.fetch` 补齐、内置插件扩充、模板 |
+| 12 | [Token Plan 用量插件](design/12-token-usage-plugin.md) | 现行 | 宿主代持密钥 + 多 provider 分块 |
+| 16 | [插件供给侧闭环](design/16-plugin-supply.md) | 现行 | 示例插件随包一键安装 + `tools/package-plugin.ps1` + 插件目录 |
+| 29 | [托盘信息区回退到系统 tooltip](design/29-tray-tooltip-fallback.md) | 现行 | 托盘展示层的**当前实现**；内容模型与插件通道沿用 25 的设计 |
+
+### 接管与光标
+
+| 编号 | 文档 | 状态 | 一句话 |
+|---|---|---|---|
+| 10 | [接管健壮性](design/10-takeover-robustness.md) | 现行 | 跨 DPI 搬运、窗口守卫、光标四层约束 |
+| 13 | [光标边界 · 副屏布局 · 设置窗口重构](design/13-cursor-boundary-and-layout.md) | 现行 | v1.3.0：光标内缩根因、自由布局、设置窗口重构 |
+| 14 | [光标边界二选一 · 布局编辑器重做](design/14-cursor-boundary-and-layout-fix.md) | 现行 | v1.3.1：精确/保守二选一、拖拽重做、**版本号规则** |
+| 21 | [接缝裁剪光标](design/21-seam-clipped-cursor.md) | 现行 | **光标碎片的现行解法**：位图接缝侧裁透明 + 位置不变式 |
+| 22 | [拓扑变化统一处理](design/22-topology-change-and-auto-takeover.md) | 现行 | 热插拔自动接管、拔屏残留清理、主屏切换迁移 |
+
+### 界面与稳定性
+
+| 编号 | 文档 | 状态 | 一句话 |
+|---|---|---|---|
+| 23 | [布局编辑器：网格底纹 + 吸附 + 对齐/分布/撤销](design/23-layout-editor-grid-snap.md) | 现行 | 编辑器交互规格 + 前端纯算法模块约定 |
+| 26 | [渲染目标死掉：自愈与异常提醒节流](design/26-render-failure-recovery.md) | 现行 | 异常节流、换窗口自愈、旧 WebView2 消息丢弃 |
+| 28 | [GDI 对象泄漏](design/28-gdi-object-leak.md) | 现行 | `GetIconInfo` 泄漏 → 17 分钟打满 10000；修法与看门狗 |
+| 15 | [对抗式代码审查与加固](design/15-adversarial-review-2026-11.md) | 现行 | SSRF、插件身份不可信、并发写入、CI 与规范落地 |
+
+### 副屏内容
+
+| 编号 | 文档 | 状态 | 一句话 |
+|---|---|---|---|
+| 05 | [副屏场景](design/05-dashboard-scenes.md) | 现行 | 场景 = 内容预设快照 |
+| 06 | [网页壁纸](design/06-web-wallpaper.md) | 现行 | 壁纸层挂 `<iframe>` |
+| 07 | [场景定时自动切换](design/07-scene-schedule.md) | 现行 | 时间点 + 星期 + 目标场景 |
+
+## 调研记录（`docs/research/`）
+
+| 编号 | 文档 | 状态 | 一句话 |
+|---|---|---|---|
+| 00 | [技术调研清单](research/00-research-backlog.md) | 现行 | 全部 R 项已收敛；R8 是**已接受的边界**（开放插件市场前必须先隔离） |
+| 01 | [单屏假象的实现路径](research/01-single-screen-illusion.md) | 历史 | 兼容模式 / 专业模式两条路线的对比（专业模式已作废） |
+| 02 | [副屏内容、插件体系与技术栈](research/02-content-plugins-stack.md) | 历史 | 技术栈选型原文（结论：.NET 10 + WPF + WebView2） |
+| 03 | [无外接屏时的开发调试方案](research/03-headless-debugging.md) | 现行 | dev-sim 双轨制；B 轨（虚拟显示器驱动）**未采纳** |
+| 04 | [视频壁纸解码管线选型](research/04-video-decode-pipeline.md) | 现行 | 页内 `<video>` + 系统硬解的实测数据 |
+| 05 | [真机回归记录](research/05-real-screen-regression.md) | 现行 | 混合 DPI 环境的回归清单与结果 |
+| 06 | [光标跨屏溢出调研](research/06-cursor-spill-across-monitors.md) | 现行 | MPO 硬件光标平面的根因分析 |
+
+## 归档（`docs/archive/`）
+
+已被取代的方案与决策历史。**保留是为了不重复踩坑，不要照着实现。**
+清单见 [archive/README.md](archive/README.md)。
+
+## 给使用者与插件作者的文档
+
+| 文档 | 面向 | 内容 |
+|---|---|---|
+| [README.md](../README.md) | 使用者 | 安装、托盘、接管模式、副屏操作 |
+| [docs/plugin-catalog.md](plugin-catalog.md) | 插件作者 | 现成插件清单、怎么装、怎么把自己写的插件发出去、托盘通道用法 |
+| [CHANGELOG.md](../CHANGELOG.md) | 所有人 | 已发布版本的变更记录 |
+| [AGENTS.md](../AGENTS.md) | 开发者（**规范**） | 必须遵守的约束、验证命令、目录约定 |

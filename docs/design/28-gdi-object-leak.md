@@ -1,6 +1,6 @@
 # 28 — GDI 对象泄漏：托盘右键菜单不显示 / 信息区变白板 / 程序崩溃
 
-> 2026-12-02。承接 [27 托盘悬停卡死与崩溃](27-tray-hover-freeze-and-crash.md)。
+> 2026-12-02。承接 [27 托盘悬停卡死与崩溃](../archive/27-tray-hover-freeze-and-crash.md)。
 > 用户报：**在托盘图标上右键，右键菜单弹不出来；悬浮信息栏变成白板；随后程序崩溃。**
 
 ## 结论（先说结论）
@@ -160,6 +160,6 @@ ScreenMate.App.exe --gdi-probe
 
 ## 相关
 
-- [27 托盘悬停卡死与崩溃](27-tray-hover-freeze-and-crash.md) —— 上一次托盘事故（UIA 全桌面遍历 + WinForms 错误对话框）
+- [27 托盘悬停卡死与崩溃](../archive/27-tray-hover-freeze-and-crash.md) —— 上一次托盘事故（UIA 全桌面遍历 + WinForms 错误对话框）
 - [26 渲染失败恢复](26-render-failure-recovery.md) —— 渲染目标死掉的自愈机制（本次事故里它救回了进程，但恢复本身也因 GDI 耗尽而失败）
 - [21 接缝裁剪光标](21-seam-clipped-cursor.md) —— `SystemCursorReader` 的来历（读光标位图是为了裁接缝）
