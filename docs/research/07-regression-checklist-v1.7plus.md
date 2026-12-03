@@ -53,4 +53,4 @@
 | 2026-11-18 | v1.0.0 首轮（混合 DPI：主 2880x1800@200% + 副 2560x1080@100%） | 主链路全通，发现 3 个真问题 |
 | 2026-11-29 | v1.6.0（发布前） | basic / hosted / zorder / interact / hotplug 全通过（报告见 [regression-reports/2026-11-29](regression-reports/2026-11-29/)） |
 | **待补** | **v1.7.0 ~ v1.9.2** | **本清单** |
-| 2026-12-03 | v1.9.2 发版前 | basic 20 通过 + hosted 7/7 + zorder 4/4 + interact 7/7 + GDI 恒定 + 换副屏迁移通过；托盘两项待人工；**发现智能光标边界退化为内缩 46px**（见 [报告](regression-reports/2026-12-03/README.md)） |
+| 2026-12-03 | v1.9.2 发版前 | **全部通过**：basic 20 + hosted 7/7 + zorder 4/4 + interact 7/7 + GDI 恒定 + 换副屏迁移 + 托盘悬停 + 托盘右键菜单；**发现智能光标边界退化为内缩 46px**（见 [报告](regression-reports/2026-12-03/README.md)） |

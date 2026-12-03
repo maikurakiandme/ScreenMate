@@ -83,16 +83,23 @@ function Get-TaskbarWindow {
 }
 
 function Find-TrayButton {
+    # 不能按 Name 精确等于 'ScreenMate' 找：shell 会把整个 NotifyIcon.Text
+    # 当 accessible Name（实测形如 'ScreenMate — 接管模式已启用…'）→ 精确匹配永远命中不了。
+    # 必须用「含 ScreenMate」（与 tray-hover-check.ps1 同一口径；踩过：2026-12-03）。
     $root = [System.Windows.Automation.AutomationElement]::RootElement
-    $byName = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::NameProperty, 'ScreenMate')
     foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children,
                                  [System.Windows.Automation.Condition]::TrueCondition)) {
-        foreach ($e in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $byName)) {
-            if (-not $e.Current.ClassName.StartsWith('SystemTray')) { continue }
-            $b = $e.Current.BoundingRectangle
-            if ($b.Width -le 0 -or $b.Height -le 0) { continue }
-            return @([int]$b.Left, [int]$b.Top, [int]$b.Right, [int]$b.Bottom)
+        foreach ($e in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                                   [System.Windows.Automation.Condition]::TrueCondition)) {
+            try {
+                if (-not $e.Current.ClassName.StartsWith('SystemTray')) { continue }
+                if ($e.Current.Name -notlike '*ScreenMate*') { continue }
+                $b = $e.Current.BoundingRectangle
+                if ($b.Width -le 0 -or $b.Height -le 0) { continue }
+                return @([int]$b.Left, [int]$b.Top, [int]$b.Right, [int]$b.Bottom)
+            } catch {
+                # 元素在枚举过程中消失（弹层收起）→ 跳过
+            }
         }
     }
     return $null
@@ -140,33 +147,48 @@ $pid0 = $app.Id
 $gdiBefore = [TrayMenuProbe]::GuiResources($app.Handle, 0)
 Write-Host ("app pid={0}, GDI objects={1}" -f $pid0, $gdiBefore)
 
-# 0) 先按 ESC 关掉可能残留的菜单（上一轮测试留下的），否则「窗口早就可见」会掩盖本次结果。
-#    注意：必须在打开溢出区**之前**按 —— ESC 同时也会关掉溢出区弹层。
-[TrayMenuProbe]::PressEscape()
-Start-Sleep -Milliseconds 500
+# 0) 只在「残留菜单还开着」时才按 ESC 关它。
+#    不能无条件按 ESC：ESC 同时会关掉用户刚点开的溢出区弹层 —— 而溢出区弹层是
+#    XAML island，只认真实指针输入，合成点击打不开（docs/design/29 的老坑），
+#    关掉就再也找不到图标了（真机踩过：2026-12-03）。
+function Test-MenuWindowOpen {
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children,
+                                 [System.Windows.Automation.Condition]::TrueCondition)) {
+        try {
+            if ($w.Current.ClassName -like '#32768*' -and $w.Current.ProcessId -eq $pid0) {
+                return $true
+            }
+        } catch { }
+    }
+    return $false
+}
 
-# 1) 找托盘图标；找不到就打开溢出区（图标被折叠时它才出现在 UIA 树里）
+if (Test-MenuWindowOpen) {
+    Write-Host '检测到残留的右键菜单 → 按 ESC 清掉（这会连溢出区弹层一起关掉）。'
+    [TrayMenuProbe]::PressEscape()
+    Start-Sleep -Milliseconds 500
+    Write-Host '[NEED] 请重新点开任务栏「^」溢出区弹层后再跑本脚本。'
+    exit 3
+}
+
+# 1) 找托盘图标（图标在溢出区时，需要用户先点开「^」弹层 —— 合成点击打不开）
 $rect = Find-TrayButton
 if (-not $rect) {
-    Write-Host 'icon not in visible tray area -> open overflow panel.'
-    # 溢出区弹层是「开关」：可能本来就开着（点一下反而关上）→ 最多试 3 轮。
-    for ($round = 0; $round -lt 3 -and -not $rect; $round++) {
-        if (Open-Overflow) {
-            for ($i = 0; $i -lt 10 -and -not $rect; $i++) {
-                Start-Sleep -Milliseconds 500
-                $rect = Find-TrayButton
-            }
-        }
-
-        if (-not $rect) {
-            Write-Host '  still not found -> toggle overflow panel again.'
+    # 合成点击对 XAML island 无效，但仍然试一次（有的任务栏布局允许）——失败就明确交还人工。
+    Write-Host 'icon not in visible tray area -> try opening overflow panel.'
+    if (Open-Overflow) {
+        for ($i = 0; $i -lt 6 -and -not $rect; $i++) {
+            Start-Sleep -Milliseconds 500
+            $rect = Find-TrayButton
         }
     }
 }
 
 if (-not $rect) {
-    Write-Host '[FAIL] cannot find ScreenMate tray icon (UIA).'
-    exit 1
+    Write-Host '[NEED] 找不到托盘图标 —— 图标在溢出区弹层里，而合成点击打不开它。'
+    Write-Host '       请**手动点开任务栏「^」弹层**（让 ScreenMate 图标可见），立刻重跑本脚本。'
+    exit 3
 }
 
 $cx = [int](($rect[0] + $rect[2]) / 2)
