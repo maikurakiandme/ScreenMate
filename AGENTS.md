@@ -245,6 +245,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **`--edit-layout`**：启动后直接进入「编辑副屏布局」模式（调试 / 自动化验证布局链路用）
 - **有外接屏时用真机回归脚本**：`tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|interact`（可加 `-Exe dist\ScreenMate\ScreenMate.App.exe` 验发布版），清单与结果见 docs/research/05-real-screen-regression.md
 - **自动更新**：`tools/pack.ps1 -Version x.y.z` 产出安装包 + 更新包 + 版本索引（需全局工具 `vpk`，版本与 Velopack 包一致）；不依赖 GitHub 的闭环验证用 `--update-now --update-source <目录>`，详见 docs/design/11-auto-update.md
+- **发版流程**（打包 → 推 tag → 建 Release → 本机增量升级实测）：完整步骤、**必踩的六个坑**（tag 推晚了会变成 untagged → 客户端 404；重打包毁 delta 基包；正式实例占互斥体导致自检失败；WebView2 残留锁目录；GitHub 网络不稳要重试；别删远端 tag）与检查清单：**docs/design/30-release-process.md**
 - 后续调研任务见 `docs/research/00-research-backlog.md`
 
 ## 目录结构约定（什么放哪）
@@ -301,7 +302,7 @@ ScreenMate/
 - **托盘提示预览**：`--tray-preview`（旧名 `--usage-preview` 仍可用）把最终托盘提示文字**打到日志**
   （逐行带宽度估算，排版目检用；docs/design/29）
 - **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）
-- **托盘悬停回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-hover-check.ps1`（找到托盘图标 → 悬停 → 断言「无 CPU 尖峰」且「信息区浮窗出现」；docs/design/27）
+- **托盘悬停回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-hover-check.ps1`（找托盘图标 → 读它的 **UIA 可访问名**（= NotifyIcon.Text 全文）→ 断言内容可读且长度 ≤127；**图标在溢出区时需要人工点开「^」弹层** —— Win11 的 XAML 弹层只认真实指针输入，合成点击打不开，脚本会明确提示；docs/design/29 + 30）
 - **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径并打印 GDI 对象增量，**任何一段的增量都必须是 0**；改了 Win32 互操作路径必跑（docs/design/28）
 - **托盘右键菜单回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-context-menu-check.ps1`（右键托盘图标 → 断言 ToolStrip 下拉窗口真的出现 + 新日志里没有绘制类异常；docs/design/28）
 - **GDI 对象数观察**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/gdi-usage-watch.ps1 -Minutes 20`（接管模式下连看 20 分钟，GDI 对象数必须**不涨**；旧实现 17 分钟就打满 10000）
