@@ -175,7 +175,7 @@ clip  = 裁剪变体的墨迹深度（0..V，步长 4px）
 | `App/Interop/NativeMethods.cs` | ✅ 增 `CreateIconIndirect` / `SystemParametersInfo(SPI_SETCURSORS)` / `SystemCursorIds` |
 | `App/Interop/Win32SoftwareCursor.cs`、`MouseInputProxy.cs`、`SystemCursorVisibility.cs`、`MouseVelocityHook.cs` | ✅ 已删除（退役；用户已授权） |
 | `App/App.xaml.cs` | ✅ 接线 Swapper/Tracker；「自动」MPO-on 分支暂指保守（验完切智能） |
-| `tests/ScreenMate.Core.Tests/*` | ✅ 新增 `SeamClipPlannerTests`（含不变式扫描）+ 位图裁剪测试 + 墨迹换算测试；引擎测试重写（435 项全过） |
+| `tests/ScreenMate.Tests/*` | ✅ 新增 `SeamClipPlannerTests`（含不变式扫描）+ 位图裁剪测试 + 墨迹换算测试；引擎测试重写（435 项全过） |
 
 ## 九、已确认的用户决策（2026-11-29）
 

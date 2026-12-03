@@ -409,6 +409,7 @@ function Write-Report {
     Set-Content -Path $path -Value ($lines -join "`n") -Encoding UTF8
     Write-Host ""
     Write-Host "报告已写出：$path" -ForegroundColor Cyan
+    Write-Host "（.pi/ 不进版本库 —— 有价值的报告请归档到 docs\research\regression-reports\<日期>\）" -ForegroundColor DarkGray
 }
 
 # ── 阶段：basic ─────────────────────────────────────────────────────────────

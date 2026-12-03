@@ -6,6 +6,6 @@
     <Project Path="src/ScreenMate.Plugins/ScreenMate.Plugins.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/ScreenMate.Core.Tests/ScreenMate.Core.Tests.csproj" />
+    <Project Path="tests/ScreenMate.Tests/ScreenMate.Tests.csproj" />
   </Folder>
 </Solution>

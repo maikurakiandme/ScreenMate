@@ -20,3 +20,4 @@
 | v1.8.2 | [release-notes-1.8.2.md](release-notes-1.8.2.md) |
 | v1.8.0 | [release-notes-1.8.0.md](release-notes-1.8.0.md) |
 | v1.3.3 | [release-notes-1.3.3.md](release-notes-1.3.3.md) |
+| v1.2.0 | [release-notes-1.2.0.md](release-notes-1.2.0.md)（[GitHub 版](release-notes-1.2.0-github.md)） |

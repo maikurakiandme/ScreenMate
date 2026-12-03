@@ -7,7 +7,8 @@
 
 ## 1. 回归清单与结果
 
-脚本阶段（`.pi/generated-regression/phase-*.md` 为每次运行的报告）：
+脚本阶段（`.pi/generated-regression/phase-*.md` 为每次运行的报告；**跑完的原始报告要归档到
+[regression-reports/](regression-reports/README.md)**，`.pi/` 不进版本库，清一次就没了）：
 
 | 阶段 | 覆盖 | 结果 |
 |---|---|---|

@@ -105,7 +105,7 @@ ScreenMate/
 │   └── frontend/                # 仪表盘前端（HTML/JS/CSS + SDK + 内置壁纸资源）
 ├── plugins/                     # 内置插件（clock、calendar、sysmon）+ 示例模板
 ├── tests/
-│   └── ScreenMate.Core.Tests/   # 状态机/守卫/设置 的单元测试
+│   └── ScreenMate.Tests/       # 状态机/守卫/设置 的单元测试
 ├── assets/                      # 托盘图标等
 └── tools/                       # spike 脚本等（不随包分发）
 ```

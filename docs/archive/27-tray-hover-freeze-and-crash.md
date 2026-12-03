@@ -147,7 +147,7 @@ System.ArgumentException: Win32 handle that was passed to Icon is not valid or i
 | `src/ScreenMate.App/Tray/TrayIconController.cs` | UIA 查询挪到后台线程（结果进缓存，700ms 内复用）；悬停判定改用 `TrayHoverDetector`；所有 WinForms 回调包 `Guard`；`Notify()` 兜异常；`LoadIcon()` 兜异常 |
 | `src/ScreenMate.Core/Tray/TrayHoverDetector.cs`（新） | 悬停判定纯逻辑（500ms 延迟 / 扫过不弹 / 浮窗上保持 / 离开收起） |
 | `src/ScreenMate.App/App.xaml.cs` | WinForms `CatchException` + `ThreadException` 兜底；`AppDomain` / `TaskScheduler` 兜底日志 |
-| `tests/ScreenMate.Core.Tests/TrayHoverDetectorTests.cs`（新） | 悬停判定 8 条单测 |
+| `tests/ScreenMate.Tests/TrayHoverDetectorTests.cs`（新） | 悬停判定 8 条单测 |
 | `tools/regression/tray-hover-check.ps1`（新） | 真机回归：找到托盘图标 → 悬停 → 断言「没有 CPU 尖峰」且「浮窗出现」 |
 
 ## 遗留 / 边界

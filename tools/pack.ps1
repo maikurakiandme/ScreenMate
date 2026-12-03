@@ -78,6 +78,11 @@ if ($Version -notmatch '^\d+(\.\d+){0,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$')
     throw "版本号不符合 semver2（Velopack 不支持四段）：$Version"
 }
 Write-Host "版本号：$Version"
+if ($Version -match '-') {
+    # 开发期版本号带预发布后缀（csproj 里是 <下一个版本>-dev）。
+    # 这样的产物**不能对外发布**（正式发版要显式传 -Version <正式号>）。
+    Write-Host '注意：版本号带预发布后缀 → 这是开发版产物，不要对外发布。' -ForegroundColor Yellow
+}
 
 Write-Host '== 2/5 发布 =='
 if (Test-Path $out) {
@@ -234,7 +239,12 @@ Write-Host "安装包校验一致：$versionedSetup（SHA256 $($setupHash.ToLowe
 if ($full) {
     $hashBook[$Version] = (Get-SmSha256 $full.FullName).ToLower()
     $ordered = [ordered]@{}
-    foreach ($key in ($hashBook.Keys | Sort-Object { [version]$_ })) {
+    # 键可能是 "1.9.2" 也可能是 "1.9.2-dev"（开发版版本号）——
+    # [version] 强转遇到预发布后缀会抛 FormatException，先剥掉后缀再转。
+    foreach ($key in ($hashBook.Keys | Sort-Object {
+                $k = $_
+                try { [version]($k -replace '-.*$', '') } catch { [version]'0.0.0' }
+            })) {
         $ordered[$key] = $hashBook[$key]
     }
     [System.IO.File]::WriteAllText(

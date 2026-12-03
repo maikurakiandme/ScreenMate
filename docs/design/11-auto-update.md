@@ -165,7 +165,7 @@ Velopack 的更新依赖安装元数据（安装时写在注册表/用户目录�
 | `tools/regression/real-screen-regression.ps1` | 产物路径参数化（现在写死 `dist\ScreenMate\ScreenMate.App.exe`） |
 | `README.md` | 安装流程改为 installer；补 SmartScreen 说明、补「检查更新」说明 |
 | `AGENTS.md` | 更新「发布边界」「验证」章节（发布形态从 zip 变 installer） |
-| `tests/ScreenMate.Core.Tests/` | 补 `SemanticVersion` 单测 |
+| `tests/ScreenMate.Tests/` | 补 `SemanticVersion` 单测 |
 
 ### 版本号单一来源
 

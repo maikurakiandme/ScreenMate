@@ -13,7 +13,8 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能已完成，进入维护期；**当前版本 v1.9.1**（2026-12-03 发布）。
+- **阶段**：v1 功能已完成，进入维护期；**当前已发布版本 v1.9.1**（2026-12-03 发布），
+  **开发中的版本号 `1.9.2-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
@@ -34,6 +35,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 - **发布边界**：v1.0.0 ~ v1.9.1 已公开发布（公开仓库 + GitHub Release）；**任何后续版本发版前仍需先问用户**
   - **版本号规则（2026-11-28 用户确认）**：修 bug 这一类**只加第三位**（补丁号，如 1.3.0 → 1.3.1），
     **不加第二位**（次版本号），避免版本号膨胀；只有明确的大功能才动第二位，且要用户点头。
+  - **开发版版本号带 `-dev` 后缀**（2026-12-03）：csproj 的 `<Version>` 写**下一个正式号 + `-dev`**
+    （如 `1.9.2-dev`）→ 「关于」页和日志能一眼分清「自己编的」和「装着的正式版」。
+    发版时由 `tools/pack.ps1 -Version <正式号>` 覆盖（**不改 csproj 的 `-dev`**）；发完再把 csproj 推进到下一个。
   - 发版流程已工具化：`tools/pack.ps1` 打包 → `tools/publish_github_release.py` 走 GitHub API 建 release + 传附件（凭据取自 git credential manager，不落盘）
   - **不要用已发布过的版本号重跑 `tools/pack.ps1`**：重打会覆盖 `dist\vp` 里该版本的历史 nupkg，
     后续 delta 的**基包**就与用户机器上装的那份对不上 → 用户升级时 Velopack 放弃增量包、
@@ -279,10 +283,18 @@ ScreenMate/
 ├── plugins/                   # 内置插件（clock、sysmon、calendar、countdown、todo、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
 ├── examples/                 # 示例插件（focus-timer、quick-note、daily-quote、tray-demo），随包输出到程序目录 examples\plugins\，设置页可一键安装
 ├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
-├── tests/                     # 单元测试（项目名 ScreenMate.Core.Tests 是历史遗留；实际覆盖 Core / Content / Plugins 三层）
+├── tests/                     # 单元测试（ScreenMate.Tests，覆盖 Core / Content / Plugins 三层；App/WPF 层无自动化测试）
 ├── assets/                    # 托盘图标等静态资源（用到时再建）
-└── tools/                     # 不随包分发：check.ps1（验证入口）/ pack.ps1（打包）/ publish_github_release.py
-                               #   / package-plugin.ps1 / regression\（真机回归）/ smoke\（界面冒烟）/ VideoSpike\（历史 spike）
+└── tools/                     # 不随包分发
+    ├── check.ps1              # **单一验证入口**（编译/单测/格式/前端单测/链接检查）
+    ├── check-links.py         # Markdown 内部链接检查
+    ├── pack.ps1               # 打包（自包含发布目录 + Velopack 更新产物）
+    ├── publish_github_release.py  # 建 GitHub Release + 传附件
+    ├── package-plugin.ps1     # 给插件作者打包 zip
+    ├── regression/            # 真机回归（需真实副屏）
+    ├── smoke/                 # 界面冒烟（需本机桌面；不入 CI）
+    ├── emergency/              # 紧急脱困（解除光标裁剪 + 结束所有实例）
+    └── archive/               # 已归档的 spike（VideoSpike）
 ```
 
 命名与语言：
