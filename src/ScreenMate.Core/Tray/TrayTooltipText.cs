@@ -104,13 +104,27 @@ public static class TrayTooltipText
             budget -= cost;
         }
 
-        if (dropped && result.Count > 0)
+        if (dropped)
         {
-            // 末尾标一个「还有内容被丢掉」；标记本身也要留得下。
-            var last = result[^1];
-            if (last.Length + 1 <= MaxChars)
+            // 省略号**单独占一行**，不挂在最后一行行尾：
+            // 挂在行尾会被读成「最后一行被截断了」，而实际含义是「后面还有行被丢掉了」——
+            // 两者对用户含义完全不同（真机截图验出：插件的第 2 个条目被挤掉，
+            // 显示成「现在 12:11:19…」，看着像时间被截断）。
+            // 需要腾出空间时，从最后一行尾部截（宁可截内容，也不能没有提示）。
+            var marker = OverflowMarker.ToString();
+            var markerCost = marker.Length + 1; // 换行符
+
+            if (budget >= markerCost)
             {
-                result[^1] = last + OverflowMarker;
+                result.Add(marker);
+            }
+            else
+            {
+                // 空间不够：从最后一行尾部截字符腾出位置。
+                var last = result[^1];
+                var need = markerCost - budget;
+                var keep = Math.Max(0, last.Length - need);
+                result[^1] = last[..keep] + marker;
             }
         }
 

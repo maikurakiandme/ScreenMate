@@ -117,12 +117,42 @@ public static class TrayClick {
     $cx = [int](($chevron.Left + $chevron.Right) / 2)
     $cy = [int](($chevron.Top + $chevron.Bottom) / 2)
     Write-Host ("点开溢出区弹层：{0},{1}" -f $cx, $cy)
-    [TrayClick]::SetCursorPos($cx, $cy) | Out-Null
-    Start-Sleep -Milliseconds 400
-    [TrayClick]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
-    Start-Sleep -Milliseconds 120
-    [TrayClick]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
-    Start-Sleep -Milliseconds 2500
+
+    # 弹层可能本来就开着 → 先探测，开着就别点（点了反而会关掉）。
+    $flyoutOpen = $false
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Flyout {
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    public delegate bool EnumProc(IntPtr h, IntPtr l);
+    public static bool Open() {
+        bool found = false;
+        EnumWindows((h, l) => {
+            var c = new StringBuilder(256); GetClassName(h, c, 256);
+            if (c.ToString() == "TopLevelWindowForOverflowXamlIsland" && IsWindowVisible(h)) found = true;
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+}
+'@
+    $flyoutOpen = [Flyout]::Open()
+
+    if (-not $flyoutOpen) {
+        [TrayClick]::SetCursorPos($cx, $cy) | Out-Null
+        Start-Sleep -Milliseconds 400
+        [TrayClick]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 120
+        [TrayClick]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 2500
+    } else {
+        Write-Host '溢出区弹层本来就开着 → 不点（点了反而会关掉）。'
+    }
+
     $found = Find-TrayButton
 }
 
@@ -134,8 +164,18 @@ if (-not $found) {
 Write-Host ("托盘图标矩形：{0},{1} - {2},{3}" -f $found.Left, $found.Top, $found.Right, $found.Bottom)
 
 # 图标的 accessible Name 就是 NotifyIcon.Text 全文 → 托盘提示的内容。
-$lines = $found.Name -split "`r?`n"
-Write-Host '--- 托盘提示内容（UIA accessible Name）---'
+#
+# ⚠️ 但 shell 会在前面加一段**应用名**（实测是 'ScreenMate '）→
+#    量长度时必须先剥掉它，否则会把前缀算进去 → 误报「超过 127」。
+$raw = $found.Name
+$text = $raw
+$appName = 'ScreenMate'
+if ($text.StartsWith($appName + ' ')) {
+    $text = $text.Substring($appName.Length + 1)
+}
+
+$lines = $text -split "`r?`n"
+Write-Host '--- 托盘提示内容（UIA accessible Name，已剥掉 shell 前缀）---'
 for ($i = 0; $i -lt $lines.Count; $i++) {
     $l = $lines[$i]
     $w = 0
@@ -148,15 +188,15 @@ for ($i = 0; $i -lt $lines.Count; $i++) {
     Write-Host ("  [{0}] 宽 {1,3}  {2}" -f $i, $w, $l)
 }
 
-$total = $found.Name.Length
-Write-Host ("总长 {0}/127" -f $total)
+$total = $text.Length
+Write-Host ("实际写入长度 {0}/127（shell 前缀 '{1} ' 不计入 NotifyIcon.Text 上限）" -f $total, $appName)
 
 if ($total -gt 127) {
     Write-Host '[FAIL] 提示文字超过 NotifyIcon.Text 上限（127）→ 会被 .NET 抛异常。'
     exit 1
 }
 
-if ($found.Name -notlike "*$ExpectContent*") {
+if ($text -notlike "*$ExpectContent*") {
     Write-Host "[FAIL] 提示文字里没有预期内容 '$ExpectContent'。"
     exit 1
 }

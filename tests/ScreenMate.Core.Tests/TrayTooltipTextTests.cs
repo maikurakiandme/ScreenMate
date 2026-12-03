@@ -207,6 +207,34 @@ public class TrayTooltipTextTests
     }
 
     [Fact]
+    public void Compose_省略号单独占一行_不挂在行尾()
+    {
+        // 挂在行尾会被读成「最后一行被截断」，实际含义是「后面还有行被丢掉」——
+        // 两者对用户含义不同（真机验出：插件第 2 个条目被挤掉，显示成「现在 12:11:19…」）。
+        var sections = Enumerable.Range(0, 30)
+            .Select(i => Usage("MiniMax", Entry("窗口" + i, i, "17:14重置")))
+            .ToArray();
+
+        var text = TrayTooltipText.Compose("ScreenMate — 正常模式", sections);
+        var lines = text.Split('\n');
+
+        Assert.Equal(TrayTooltipText.OverflowMarker.ToString(), lines[^1]);
+        Assert.NotEqual(TrayTooltipText.OverflowMarker.ToString(), lines[^2]);
+        Assert.DoesNotContain(TrayTooltipText.OverflowMarker.ToString(), lines[^2]);
+    }
+
+    [Fact]
+    public void Compose_内容装得下_不加省略号()
+    {
+        var text = TrayTooltipText.Compose("ScreenMate — 正常模式", new[]
+        {
+            Usage("MiniMax", Entry("5h", 43, "17:14重置")),
+        });
+
+        Assert.DoesNotContain(TrayTooltipText.OverflowMarker, text);
+    }
+
+    [Fact]
     public void Compose_每行不超过单行宽度预算()
     {
         var sections = new[]
