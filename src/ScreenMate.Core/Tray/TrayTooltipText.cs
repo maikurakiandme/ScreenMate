@@ -12,12 +12,14 @@ namespace ScreenMate.Core.Tray;
 /// 列宽不可控 → 「像素级严格对齐」在系统 tooltip 内不可能（docs/archive/24 实测）。
 /// 能做到的是「<b>用等宽字形把关键列钉住</b>」：
 /// <list type="bullet">
-/// <item><b>条形列</b>：用 <c>█</c>(U+2588) + <c>▒</c>(U+2592) 两种字形。
-/// 实测（2026-12-03，四种候选字体 Segoe UI / Segoe UI Variable Text / MS Shell Dlg 2 / Tahoma）
-/// 这一对<b>全部等宽</b>（单字形推进宽度一致）→ 8 格条形总宽恒定 → 列严格对齐。
-/// ⚠️ 不能用 <c>■</c>(U+25A0)+<c>□</c>(U+25A1)：Segoe UI 下差 3.09px/字形（8 格差 24px），
-/// 这正是 v1.5.0「三类信息都对不齐」的元凶；也不能用 <c>█</c>+<c>░</c>(U+2591)：
-/// Segoe UI Variable Text 下差 1px/字形（8 格差 8px）。</item>
+/// <item><b>条形列</b>：用 <c>=</c>(U+003D) + <c>−</c>(U+2212，数学减号) 两种字形。
+/// 实测（2026-12-04，GDI 9pt，四种候选字体 Segoe UI / Segoe UI Variable Text / MS Shell Dlg 2 / Tahoma）
+/// 这一对<b>全部等宽</b>（advance 8.21 / 8.73px，与字体无关）→ 8 格条形总宽恒定 → 列严格对齐。
+/// ⚠️ <b>不能用 ASCII 连字符 <c>-</c>(U+002D)</b>：它比 <c>=</c> 窄 3.4~4.4px/字形
+/// （Segoe UI 4.80 vs 8.21）→ 条形总宽随填充量浮动 27px → 后面几列歪掉。
+/// 也不能用 <c>■</c>(U+25A0)+<c>□</c>(U+25A1)（差 3.09px/字形，v1.5.0「三类信息都对不齐」的元凶）、
+/// <c>█</c>+<c>░</c>(U+2591)（Segoe UI Variable Text 下差 1px/字形）、
+/// <c>█</c>+<c>▒</c>(U+2592)（虽然等宽，但块状字形太占地方、看著笨重）。</item>
 /// <item><b>百分比列</b>：数字右对齐到 3 字符（<c>100%</c> / <c> 43%</c>），
 /// 数字本身是等宽数字（tabular）→ 数字列对齐；紧跟的 <c>%</c> 比数字宽（9.82px vs 6.47px）
 /// → <c>%</c> 号本身有 ≤2.4px 残差，这是比例字体的天花板。</item>
@@ -51,11 +53,11 @@ public static class TrayTooltipText
     /// <summary>条形格数（8 格：10 格会超单行宽度预算）。</summary>
     public const int BarSegments = 8;
 
-    /// <summary>条形「已用」字形（实心块）。</summary>
-    public const char BarFilled = '█';
+    /// <summary>条形「已用」字形（等号 U+003D）。</summary>
+    public const char BarFilled = '=';
 
-    /// <summary>条形「剩余」字形（medium shade，与 <see cref="BarFilled"/> 等宽）。</summary>
-    public const char BarEmpty = '▒';
+    /// <summary>条形「剩余」字形（数学减号 U+2212，与 <see cref="BarFilled"/> 等宽）。</summary>
+    public const char BarEmpty = '\u2212';
 
     /// <summary>低额度标记（渲染成彩色 emoji，只影响行尾、不影响列对齐）。</summary>
     public const char LowMarker = '⚠';
@@ -190,7 +192,7 @@ public static class TrayTooltipText
     }
 
     /// <summary>
-    /// 带条形的一行：「████████  43% MiniMax 5h 17:14重置」。
+    /// 带条形的一行：「===−−−−−  43% MiniMax 5h 17:14重置」。
     /// </summary>
     private static string ComposeBarLine(string? title, TrayInfoEntry entry)
     {
@@ -247,7 +249,7 @@ public static class TrayTooltipText
     }
 
     /// <summary>
-    /// 用量条：8 格，按已用百分比填充。<c>█</c>/<c>▒</c> 等宽 → 总宽恒定。
+    /// 用量条：8 格，按已用百分比填充。<c>=</c>/<c>−</c> 等宽 → 总宽恒定。
     /// </summary>
     public static string BuildBar(double? usedPercent)
     {

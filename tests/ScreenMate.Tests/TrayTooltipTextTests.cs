@@ -18,6 +18,11 @@ public class TrayTooltipTextTests
     private static TrayInfoEntry Entry(string label, double? percent, string? text = null, bool low = false) =>
         new(label, percent, text, low);
 
+    /// <summary>按格数拼出条形（字形取自被测常量，避免测试里硬编码字符）。</summary>
+    private static string Bar(int filled) =>
+        new string(TrayTooltipText.BarFilled, filled)
+        + new string(TrayTooltipText.BarEmpty, TrayTooltipText.BarSegments - filled);
+
     // ---- 条形 ---------------------------------------------------------------
 
     [Fact]
@@ -85,8 +90,8 @@ public class TrayTooltipTextTests
         });
 
         Assert.Equal(2, lines.Count);
-        Assert.StartsWith("███▒▒▒▒▒", lines[0]);
-        Assert.StartsWith("██████▒▒", lines[1]);
+        Assert.StartsWith(Bar(3), lines[0]);
+        Assert.StartsWith(Bar(6), lines[1]);
         Assert.Contains("MiniMax", lines[0]);
         Assert.Contains("MiMo", lines[1]);
     }
