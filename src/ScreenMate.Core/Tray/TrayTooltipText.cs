@@ -20,17 +20,22 @@ namespace ScreenMate.Core.Tray;
 /// 也不能用 <c>■</c>(U+25A0)+<c>□</c>(U+25A1)（差 3.09px/字形，v1.5.0「三类信息都对不齐」的元凶）、
 /// <c>█</c>+<c>░</c>(U+2591)（Segoe UI Variable Text 下差 1px/字形）、
 /// <c>█</c>+<c>▒</c>(U+2592)（虽然等宽，但块状字形太占地方、看著笨重）。</item>
-/// <item><b>百分比列</b>：数字右对齐到 3 字符（<c>100%</c> / <c> 43%</c>），
-/// 数字本身是等宽数字（tabular）→ 数字列对齐；紧跟的 <c>%</c> 比数字宽（9.82px vs 6.47px）
-/// → <c>%</c> 号本身有 ≤2.4px 残差，这是比例字体的天花板。</item>
+/// <item><b>百分比列</b>：<b>两位补零</b>（<c>06%</c> / <c>43%</c> / <c>99%</c>）→
+/// 数字本身是等宽数字（tabular）→ 数字列严格对齐；紧跟的 <c>%</c> 比数字宽（9.82px vs 6.47px）
+/// → <c>%</c> 号本身有 ≤2.4px 残差，这是比例字体的天花板。
+/// <b>用光（100%）写成 <c>--%</c></b>：占满两位数字的宽度 → 整列恒为「2 字符 + %」。
+/// 代价：该行比其它行窄 ≈3.3px（ASCII 连字符 4.80px vs 数字 6.47px），
+/// 与 <c>%</c> 号的残差同量级，肉眼不可见。</item>
 /// <item><b>厂商名/标题列</b>：字母宽度不等（M 10.78 / i 2.91）→ 用空格补只能近似，
 /// <b>不补</b>（自然流）。纯文本方案的天花板就在这里。</item>
 /// </list></para>
 ///
 /// <para><b>行模型</b>：条形行 = <c>条形 百分比 标题 标签 文本</c>。
 /// <b>标题放在条形之后</b>——放前面的话，不同分区的标题长度会把条形列顶歪，
-/// 钉住条形列就白钉了。标题只挂在<b>该分区第一行</b>（后续行不重复）→ 省字符，
-/// 127 字符预算下这很关键。</para>
+/// 钉住条形列就白钉了。
+/// <b>标题在分区的每一行都重复</b>（2026-12-05 用户要求）：同一家厂商有多个额度窗口时
+/// （MiniMax 的 5h + 周），每一行都必须写全厂商名，否则第二行看不出归属谁。
+/// 代价是字符预算更紧（127 字符）→ 满载时仍按「丢尾部行 + 标 <c>…</c>」处理。</para>
 ///
 /// <para><b>三条硬约束（实测）</b>：
 /// <list type="bullet">
@@ -62,6 +67,21 @@ public static class TrayTooltipText
     /// <summary>低额度标记（渲染成彩色 emoji，只影响行尾、不影响列对齐）。</summary>
     public const char LowMarker = '⚠';
 
+    /// <summary>百分比单元格里数字部分的宽度（2 字符 = 两位补零）。</summary>
+    public const int PercentFieldWidth = 2;
+
+    /// <summary>
+    /// 「额度用光」的百分比数字部分（占满 <see cref="PercentFieldWidth"/> 字符宽）。
+    /// 用 ASCII 连字符，保证宽度与两位数字一致 → 百分比列不会歪。
+    /// </summary>
+    public const string ExhaustedPercentField = "--";
+
+    /// <summary>
+    /// 没有百分比时的占位（占满 <see cref="PercentFieldWidth"/> 字符宽）。
+    /// 正常走不到：没有百分比就没有条形行（条目会走纯文本行）。
+    /// </summary>
+    public const string UnknownPercentField = "??";
+
     /// <summary>截断/溢出标记。</summary>
     public const char OverflowMarker = '…';
 
@@ -69,27 +89,23 @@ public static class TrayTooltipText
     private const int FullWidthUnits = 2;
 
     /// <summary>
-    /// 拼装托盘提示文字：模式行 + 各分区的条目行。
+    /// 拼装托盘提示文字：各分区的条目行。
     ///
-    /// <para><b>优先级</b>：模式行永远保留（它说明当前状态）；
-    /// 其余行按分区顺序依次装入，装不下就丢尾部并标 <c>…</c>。</para>
+    /// <para><b>没有模式行</b>（2026-12-05 用户决定）：原先第一行是「ScreenMate — 接管模式已启用」，
+    /// 但托盘图标本身就分接管 / 空闲两套图 → 当前模式已经一眼可辨，
+    /// 再写一遍既冗余又吃字符（127 上限）。删掉后全部预算都给内容行。</para>
     ///
-    /// <param name="modeLine">模式行（如「ScreenMate — 正常模式」）。</param>
+    /// <para><b>优先级</b>：按分区顺序依次装入，装不下就丢尾部并标 <c>…</c>。</para>
+    ///
     /// <param name="sections">分区快照（顺序 = 发布顺序）。</param>
-    /// <returns>可直接写进 <c>NotifyIcon.Text</c> 的文字（≤ <see cref="MaxChars"/> 字符）。</returns>
-    public static string Compose(string modeLine, IReadOnlyList<TrayInfoSection> sections)
+    /// <returns>可直接写进 <c>NotifyIcon.Text</c> 的文字（≤ <see cref="MaxChars"/> 字符）；
+    /// 没有内容时返回空字符串（占位文案由调用方决定）。</returns>
+    public static string Compose(IReadOnlyList<TrayInfoSection> sections)
     {
-        var head = string.IsNullOrWhiteSpace(modeLine) ? string.Empty : modeLine.Trim();
         var lines = BuildLines(sections);
 
         var result = new List<string>();
         var budget = MaxChars;
-
-        if (head.Length > 0)
-        {
-            result.Add(head);
-            budget -= head.Length + 1; // 换行符
-        }
 
         var dropped = false;
 
@@ -135,7 +151,7 @@ public static class TrayTooltipText
     }
 
     /// <summary>
-    /// 分区快照 → 行列表（不含模式行）。纯逻辑，便于单测排版细节。
+    /// 分区快照 → 行列表。纯逻辑，便于单测排版细节。
     /// </summary>
     public static IReadOnlyList<string> BuildLines(IReadOnlyList<TrayInfoSection> sections)
     {
@@ -165,7 +181,6 @@ public static class TrayTooltipText
                 continue;
             }
 
-            var first = true;
             foreach (var entry in section.Entries)
             {
                 if (entry is null)
@@ -173,13 +188,12 @@ public static class TrayTooltipText
                     continue;
                 }
 
-                // 分区标题只挂在该分区的第一行后面（后续行不重复标题）。
-                var lineTitle = first ? title : null;
-                first = false;
-
+                // 分区标题（厂商名）**每一行都写全**：
+                // 同一家厂商有多个额度窗口时（MiniMax 的 5h + 周），
+                // 第二行省略厂商名就看不出这条数据属于谁（2026-12-05 用户反馈）。
                 lines.Add(entry.HasBar
-                    ? ComposeBarLine(lineTitle, entry)
-                    : ComposeTextLine(lineTitle, entry.SafeLabel, entry.Text, entry.Low ? LowMarker.ToString() : null));
+                    ? ComposeBarLine(title, entry)
+                    : ComposeTextLine(title, entry.SafeLabel, entry.Text, entry.Low ? LowMarker.ToString() : null));
             }
         }
 
@@ -192,11 +206,11 @@ public static class TrayTooltipText
     }
 
     /// <summary>
-    /// 带条形的一行：「===−−−−−  43% MiniMax 5h 17:14重置」。
+    /// 带条形的一行：「===−−−−− 43% MiniMax 5h 17:14重置」。
     /// </summary>
     private static string ComposeBarLine(string? title, TrayInfoEntry entry)
     {
-        var line = BuildBar(entry.Percent) + " " + FormatPercentField(entry.Percent) + "%";
+        var line = BuildBar(entry.Percent) + " " + FormatPercentField(entry.Percent);
 
         if (!string.IsNullOrWhiteSpace(title))
         {
@@ -264,20 +278,33 @@ public static class TrayTooltipText
     }
 
     /// <summary>
-    /// 百分比字段：右对齐到 3 字符（<c>100%</c> / <c> 43%</c> / <c>  —</c>）。
-    /// 数字是等宽数字 → 数字列对齐。
+    /// 百分比单元格（<b>含 <c>%</c> 号，恒 3 字符</b>）：
+    /// <c>43%</c> / <c>06%</c> / <c>00%</c> / <c>--%</c>（用光）/ <c>??%</c>（没有百分比）。
+    ///
+    /// <para><b>两位补零</b>而不是右对齐补空格：空格在前会让「 43%」与「43%」的起始位置不同，
+    /// 两位补零让整列从同一起点开始（2026-12-05 用户要求）。
+    /// <b>用光写 <c>--%</c></b>：占满两位数字的宽度 → 列宽恒定；不用 <c>100%</c> 是因为它多一个数字。</para>
     /// </summary>
     public static string FormatPercentField(double? percent)
     {
         if (percent is null)
         {
-            return "  —";
+            return UnknownPercentField + "%";
         }
 
-        var value = Math.Round(Math.Clamp(percent.Value, 0, 100), MidpointRounding.AwayFromZero)
-            .ToString("0", CultureInfo.InvariantCulture);
+        var value = Math.Round(Math.Clamp(percent.Value, 0, 100), MidpointRounding.AwayFromZero);
 
-        return value.PadLeft(3);
+        // 四舍五入后到 100 → 当作「用光」（99.6% 与 100% 在整数量级上没有区别，
+        // 而条形此时也已经是满格 8/8）。
+        if (value >= 100)
+        {
+            return ExhaustedPercentField + "%";
+        }
+
+        // 补零到固定宽度（PercentFieldWidth = 2）→ 整列的数字起点一致。
+        var digits = value.ToString("0", CultureInfo.InvariantCulture).PadLeft(PercentFieldWidth, '0');
+
+        return digits + "%";
     }
 
     /// <summary>

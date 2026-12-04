@@ -51,7 +51,7 @@ internal static class GdiProbe
 
         Measure(log, "TrayTooltipText.Compose x200", 200, () =>
         {
-            TrayTooltipText.Compose("探针 — 正常模式", new[]
+            TrayTooltipText.Compose(new[]
             {
                 new TrayInfoSection("probe", "brand", "Brand",
                     new[]

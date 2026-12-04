@@ -60,11 +60,16 @@ public sealed class TrayIconController : IDisposable
     /// <summary>UI 线程调度器（发布方可能在后台线程 → 要切回来）。</summary>
     private readonly System.Windows.Threading.Dispatcher _dispatcher;
 
-    /// <summary>托盘提示的第一行（模式行）。</summary>
-    private string _tooltipMode = "ScreenMate";
-
     /// <summary>上次写进托盘的完整提示文字（没变化就别反复 Shell_NotifyIcon）。</summary>
-    private string _lastTooltip = "ScreenMate";
+    private string _lastTooltip = DefaultTooltipText;
+
+    /// <summary>
+    /// 托盘提示的占位文字（没有任何内容时用；否则提示为空 = 悬停什么都不显示）。
+    /// <para>原本这里写的是模式行（「ScreenMate — 接管模式已启用」），
+    /// 2026-12-05 用户决定删掉：托盘图标本身就分接管 / 空闲两套图 → 模式一眼可辨，
+    /// 文字既冗余又吃 127 字符预算。</para>
+    /// </summary>
+    private const string DefaultTooltipText = "ScreenMate";
 
     /// <summary>
     /// 预览模式（--tray-preview）：把最终提示文字打到日志（排版目检用，不接管）。
@@ -232,11 +237,10 @@ public sealed class TrayIconController : IDisposable
     }
 
     /// <summary>更新托盘菜单的勾选状态与提示文字。</summary>
-    public void SetTakeoverState(bool active, string detail)
+    public void SetTakeoverState(bool active)
     {
         _takeoverItem.Text = active ? "接管模式（已启用）" : "接管模式（副屏专用）";
         _takeoverItem.Checked = active;
-        _tooltipMode = detail;
         UpdateTooltip();
 
         // 切换托盘图标（接管态一眼可辨）。
@@ -290,10 +294,16 @@ public sealed class TrayIconController : IDisposable
     }
 
     /// <summary>
-    /// 拼装提示文字：模式行 + 信息区内容（排版规则见 Core 的 <see cref="TrayTooltipText"/>）。
+    /// 拼装提示文字：只有信息区内容（没有模式行，见 <see cref="DefaultTooltipText"/>）。
+    /// 排版规则见 Core 的 <see cref="TrayTooltipText"/>。
     /// </summary>
-    private string ComposeTooltip() =>
-        TrayTooltipText.Compose(_tooltipMode, _trayInfo.Snapshot());
+    private string ComposeTooltip()
+    {
+        var text = TrayTooltipText.Compose(_trayInfo.Snapshot());
+
+        // 一条内容都没有时写占位文字：提示为空 = 悬停什么都不显示。
+        return text.Length > 0 ? text : DefaultTooltipText;
+    }
 
     /// <summary>把排好的文字写进托盘提示（没变化就不重复写，省 Shell_NotifyIcon 调用）。</summary>
     private void UpdateTooltip()

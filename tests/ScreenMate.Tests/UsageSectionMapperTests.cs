@@ -224,7 +224,7 @@ public class UsageSectionMapperTests
     {
         // 托盘提示的截断兜底已迁到 TrayTooltipText（docs/design/29）：
         // 超长文本先在行内截到单行宽度预算 → 整段永远不超 127 字符上限。
-        var text = TrayTooltipText.Compose("探针", new[]
+        var text = TrayTooltipText.Compose(new[]
         {
             new TrayInfoSection("s", "s", "标题", new[]
             {

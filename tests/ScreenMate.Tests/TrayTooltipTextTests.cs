@@ -62,19 +62,36 @@ public class TrayTooltipTextTests
     // ---- 百分比字段 ---------------------------------------------------------
 
     [Fact]
-    public void FormatPercentField_右对齐到3字符()
+    public void FormatPercentField_两位补零_宽度恒定()
     {
-        Assert.Equal(" 43", TrayTooltipText.FormatPercentField(43));
-        Assert.Equal("100", TrayTooltipText.FormatPercentField(100));
-        Assert.Equal("  0", TrayTooltipText.FormatPercentField(0));
-        Assert.Equal("  —", TrayTooltipText.FormatPercentField(null));
+        // 百分比单元格恒为「2 字符 + %」→ 整列宽度一致（2026-12-05 用户要求）。
+        Assert.Equal("43%", TrayTooltipText.FormatPercentField(43));
+        Assert.Equal("06%", TrayTooltipText.FormatPercentField(6));
+        Assert.Equal("00%", TrayTooltipText.FormatPercentField(0));
+        Assert.Equal("99%", TrayTooltipText.FormatPercentField(99));
+        Assert.Equal("??%", TrayTooltipText.FormatPercentField(null));
+
+        foreach (var percent in new double?[] { null, 0, 6, 43, 99, 100 })
+        {
+            Assert.Equal(3, TrayTooltipText.FormatPercentField(percent).Length);
+        }
+    }
+
+    [Fact]
+    public void FormatPercentField_用光写成双横线()
+    {
+        // 100%（额度用光）→ "--%"：占满两位数字的宽度，列不会歪。
+        Assert.Equal("--%", TrayTooltipText.FormatPercentField(100));
+        // 四舍五入到 100 也算用光（99.6% 与 100% 没有量级差别）。
+        Assert.Equal("--%", TrayTooltipText.FormatPercentField(99.6));
+        Assert.Equal("--%", TrayTooltipText.FormatPercentField(150));
     }
 
     [Fact]
     public void FormatPercentField_四舍五入与AwayFromZero一致()
     {
-        Assert.Equal(" 39", TrayTooltipText.FormatPercentField(38.5));
-        Assert.Equal(" 38", TrayTooltipText.FormatPercentField(38.4));
+        Assert.Equal("39%", TrayTooltipText.FormatPercentField(38.5));
+        Assert.Equal("38%", TrayTooltipText.FormatPercentField(38.4));
     }
 
     // ---- 行组装 -------------------------------------------------------------
@@ -97,8 +114,10 @@ public class TrayTooltipTextTests
     }
 
     [Fact]
-    public void BuildLines_同一分区的标题只出现一次()
+    public void BuildLines_同一分区的每一行都写全厂商名()
     {
+        // 一家厂商有两个额度窗口（MiniMax 的 5h + 周）时，两行都必须写全厂商名，
+        // 否则第二行看不出归属谁（2026-12-05 用户反馈）。
         var lines = TrayTooltipText.BuildLines(new[]
         {
             Usage("MiniMax", Entry("5h", 43, "17:14重置"), Entry("周", 92, "11-30重置")),
@@ -106,8 +125,28 @@ public class TrayTooltipTextTests
 
         Assert.Equal(2, lines.Count);
         Assert.Contains("MiniMax", lines[0]);
-        Assert.DoesNotContain("MiniMax", lines[1]);
+        Assert.Contains("MiniMax", lines[1]);
         Assert.Contains("周", lines[1]);
+    }
+
+    [Fact]
+    public void BuildLines_厂商名在百分比之后_条形列仍然对齐()
+    {
+        var lines = TrayTooltipText.BuildLines(new[]
+        {
+            Usage("MiniMax", Entry("5h", 43, "17:14重置"), Entry("周", 92, "11-30重置")),
+            Usage("MiMo", Entry("月", 78, "12-18到期")),
+        });
+
+        // 每行都是「条形 + 空格 + 百分比 + 空格 + 厂商名 …」→ 条形列、百分比列对齐。
+        foreach (var line in lines)
+        {
+            Assert.StartsWith(Bar(line.Count(c => c == TrayTooltipText.BarFilled)), line);
+        }
+
+        Assert.Contains("43% MiniMax", lines[0]);
+        Assert.Contains("92% MiniMax", lines[1]);
+        Assert.Contains("78% MiMo", lines[2]);
     }
 
     [Fact]
@@ -165,22 +204,25 @@ public class TrayTooltipTextTests
     // ---- 拼装（预算） -------------------------------------------------------
 
     [Fact]
-    public void Compose_模式行在最前()
+    public void Compose_没有模式行_第一行就是内容()
     {
-        var text = TrayTooltipText.Compose("ScreenMate — 正常模式", new[]
+        // 2026-12-05 用户决定：删掉「ScreenMate — 接管模式已启用」那一行
+        // （托盘图标本身就分接管 / 空闲两套图，模式一眼可辨）→ 提示里全是内容。
+        var text = TrayTooltipText.Compose(new[]
         {
             Usage("MiniMax", Entry("5h", 43, "17:14重置")),
         });
 
-        Assert.StartsWith("ScreenMate — 正常模式\n", text);
+        Assert.StartsWith(Bar(3), text);
+        Assert.DoesNotContain("ScreenMate", text);
+        Assert.DoesNotContain("接管模式", text);
     }
 
     [Fact]
-    public void Compose_没有内容_只有模式行()
+    public void Compose_没有内容_返回空字符串()
     {
-        var text = TrayTooltipText.Compose("ScreenMate — 正常模式", Array.Empty<TrayInfoSection>());
-
-        Assert.Equal("ScreenMate — 正常模式", text);
+        // 空提示 = 悬停什么都不显示 → 占位文案由调用方（App 层）决定。
+        Assert.Equal(string.Empty, TrayTooltipText.Compose(Array.Empty<TrayInfoSection>()));
     }
 
     [Fact]
@@ -190,7 +232,7 @@ public class TrayTooltipTextTests
             .Select(i => Usage("MiniMax", Entry("窗口" + i, i, "17:14重置")))
             .ToArray();
 
-        var text = TrayTooltipText.Compose("ScreenMate — 正常模式", sections);
+        var text = TrayTooltipText.Compose(sections);
 
         Assert.True(text.Length <= TrayTooltipText.MaxChars, $"实际 {text.Length} 字符");
         Assert.EndsWith(TrayTooltipText.OverflowMarker.ToString(), text);
@@ -203,10 +245,9 @@ public class TrayTooltipTextTests
             .Select(i => Usage("MiniMax", Entry("窗口" + i, i, "17:14重置")))
             .ToArray();
 
-        var text = TrayTooltipText.Compose("ScreenMate — 正常模式", sections);
+        var text = TrayTooltipText.Compose(sections);
 
-        // 模式行必须在，被丢的是尾部行。
-        Assert.StartsWith("ScreenMate — 正常模式\n", text);
+        // 被丢的是尾部行，前面的行都在。
         Assert.Contains("窗口0", text);
         Assert.DoesNotContain("窗口29", text);
     }
@@ -220,7 +261,7 @@ public class TrayTooltipTextTests
             .Select(i => Usage("MiniMax", Entry("窗口" + i, i, "17:14重置")))
             .ToArray();
 
-        var text = TrayTooltipText.Compose("ScreenMate — 正常模式", sections);
+        var text = TrayTooltipText.Compose(sections);
         var lines = text.Split('\n');
 
         Assert.Equal(TrayTooltipText.OverflowMarker.ToString(), lines[^1]);
@@ -231,12 +272,29 @@ public class TrayTooltipTextTests
     [Fact]
     public void Compose_内容装得下_不加省略号()
     {
-        var text = TrayTooltipText.Compose("ScreenMate — 正常模式", new[]
+        var text = TrayTooltipText.Compose(new[]
         {
             Usage("MiniMax", Entry("5h", 43, "17:14重置")),
         });
 
         Assert.DoesNotContain(TrayTooltipText.OverflowMarker, text);
+    }
+
+    [Fact]
+    public void Compose_两家厂商三个窗口加一行插件内容_仍装得下()
+    {
+        // 删掉模式行省出 19~24 字符 → 厂商名每行重复后，
+        // 「两家厂商三个窗口 + 一行插件内容」这种满载场景也能装进 127 字符。
+        var text = TrayTooltipText.Compose(new[]
+        {
+            Usage("MiniMax", Entry("5h", 40, "14:18重置"), Entry("周", 29, "12-08重置")),
+            Usage("MiMo", Entry("月", 44, "12-18到期")),
+            new TrayInfoSection("tray-demo", "clock", "本机时间", new[] { Entry("现在", null, "17:32:46") }),
+        });
+
+        Assert.True(text.Length <= TrayTooltipText.MaxChars, $"实际 {text.Length} 字符");
+        Assert.DoesNotContain(TrayTooltipText.OverflowMarker, text);
+        Assert.Contains("本机时间", text);
     }
 
     [Fact]
@@ -248,7 +306,7 @@ public class TrayTooltipTextTests
             Usage("MiMo", Entry("月", 78, "12-18到期")),
         };
 
-        foreach (var line in TrayTooltipText.Compose("ScreenMate — 正常模式", sections).Split('\n'))
+        foreach (var line in TrayTooltipText.Compose(sections).Split('\n'))
         {
             Assert.True(
                 TrayTooltipText.EstimateWidth(line) <= TrayTooltipText.MaxLineWidth,

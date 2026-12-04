@@ -1237,9 +1237,9 @@ public partial class App : Application
         }
 
         var active = state == TakeoverState.TakeoverActive;
-        _tray.SetTakeoverState(
-            active,
-            active ? "ScreenMate — 接管模式已启用" : "ScreenMate — 正常模式");
+
+        // 不再传模式文案：托盘提示里没有模式行（图标本身就分接管 / 空闲两套图）。
+        _tray.SetTakeoverState(active);
     }
 
     private void ShowSettingsWindow()

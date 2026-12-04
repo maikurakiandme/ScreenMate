@@ -302,7 +302,7 @@ MiniMax 订阅 Key（M Plan）
 | Core（有单测） | `Usage/TokenUsageModels.cs`、`Usage/TokenUsageParser.cs` | 响应解析（孪生实现） |
 | Core（有单测） | `Usage/TrayUsageFormatter.cs` | 用量条 / Credits 短格式 / 文字块 / 127 截断 |
 | App（胶水） | `Tray/TokenUsageTrayService.cs` | 读设置 → 带密钥取数 → 解析 → 推托盘（走 RunInBackground） |
-| App | `Tray/TrayIconController.cs` | 模式行 + 用量块拼装（`SetUsageText`） |
+| App | `Tray/TrayIconController.cs` | 托盘提示拼装（`ComposeTooltip`：内容 → `TrayTooltipText.Compose`；无内容时写占位「ScreenMate」） |
 | 插件 | `plugins/token-usage/manifest.json` | `showInTray` 开关（1.1.0 引入 / 1.2.0 改文案为「用量浮窗」） |
 
 ### 验证（2026-11-29）

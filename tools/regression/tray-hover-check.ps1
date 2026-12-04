@@ -15,14 +15,16 @@
 
     本脚本做两件事（**不需要鼠标**）：
       1. 找到托盘里的 ScreenMate 图标（UIA，只查托盘窗口，不遍历全桌面）；
-      2. 读它的可访问名 → 断言包含 ScreenMate 与预期内容。
+      2. 读它的可访问名 → 断言长度不超 127，且（可选）包含预期内容。
 
     用法：
       powershell -NoProfile -ExecutionPolicy Bypass -File tools\regression\tray-hover-check.ps1
       powershell -NoProfile -ExecutionPolicy Bypass -File tools\regression\tray-hover-check.ps1 -ExpectContent '40%'
 #>
 param(
-    [string]$ExpectContent = 'ScreenMate'
+    # 预期内容（子串）。默认空 = 只查长度上限；
+    # ⚠️ 托盘提示里**没有**「ScreenMate」了（模式行已删，2026-12-05）→ 别再拿它当默认预期。
+    [string]$ExpectContent = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -173,7 +175,7 @@ if ($total -gt 127) {
     exit 1
 }
 
-if ($text -notlike "*$ExpectContent*") {
+if ($ExpectContent -and $text -notlike "*$ExpectContent*") {
     Write-Host "[FAIL] 提示文字里没有预期内容 '$ExpectContent'。"
     exit 1
 }
