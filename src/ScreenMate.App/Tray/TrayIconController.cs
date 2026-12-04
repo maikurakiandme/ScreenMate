@@ -66,7 +66,7 @@ public sealed class TrayIconController : IDisposable
     /// <summary>
     /// 托盘提示的占位文字（没有任何内容时用；否则提示为空 = 悬停什么都不显示）。
     /// <para>原本这里写的是模式行（「ScreenMate — 接管模式已启用」），
-    /// 2026-12-05 用户决定删掉：托盘图标本身就分接管 / 空闲两套图 → 模式一眼可辨，
+    /// 2026-12-04 用户决定删掉：托盘图标本身就分接管 / 空闲两套图 → 模式一眼可辨，
     /// 文字既冗余又吃 127 字符预算。</para>
     /// </summary>
     private const string DefaultTooltipText = "ScreenMate";

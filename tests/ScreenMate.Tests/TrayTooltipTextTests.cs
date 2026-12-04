@@ -64,7 +64,7 @@ public class TrayTooltipTextTests
     [Fact]
     public void FormatPercentField_两位补零_宽度恒定()
     {
-        // 百分比单元格恒为「2 字符 + %」→ 整列宽度一致（2026-12-05 用户要求）。
+        // 百分比单元格恒为「2 字符 + %」→ 整列宽度一致（2026-12-04 用户要求）。
         Assert.Equal("43%", TrayTooltipText.FormatPercentField(43));
         Assert.Equal("06%", TrayTooltipText.FormatPercentField(6));
         Assert.Equal("00%", TrayTooltipText.FormatPercentField(0));
@@ -117,7 +117,7 @@ public class TrayTooltipTextTests
     public void BuildLines_同一分区的每一行都写全厂商名()
     {
         // 一家厂商有两个额度窗口（MiniMax 的 5h + 周）时，两行都必须写全厂商名，
-        // 否则第二行看不出归属谁（2026-12-05 用户反馈）。
+        // 否则第二行看不出归属谁（2026-12-04 用户反馈）。
         var lines = TrayTooltipText.BuildLines(new[]
         {
             Usage("MiniMax", Entry("5h", 43, "17:14重置"), Entry("周", 92, "11-30重置")),
@@ -206,7 +206,7 @@ public class TrayTooltipTextTests
     [Fact]
     public void Compose_没有模式行_第一行就是内容()
     {
-        // 2026-12-05 用户决定：删掉「ScreenMate — 接管模式已启用」那一行
+        // 2026-12-04 用户决定：删掉「ScreenMate — 接管模式已启用」那一行
         // （托盘图标本身就分接管 / 空闲两套图，模式一眼可辨）→ 提示里全是内容。
         var text = TrayTooltipText.Compose(new[]
         {
