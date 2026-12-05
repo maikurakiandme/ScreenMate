@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # SDK 版本**钉死**（不是 10.0.x），与仓库根的 global.json 一致：
       # dotnet format 的行为会随 SDK 版本变化，浮动版本会让「格式检查」这一步
@@ -72,7 +72,7 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 准备 .NET SDK
         uses: actions/setup-dotnet@v4
