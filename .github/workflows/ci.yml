@@ -25,7 +25,7 @@ jobs:
       # 在不同周之间忽红忽绿 → 门禁一旦不稳定就等于没有门禁。
       # 升级 SDK 时记得同步改 global.json 与这里，并本地跑一遍 tools/check.ps1。
       - name: 准备 .NET SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.404'
 
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: 准备 .NET SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.404'
 
