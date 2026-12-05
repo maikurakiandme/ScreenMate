@@ -7,7 +7,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <!-- 自动更新框架（Velopack）。应用内「检查更新」的实现依赖它，详见 docs/design/11-auto-update.md。 -->
     <PackageReference Include="Velopack" Version="1.2.161" />
     <!-- WMI（风扇转速 / 主板温度）。系统监控插件的传感器数据源，详见 docs/design/33-system-monitor-plugin.md。 -->
