@@ -281,9 +281,14 @@ if (-not $SkipSmoke) {
     # 启动发布产物 → 等仪表盘自检出现在日志里 → 关掉。
     # 验证的是「发布产物能真跑起来」，不是 Debug 目录。
     $logDir = Join-Path $env:APPDATA 'ScreenMate\logs'
-    $before = @(Get-ChildItem $logDir -Filter 'screenmate-*.log' -ErrorAction SilentlyContinue |
-            Sort-Object LastWriteTime -Descending | Select-Object -First 1)
-    $beforeLines = if ($before) { @(Get-Content $before.FullName -Encoding UTF8).Count } else { 0 }
+
+    # 日志按天分文件 → 必须给**所有**文件拍行数快照，不能只盯「当前最新那个」。
+    # （2026-12-05 踩过：自检跨了午夜，应用写到了新日期的文件，旧文件行数不变 →
+    #   断言永远不成立，误报「产物没能接管」。）
+    $snapshot = @{}
+    foreach ($f in (Get-ChildItem $logDir -Filter 'screenmate-*.log' -ErrorAction SilentlyContinue)) {
+        $snapshot[$f.FullName] = @(Get-Content $f.FullName -Encoding UTF8 -ErrorAction SilentlyContinue).Count
+    }
 
     $exe = Join-Path $out $mainExe
     # 必须带 --diagnostics：页面自检（仪表盘自检）只在诊断模式下才跑（docs/design/15 §P1-2）。
@@ -291,17 +296,17 @@ if (-not $SkipSmoke) {
     $ok = $false
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Seconds 1
-        $log = Get-ChildItem $logDir -Filter 'screenmate-*.log' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if ($log) {
-            $lines = @(Get-Content $log.FullName -Encoding UTF8)
-            $new = @()
-            if ($lines.Count -gt $beforeLines) { $new = $lines[$beforeLines..($lines.Count - 1)] }
-            if ($new -match '仪表盘自检' -and $new -match '接管已启用') {
-                $ok = $true
-                $new | Where-Object { $_ -match '接管已启用|仪表盘自检' } | ForEach-Object { Write-Host "    $_" }
-                break
-            }
+        $new = @()
+        foreach ($f in (Get-ChildItem $logDir -Filter 'screenmate-*.log' -ErrorAction SilentlyContinue)) {
+            $lines = @(Get-Content $f.FullName -Encoding UTF8 -ErrorAction SilentlyContinue)
+            $from = if ($snapshot.ContainsKey($f.FullName)) { [int]$snapshot[$f.FullName] } else { 0 }
+            if ($lines.Count -gt $from) { $new += $lines[$from..($lines.Count - 1)] }
+        }
+
+        if ($new -match '仪表盘自检' -and $new -match '接管已启用') {
+            $ok = $true
+            $new | Where-Object { $_ -match '接管已启用|仪表盘自检' } | ForEach-Object { Write-Host "    $_" }
+            break
         }
     }
 
