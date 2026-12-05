@@ -38,7 +38,7 @@ jobs:
 
       # 链接检查要 python（tools/check-links.py）；node 给前端单测与 JS 语法检查。
       - name: 准备 Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
