@@ -156,6 +156,25 @@ done
 要改 tag 就 `git tag -f` + `git push --force origin tag`，但那也**不会**重新绑定 Release ——
 所以顺序必须是「先推 tag，再建 Release」。
 
+### ⑦ 直接杀进程会残留光标裁剪
+
+`Stop-Process`（或任务管理器结束进程）**不走优雅退出** → 应用来不及 `ClipCursor(NULL)` →
+**裁剪矩形留在会话里**（实测残留 `0,0 - 2810,1800`，主屏是 2880 宽）→ 鼠标在右边缘被卡住。
+
+**做法**：杀完实例后跑一次 `tools\emergency\release-cursor.ps1`（会解除裁剪 + 校验光标能到虚拟桌面远角）。
+正常退出（托盘「退出」）不会有这个问题。
+
+### ⑧ GitHub 网络不稳 → 增量升级实测会卡住
+
+本机到 github.com 的 CDN 实测**时通时不通**：curl 3 次里挂 1 次（21s 超时），通的也要 16s。
+Velopack 的 HTTP **没有超时** → 客户端可能卡在 `Retrieving latest release feed` **十几分钟不返回**。
+
+**做法**：
+- 增量实测卡住时**先看日志**（最后一行是 `Retrieving latest release feed` 就是网络卡住，不是代码问题），
+  杀掉那个 PID 再跑一次（本机第二次即成，57s 走完 delta）；
+- 预热连接（先 curl 一次 release 索引）成功率更高；
+- 别把它误判成「发布坏了」——Release 本身已经校验通过（`--verify`）。
+
 ## 三、发版前的检查清单
 
 - [ ] 版本号符合规则：**修 bug 只加第三位**（1.9.0→1.9.1）；**大功能才动第二位，且要用户点头**。
