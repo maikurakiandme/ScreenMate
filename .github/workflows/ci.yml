@@ -57,7 +57,7 @@ jobs:
 
       - name: 上传覆盖率报表
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: tests/ScreenMate.Tests/TestResults/**/coverage.cobertura.xml
@@ -87,7 +87,7 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version 0.0.1-ci -SkipSmoke
 
       - name: 上传产物（供排查）
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: screenmate-package
           path: dist/vp/*
