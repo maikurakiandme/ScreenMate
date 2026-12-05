@@ -58,6 +58,13 @@ public partial class App : Application
     private SecretStore? _secrets;
     private PluginService? _pluginService;
     private SettingsStore? _settingsStore;
+
+    /// <summary>
+    /// 生效设置的唯一写入口（Core/Settings/SettingsMutator）。
+    /// <b>不要绕过它直接改 <see cref="_appSettings"/> 或调 <c>SettingsStore.Save</c></b>：
+    /// 后台线程（场景调度、自动接管策略）与 UI 线程会因此丢更新。
+    /// </summary>
+    private SettingsMutator? _settingsMutator;
     private WallpaperHost? _wallpaper;
     private InputModeWatcher? _inputWatcher;
     private HotkeyWatcher? _emergencyWatcher;
@@ -67,13 +74,12 @@ public partial class App : Application
     private SecondaryScreenProvider? _secondaryProvider;
     private HostedAppManager? _hostedApp;
     private DateTime _lastEmergencyReset = DateTime.MinValue;
-    private System.Threading.Timer? _scheduleTimer;
     private System.Threading.Timer? _zOrderTimer;
     private ForegroundWatcher? _foregroundWatcher;
     private CompatDisplayEngine? _engine;
     private CursorSlotSwapper? _seamClipper;
     private MousePositionTracker? _mouseTracker;
-    private bool _clipTamperNotified;
+    private int _clipTamperNotified;
     private Windows.WelcomeWindow? _welcomeWindow;
     private bool _environmentErrorShown;
     private VelopackUpdateService? _updateService;
@@ -81,14 +87,14 @@ public partial class App : Application
     /// <summary>GDI 对象数看门狗（句柄泄漏的早期预警，docs/design/28）。</summary>
     private Diagnostics.GdiUsageWatcher? _gdiWatcher;
 
-    /// <summary>上次拓扑对账时的快照（拓扑变化计划器比较前后用；null = 还没对过账）。</summary>
-    private TopologySnapshot? _lastTopologySnapshot;
+    /// <summary>拓扑变化的接线层（去抖 / 托盘提示 / 电源恢复 / 预览窗补偿）。</summary>
+    private Coordinators.TopologyCoordinator? _topologyCoordinator;
 
-    /// <summary>拓扑变化去抖：dock 插拔会连发多次事件，等枚举稳定再对账。</summary>
-    private System.Windows.Threading.DispatcherTimer? _topologyDebounce;
+    /// <summary>场景定时切换的接线层。</summary>
+    private Coordinators.SceneScheduleCoordinator? _scheduleCoordinator;
 
-    /// <summary>开发预览窗是否在展示（被「无条件清理」撤掉后要补回来）。</summary>
-    private bool _devPreviewShown;
+    /// <summary>副屏布局编辑的接线层（桥回传 / 编辑模式 / layout.json）。</summary>
+    private Coordinators.LayoutCoordinator? _layoutCoordinator;
 
     /// <summary>
     /// 未处理异常的提醒节流（同一错误 10 分钟内只弹一次托盘；docs/design/26）。
@@ -288,7 +294,7 @@ public partial class App : Application
     private void WireContainerEvents(Windows.ScreenContainerWindow container)
     {
         container.DisplayConfigurationChanged += (_, _) => _topology?.Refresh();
-        container.PowerResumed += (_, _) => HandlePowerResumed();
+        container.PowerResumed += (_, _) => _topologyCoordinator?.HandlePowerResumed();
     }
 
     /// <summary>
@@ -361,7 +367,6 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// <summary>
     /// 后台线程 → UI 线程的托盘提示（托盘是 WinForms 对象，只能在 UI 线程碰）。
     /// 退出过程中调度器可能已经关了 → 那就不提示了，不能因此抛异常。
     /// </summary>
@@ -390,7 +395,7 @@ public partial class App : Application
         _hostedApp?.Detach();
         _seamClipper?.Dispose();
         _mouseTracker?.Dispose();
-        _scheduleTimer?.Dispose();
+        _scheduleCoordinator?.Dispose();
         _zOrderTimer?.Dispose();
         _inputWatcher?.Dispose();
         _emergencyWatcher?.Dispose();
@@ -497,6 +502,7 @@ public partial class App : Application
         _settingsStore = settingsStore;
         var firstRun = !File.Exists(_paths.SettingsFile);
         _appSettings = settingsStore.Load();
+        _settingsMutator = new SettingsMutator(_appSettings, settingsStore);
 
         _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
         _log.Info($"主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens.Select(s => $"{s.DisplayName} {s.Rect}"))}。");
@@ -508,6 +514,41 @@ public partial class App : Application
         };
         _secondaryProvider.Fallback += (_, screen) =>
             _log.Warn($"选中的副屏已不可用，回退到：{screen.DisplayName} {screen.Rect}。");
+
+        // 三个接线层协调器（2026-12-04 从组合根抽出来）：依赖全部用惰性委托，
+        // 这样它们可以在被依赖对象（控制器 / 仪表盘 / 托盘）建好之前就装配。
+        _topologyCoordinator = new Coordinators.TopologyCoordinator(
+            _topology,
+            () => _controller,
+            _secondaryProvider,
+            _log,
+            message => _tray?.Notify("ScreenMate", message),
+            RunInBackground,
+            () => _container?.ReapplyPlacement(),
+            () => _controller?.ReassertCursorClip(),
+            () =>
+            {
+                if (_hostedApp?.IsAttached == true)
+                {
+                    _hostedApp.RaiseTop();
+                }
+            },
+            ShowDevPreviewAsync);
+
+        _layoutCoordinator = new Coordinators.LayoutCoordinator(
+            _settingsMutator!,
+            () => _controller,
+            () => _dashboard,
+            (type, payload) => _dashboard?.SendEvent(type, payload),
+            enabled => _tray?.SetLayoutEditModeState(enabled),
+            message => _tray?.Notify("ScreenMate", message),
+            _log,
+            options.Diagnostics);
+
+        _scheduleCoordinator = new Coordinators.SceneScheduleCoordinator(
+            _settingsMutator!,
+            sceneId => _ = Dispatcher.InvokeAsync(() => ApplyScene(sceneId)),
+            _log);
 
         _pluginSettings = new PluginSettingsStore(_paths.PluginSettingsRoot);
         _secrets = new SecretStore(_paths.SecretsRoot);
@@ -538,10 +579,10 @@ public partial class App : Application
             _secrets,
             () => _appSettings.NetProxyEnabled,
             (type, payload) => _dashboard?.SendEvent(type, payload),
-            SaveLayoutFromBridge,
-            CancelLayoutFromBridge,
-            ResetLayoutFromBridge,
-            SaveLayoutEditorPrefsFromBridge,
+            items => _layoutCoordinator?.SaveFromBridge(items),
+            () => _layoutCoordinator?.CancelFromBridge(),
+            () => _layoutCoordinator?.ResetFromBridge(),
+            prefs => _layoutCoordinator?.SaveEditorPrefsFromBridge(prefs),
             _log,
             () => _topology?.Primary.ToString() ?? string.Empty,
             () => _topology?.SecondaryScreens.Select(s => s.ToString()).ToArray() ?? Array.Empty<string>(),
@@ -615,11 +656,7 @@ public partial class App : Application
         // 所以这里写的是「写穿到设置文件」的回调，而不是内存字段。
         var autoPolicy = new TakeoverAutoPolicy(
             () => _appSettings.LastTakeoverIntent,
-            intent =>
-            {
-                _appSettings.LastTakeoverIntent = intent;
-                _settingsStore?.Save(_appSettings);
-            },
+            intent => _settingsMutator?.Mutate(s => s.LastTakeoverIntent = intent),
             () => _appSettings.AutoTakeoverOnConnect);
 
         _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log, _secondaryProvider, containmentTimer, autoPolicy);
@@ -634,24 +671,16 @@ public partial class App : Application
             _dashboard.SendEvent("inputModeChanged", mode == InputMode.Unlocked ? "unlocked" : "locked");
 
         // 布局编辑模式：页面显示拖拽把手，工具条在副屏底部。
-        _controller.LayoutEditModeChanged += (_, enabled) =>
-        {
-            _dashboard.SendEvent("layoutEditMode", LayoutEditModePayload(enabled));
-            _tray?.SetLayoutEditModeState(enabled);
-            _ = LogLayoutStateAsync(enabled);
-        };
+        _controller.LayoutEditModeChanged += (_, enabled) => _layoutCoordinator?.OnEditModeChanged(enabled);
 
-        _topology.Changed += OnTopologyChanged;
+        _topology.Changed += (_, e) => _topologyCoordinator?.OnTopologyChanged(_, e);
         WireContainerEvents(_container);
         _dashboard.DashboardReady += (_, _) =>
         {
             _wallpaper?.StartRotation();
 
             // 页面刚就绪：若此刻已在布局编辑模式，补发一次状态（页面可能错过了早先的事件）。
-            if (_controller?.LayoutEditMode == true)
-            {
-                _dashboard.SendEvent("layoutEditMode", LayoutEditModePayload(true));
-            }
+            _layoutCoordinator?.ResendStateIfActive();
         };
 
         // 前台窗口变化 → 立刻补回光标裁剪（Windows 切换前台窗口时会清掉裁剪矩形）。
@@ -682,7 +711,7 @@ public partial class App : Application
             () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
             () => _appSettings.SecondaryScreenId,
             SelectSecondaryScreen,
-            onLayoutEdit: ToggleLayoutEditMode,
+            onLayoutEdit: () => _layoutCoordinator?.ToggleEditMode(),
             activeIconPath: Path.Combine(AppContext.BaseDirectory, "tray-active.ico"),
             log: message => _log?.Warn(message));
 
@@ -708,7 +737,7 @@ public partial class App : Application
             NotifyFromBackground);
 
         WritePluginManifest();
-        WriteLayoutFile();
+        _layoutCoordinator?.WriteLayoutFile();
 
         // --scene <名称或id>：按场景拉起（开机自启参数 / 桌面快捷方式）。放在接管之前，先切内容再上屏。
         if (!string.IsNullOrWhiteSpace(options.Scene))
@@ -717,11 +746,7 @@ public partial class App : Application
         }
 
         // 场景定时切换：启动先补一次（错过的时间点触发），之后 20s 一次轻量比对。
-        _scheduleTimer = new System.Threading.Timer(
-            _ => SafeCheckSchedule(),
-            null,
-            TimeSpan.FromSeconds(3),
-            TimeSpan.FromSeconds(20));
+        _scheduleCoordinator?.Start();
 
         // z 序守护：容器被别的窗口盖住时重新置顶（3s 一次，只在真被盖住时才动作）。
         _zOrderTimer = new System.Threading.Timer(
@@ -752,7 +777,7 @@ public partial class App : Application
         // --edit-layout：启动后直接进入「编辑副屏布局」模式（调试 / 自动化验证用）。
         if (options.EditLayout)
         {
-            RunInBackground(EnterLayoutEditAsync, "启动即进入布局编辑");
+            RunInBackground(() => _layoutCoordinator!.EnterEditModeAsync(), "启动即进入布局编辑");
         }
 
         if (options.DevPreview)
@@ -768,7 +793,7 @@ public partial class App : Application
 
         // 启动对账（before = null）：按记忆意图 / 强制开关决定要不要一上来就自动接管
         // （「开机插着屏且上次是接管态」也自动接管，语义见 docs/design/22）。
-        RunInBackground(() => ReconcileTopologyAsync("启动对账"), "启动拓扑对账");
+        RunInBackground(() => _topologyCoordinator!.ReconcileAsync("启动对账"), "启动拓扑对账");
 
         if (options.OpenSettings)
         {
@@ -934,7 +959,7 @@ public partial class App : Application
                 topology.SimulatedSecondary,
                 _appSettings.DashboardColumns,
                 _wallpaper?.RootFolder);
-            _devPreviewShown = true;
+            _topologyCoordinator!.DevPreviewShown = true;
             _log?.Info("开发预览窗口已显示（未进入接管模式）。");
         }
         catch (Exception ex)
@@ -1032,26 +1057,10 @@ public partial class App : Application
         ShowEnvironmentError(reason);
     }
 
-    /// <summary>启动后进入布局编辑模式（先接管，再解锁光标）。</summary>
-    private async Task EnterLayoutEditAsync()
-    {
-        if (_controller is null)
-        {
-            return;
-        }
-
-        if (!_controller.IsActive)
-        {
-            await _controller.EnterAsync();
-        }
-
-        SetLayoutEditMode(true);
-    }
-
     /// <summary>应用场景：把场景快照写回当前设置 → 走 ApplySettings（壁纸重载 + 清单重写 + 仪表盘重载）。</summary>
     private void ApplyScene(string idOrName)
     {
-        if (_settingsStore is null || _pluginService is null)
+        if (_settingsMutator is null || _pluginService is null)
         {
             return;
         }
@@ -1066,9 +1075,8 @@ public partial class App : Application
         }
 
         var installed = _pluginService.ListAll().Select(p => p.Id).ToList();
-        scene.ApplyTo(_appSettings, installed);
-        _settingsStore.Save(_appSettings);
-        ApplySettings(_appSettings, _appSettings);
+        var (before, after) = _settingsMutator!.SaveAndCommit(s => scene.ApplyTo(s, installed));
+        ApplySettingsEffects(SettingsChangePlanner.Compare(before, after));
         _log?.Info($"已切换场景：{scene.Name}（插件 {string.Join(", ", _appSettings.PluginOrder)}）。");
         _tray?.Notify("ScreenMate", $"已切换场景：{scene.Name}");
     }
@@ -1153,80 +1161,15 @@ public partial class App : Application
         _dashboard.WritePluginManifest(loader.Load(PluginSources()));
     }
 
-    /// <summary>布局编辑模式变化后跑一次页面自检（看页面是不是真的进入了编辑态）。</summary>
-    private async Task LogLayoutStateAsync(bool enabled)
-    {
-        // 诊断模式才跑自检（否则页面侧没有可观测信息，只能得到「未开启」）。
-        if (_commandLine?.Diagnostics != true)
-        {
-            return;
-        }
-
-        try
-        {
-            await Task.Delay(2500);
-
-            var dashboard = _dashboard;
-            if (dashboard is null)
-            {
-                return;
-            }
-
-            var report = await dashboard.RunSelfCheckAsync();
-            _log?.Info($"布局编辑模式 {(enabled ? "开启" : "关闭")}，页面状态：{report}");
-        }
-        catch (Exception ex)
-        {
-            _log?.Warn($"布局状态自检失败：{ex.Message}");
-        }
-    }
-
-    /// <summary>重写布局文件（页面下次加载 / 退出编辑模式时读取）。</summary>
-    private void WriteLayoutFile()
-        => _dashboard?.WriteLayout(_appSettings.LayoutMode, _appSettings.Layout);
-
     /// <summary>当前启用的插件 id（按副屏显示顺序；场景快照用）。</summary>
+    /// <remarks>排序规则只有一份实现：<see cref="PluginOrderResolver"/>（Plugins 层，有单测）。</remarks>
     private List<string> EnabledPluginIdsInUiOrder()
     {
         var installed = _pluginService?.ListAll().Select(p => p.Id).ToList() ?? new List<string>();
-        var order = _appSettings.PluginOrder;
-        var disabled = new HashSet<string>(_appSettings.DisabledPlugins, StringComparer.OrdinalIgnoreCase);
 
-        return installed
-            .OrderBy(id =>
-            {
-                var index = order.FindIndex(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
-                return index < 0 ? int.MaxValue : index;
-            })
-            .ThenBy(id => id, StringComparer.OrdinalIgnoreCase)
-            .Where(id => !disabled.Contains(id))
+        return PluginOrderResolver
+            .EnabledInUiOrder(installed, _appSettings.PluginOrder, _appSettings.DisabledPlugins)
             .ToList();
-    }
-
-    /// <summary>托盘：进入 / 退出「编辑副屏布局」模式。</summary>
-    private void ToggleLayoutEditMode()
-        => SetLayoutEditMode(!(_controller?.LayoutEditMode ?? false));
-
-    /// <summary>
-    /// 进入 / 退出布局编辑模式。
-    /// 编辑副屏布局必须能操作副屏，而接管模式下光标被裁在主屏 → 编辑期间挂起裁剪
-    /// （见 docs/design/13-cursor-boundary-and-layout.md）。
-    /// </summary>
-    private void SetLayoutEditMode(bool enabled)
-    {
-        var controller = _controller;
-        if (controller is null)
-        {
-            return;
-        }
-
-        if (enabled && !controller.IsActive)
-        {
-            _tray?.Notify("ScreenMate", "请先启用接管模式，再编辑副屏布局。");
-            return;
-        }
-
-        controller.SetLayoutEditMode(enabled);
     }
 
     private void UpdateTrayState(TakeoverState state)
@@ -1267,7 +1210,7 @@ public partial class App : Application
                 Update = _updateService ?? VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, new Core.Diagnostics.ConsoleAppLog()),
                 OnSaved = (before, after) => ApplySettings(before, after),
                 SettingsSaver = new SettingsSaveService(_settingsStore!),
-                EditLayout = () => SetLayoutEditMode(true),
+                EditLayout = () => _layoutCoordinator?.SetEditMode(true),
                 EnabledPluginIds = () => EnabledPluginIdsInUiOrder(),
                 CloseWindow = () => _settingsWindow?.Close(),
             };
@@ -1283,13 +1226,12 @@ public partial class App : Application
     /// <summary>托盘：切换接管的副屏（多副屏时的快捷入口）。</summary>
     private void SelectSecondaryScreen(string id)
     {
-        if (_settingsStore is null)
+        if (_settingsMutator is null)
         {
             return;
         }
 
-        _appSettings.SecondaryScreenId = id;
-        _settingsStore.Save(_appSettings);
+        _settingsMutator?.Mutate(s => s.SecondaryScreenId = id);
 
         if (_secondaryProvider is not null)
         {
@@ -1301,19 +1243,27 @@ public partial class App : Application
         RestartTakeoverForScreenChange();
     }
 
-    /// <summary>设置保存后的生效：热键重注册 + 壁纸重载 + 仪表盘重载。</summary>
-    /// <summary>
-    /// 应用新设置。
-    /// </summary>
+    /// <summary>设置保存后的生效：提交草稿 + 应用副作用。</summary>
     /// <param name="before">保存前的生效设置（<strong>内容必须还是旧值</strong>，用于算「改了什么」）。</param>
-    /// <param name="after">保存后的新设置（草稿）。</param>
+    /// <param name="after">保存后的新设置（已落盘的草稿）。</param>
     private void ApplySettings(AppSettings before, AppSettings after)
     {
-        // 先算变更计划（必须在把草稿拷回生效值之前算，否则 before 已经是新值了）。
+        // 先算变更计划（必须在把草稿提交为生效值之前算，否则 before 已经是新值了）。
         var plan = SettingsChangePlanner.Compare(before, after);
 
-        // 把草稿的值拷回生效设置（不换引用：组合根启动时把这份设置的引用交给了别的组件）。
-        AppSettingsClone.CopyInto(after, _appSettings);
+        // 提交：把草稿的值拷回生效设置（不换引用：组合根启动时把这份设置的引用交给了别的组件）。
+        // 走 SettingsMutator —— 与后台写入同一把锁，避免两边互相覆盖。
+        _settingsMutator?.Commit(after);
+
+        ApplySettingsEffects(plan);
+    }
+
+    /// <summary>
+    /// 设置生效的副作用（热键 / 壁纸 / 仪表盘重载 / 换副屏重启接管 / 调度触发键快照）。
+    /// 生效值此刻已经是新的了；本方法只读它、不改它。
+    /// </summary>
+    private void ApplySettingsEffects(SettingsChangePlan plan)
+    {
         var settings = _appSettings;
 
         _log?.Info($"设置已保存：列数 {settings.DashboardColumns}，手势 {settings.GestureModifier}，热键 {settings.EmergencyHotkey}，壁纸「{settings.WallpaperPath}」。");
@@ -1333,7 +1283,7 @@ public partial class App : Application
         // 插件设置（托盘显示开关 / 刷新间隔）刚变过：让托盘用量立即重取，不等刷新间隔。
         _tokenTray?.Kick();
         WritePluginManifest();
-        WriteLayoutFile();
+        _layoutCoordinator?.WriteLayoutFile();
         _dashboard?.ApplyColumns(settings.DashboardColumns);
         _container?.ReloadDashboard();
 
@@ -1343,7 +1293,7 @@ public partial class App : Application
         }
 
         // 任何生效动作 = 用户意图：快照当前调度触发键，定时规则在下个规则时间点前不抢回。
-        SyncScheduleTrigger();
+        _scheduleCoordinator?.SyncTrigger();
     }
 
     /// <summary>换副屏时重新接管（退出 → 进入），让容器落到新副屏上。</summary>
@@ -1393,27 +1343,6 @@ public partial class App : Application
         }
     }
 
-    /// <summary>把调度触发键快照到「截至此刻的最新已到点规则」并落盘。</summary>
-    private void SyncScheduleTrigger()
-    {
-        var now = DateTime.Now;
-        var rule = SceneScheduler.LatestElapsed(_appSettings.SceneSchedules, now);
-        _appSettings.LastScheduleTrigger = rule is null ? string.Empty : SceneScheduler.KeyOf(rule, now);
-        _settingsStore?.Save(_appSettings);
-    }
-
-    private void SafeCheckSchedule()
-    {
-        try
-        {
-            CheckSchedule();
-        }
-        catch (Exception ex)
-        {
-            _log?.Error("场景定时检查失败。", ex);
-        }
-    }
-
     /// <summary>
     /// z 序守护：容器被别的窗口盖住 → 重新置顶，并把托管窗口再提一次（否则会被容器盖住）。
     /// </summary>
@@ -1442,52 +1371,20 @@ public partial class App : Application
     /// <summary>
     /// 光标裁剪被外部程序改写/解除 → 一次性托盘提示（安全相关，必须让用户看见；
     /// 引擎侧已自动恢复裁剪，并做了节流）。
+    ///
+    /// <para><b>可能从 16ms 硬约束线程（ThreadPool）调进来</b>，而托盘是 WinForms 对象，只能在 UI 线程碰
+    /// → 走 <see cref="NotifyFromBackground"/>（Dispatcher.Invoke）。引擎那边已经保证
+    /// 「回调在锁外发」，所以这里的阻塞等待不会与引擎锁互锁（见 CompatDisplayEngine._gate）。</para>
     /// </summary>
     private void NotifyClipTampered(string message)
     {
-        if (_clipTamperNotified)
+        // 两个线程可能同时判定「第一次」→ 用原子交换，只让一个发。
+        if (Interlocked.Exchange(ref _clipTamperNotified, 1) != 0)
         {
             return;
         }
 
-        _clipTamperNotified = true;
-        _tray?.Notify("ScreenMate", $"{message}（若频繁发生，可能是某个程序在接管鼠标）");
-    }
-
-    /// <summary>
-    /// 定时检查（语义见 docs/design/07-scene-schedule.md）：
-    /// 「今天已到点的最新一条启用规则」变化时触发；手动切换在下个规则时间点前保持有效。
-    /// </summary>
-    private void CheckSchedule()
-    {
-        if (_settingsStore is null)
-        {
-            return;
-        }
-
-        var now = DateTime.Now;
-        var rule = SceneScheduler.LatestElapsed(_appSettings.SceneSchedules, now);
-        var key = rule is null ? string.Empty : SceneScheduler.KeyOf(rule, now);
-        if (key == _appSettings.LastScheduleTrigger)
-        {
-            return;
-        }
-
-        // 先落触发键再动手（场景被删也不会无限重试）。
-        _appSettings.LastScheduleTrigger = key;
-        _settingsStore.Save(_appSettings);
-
-        if (rule is null || string.Equals(rule.SceneId, _appSettings.ActiveSceneId, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        // 应用场景会动到热键/WebView2（HwndSource 必须在有消息泵的线程），切回 UI 线程。
-        _ = Dispatcher.InvokeAsync(() =>
-        {
-            _log?.Info($"定时规则触发：{rule.Time:hh\\:mm} → 场景 {rule.SceneId}。");
-            ApplyScene(rule.SceneId);
-        });
+        NotifyFromBackground($"{message}（若频繁发生，可能是某个程序在接管鼠标）");
     }
 
     private void RegisterHotkey(string gesture)
@@ -1560,103 +1457,6 @@ public partial class App : Application
         _tray?.Notify("ScreenMate", "已紧急恢复到正常模式。");
     }
 
-    private void OnTopologyChanged(object? sender, EventArgs e)
-    {
-        var topology = _topology;
-        var log = _log;
-        if (topology is null || log is null)
-        {
-            return;
-        }
-
-        log.Info($"显示器拓扑变化：主屏 {topology.Primary}；副屏 {string.Join(" / ", topology.SecondaryScreens)}。");
-
-        // 副屏没了 → 立即对账（残留要抢在 Windows 把副屏窗口搬到主屏之前撤掉）；
-        // 其它变化（插屏 / 换主屏 / 改分辨率）→ 去抖 400ms：dock 插拔会连发多次拓扑事件，等枚举稳定。
-        if (_secondaryProvider?.Current is null)
-        {
-            _topologyDebounce?.Stop();
-            RunInBackground(() => ReconcileTopologyAsync("副屏断开"), "拓扑对账（副屏断开）");
-            return;
-        }
-
-        _topologyDebounce ??= CreateTopologyDebounce();
-        _topologyDebounce.Stop();
-        _topologyDebounce.Start();
-    }
-
-    /// <summary>拓扑变化去抖定时器（400ms 内的连续事件合并成一次对账）。</summary>
-    private System.Windows.Threading.DispatcherTimer CreateTopologyDebounce()
-    {
-        var timer = new System.Windows.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(400),
-        };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            RunInBackground(() => ReconcileTopologyAsync("拓扑变化"), "拓扑对账");
-        };
-        return timer;
-    }
-
-    /// <summary>
-    /// 拓扑对账（热插拔 / 换主屏 / 改分辨率 / 电源恢复 / 启动的统一入口）。
-    /// 决策在 Core（<see cref="TopologyChangePlanner" /> + TakeoverController.ReconcileTopologyAsync），
-    /// 这里只接线：维护快照、弹托盘提示、补回开发预览窗。
-    /// </summary>
-    private async Task ReconcileTopologyAsync(string trigger)
-    {
-        var topology = _topology;
-        var controller = _controller;
-        if (topology is null || controller is null)
-        {
-            return;
-        }
-
-        var before = _lastTopologySnapshot;
-        var after = TopologySnapshot.Capture(topology, _secondaryProvider);
-        _lastTopologySnapshot = after;
-
-        var result = await controller.ReconcileTopologyAsync(before, after);
-        _log?.Info($"拓扑对账完成（{trigger}）：{result.Plan.Reason}"
-            + (result.Success ? "。" : $"，失败：{result.Error}"));
-
-        if (result.Degraded)
-        {
-            _tray?.Notify("ScreenMate", "副屏已断开，接管已退出。插回后按设置自动恢复。");
-        }
-        else if (result.AutoEntered)
-        {
-            _tray?.Notify("ScreenMate", "已自动接管副屏。");
-        }
-        else if (!result.Success)
-        {
-            _tray?.Notify("ScreenMate", $"显示器拓扑变化，接管已退出：{result.Error}");
-        }
-
-        // --dev-preview 的预览窗会被「无条件清理」撤掉，这里补回来（开发工具，非用户路径）。
-        if (_devPreviewShown && result.Plan.ForceCleanup)
-        {
-            RunInBackground(ShowDevPreviewAsync, "恢复开发预览窗口");
-        }
-    }
-
-    /// <summary>息屏/睡眠恢复：重新定位容器并重申光标裁剪。</summary>
-    private void HandlePowerResumed()
-    {
-        _log?.Info("系统从息屏/睡眠恢复，重新定位副屏容器。");
-        _topology?.Refresh();
-        _container?.ReapplyPlacement();
-        _controller?.ReassertCursorClip();
-
-        // 容器重新置顶会盖住宿主窗口，需要把它再提一次。
-        if (_hostedApp?.IsAttached == true)
-        {
-            _hostedApp.RaiseTop();
-        }
-    }
-
     /// <summary>
     /// 接管状态变化时处理宿主应用窗口：
     /// 进入接管 → 把匹配的第三方窗口托管到副屏；离开接管 → 还原到原位置。
@@ -1707,53 +1507,5 @@ public partial class App : Application
         return descriptor?.Permissions ?? Array.Empty<string>();
     }
 
-    // ---- 副屏布局：页面回传 → 宿主落盘 -------------------------------------------
-
-    /// <summary>页面保存布局：写成自由布局 → 落盘 → 重写 layout.json → 退出编辑模式。</summary>
-    private void SaveLayoutFromBridge(IReadOnlyList<LayoutItem> items)
-    {
-        _appSettings.LayoutMode = LayoutModes.Free;
-        _appSettings.Layout = items.ToList();
-        _settingsStore?.Save(_appSettings);
-        WriteLayoutFile();
-        SetLayoutEditMode(false);
-    }
-
-    /// <summary>页面保存编辑辅助偏好（网格显隐/吸附/密度）：只落设置，不影响布局数据。</summary>
-    private void SaveLayoutEditorPrefsFromBridge(LayoutEditorPrefs prefs)
-    {
-        _appSettings.LayoutEditor = prefs;
-        _settingsStore?.Save(_appSettings);
-    }
-
-    /// <summary>布局编辑模式事件载荷：附带编辑辅助偏好（页面工具条的初始状态）。</summary>
-    private object LayoutEditModePayload(bool enabled)
-    {
-        var prefs = _appSettings.LayoutEditor ??= new LayoutEditorPrefs();
-        return new
-        {
-            enabled,
-            prefs = new
-            {
-                gridVisible = prefs.GridVisible,
-                snapEnabled = prefs.SnapEnabled,
-                density = LayoutEditorPrefs.NormalizeDensity(prefs.Density),
-            },
-        };
-    }
-
-    /// <summary>页面取消编辑：退出编辑模式（布局保持原样）。</summary>
-    private void CancelLayoutFromBridge()
-        => SetLayoutEditMode(false);
-
-    /// <summary>页面重置布局：回到固定网格。</summary>
-    private void ResetLayoutFromBridge()
-    {
-        _appSettings.LayoutMode = LayoutModes.Grid;
-        _appSettings.Layout = new List<LayoutItem>();
-        _settingsStore?.Save(_appSettings);
-        WriteLayoutFile();
-        SetLayoutEditMode(false);
-    }
 
 }

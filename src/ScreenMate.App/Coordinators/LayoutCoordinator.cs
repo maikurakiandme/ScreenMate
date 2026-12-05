@@ -1,0 +1,190 @@
+using ScreenMate.App.Hosting;
+using ScreenMate.Core.Diagnostics;
+using ScreenMate.Core.Settings;
+using ScreenMate.Core.Takeover;
+
+namespace ScreenMate.App.Coordinators;
+
+/// <summary>
+/// 副屏布局编辑的接线层（2026-12-04 从组合根抽出来）。
+///
+/// <para>三件事：页面回传（保存 / 取消 / 重置 / 编辑偏好）→ 落设置 + 重写 layout.json；
+/// 进出编辑模式（要挂起光标裁剪）；把编辑状态推给页面与托盘。</para>
+///
+/// <para><b>为什么单独一类</b>：布局这块一头连着数据桥回调，一头连着控制器与页面事件，
+/// 以前这些方法散在组合根各处（<c>SaveLayoutFromBridge</c> / <c>LayoutEditModePayload</c> /
+/// <c>LogLayoutStateAsync</c> …），改布局功能要在 1800 行里来回跳。</para>
+/// </summary>
+public sealed class LayoutCoordinator
+{
+    private readonly SettingsMutator _settings;
+    private readonly Func<TakeoverController?> _controller;
+    private readonly Func<DashboardHost?> _dashboard;
+    private readonly Action<string, object> _sendEvent;
+    private readonly Action<bool> _setTrayEditState;
+    private readonly Action<string> _notify;
+    private readonly IAppLog _log;
+    private readonly bool _diagnostics;
+
+    public LayoutCoordinator(
+        SettingsMutator settings,
+        Func<TakeoverController?> controller,
+        Func<DashboardHost?> dashboard,
+        Action<string, object> sendEvent,
+        Action<bool> setTrayEditState,
+        Action<string> notify,
+        IAppLog log,
+        bool diagnostics)
+    {
+        _settings = settings;
+        _controller = controller;
+        _dashboard = dashboard;
+        _sendEvent = sendEvent;
+        _setTrayEditState = setTrayEditState;
+        _notify = notify;
+        _log = log;
+        _diagnostics = diagnostics;
+    }
+
+    // ---- 页面回传 → 宿主落盘 -----------------------------------------------------
+
+    /// <summary>页面保存布局：写成自由布局 → 落盘 → 重写 layout.json → 退出编辑模式。</summary>
+    public void SaveFromBridge(IReadOnlyList<LayoutItem> items)
+    {
+        _settings.Mutate(s =>
+        {
+            s.LayoutMode = LayoutModes.Free;
+            s.Layout = items.ToList();
+        });
+        WriteLayoutFile();
+        SetEditMode(false);
+    }
+
+    /// <summary>页面保存编辑辅助偏好（网格显隐/吸附/密度）：只落设置，不影响布局数据。</summary>
+    public void SaveEditorPrefsFromBridge(LayoutEditorPrefs prefs)
+        => _settings.Mutate(s => s.LayoutEditor = prefs);
+
+    /// <summary>页面取消编辑：退出编辑模式（布局保持原样）。</summary>
+    public void CancelFromBridge() => SetEditMode(false);
+
+    /// <summary>页面重置布局：回到固定网格。</summary>
+    public void ResetFromBridge()
+    {
+        _settings.Mutate(s =>
+        {
+            s.LayoutMode = LayoutModes.Grid;
+            s.Layout = new List<LayoutItem>();
+        });
+        WriteLayoutFile();
+        SetEditMode(false);
+    }
+
+    // ---- 编辑模式 ---------------------------------------------------------------
+
+    /// <summary>托盘：进入 / 退出「编辑副屏布局」模式。</summary>
+    public void ToggleEditMode() => SetEditMode(!(_controller()?.LayoutEditMode ?? false));
+
+    /// <summary>
+    /// 进入 / 退出布局编辑模式。
+    /// 编辑副屏布局必须能操作副屏，而接管模式下光标被裁在主屏 → 编辑期间挂起裁剪
+    /// （见 docs/design/13-cursor-boundary-and-layout.md）。
+    /// </summary>
+    public void SetEditMode(bool enabled)
+    {
+        var controller = _controller();
+        if (controller is null)
+        {
+            return;
+        }
+
+        if (enabled && !controller.IsActive)
+        {
+            _notify("请先启用接管模式，再编辑副屏布局。");
+            return;
+        }
+
+        controller.SetLayoutEditMode(enabled);
+    }
+
+    /// <summary>启动后直接进入布局编辑模式（先接管，再解锁光标）。</summary>
+    public async Task EnterEditModeAsync()
+    {
+        var controller = _controller();
+        if (controller is null)
+        {
+            return;
+        }
+
+        if (!controller.IsActive)
+        {
+            await controller.EnterAsync();
+        }
+
+        SetEditMode(true);
+    }
+
+    /// <summary>控制器的编辑模式变化 → 推页面 + 托盘 + （诊断模式）自检。</summary>
+    public void OnEditModeChanged(bool enabled)
+    {
+        _sendEvent("layoutEditMode", EditModePayload(enabled));
+        _setTrayEditState(enabled);
+        _ = LogStateAsync(enabled);
+    }
+
+    /// <summary>页面刚就绪时补发一次编辑状态（页面可能错过了早先的事件）。</summary>
+    public void ResendStateIfActive()
+    {
+        if (_controller()?.LayoutEditMode == true)
+        {
+            _sendEvent("layoutEditMode", EditModePayload(true));
+        }
+    }
+
+    /// <summary>布局编辑模式事件载荷：附带编辑辅助偏好（页面工具条的初始状态）。</summary>
+    public object EditModePayload(bool enabled)
+    {
+        var prefs = _settings.Live.LayoutEditor ??= new LayoutEditorPrefs();
+        return new
+        {
+            enabled,
+            prefs = new
+            {
+                gridVisible = prefs.GridVisible,
+                snapEnabled = prefs.SnapEnabled,
+                density = LayoutEditorPrefs.NormalizeDensity(prefs.Density),
+            },
+        };
+    }
+
+    /// <summary>重写布局文件（页面下次加载 / 退出编辑模式时读取）。</summary>
+    public void WriteLayoutFile()
+        => _dashboard()?.WriteLayout(_settings.Live.LayoutMode, _settings.Live.Layout);
+
+    /// <summary>布局编辑模式变化后跑一次页面自检（看页面是不是真的进入了编辑态）。</summary>
+    private async Task LogStateAsync(bool enabled)
+    {
+        // 诊断模式才跑自检（否则页面侧没有可观测信息，只能得到「未开启」）。
+        if (!_diagnostics)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(2500);
+
+            var dashboard = _dashboard();
+            if (dashboard is null)
+            {
+                return;
+            }
+
+            var report = await dashboard.RunSelfCheckAsync();
+            _log.Info($"布局编辑模式 {(enabled ? "开启" : "关闭")}，页面状态：{report}");
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"布局状态自检失败：{ex.Message}");
+        }
+    }
+}

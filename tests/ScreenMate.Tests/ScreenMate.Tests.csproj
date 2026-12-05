@@ -26,4 +26,10 @@
     <ProjectReference Include="..\..\src\ScreenMate.Plugins\ScreenMate.Plugins.csproj" />
   </ItemGroup>
 
+  <!-- 共享契约 fixture（token-usage 孪生解析器：宿主 C# 与插件 JS 读同一份）。
+       node 那半边直接从仓库路径 tests/fixtures/ 读，这边要复制到输出目录。 -->
+  <ItemGroup>
+    <None Include="..\fixtures\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures" />
+  </ItemGroup>
+
 </Project>

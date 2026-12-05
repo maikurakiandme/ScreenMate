@@ -101,6 +101,19 @@ public sealed class DashboardHost
         WritePluginManifest(descriptors);
 
         core.WebMessageReceived += OnWebMessageReceived;
+
+        // 导航守卫（2026-12-04）：顶层文档只许停在我们的虚拟主机上。
+        //
+        // 为什么必须：数据桥（WebMessageReceived）**不校验消息来源**，而 pluginId 由插件自报。
+        // 只要顶层被导航到任意外部站点（插件一个 location.href=，或壁纸页经 popup 链路），
+        // 那个页面就能自报内置插件 id 调 net.fetchSecret（用你的 Key 打白名单域名）、
+        // settings.get 读别人插件的设置、tray.publish 伪造托盘内容。
+        // 网页壁纸是 <iframe>（沙箱 + 跨源），不受影响：NavigationStarting 只管顶层，iframe 走 FrameCreated。
+        core.NavigationStarting += OnNavigationStarting;
+
+        // 弹窗一律拦掉：副屏上凭空弹出浏览器窗口不是用户想要的行为（壁纸页里的链接点了就弹）。
+        // 以后真要「用默认浏览器打开」，在这里改成 Process.Start 即可。
+        core.NewWindowRequested += OnNewWindowRequested;
         core.NavigationCompleted += async (_, e) =>
         {
             _log.Info($"仪表盘导航完成：success={e.IsSuccess} error={e.WebErrorStatus} uri={core.Source}");
@@ -232,6 +245,50 @@ public sealed class DashboardHost
         File.WriteAllText(Path.Combine(_paths.WebDataRoot, "layout.json"), json);
     }
 
+    /// <summary>顶层导航白名单：只允许我们自己的虚拟主机（外加 WebView2 的初始空白文档）。</summary>
+    private static bool IsAllowedTopLevelUri(string? uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+        {
+            return false;
+        }
+
+        // WebView2 控件的初始文档是 about:blank（不是远程源）。放行它，
+        // 否则每次启动都会多两条「导航完成 success=False ConnectionAborted」的噪声日志，
+        // 真正的导航失败反而被淹没。
+        if (string.Equals(parsed.Scheme, "about", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return parsed.Host.Equals(BuiltInHost, StringComparison.OrdinalIgnoreCase)
+            || parsed.Host.Equals(UserHost, StringComparison.OrdinalIgnoreCase)
+            || parsed.Host.Equals(DataHost, StringComparison.OrdinalIgnoreCase)
+            || parsed.Host.Equals(WallpaperHost.VirtualHost, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (IsAllowedTopLevelUri(e.Uri))
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        _log.Warn($"已拦截顶层导航到非虚拟主机：{e.Uri}（数据桥不校验来源，导航出去等于把桥交出去）。");
+    }
+
+    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        e.Handled = true;
+        _log.Info($"已拦截弹窗请求：{e.Uri}");
+    }
+
     /// <summary>页面自检脚本：插件数量、时钟内容、壁纸背景、各内置插件的关键值。</summary>
     private const string SelfCheckScript =
         "JSON.stringify({plugins: document.querySelectorAll('.plugin').length, " +
@@ -254,7 +311,8 @@ public sealed class DashboardHost
         "if(f){return 'web:'+f.src.slice(0, 120);}var v=l.querySelector('video');" +
         "if(v){return 'video:'+(v.currentTime>0?'playing':'paused')+':'+Math.round(v.currentTime)+'s';}" +
         "return (getComputedStyle(l).backgroundImage || '').slice(0, 120);})(), " +
-        "title: document.title})";
+        "title: document.title, " +
+        "csp: JSON.stringify(window.__smCspViolations || [])})";
 
     /// <summary>页面自检脚本：插件注册数与数据桥往返（验证插件确实能调到宿主）。</summary>
     /// <summary>

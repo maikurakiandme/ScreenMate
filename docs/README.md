@@ -25,6 +25,7 @@
 | 11 | [自动更新（Velopack + GitHub Releases）](design/11-auto-update.md) | 现行 | 更新链路、**进程生命周期约定**（`--update-now` 必须退出进程等） |
 | 30 | [发版流程](design/30-release-process.md) | 现行 | 打包 → tag → Release → 本机增量升级实测；六个坑 + 检查清单 |
 | 31 | [设置保存：写时复制草稿 + 变更判定下沉](design/31-settings-draft-and-change-plan.md) | 现行 | 保存走草稿（写盘失败不污染生效值）；变更判定下沉 Core；**修「换副屏后接管不迁移」** |
+| 32 | [2026-12-04 review 后的加固](design/32-review-2026-12-hardening.md) | 现行 | 引擎并发锁 / 控制器重入保护 / WebView2 导航守卫 + CSP / 设置唯一写入口 / 插件排序唯一实现 / 门禁与发版脚本；**含每条的不变式与回归网** |
 
 ### 插件体系
 

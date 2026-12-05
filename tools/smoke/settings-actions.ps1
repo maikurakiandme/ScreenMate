@@ -18,22 +18,12 @@ if (Get-Process -Name 'ScreenMate.App' -ErrorAction SilentlyContinue) { throw '�
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
-$before = @(Get-ChildItem $LogDir -Filter '*.log' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
-$proc = Start-Process -FilePath $Exe -ArgumentList '--settings', '--diagnostics' -PassThru
-Start-Sleep -Seconds 6
-if ($proc.HasExited) { throw "启动即退出（exit=$($proc.ExitCode)）" }
+. "$PSScriptRoot/common.ps1"
 
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$root = [System.Windows.Automation.AutomationElement]::RootElement
-$pidCond = New-Object System.Windows.Automation.PropertyCondition(
-    [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $proc.Id)
-$win = $null
-for ($i = 0; $i -lt 20 -and -not $win; $i++) {
-    $win = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $pidCond)
-    if (-not $win) { Start-Sleep -Milliseconds 500 }
-}
-if (-not $win) { throw '找不到窗口' }
-Write-Host "窗口：$($win.Current.Name)"
+Wait-NoScreenMateInstance
+$snapshot = Get-LogSnapshot -LogDir $LogDir
+$proc = Start-SmokeApp -Exe $Exe
+$win = Find-SettingsWindow -Process $proc
 
 function Select-Nav([string]$name) {
     $itemCond = New-Object System.Windows.Automation.PropertyCondition(
@@ -54,12 +44,9 @@ function Click-Button([string]$name) {
         [System.Windows.Automation.ControlType]::Button)
     foreach ($b in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond)) {
         if ($b.Current.Name -like "*$name*") {
-            $r = $b.Current.BoundingRectangle
-            $x = [int]($r.Left + $r.Width / 2)
-            $y = [int]($r.Top + $r.Height / 2)
-            [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point($x, $y)
-            Start-Sleep -Milliseconds 200
-            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            # 用 Invoke 而不是「挪鼠标 + 回车」：回车会打到**当前焦点/默认按钮**上，
+            # 焦点不在目标按钮时就会点错（最坏情况：误触发「保存」把用户设置写掉）。
+            $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
             Start-Sleep -Milliseconds 900
             return $true
         }
@@ -68,47 +55,43 @@ function Click-Button([string]$name) {
 }
 
 function Save-Shot([string]$file) {
-    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+    # 截**设置窗口所在区域**（不是主屏）：自动接管时设置窗口可能在副屏或被容器盖住，
+    # 截主屏只会截到别的窗口（2026-12-04 实际踩到：四张截图全是终端）。
+    $r = $win.Current.BoundingRectangle
+    $w = [int][Math]::Max(1, $r.Width)
+    $h = [int][Math]::Max(1, $r.Height)
+    $bmp = New-Object System.Drawing.Bitmap($w, $h)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $g.CopyFromScreen([int]$r.Left, [int]$r.Top, 0, 0, (New-Object System.Drawing.Size($w, $h)))
     $bmp.Save((Join-Path $ShotDir $file), [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose(); $bmp.Dispose()
-    Write-Host "截图：$file"
+    Write-Host "截图：$file（窗口区域 $([int]$r.Left),$([int]$r.Top) ${w}x${h}）"
 }
 
 # 用例 1：场景页 → 名称留空 → 点「从当前设置创建」→ 应弹「请先在「名称」里填场景名。」
 Write-Host '--- 用例 1：场景创建（空名校验）---'
+Assert-SettingsWindowAlive -Window $win -Stage '用例 1 开始'
 [void](Select-Nav '场景')
 [void](Save-Shot '1-scenes-page.png')
 [void](Click-Button '从当前设置创建')
 [void](Save-Shot '2-scene-empty-name-dialog.png')
-[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')   # 关掉提示框
+if (-not (Close-ModalDialog -Process $proc -SettingsWindow $win)) { Write-Host '（没找到对话框：校验提示可能没弹出）' -ForegroundColor Yellow }
 Start-Sleep -Milliseconds 700
 
 # 用例 2：定时页 → 时间留空 → 点「添加」→ 应弹「时间格式不对…」
 Write-Host '--- 用例 2：定时添加（时间校验）---'
+Assert-SettingsWindowAlive -Window $win -Stage '用例 2 开始'
 [void](Select-Nav '定时')
 [void](Save-Shot '3-schedule-page.png')
 [void](Click-Button '添加')
 [void](Save-Shot '4-schedule-invalid-time-dialog.png')
-[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+if (-not (Close-ModalDialog -Process $proc -SettingsWindow $win)) { Write-Host '（没找到对话框：校验提示可能没弹出）' -ForegroundColor Yellow }
 Start-Sleep -Milliseconds 700
 
 if ($proc.HasExited) { throw "交互过程中进程崩溃（exit=$($proc.ExitCode)）" }
 
 Start-Sleep -Seconds 1
-$problems = @()
-foreach ($f in (Get-ChildItem $LogDir -Filter '*.log' -ErrorAction SilentlyContinue)) {
-    if ($before -contains $f.FullName) { continue }
-    $bad = Get-Content $f.FullName -Tail 200 -ErrorAction SilentlyContinue |
-        Where-Object { $_ -match 'ERROR|Exception|未处理|崩溃' }
-    if ($bad) { $problems += ($bad | Select-Object -First 10) }
-}
-if ($problems) { Write-Host '--- 日志异常 ---'; $problems | ForEach-Object { Write-Host $_ } }
-else { Write-Host '日志：未见 ERROR / 异常' }
+Write-LogProblems (Get-NewLogProblems -LogDir $LogDir -Snapshot $snapshot)
 
-[void]$proc.CloseMainWindow()
-Start-Sleep -Seconds 2
-if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+Close-SmokeApp -Process $proc
 Write-Host '交互冒烟结束'

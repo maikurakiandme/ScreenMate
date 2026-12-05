@@ -164,8 +164,6 @@ public class SimulatedDisplayTopologyTests
 
     private sealed class FakeEngine : IDisplayEngine
     {
-        public bool IsAvailable => true;
-
         public ScreenRect LastSecondaryScreen { get; private set; }
 
         public Task EnterTakeoverAsync(TakeoverContext context, CancellationToken cancellationToken = default)

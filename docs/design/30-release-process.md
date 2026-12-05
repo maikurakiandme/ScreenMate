@@ -1,11 +1,12 @@
 # 30 — 发版流程（打包 / tag / Release / 增量实测）
 
 > 2026-12-03。承接 v1.9.0 / v1.9.1 两次发版。
+> 2026-12-04 补：四步已脚本化成 `tools/release.ps1`（见文末「脚本化」），本文的坑与判据不变。
 > 本文记的是**流程与坑**（不是功能）；功能变更见各自的版本文档。
 
 ## 结论
 
-- **发版 = 四步，顺序不能乱**：
+- **发版 = 四步，顺序不能乱**（现在一条命令：`tools/release.ps1 -Version X.Y.Z [-Publish]`）：
   1. **先写说明**（`docs\releases\release-notes-<版本>.md`，见下）→ 再提交 + 推 tag；
   2. `tools/pack.ps1 -Version X.Y.Z -ReleaseNotes <md>` 打包；
   3. `tools/publish_github_release.py --version X.Y.Z --notes <md> --assets ...` 建 Release + 传附件；
@@ -13,9 +14,13 @@
 - **说明要入库**（2026-12-03 补）：发版说明写在 `docs\releases\release-notes-<版本>.md`，
   **不要只放 `.pi\`**（那里不进版本库，清一次就没了，GitHub Release 上的文字会成了唯一副本）。
   打包与建 Release 用的是**同一份**这个文件。
+  2026-12-04 才发现 v1.3.0 / 1.3.2 / 1.4.0 / 1.5.0 / 1.5.1 / 1.6.0 / 1.7.0 的说明只存在于 `dist/`
+  （gitignored）→ 已全部补进 `docs/releases/`。`release.ps1` 的 preflight 现在会查这个文件在不在。
 - **最容易踩的坑：tag 推晚了** → Release 会变成 `untagged-xxxx` → **客户端按 URL 下载索引会 404，
   所有人都更新不到**。已在 v1.9.1 踩过（详见「坑 ①」）。
+  `release.ps1` 强制「先 push tag 再建 Release」，并用 `--verify` 校验 `html_url` 是 `/releases/tag/vX.Y.Z`。
 - **打包自检失败通常不是产物的问题**，是**正式实例占着单实例互斥体** → 产物启动即退（坑 ③）。
+  `release.ps1` 的 preflight 会直接拦下。
 
 ## 一、四步流程
 
@@ -104,8 +109,12 @@ Velopack 的 `GithubSource` 按 release 的 tag/URL 找索引 → **索引 404 �
 增量包的 delta 是基于「上一版的 full nupkg」逐字节算出来的。base 包重打一次就变了 →
 用户升级时 Velopack 认不出基包 → **放弃 delta、退回 75MB 全量包**。
 
-**防护**：`dist\vp\published-hashes.json`（版本 → full nupkg 的 SHA256）。
-`pack.ps1` 重打时会比对，不一致直接报错。
+**防护**：`docs\releases\published-hashes.json`（版本 → full nupkg 的 SHA256，**入库**）。
+`pack.ps1` 重打时会比对，不一致直接报错；`release.ps1` 的 preflight 看到该版本已在表里就直接中止。
+
+> 2026-12-04：哈希表原先放在 gitignored 的 `dist\vp\`，清一次 dist 或换机器 → 防护和 delta 基包一起没。
+> 现在唯一来源是入库的那份（`dist\vp` 里若还留着旧副本，以入库的为准）。
+> **基包本身仍只有 `dist\vp` 一份、没备份** —— 要不要挪到仓库外另存，属于待定事项。
 
 > **不要用已发布过的版本号重跑 `pack.ps1`**。确实要重发该版本：先删掉 GitHub 上的旧 Release，
 > 并同步更新 `published-hashes.json` 里的该版本记录。
@@ -166,6 +175,34 @@ done
 - 测试用的示例插件要从 `%APPDATA%\ScreenMate\user-plugins\` 里清掉。
 - 正式实例要拉回来（用户正在用的那个）。
 - `git status` 干净，远端 main / tag / Release 三者一致。
+- **`docs/releases/published-hashes.json` 的改动要提交并推送**（它是 delta 基包的防护）。
+
+## 五、脚本化（2026-12-04）
+
+四步 + 六个坑已经变成一条命令：
+
+```powershell
+# 只到打包为止（不 commit / 不 tag / 不 push），先看产物对不对
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1 -Version 1.9.5 -PackOnly
+
+# 完整发版（push 与建 Release 仍会交互确认；加 -Yes 则不再问）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1 -Version 1.9.5 -Publish
+```
+
+preflight 拦下的（都是踩过的坑）：
+
+| 检查 | 对应坑 |
+|---|---|
+| 版本号是 `x.y.z`（不带 `-dev`）、说明文件存在 | 说明要入库 |
+| 版本号不在 `published-hashes.json` 里 | 坑②：重打毁 delta 基包 |
+| 工作区干净、分支是 main、远端没有同名 tag | 坑①：tag 要打在最终 commit 上 |
+| 没有 ScreenMate 实例在跑 | 坑③：正式实例占互斥体 → 产物自检为空 |
+
+`--verify`（`publish_github_release.py`）校验两件：`html_url` 含 `/releases/tag/vX.Y.Z`
+（不是 `untagged-…`，坑①）、三件套附件齐全。
+
+> **push 与建 Release 命中红线**：脚本默认会停下来问「输入 yes 继续」，
+> 只有你显式加 `-Yes` 才会直接执行。
 
 ## 相关文档
 

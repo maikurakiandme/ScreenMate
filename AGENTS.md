@@ -62,12 +62,18 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **开发版版本号带 `-dev` 后缀**（2026-12-03）：csproj 的 `<Version>` 写**下一个正式号 + `-dev`**
     （如 `1.9.2-dev`）→ 「关于」页和日志能一眼分清「自己编的」和「装着的正式版」。
     发版时由 `tools/pack.ps1 -Version <正式号>` 覆盖（**不改 csproj 的 `-dev`**）；发完再把 csproj 推进到下一个。
-  - 发版流程已工具化：`tools/pack.ps1` 打包 → `tools/publish_github_release.py` 走 GitHub API 建 release + 传附件（凭据取自 git credential manager，不落盘）
+  - 发版流程已工具化：`tools/release.ps1` 一条命令跑完（preflight → check → pack → tag → **push（交互确认）**
+    → 建 Release → `--verify` 校验能按 tag 访问）；底层是 `tools/pack.ps1` + `tools/publish_github_release.py`
+    （凭据取自 git credential manager，不落盘）。**发版仍需你点头**（push 与建 Release 命中红线），
+    脚本不会自作主张；想只看产物用 `-PackOnly`。
   - **不要用已发布过的版本号重跑 `tools/pack.ps1`**：重打会覆盖 `dist\vp` 里该版本的历史 nupkg，
     后续 delta 的**基包**就与用户机器上装的那份对不上 → 用户升级时 Velopack 放弃增量包、
     退回下载 75MB 全量包（真机踩过：2026-11-29）。
-    `pack.ps1` 现在会用 `dist\vp\published-hashes.json`（版本 → full nupkg 哈希）比对并直接报错；
+    `pack.ps1` / `release.ps1` 现在用 **`docs/releases/published-hashes.json`（入库）** 比对并直接报错；
     **验证打包链路请用新版本号，或 `-SkipSmoke`**。
+  - **发版说明与哈希表必须入库**：说明写在 `docs/releases/release-notes-<版本>.md`，
+    哈希表是 `docs/releases/published-hashes.json`。两者原先都在 gitignored 的 `dist/` 里
+    （2026-12-04 才发现 7 个版本的说明只存在于 `dist/`）——**别再把发版产物当仓库外的东西**。
 - 新增依赖须先问（已授权清单见 docs/design/01「计划依赖」）
 - 关键实现约束（详见 docs/design/01「实现约束」）：
   - **进程必须 Per-Monitor V2 DPI 感知**（`src/ScreenMate.App/app.manifest`），屏幕坐标一律用物理像素
@@ -123,6 +129,24 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **变更判定一律下沉 Core**：`SettingsChangePlanner`（纯逻辑 + 单测），
     不要在 App 层写「改了 X 就要做 Y」的内联比较——那种判定没有回归网，
     且容易依赖「传进来的是不是同一个对象」这种脆弱前提
+  - **生效设置只能经 `SettingsMutator` 写**（2026-12-04，docs/design/32）：
+    改对象与写盘在同一把锁里、写盘失败回滚内存。**禁止**在别处直接改 `_appSettings` 字段或调
+    `SettingsStore.Save`——后台线程（场景调度 / 自动接管策略）与 UI 线程会因此丢更新。
+    已知残留边界：设置窗口「草稿落盘 → `Commit`」之间几毫秒，后台改动可能被草稿覆盖。
+  - **插件显示顺序只有一份实现**：`Plugins/PluginOrderResolver`（`Sort` / `EnabledInUiOrder`，有单测）。
+    以前 App 层写了两份（组合根 + 设置窗口），都没测试。
+  - **兼容引擎是多线程的**（2026-12-04，docs/design/32）：`CompatDisplayEngine` 的 public 入口全部在
+    `_gate` 下执行，private 方法默认调用方已持锁。三条硬规矩：
+    ① **不许持锁 await**（上屏 / 撤容器在锁外）；② 锁内只调纯 sink 与自带锁的 Win32 封装；
+    ③ **会回调宿主 UI 的（`_onTampered`）必须锁外发**（否则 ThreadPool 等 UI、UI 等锁）。
+  - **接管状态迁移必须串行**（2026-12-04，docs/design/32）：`TakeoverController` 的 public 迁移方法先
+    `await _transition.WaitAsync()`，内部实现拆成 `…CoreAsync`（不再自己拿锁）。
+    **已持锁的路径里不得再调任何 public 迁移方法**。高频轮询（`ReassertCursorClip` / `ContainCursor`）
+    与 `SetInputMode` / `SetLayoutEditMode` 不在闸门里。
+  - **WebView2 顶层导航只许停在虚拟主机上**（2026-12-04，docs/design/32）：
+    `NavigationStarting` 拦非虚拟主机、`NewWindowRequested` 一律拦、`index.html` 带 CSP。
+    原因：数据桥**不校验消息来源**且 `pluginId` 自报 → 顶层被导航出去 = 把桥交出去。
+    改 CSP 前先看诊断模式自检的 `csp` 字段（违规事件记录）。
   - **后台任务必须兜异常**：未观察的 Task 异常会被静默吞掉 → 统一走 `App.RunInBackground`（记日志）
   - **未处理异常不连环弹；WPF 渲染目标死掉要换窗口自愈**（docs/design/26）：
     渲染目标死掉后**该窗口的每条窗口消息**都会抛 `OutOfMemoryException`（`HwndTarget.UpdateWindowSettings`，
@@ -314,6 +338,7 @@ ScreenMate/
 ├── AGENTS.md                  # 本规范（唯一，规范问题只看这里）
 ├── README.md                  # 产品定义与使用说明（面向人）
 ├── CHANGELOG.md               # 已发布版本的变更记录（发版历史只在这里，不进 AGENTS.md）
+├── global.json                # SDK 版本钉死（与 ci.yml 的 setup-dotnet 一致；升级时两处一起改）
 ├── ScreenMate.slnx            # 解决方案（.NET 10 新格式）
 ├── docs/
 │   ├── README.md              # 文档索引（每篇文档的状态列在这里，新增文档要登记）
@@ -324,7 +349,8 @@ ScreenMate/
 ├── src/
 │   ├── ScreenMate.App/        # WPF 主程序：托盘、容器窗口、设置窗口、组合根
 │   │   ├── Hosting/           # 仪表盘宿主、数据桥、热键、容器表面
-│   │   ├── Interop/           # Win32 封装（显示器拓扑、光标裁剪、窗口枚举/搬运/托管）
+│   │   ├── Coordinators/      # 接线层协调器（拓扑对账 / 场景调度 / 布局编辑；组合根只做装配）
+│   │   ├── Interop/           # Win32 封装（NativeMethods 按主题拆 partial：Cursor / Display / Gdi / Process / Window）
 │   │   ├── Tray/              # 托盘图标
 │   │   └── Windows/           # 副屏容器窗口（WebView2）
 │   ├── ScreenMate.Core/       # 状态机、显示器引擎边界、设置存储（无 UI 依赖，可单测）
@@ -335,12 +361,14 @@ ScreenMate/
 ├── examples/                 # 示例插件（focus-timer、quick-note、daily-quote、tray-demo），随包输出到程序目录 examples\plugins\，设置页可一键安装
 ├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
 ├── tests/                     # 单元测试（ScreenMate.Tests，覆盖 Core / Content / Plugins 三层；App/WPF 层无自动化测试）
+│   └── fixtures/              # 共享契约 fixture（如 token-usage 孪生解析器：C# 与 node 读同一份）
 ├── assets/                    # 托盘图标等静态资源（用到时再建）
 └── tools/                     # 不随包分发
-    ├── check.ps1              # **单一验证入口**（编译/单测/格式/前端单测/链接检查）
+    ├── check.ps1              # **单一验证入口**（编译/单测/格式/前端单测/JS 语法/架构预算/链接/覆盖率）
     ├── check-links.py         # Markdown 内部链接检查
     ├── pack.ps1               # 打包（自包含发布目录 + Velopack 更新产物）
-    ├── publish_github_release.py  # 建 GitHub Release + 传附件
+    ├── release.ps1            # **发版编排**（preflight → check → pack → tag → push（需确认）→ Release → 校验）
+    ├── publish_github_release.py  # 建 GitHub Release + 传附件（`--verify` 只校验）
     ├── package-plugin.ps1     # 给插件作者打包 zip
     ├── regression/            # 真机回归（需真实副屏）
     ├── smoke/                 # 界面冒烟（需本机桌面；不入 CI）
@@ -358,6 +386,9 @@ ScreenMate/
 
 - 临时调研草稿的结论并入正式文档后，删除草稿
 - 生成的图片/视频等产物放 `.pi/generated-*`，不进 git，定期清理
+- **`dist/` 是产物目录，不是仓库的一部分**：发版说明与 `published-hashes.json` 已入库到
+  `docs/releases/`（2026-12-04），`dist/` 里剩下的只有打包产物（可删，但删了会丢 delta 基包
+  —— 基包目前**只有这一份**，没备份）
 - **不留空占位文件、不建空目录**：今天用不到的东西今天不建
 - **文档被取代 → 移入 `docs/archive/`（不删）**：留在 `docs/design/` 里会被当成现行结论照着实现
   （v1.7.1→v1.9.0 期间「托盘浮窗」的文档就在设计目录里待着，而它的实现已经被删了）。
@@ -369,16 +400,24 @@ ScreenMate/
 ## 验证
 
 - **单一入口（本地与 CI 同一条路径）**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\check.ps1`
-  → 编译（Release）→ .NET 单测 → 格式检查 → 前端单测 → Markdown 链接检查；
-  可用 `-SkipFormat` / `-SkipFrontend` / `-SkipLinks` 跳步。**改完代码跑这一个就够**。
+  → 编译（Release）→ .NET 单测 → 格式检查 → 前端单测 → **JS 语法检查** → **架构预算** → Markdown 链接检查；
+  可用 `-SkipFormat` / `-SkipFrontend` / `-SkipLinks` / `-SkipArchitecture` 跳步，`-Coverage` 出覆盖率报表，
+  `-Strict` 让「缺 node / python」算失败（CI 用）。**改完代码跑这一个就够**。
 - 分步命令（与上面一一对应）：
   - 构建：`dotnet build ScreenMate.slnx`
-  - 测试：`dotnet test`（2026-12-03：546 项全过）+ 前端单测 `node --test "tests/frontend/*.test.mjs"`（布局引擎 38 项；注意用 glob，`--test` 接目录会报 MODULE_NOT_FOUND）
+  - 测试：`dotnet test`（600+ 项；**准确数字以 CI 输出为准，不要把数字写进本文件**——它会漂）
+    + 前端单测 `node --test "tests/frontend/*.test.mjs"`（注意用 glob，`--test` 接目录会报 MODULE_NOT_FOUND）
   - 格式检查：`dotnet format ScreenMate.slnx --verify-no-changes`（**.editorconfig 是门禁不是装饰**；改法：`dotnet format ScreenMate.slnx`）
+  - JS 语法：`node --check <每个 js/mjs>`（check.ps1 已批量做；插件 JS 出错只在 WebView2 里静默失败）
   - 链接检查：`python tools\check-links.py`（docs/ 与 README 的内部链接不得断）
-- **CI**：`.github/workflows/ci.yml`（push / PR 自动在 windows-latest 上 build + test + **格式检查** + 前端单测；打包与真机回归不入 CI）。
-  SDK 版本**钉死** 10.0.404（dotnet format 的行为随 SDK 变，浮动版本会让门禁忽红忽绿）；
+- **CI**：`.github/workflows/ci.yml` **直接调 `tools/check.ps1 -Strict -Coverage`**（不再各写一遍 ——
+  2026-12-04 之前两边漂移过一次：check.ps1 有链接检查而 CI 没有），另有一个「能出包」job；
+  打包冒烟与真机回归不入 CI。
+  SDK 版本**钉死**：仓库根 `global.json`（`10.0.404` + `rollForward: disable`）+ ci.yml 的 `setup-dotnet`。
+  升级 SDK 时两处一起改并本地跑一遍 check.ps1（dotnet format 的行为随 SDK 变，浮动版本会让门禁忽红忽绿）；
   仓库根的 `.gitattributes`（`eol=lf`）是格式检查能成立的前提（否则 Windows runner 检出成 CRLF → 全量报错）
+- **架构预算门禁**（check.ps1）：App 层单文件 > 600 行、组合根 `App.xaml.cs` > 1600 行就红。
+  超了要么拆、要么在 PR 里明说为什么不动 —— **不要默默调大上限**。现状与下一批拆分候选见 docs/design/32。
 - **界面冒烟（需本机真实桌面，不入 CI）**：`tools\smoke\*.ps1` —— 设置窗口页面构造 / 场景与定时的校验弹窗 / 示例插件一键安装；
   说明见 `tools/smoke/README.md`。**前提：没有 ScreenMate 实例在跑**（单实例互斥体）
 - 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）

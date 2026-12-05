@@ -21,6 +21,13 @@ namespace ScreenMate.Core.Takeover;
 ///      任何时刻「画出来的墨迹 ≤ 热点距接缝距离 − 1」的不变式由
 ///      <see cref="SeamClipPlanner"/> 保证；位图替换不生效时自动退化为保守行为。
 /// </summary>
+/// <para>线程安全（2026-12-04）：本类的 public 入口全部在 <c>_gate</c> 下执行，
+/// <b>private 方法默认调用方已持锁</b>（RefreshBoundary / EnsureClip / RunSeamClipTick …）。
+/// 规矩见 <c>_gate</c> 字段的说明：不持锁 await、锁内只调纯 sink、宿主回调锁外发。</para>
+///
+/// <para>锁的代价：<c>SetSmartBoundary</c> 里的 <c>Prepare</c>（拉看门狗）会持锁几十毫秒，
+/// 16ms 循环这几帧会被推迟 —— 只发生在切模式时，且那时裁剪状态本来就在变，可以接受。</para>
+/// </summary>
 public sealed class CompatDisplayEngine : IDisplayEngine
 {
     /// <summary>被外部改写裁剪时的上报节流：这段时间内最多报一次，避免日志刷屏。</summary>
@@ -37,6 +44,28 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     private readonly ISeamClipper? _seamClipper;
     private readonly IRawCursorPosition? _rawPosition;
     private readonly SeamClipPlanner _planner = new();
+
+    /// <summary>
+    /// 引擎状态锁（2026-12-04 补）。
+    ///
+    /// <para><b>为什么需要</b>：这个引擎同时被四个线程调 ——
+    /// ① 16ms 光标硬约束（ThreadPool）、② 250ms 看门狗（ThreadPool）、
+    /// ③ 过界手势 30ms 轮询 → <see cref="SetCursorClipSuspended"/>（ThreadPool）、
+    /// ④ UI 线程（前台窗口钩子 / 设置保存 / 进出接管）。
+    /// 而它有二十来个可变字段（裁剪矩形、挂起标志、模式标志、接缝计划、速度采样…），
+    /// 之前一个锁都没有。后果类别很具体：<b>布局编辑 / 过界手势解锁期间，
+    /// 16ms 循环可能按旧状态把光标裁回主屏</b>（用户正在副屏上拖卡片）。</para>
+    ///
+    /// <para><b>锁的规矩（改这个文件必须遵守）</b>：
+    /// ① <b>不许持锁 await</b>（<c>ShowAsync</c> / <c>HideAsync</c> 都要在锁外）——
+    /// 否则 WebView2 初始化那几秒会把 16ms 循环整段卡死；
+    /// ② 锁内只允许调「纯 sink」与自带锁的 Win32 封装（<c>_log</c>、<c>_clipper</c>、
+    /// <c>_cursorMetrics</c>、<c>_seamClipper</c>、<c>_rawPosition</c>）；
+    /// ③ <b>会回调宿主 UI 的（<c>_onTampered</c>）必须在锁外发</b>——它在宿主那边会
+    /// <c>Dispatcher.Invoke</c>，持锁发就是「ThreadPool 等 UI、UI 等锁」的死锁。
+    /// 所以篡改上报改成「锁内判定 + 锁外发送」（<see cref="TakeTamperReport"/>）。</para>
+    /// </summary>
+    private readonly object _gate = new();
 
     /// <summary>智能模式：接缝侧裁剪系统光标位图（副屏边缘无碎片 + 边缘完全可达）。</summary>
     private bool _smartBoundary;
@@ -111,48 +140,54 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// <summary>切换光标边界模式（设置保存后立即生效，无需重启接管）。</summary>
     public void SetConservativeBoundary(bool conservative)
     {
-        if (_conservativeBoundary == conservative)
+        lock (_gate)
         {
-            return;
-        }
+            if (_conservativeBoundary == conservative)
+            {
+                return;
+            }
 
-        _conservativeBoundary = conservative;
-        if (conservative)
-        {
-            _smartBoundary = false;
-            RestoreSeamClip();
-        }
+            _conservativeBoundary = conservative;
+            if (conservative)
+            {
+                _smartBoundary = false;
+                RestoreSeamClip();
+            }
 
-        ApplyBoundary();
+            ApplyBoundary();
+        }
     }
 
     /// <summary>切换到智能模式（接缝裁剪光标）。</summary>
     public void SetSmartBoundary(bool smart)
     {
-        if (_smartBoundary == smart)
+        lock (_gate)
         {
-            return;
-        }
+            if (_smartBoundary == smart)
+            {
+                return;
+            }
 
-        _smartBoundary = smart;
-        if (smart)
-        {
-            _conservativeBoundary = false;
-            _seamFallback = false;
-            _lastPlan = null;
+            _smartBoundary = smart;
+            if (smart)
+            {
+                _conservativeBoundary = false;
+                _seamFallback = false;
+                _lastPlan = null;
 
-            // 运行中切到智能模式：也要准备裁剪执行器（调用方在 UI 线程）。
-            _seamClipper?.Prepare(_primaryDpi);
-        }
-        else
-        {
-            RestoreSeamClip();
-        }
+                // 运行中切到智能模式：也要准备裁剪执行器（调用方在 UI 线程）。
+                _seamClipper?.Prepare(_primaryDpi);
+            }
+            else
+            {
+                RestoreSeamClip();
+            }
 
-        ApplyBoundary();
+            ApplyBoundary();
+        }
     }
 
-    /// <summary>重算边界并立刻重裁（模式切换后调用）。</summary>
+    /// <summary>重算边界并立刻重裁（模式切换后调用）。<b>调用方必须已持锁。</b></summary>
     private void ApplyBoundary()
     {
         RefreshBoundary();
@@ -163,21 +198,26 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         }
     }
 
-    public bool IsAvailable => true;
-
     public async Task EnterTakeoverAsync(TakeoverContext context, CancellationToken cancellationToken = default)
     {
-        _suspended = false;
-        _seamFallback = false;
-        _lastPlan = null;
+        bool smart;
+        bool conservative;
+        lock (_gate)
+        {
+            _suspended = false;
+            _seamFallback = false;
+            _lastPlan = null;
+            smart = _smartBoundary;
+            conservative = _conservativeBoundary;
+        }
 
         // 裁剪执行器准备（UI 线程）：快照原始光标 + 拉起崩溃看门狗。
         // 看门狗要几十毫秒，必须提前拉好——第一次换图之前它就得在场。
-        await ApplyContextAsync(context, prepareSeamClipper: _smartBoundary, cancellationToken);
+        await ApplyContextAsync(context, prepareSeamClipper: smart, cancellationToken);
 
-        _log(_smartBoundary
+        _log(smart
             ? "光标边界：智能模式（接缝裁剪光标 → 副屏边缘无碎片，热点仍能到屏幕最边缘）。"
-            : _conservativeBoundary
+            : conservative
                 ? "光标边界：保守模式（相邻边按光标墨迹范围内缩 → 图像绝不越界，代价是那一条边差一点够不到）。"
                 : "光标边界：精确模式（裁剪矩形=主屏完整矩形 → 光标能到屏幕最边缘，代价是副屏左缘可能出现一小截光标碎片）。");
     }
@@ -189,50 +229,69 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// </summary>
     public async Task ReconfigureAsync(TakeoverContext context, CancellationToken cancellationToken = default)
     {
-        await ApplyContextAsync(context, prepareSeamClipper: _smartBoundary && !_seamFallback, cancellationToken);
+        bool prepare;
+        lock (_gate)
+        {
+            prepare = _smartBoundary && !_seamFallback;
+        }
+
+        await ApplyContextAsync(context, prepareSeamClipper: prepare, cancellationToken);
     }
 
     /// <summary>套用新接管上下文：上屏 + 重算边界 + 立即重裁（进入与迁移共用）。</summary>
     private async Task ApplyContextAsync(TakeoverContext context, bool prepareSeamClipper, CancellationToken cancellationToken)
     {
+        // 上屏在锁外（WebView2 初始化可能几秒；持锁 await 会把 16ms 循环整段卡死）。
         await _surface.ShowAsync(context.SecondaryScreen, cancellationToken);
-        _primaryRect = context.PrimaryScreen;
-        _monitors = context.Monitors ?? Array.Empty<MonitorBounds>();
-        _otherMonitors = _monitors.Where(m => !m.Rect.Equals(_primaryRect)).ToList();
-        _primaryDpi = context.PrimaryDpi > 0 ? context.PrimaryDpi : CursorBoundary.DefaultDpi;
 
-        if (prepareSeamClipper)
+        lock (_gate)
         {
-            _seamClipper?.Prepare(_primaryDpi);
-        }
+            _primaryRect = context.PrimaryScreen;
+            _monitors = context.Monitors ?? Array.Empty<MonitorBounds>();
+            _otherMonitors = _monitors.Where(m => !m.Rect.Equals(_primaryRect)).ToList();
+            _primaryDpi = context.PrimaryDpi > 0 ? context.PrimaryDpi : CursorBoundary.DefaultDpi;
 
-        RefreshBoundary();
-        _appliedRect = null;
-        if (_clipRect is null || _suspended)
-        {
-            return;
-        }
+            if (prepareSeamClipper)
+            {
+                _seamClipper?.Prepare(_primaryDpi);
+            }
 
-        if (!_clipper.ClipTo(_clipRect.Value))
-        {
-            _log("警告：光标裁剪失败（ClipCursor 未生效）。");
-        }
-        else
-        {
-            _appliedRect = _clipRect;
+            RefreshBoundary();
+            _appliedRect = null;
+            if (_clipRect is null || _suspended)
+            {
+                return;
+            }
+
+            if (!_clipper.ClipTo(_clipRect.Value))
+            {
+                _log("警告：光标裁剪失败（ClipCursor 未生效）。");
+            }
+            else
+            {
+                _appliedRect = _clipRect;
+            }
         }
     }
 
     public void ReassertCursorClip()
     {
-        // 过界手势解锁 / 编辑布局期间不重裁，否则光标会被拉回主屏。
-        if (_suspended || _clipRect is null)
+        string? tamper = null;
+
+        lock (_gate)
         {
-            return;
+            // 过界手势解锁 / 编辑布局期间不重裁，否则光标会被拉回主屏。
+            if (_suspended || _clipRect is null)
+            {
+                return;
+            }
+
+            RefreshBoundary();
+            tamper = EnsureClip(_clipRect!.Value);
         }
 
-        RefreshBoundary();
-        EnsureClip(_clipRect!.Value);
+        // 锁外发（见 _gate 的说明：宿主那边会 Dispatcher.Invoke）。
+        ReportTampered(tamper);
     }
 
     /// <summary>
@@ -246,36 +305,42 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// </summary>
     public void ContainCursor()
     {
-        if (_suspended || _clipRect is null)
+        string? tamper = null;
+
+        lock (_gate)
         {
-            return;
+            if (_suspended || _clipRect is null)
+            {
+                return;
+            }
+
+            if (!_clipper.TryGetCursorPosition(out var x, out var y))
+            {
+                return;
+            }
+
+            TrackVelocity(x, y);
+            RunSeamClipTick(x, y);
+            RefreshBoundary();
+            var rect = _clipRect.Value;
+
+            // 1) 裁剪补齐（焦点切换 / 外部程序清掉后第一时间恢复）。
+            tamper = EnsureClip(rect);
+
+            // 2) 位置硬约束：越界就拉回。
+            if (x < rect.X || x >= rect.Right || y < rect.Y || y >= rect.Bottom)
+            {
+                var clampedX = Math.Clamp(x, rect.X, rect.Right - 1);
+                var clampedY = Math.Clamp(y, rect.Y, rect.Bottom - 1);
+                if (_clipper.MoveCursorTo(clampedX, clampedY))
+                {
+                    ReportContained(x, y, clampedX, clampedY);
+                }
+            }
         }
 
-        if (!_clipper.TryGetCursorPosition(out var x, out var y))
-        {
-            return;
-        }
-
-        TrackVelocity(x, y);
-        RunSeamClipTick(x, y);
-        RefreshBoundary();
-        var rect = _clipRect.Value;
-
-        // 1) 裁剪补齐（焦点切换 / 外部程序清掉后第一时间恢复）。
-        EnsureClip(rect);
-
-        // 2) 位置硬约束：越界就拉回。
-        if (x >= rect.X && x < rect.Right && y >= rect.Y && y < rect.Bottom)
-        {
-            return;
-        }
-
-        var clampedX = Math.Clamp(x, rect.X, rect.Right - 1);
-        var clampedY = Math.Clamp(y, rect.Y, rect.Bottom - 1);
-        if (_clipper.MoveCursorTo(clampedX, clampedY))
-        {
-            ReportContained(x, y, clampedX, clampedY);
-        }
+        // 锁外发（见 _gate 的说明）。
+        ReportTampered(tamper);
     }
 
     /// <summary>
@@ -416,37 +481,45 @@ public sealed class CompatDisplayEngine : IDisplayEngine
 
     public void SetCursorClipSuspended(bool suspended)
     {
-        if (_suspended == suspended)
+        lock (_gate)
         {
-            return;
-        }
+            if (_suspended == suspended)
+            {
+                return;
+            }
 
-        _suspended = suspended;
-        if (suspended)
-        {
-            _clipper.Release();
-            RestoreSeamClip();
-            return;
-        }
+            _suspended = suspended;
+            if (suspended)
+            {
+                _clipper.Release();
+                RestoreSeamClip();
+                return;
+            }
 
-        // 恢复：立即重新裁剪，不等看门狗。
-        // 这里不走 EnsureClip：挂起期间裁剪本来就被我们主动解除了，不该报成「被外部程序篡改」。
-        RefreshBoundary();
-        if (_clipRect is not null)
-        {
-            _clipper.ClipTo(_clipRect.Value);
-            _appliedRect = _clipRect;
+            // 恢复：立即重新裁剪，不等看门狗。
+            // 这里不走 EnsureClip：挂起期间裁剪本来就被我们主动解除了，不该报成「被外部程序篡改」。
+            RefreshBoundary();
+            if (_clipRect is not null)
+            {
+                _clipper.ClipTo(_clipRect.Value);
+                _appliedRect = _clipRect;
+            }
         }
     }
 
     public async Task ExitTakeoverAsync(CancellationToken cancellationToken = default)
     {
-        RestoreSeamClip();
-        _lastPlan = null;
-        _clipper.Release();
-        _clipRect = null;
-        _appliedRect = null;
-        _seamZones = Array.Empty<SeamCursorZone>();
+        lock (_gate)
+        {
+            RestoreSeamClip();
+            _lastPlan = null;
+            _clipper.Release();
+            _clipRect = null;
+            _appliedRect = null;
+            _seamZones = Array.Empty<SeamCursorZone>();
+        }
+
+        // 撤下容器在锁外（见 _gate 的说明：不持锁 await）。
         await _surface.HideAsync(cancellationToken);
     }
 
@@ -458,12 +531,13 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     /// - 被清掉 / 被重置为更大范围（Windows 切前台窗口的默认行为）→ 静默恢复；
     /// - 被改写成别的区域 → 恢复并上报（有第三方程序在动光标）。
     /// </summary>
-    private void EnsureClip(ScreenRect rect)
+    /// <returns>需要上报给宿主的篡改消息（没有就 null）；<b>调用方必须已持锁</b>。</returns>
+    private string? EnsureClip(ScreenRect rect)
     {
         var current = _clipper.GetCurrentClip();
         if (current is not null && current.Value.Equals(rect))
         {
-            return;
+            return null;
         }
 
         // 「是我们自己刚写过的旧值」也算良性：只是边界微调，不必惊动用户。
@@ -473,10 +547,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         _clipper.ClipTo(rect);
         _appliedRect = rect;
 
-        if (!benign)
-        {
-            ReportTampered(current);
-        }
+        return benign ? null : TakeTamperReport(current);
     }
 
     /// <summary>
@@ -577,23 +648,33 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     }
 
     /// <summary>
-    /// 裁剪被改写/清空：记日志 + 上报（节流）。
+    /// 裁剪被改写/清空：判定要不要上报（节流）+ 拼消息。<b>锁内调用</b>，只碰自己的字段。
     ///
     /// 调用方（<see cref="EnsureClip"/>）已经排除了良性情况：
     /// 被 Windows 重置为更大范围、或只是我们自己的旧值，都不会走到这里。
     /// 走到这里 = 真的有第三方程序在管光标裁剪，必须让用户知道。
     /// </summary>
-    private void ReportTampered(ScreenRect? current)
+    private string? TakeTamperReport(ScreenRect? current)
     {
         var now = DateTime.UtcNow;
         if (now - _lastTamperReport < TamperReportInterval)
         {
-            return;
+            return null;
         }
 
         _lastTamperReport = now;
         var detail = current is null ? "已被解除" : $"被改写为 {current.Value}";
-        var message = $"检测到外部程序改写了光标裁剪（{detail}），已自动恢复裁剪。";
+        return $"检测到外部程序改写了光标裁剪（{detail}），已自动恢复裁剪。";
+    }
+
+    /// <summary>把篡改消息发给宿主（记日志 + 托盘提示）。<b>必须锁外调用</b>。</summary>
+    private void ReportTampered(string? message)
+    {
+        if (message is null)
+        {
+            return;
+        }
+
         _log(message);
         _onTampered?.Invoke(message);
     }

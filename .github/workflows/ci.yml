@@ -1,6 +1,11 @@
 name: ci
 
 # 提交即验证：Windows 桌面程序只能在 windows runner 上编译与跑测试。
+#
+# 2026-12-04 调整：验证步骤不再在这里各写一遍，改成**直接调 tools/check.ps1**。
+# 起因是两边已经漂移过一次（check.ps1 有 Markdown 链接检查、CI 没有；check.ps1 声称
+# 「与 ci.yml 一一对应」但没人保证）。单一入口 = 不可能再漂移。
+# -Strict：缺 node / python 算失败，不允许「环境缺件所以假绿」。
 on:
   push:
     branches: [main]
@@ -8,17 +13,17 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-and-test:
+  verify:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v4
 
-      # SDK 版本**钉死**（不是 10.0.x）：
+      # SDK 版本**钉死**（不是 10.0.x），与仓库根的 global.json 一致：
       # dotnet format 的行为会随 SDK 版本变化，浮动版本会让「格式检查」这一步
       # 在不同周之间忽红忽绿 → 门禁一旦不稳定就等于没有门禁。
-      # 升级 SDK 时记得同步改这里，并本地跑一遍 tools/check.ps1。
+      # 升级 SDK 时记得同步改 global.json 与这里，并本地跑一遍 tools/check.ps1。
       - name: 准备 .NET SDK
         uses: actions/setup-dotnet@v4
         with:
@@ -31,35 +36,33 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      - name: 还原依赖
-        run: dotnet restore ScreenMate.slnx
+      # 链接检查要 python（tools/check-links.py）；node 给前端单测与 JS 语法检查。
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
-      - name: 编译（Release）
-        run: dotnet build ScreenMate.slnx -c Release --no-restore
-
-      - name: 单元测试
-        run: dotnet test ScreenMate.slnx -c Release --no-build --nologo
-
-      # 格式检查：.editorconfig 的规则此前只是「写了没人执行」，
-      # 现在它是一条真正的门禁。本地同款命令见 tools/check.ps1。
-      # 依赖仓库根的 .gitattributes（eol=lf）——否则 Windows runner 检出成 CRLF，
-      # 这个检查会把每个文件都判为需要格式化。
-      - name: 格式检查（.editorconfig）
-        run: dotnet format ScreenMate.slnx --verify-no-changes --no-restore
-
-      # 前端布局引擎（吸附/对齐/分布/撤销）单测：Node 内置 test runner，零依赖（docs/design/23）。
-      # 注意：用 glob 而不是目录参数（这版 Node 的 --test 接目录会报 MODULE_NOT_FOUND）。
       - name: 准备 Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: 前端单元测试
-        run: node --test "tests/frontend/*.test.mjs"
+      - name: 还原依赖
+        run: dotnet restore ScreenMate.slnx
 
-      # 打包与真机回归需要本机环境（WebView2 运行时 + 全局工具 vpk + 真实副屏），
-      # 不在 CI 里跑：见 AGENTS.md「验证」一节与 tools/pack.ps1。
-      # tools/smoke/ 下的界面冒烟同样不入 CI（需要真实桌面会话，UIA 行为在 runner 上不稳定）。
+      # 单一验证入口：编译 → 单测 → 格式 → 前端单测 → JS 语法 → 架构预算 → 链接 → 覆盖率。
+      # 步骤清单与各自的门禁理由见 tools/check.ps1 的文件头。
+      - name: 验证（tools/check.ps1 -Strict -Coverage）
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\check.ps1 -Strict -Coverage
+
+      - name: 上传覆盖率报表
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: tests/ScreenMate.Tests/TestResults/**/coverage.cobertura.xml
+          if-no-files-found: warn
+          retention-days: 7
 
   # 「能不能出包」也要有门禁：打包链路出过事故（重打覆盖 delta 基包 → 用户退回 75MB 全量包）。
   # 这个 job 只验证「干净环境能出包 + 产物齐全」，**不发布、不做产物冒烟**

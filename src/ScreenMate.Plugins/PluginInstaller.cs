@@ -221,7 +221,15 @@ public sealed class PluginInstaller
             }
 
             var full = Path.GetFullPath(Path.Combine(destFull, entry.FullName));
-            if (!full.StartsWith(destFull, StringComparison.OrdinalIgnoreCase))
+
+            // 前缀判断必须带目录分隔符：只比 destFull 的话，兄弟目录 dest-evil 也会被当成「在包内」
+            // （zip slip 的一种变体）。
+            var root = destFull.EndsWith(Path.DirectorySeparatorChar)
+                ? destFull
+                : destFull + Path.DirectorySeparatorChar;
+
+            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(full, destFull, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException($"压缩包含非法路径：{entry.FullName}");
             }

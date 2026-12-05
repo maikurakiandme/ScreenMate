@@ -1,0 +1,79 @@
+{
+  "$comment": [
+    "token-usage 孪生解析器的共享契约（2026-12-04）。",
+    "同一份 fixture + 同一份期望，被两边同时断言：",
+    "  - C#：tests/ScreenMate.Tests/TokenUsageContractTests.cs（宿主侧 TokenUsageParser）",
+    "  - JS：tests/frontend/token-usage-contract.test.mjs（插件侧 plugins/token-usage/index.js）",
+    "任何一边改了字段口径（百分比怎么算、哪个字段是剩余、状态码怎么判），另一边会立刻红。",
+    "加新场景：先在这里加一条，再补对应的 fixture json。"
+  ],
+  "cases": [
+    {
+      "name": "minimax-normal",
+      "provider": "minimax",
+      "body": "minimax-normal.json",
+      "ok": true,
+      "windows": [
+        { "label": "5h", "usedPercent": 43, "remainingPercent": 57 },
+        { "label": "周", "usedPercent": 6, "remainingPercent": 94 }
+      ],
+      "why": "2026-06-01 后只能用 *_remaining_percent；video 条目不能混进来"
+    },
+    {
+      "name": "minimax-legacy-counts",
+      "provider": "minimax",
+      "body": "minimax-legacy-counts.json",
+      "ok": true,
+      "windows": [
+        { "label": "5h", "usedPercent": 60, "remainingPercent": 40 },
+        { "label": "周", "usedPercent": 50, "remainingPercent": 50 }
+      ],
+      "why": "老接口形态：*_usage_count 是剩余不是已用（名字误导）"
+    },
+    {
+      "name": "minimax-weekly-none",
+      "provider": "minimax",
+      "body": "minimax-weekly-none.json",
+      "ok": true,
+      "warn": true,
+      "windows": [
+        { "label": "5h", "usedPercent": 92, "remainingPercent": 8 }
+      ],
+      "why": "current_weekly_status=3 = 无周限额（不展示）；剩余 8% → 低额度告警"
+    },
+    {
+      "name": "minimax-auth-fail",
+      "provider": "minimax",
+      "body": "minimax-auth-fail.json",
+      "ok": false,
+      "errorContains": "Key 无效或与所选区域不匹配",
+      "why": "status_code=1004 / login fail = Key 不认"
+    },
+    {
+      "name": "minimax-business-error",
+      "provider": "minimax",
+      "body": "minimax-business-error.json",
+      "ok": false,
+      "errorContains": "接口报错：rate limit exceeded",
+      "why": "HTTP 200 但 base_resp.status_code != 0 = 业务错误"
+    },
+    {
+      "name": "mimo-normal",
+      "provider": "mimo",
+      "body": "mimo-normal.json",
+      "ok": true,
+      "windows": [
+        { "label": "月", "usedPercent": 43, "remainingPercent": 57 }
+      ],
+      "why": "百分比按 used/total 算；剩 Credits 用 remaining_credits"
+    },
+    {
+      "name": "mimo-auth-fail",
+      "provider": "mimo",
+      "body": "mimo-auth-fail.json",
+      "ok": false,
+      "errorContains": "Key 无效或与所选区域不匹配",
+      "why": "error.message 命中 invalid api key"
+    }
+  ]
+}

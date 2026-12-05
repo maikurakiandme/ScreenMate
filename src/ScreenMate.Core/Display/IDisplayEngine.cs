@@ -9,8 +9,8 @@ namespace ScreenMate.Core.Display;
 /// </summary>
 public interface IDisplayEngine
 {
-    /// <summary>当前环境是否支持该引擎（如 ProEngine 检测系统版本与权限）。</summary>
-    bool IsAvailable { get; }
+    // 2026-12-04：删掉了 IsAvailable（v2 专业模式作废后恒为 true、没有任何调用方 ——
+    // 留着只会让人以为还有「引擎不可用」这条分支要维护）。
 
     /// <summary>进入接管：容器上屏 + 光标裁剪。</summary>
     Task EnterTakeoverAsync(TakeoverContext context, CancellationToken cancellationToken = default);

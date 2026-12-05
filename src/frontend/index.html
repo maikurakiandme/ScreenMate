@@ -3,6 +3,31 @@
 <head>
   <meta charset="utf-8" />
   <title>ScreenMate Dashboard</title>
+  <!--
+    内容安全策略（2026-12-04）。
+
+    为什么需要：数据桥不校验消息来源，pluginId 由插件自报；一旦有远程脚本被注入到
+    screenmate.local 这个源上，它就能自报内置插件 id 调 net.fetchSecret（用你的 Key 发请求）、
+    读别人插件的设置、伪造托盘内容。CSP 把「远程脚本 / 远程样式 / 远程 XHR」从根上堵掉。
+
+    各条指令为什么这么写（都是按实际用到的资源推出来的，别随手收紧）：
+      default-src  四个虚拟主机（内置 web / 用户插件 / 运行时数据 / 壁纸素材）
+      script-src   只允许两个插件主机 → 远程脚本注入直接失效（没用到内联脚本，所以不加 'unsafe-inline'）
+      style-src    必须带 'unsafe-inline'：token-usage 插件用 innerHTML 拼 style="width:…"（用量条）
+      img-src / media-src  壁纸图片与视频走 screenmate.wall.local；留 data:/blob: 以防插件自绘
+      frame-src *  网页壁纸是任意站点的 <iframe>（沙箱 + 跨源，碰不到父页面的桥）
+      connect-src  页面只 fetch screenmate.data.local 的 plugins.json / layout.json；
+                   插件的远程请求全部走宿主桥（net.fetch / net.fetchSecret），不直连
+      object-src / base-uri / form-action  用不到，直接关掉
+
+    出问题时的排查：诊断模式（--diagnostics）下页面自检会输出 `csp` 字段，
+    里面是 securitypolicyviolation 事件记录（哪条指令、被拦的 URI）。
+    真要临时关闭：把下面这行 meta 注释掉即可（但导航守卫仍在宿主侧生效）。
+  -->
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self' https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; script-src 'self' https://screenmate.local https://screenmate.user.local; style-src 'self' 'unsafe-inline' https://screenmate.local https://screenmate.user.local; img-src 'self' data: blob: https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; media-src 'self' data: blob: https://screenmate.local https://screenmate.wall.local; frame-src *; connect-src 'self' https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; object-src 'none'; base-uri 'none'; form-action 'none'"
+  />
   <link rel="stylesheet" href="css/dashboard.css" />
 </head>
 <body>

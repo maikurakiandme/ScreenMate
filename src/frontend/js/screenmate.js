@@ -6,6 +6,21 @@
   const listeners = new Map();
   const webview = window.chrome && window.chrome.webview;
 
+  // CSP 违规记录（2026-12-04）：index.html 加了 Content-Security-Policy，
+  // 万一某条指令拦到了正常资源，诊断模式（--diagnostics）的页面自检会把这里的内容打到日志里。
+  // 没有它的话，「某张图不显示 / 某个插件样式丢了」只能靠肉眼猜。
+  window.__smCspViolations = [];
+  document.addEventListener("securitypolicyviolation", function (e) {
+    if (window.__smCspViolations.length < 50) {
+      window.__smCspViolations.push({
+        directive: e.violatedDirective,
+        blocked: e.blockedURI,
+        source: e.sourceFile ? e.sourceFile + ":" + e.lineNumber : "",
+        sample: (e.sample || "").slice(0, 120),
+      });
+    }
+  });
+
   function normalize(e) {
     const raw = e.data;
     if (typeof raw === "string") {

@@ -131,8 +131,10 @@ if (-not (Test-Path $vpkOut)) {
 # 背景：增量更新的 delta 是基于「上一版的 full nupkg」算出来的。base 包只要有一处不同
 # （重打一次就会变），用户升级时 Velopack 就认不出基包 → 放弃 delta、退回下载全量包
 # （75MB 而不是 180KB）。真机踩过：2026-11-29 不带 -Version 重打 1.3.2，把基包覆盖了。
-# 记录文件：dist\vp\published-hashes.json（版本 → full nupkg 的 SHA256）。
-$hashBookPath = Join-Path $vpkOut 'published-hashes.json'
+# 记录文件：docs\releases\published-hashes.json（版本 → full nupkg 的 SHA256，**入库**）。
+# 2026-12-04：原先放在 dist\vp\（gitignored）→ 清一次 dist 或换机器，防护和 delta 基包一起没。
+# 现在唯一来源是入库的那份；dist\vp 里若还留着旧副本，以入库的为准。
+$hashBookPath = Join-Path $root 'docs\releases\published-hashes.json'
 $hashBook = @{}
 if (Test-Path $hashBookPath) {
     try {
@@ -156,7 +158,7 @@ if ($existingFull -and $hashBook.ContainsKey($Version)) {
             "`n  记录：$knownHash" +
             "`n重打会让增量更新的基包对不上（用户升级会退回下载全量包）。" +
             "`n请改用新的版本号；确实要重发该版本，先删掉 GitHub 上的旧 Release，" +
-            "`n并同步更新 dist\vp\published-hashes.json 里的该版本记录。")
+            "`n并同步更新 docs\releases\published-hashes.json 里的该版本记录。")
     }
 }
 
@@ -255,7 +257,7 @@ if ($full) {
         $hashBookPath,
         ($ordered | ConvertTo-Json -Depth 3),
         (New-Object System.Text.UTF8Encoding($false)))
-    Write-Host "已记录 $Version 的产物哈希（published-hashes.json）。"
+    Write-Host "已记录 $Version 的产物哈希（docs\releases\published-hashes.json，记得提交）。"
 }
 
 # vpk 写的索引是累积的（会把历史版本的 nupkg 也列进去）。
@@ -307,6 +309,39 @@ if (-not $SkipSmoke) {
     # （AGENTS.md「验证」一节的硬规矩：禁止 taskkill //IM）。
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
+
+    # 强杀不跑 OnExit，而 ClipCursor 是**会话级**的 → 产物自检是带着 --takeover 启动的，
+    # 不解除的话会把用户的鼠标关在主屏里（2026-12-04 踩过）。
+    # 无条件 ClipCursor(NULL)（没裁剪时是空操作），再用「光标能否移到虚拟桌面远角」验证。
+    if (-not ('PackClip' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PackClip {
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool ClipCursor(IntPtr lpRect);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool GetCursorPos(out POINT p);
+}
+'@
+    }
+
+    [void][PackClip]::ClipCursor([IntPtr]::Zero)
+    $vw = [PackClip]::GetSystemMetrics(78)
+    $vh = [PackClip]::GetSystemMetrics(79)
+    $tx = [Math]::Max(0, $vw - 20)
+    $ty = [Math]::Max(0, $vh - 20)
+    [void][PackClip]::SetCursorPos($tx, $ty)
+    Start-Sleep -Milliseconds 200
+    $pos = New-Object PackClip+POINT
+    [void][PackClip]::GetCursorPos([ref]$pos)
+    if ([Math]::Abs($pos.X - $tx) -le 2 -and [Math]::Abs($pos.Y - $ty) -le 2) {
+        Write-Host "    自检收尾：光标未被裁剪（可移到 $($pos.X),$($pos.Y)）"
+    }
+    else {
+        Write-Host "    警告：光标似乎仍被关在某个矩形里（目标 $tx,$ty，实际 $($pos.X),$($pos.Y)）→ 跑 tools\emergency\release-cursor.ps1" -ForegroundColor Red
+    }
 
     if ($ok) {
         $smoke = '通过（接管已启用 + 仪表盘自检出结果）'

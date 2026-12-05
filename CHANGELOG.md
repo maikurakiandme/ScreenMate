@@ -6,6 +6,36 @@
 > **版本号规则**（2026-11-28 用户确认）：修 bug 只加第三位（补丁号），不加第二位；
 > 只有明确的大功能才动第二位。
 
+## v1.9.5 — 2026-12-04
+
+**稳定性与安全性加固（无新功能）：引擎并发锁 / 状态迁移串行 / WebView2 导航守卫 + CSP / 设置唯一写入口 / 插件排序唯一实现 + 门禁与发版脚本。**
+
+- **兼容引擎并发**：`CompatDisplayEngine` 被 4 个线程调用而此前无锁 → 加 `_gate`
+  （不持锁 await / 锁内只调纯 sink / 宿主回调锁外发）；修「编辑布局或过界手势解锁时光标被拉回主屏」。
+  回归网：`CompatDisplayEngineConcurrencyTests`（含跨线程重入死锁测试，已用变异验证）。
+- **状态迁移串行**：`TakeoverController` 加 `SemaphoreSlim` + `…CoreAsync`；
+  修「进入接管 await 上屏期间被拔屏 / 紧急恢复插进来 → 定时器照起、状态说降级」。
+  回归网：`TakeoverControllerInterleaveTests`（可控时序，已用变异验证）。
+- **WebView2 导航守卫 + CSP**：`NavigationStarting` 只放行虚拟主机、`NewWindowRequested` 一律拦、
+  `index.html` 加 CSP（`script-src` 只放插件主机）、诊断自检输出 `csp` 违规记录。
+  原因：数据桥不校验来源且 `pluginId` 自报 → 顶层被导航出去等于把桥交出去。
+- **设置唯一写入口**：`SettingsMutator`（改对象与写盘同锁、写盘失败回滚内存）；
+  8 处直接写设置全部收敛，修「后台定时器回滚刚保存的内容」。
+- **插件排序唯一实现**：`PluginOrderResolver`（原先 App 层两份、都没测试）。
+- **`NativeMethods` 按主题拆 partial**（Cursor / Display / Gdi / Process / Window），
+  并删掉 27 个无人引用的已作废声明。
+- **组合根瘦身**：`App.xaml.cs` 1767 → 1515 行（抽 `TopologyCoordinator` /
+  `SceneScheduleCoordinator` / `LayoutCoordinator`）+ 架构预算门禁（上限 1600）。
+- **门禁与流程**：`global.json` 钉死 SDK；`check.ps1` 加 JS 语法 / 架构预算 / `-Strict` / `-Coverage`；
+  CI 改为直接调 `check.ps1`；新增 `dependabot.yml`；新增 `tools/release.ps1`（preflight + 顺序强制 + `--verify`）；
+  `published-hashes.json` 与 7 份历史发版说明入库；回归报告直写 `docs/research/regression-reports/`。
+- **工具链修复**：紧急脱困脚本的「空矩形解除裁剪」（会把光标冻在左上角）；
+  冒烟脚本三处（找错窗口 / 日志检查形同虚设 / 强杀后留下光标裁剪）；`pack.ps1` 自检收尾同样解除裁剪。
+- **孪生解析器契约测试**：token-usage 的 JS 与 C# 解析读同一份 fixture 与期望。
+- 单测 568 → 603 项；覆盖率 Core 87.2% / Plugins 87.9% / Content 93.1%。
+
+方案与不变式见 docs/design/32。
+
 ## v1.9.4 — 2026-12-04
 
 **托盘提示的排版改进：百分比补零、厂商名每行写全、去掉模式行。**

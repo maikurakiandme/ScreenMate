@@ -278,25 +278,28 @@ public partial class SettingsWindow : Window
     // ---- 插件列表 ---------------------------------------------------------------
 
     /// <summary>按当前设置重建插件状态列表（顺序 = 副屏显示顺序）。</summary>
+    /// <remarks>
+    /// 排序规则只有一份实现：<see cref="PluginOrderResolver"/>（Plugins 层，有单测）。
+    /// 这里以前自己写了一遍 OrderBy/ThenBy，与组合根那份重复且都没测试（2026-12-04 合并）。
+    /// </remarks>
     private void LoadPluginStates()
     {
         _pluginStates.Clear();
 
-        var installed = _context.PluginService.ListAll();
-        var order = _context.Settings.PluginOrder;
         var disabled = new HashSet<string>(_context.Settings.DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+        var orderedIds = PluginOrderResolver.Sort(
+            _context.PluginService.ListAll().Select(p => p.Id),
+            _context.Settings.PluginOrder);
 
-        var ordered = installed
-            .OrderBy(p =>
-            {
-                var index = order.FindIndex(id => string.Equals(id, p.Id, StringComparison.OrdinalIgnoreCase));
-                return index < 0 ? int.MaxValue : index;
-            })
-            .ThenBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var byId = _context.PluginService.ListAll().ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
 
-        foreach (var plugin in ordered)
+        foreach (var id in orderedIds)
         {
+            if (!byId.TryGetValue(id, out var plugin))
+            {
+                continue;
+            }
+
             _pluginStates.Add(new PluginEntryState
             {
                 Descriptor = plugin,

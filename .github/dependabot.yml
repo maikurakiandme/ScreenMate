@@ -1,0 +1,23 @@
+# 依赖更新：每周一提 PR，只开不合并（合不合由人决定）。
+#
+# 为什么需要：WebView2 / Velopack / 测试框架 / GitHub Actions 的补丁更新以前全靠人想起来。
+# 为什么是周更而不是日更：这是单人项目，PR 噪声比及时性更贵。
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    ignore:
+      # Velopack 的版本与三个地方耦合：NuGet 包版本、pack.ps1 / ci.yml 里的 vpk CLI 版本、
+      # 文档里的安装命令。自动提的 PR 只会让打包 job 变红，噪声大于收益 → 手工升。
+      - dependency-name: Velopack
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5

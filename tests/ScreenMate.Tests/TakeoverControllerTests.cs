@@ -7,8 +7,6 @@ public class TakeoverControllerTests
 {
     private sealed class FakeEngine : IDisplayEngine
     {
-        public bool IsAvailable => true;
-
         public int EnterCount { get; private set; }
 
         public int ExitCount { get; private set; }

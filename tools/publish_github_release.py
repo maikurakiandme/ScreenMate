@@ -81,14 +81,63 @@ def upload(release_id, path, token):
     print(f"  [OK] {name}  ({size/1024/1024:.1f} MB, {took:.0f}s)", flush=True)
 
 
+def verify(version):
+    """只校验：按 tag 能查到 Release，且 URL 是 /releases/tag/v<版本>（不是 untagged-xxxx）。
+
+    坑①（docs/design/30）：tag 推晚了 / 删过远端 tag 再重推 → Release 的 html_url 会变成
+    .../releases/tag/untagged-cb5b5635... → 客户端按 tag 查索引 404 → 所有人都更新不到。
+    这一步就是把这个坑变成「发版脚本会红」，而不是「用户更新不到」。
+    """
+    _, token = credential()
+    tag = f"v{version}"
+    release = request("GET", f"{API}/releases/tags/{tag}", token, allow_404=True)
+    if not release.get("id"):
+        raise SystemExit(f"按 tag 查不到 Release：{tag}（可能 tag 还没推上去）")
+
+    url = release.get("html_url", "")
+    assets = [a["name"] for a in release.get("assets", [])]
+    print(f"Release {tag}：")
+    print(f"  {url}")
+    for name in assets:
+        print(f"    {name}")
+
+    problems = []
+    if f"/releases/tag/{tag}" not in url:
+        problems.append(f"html_url 不是按 tag 的（untagged？）→ 客户端会 404：{url}")
+    required = [
+        f"ScreenMate-{version}-win-x64-Setup.exe",
+        f"ScreenMate-{version}-win-x64-full.nupkg",
+        "releases.win-x64.json",
+    ]
+    for name in required:
+        if name not in assets:
+            problems.append(f"缺附件：{name}")
+
+    if problems:
+        for p in problems:
+            print(f"  [问题] {p}")
+        raise SystemExit("Release 校验未通过（修法见 docs/design/30-release-process.md）")
+
+    print("  [OK] Release 可按 tag 访问，三件套齐全。")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", required=True)
     ap.add_argument("--title", default=None)
-    ap.add_argument("--notes", required=True)
-    ap.add_argument("--assets", nargs="+", required=True)
+    ap.add_argument("--notes")
+    ap.add_argument("--assets", nargs="+")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--verify", action="store_true",
+                    help="只校验已发布的 Release（不创建、不上传）")
     args = ap.parse_args()
+
+    if args.verify:
+        verify(args.version)
+        return
+
+    if not args.notes or not args.assets:
+        raise SystemExit("--notes 与 --assets 是必填（除非用 --verify）")
 
     user, token = credential()
     tag = f"v{args.version}"

@@ -16,22 +16,12 @@ $UserPlugins = Join-Path $env:APPDATA 'ScreenMate\user-plugins'
 if (Get-Process -Name 'ScreenMate.App' -ErrorAction SilentlyContinue) { throw '还有实例在跑' }
 
 $beforePlugins = @(Get-ChildItem $UserPlugins -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
-$before = @(Get-ChildItem $LogDir -Filter '*.log' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
-$proc = Start-Process -FilePath $Exe -ArgumentList '--settings', '--diagnostics' -PassThru
-Start-Sleep -Seconds 6
-if ($proc.HasExited) { throw "启动即退出（exit=$($proc.ExitCode)）" }
+. "$PSScriptRoot/common.ps1"
 
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$root = [System.Windows.Automation.AutomationElement]::RootElement
-$pidCond = New-Object System.Windows.Automation.PropertyCondition(
-    [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $proc.Id)
-$win = $null
-for ($i = 0; $i -lt 20 -and -not $win; $i++) {
-    $win = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $pidCond)
-    if (-not $win) { Start-Sleep -Milliseconds 500 }
-}
-if (-not $win) { throw '找不到窗口' }
-Write-Host "窗口：$($win.Current.Name)"
+Wait-NoScreenMateInstance
+$snapshot = Get-LogSnapshot -LogDir $LogDir
+$proc = Start-SmokeApp -Exe $Exe
+$win = Find-SettingsWindow -Process $proc
 
 # 选左侧「插件」菜单
 $itemCond = New-Object System.Windows.Automation.PropertyCondition(
@@ -87,17 +77,7 @@ Remove-Item -LiteralPath $pluginSetting -Force -ErrorAction SilentlyContinue
 Write-Host '已清理测试安装（恢复用户环境）'
 
 Start-Sleep -Seconds 1
-$problems = @()
-foreach ($f in (Get-ChildItem $LogDir -Filter '*.log' -ErrorAction SilentlyContinue)) {
-    if ($before -contains $f.FullName) { continue }
-    $bad = Get-Content $f.FullName -Tail 200 -ErrorAction SilentlyContinue |
-        Where-Object { $_ -match 'ERROR|Exception|未处理|崩溃' }
-    if ($bad) { $problems += ($bad | Select-Object -First 10) }
-}
-if ($problems) { Write-Host '--- 日志异常 ---'; $problems | ForEach-Object { Write-Host $_ } }
-else { Write-Host '日志：未见 ERROR / 异常' }
+Write-LogProblems (Get-NewLogProblems -LogDir $LogDir -Snapshot $snapshot)
 
-[void]$proc.CloseMainWindow()
-Start-Sleep -Seconds 2
-if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+Close-SmokeApp -Process $proc
 Write-Host '冒烟结束'

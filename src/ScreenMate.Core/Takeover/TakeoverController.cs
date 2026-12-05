@@ -54,6 +54,31 @@ public sealed class TakeoverController
     private readonly TakeoverAutoPolicy _policy;
     private readonly IAppLog _log;
 
+    /// <summary>
+    /// 状态迁移串行化闸门（2026-12-04 补）。
+    ///
+    /// <para><b>为什么需要</b>：<see cref="EnterAsync"/> 一进来就把状态机置成 Active，
+    /// 然后 <c>await</c> 引擎上屏（容器窗口 → WebView2 初始化，冷启动几百毫秒到几秒）。
+    /// 这个窗口里如果拓扑对账 / 紧急恢复 / 拔屏插进来（而「插上 dock 自动接管」恰好就是
+    /// 拓扑事件最密集的时刻），它们会先把容器撤掉、定时器停掉、状态打成 Degraded；
+    /// 随后 EnterAsync 从 await 恢复，<b>照样把看门狗 / 16ms 约束 / 窗口守卫全起来</b>
+    /// → 光标被裁在主屏、副屏上什么都没有、状态机说「降级」，用户只能按紧急热键。
+    /// 这就是「状态与现实脱节」的具体成因。</para>
+    ///
+    /// <para><b>怎么用</b>：所有会改状态机 / 启停定时器 / 动引擎的 public 方法都先
+    /// <c>await _transition.WaitAsync()</c>，内部实现拆成 <c>…CoreAsync</c>（<b>不再自己拿锁</b>，
+    /// 否则 SemaphoreSlim 不可重入 → 自己等自己）。</para>
+    ///
+    /// <para><b>为什么不会死锁</b>：用的是 <c>WaitAsync</c>（不是 <c>Wait</c>），
+    /// 调用方都在 UI 线程上 await，等待期间消息循环照常转，
+    /// 持锁的那个迁移的续体才能跑完。已持锁的路径里<b>不得</b>再调任何 public 迁移方法。</para>
+    ///
+    /// <para><b>不在闸门里的</b>：<see cref="SetInputMode"/> / <see cref="SetLayoutEditMode"/>
+    /// （同步、只改两个标志 + 通知引擎挂起，引擎自己已有锁）与
+    /// <see cref="ReassertCursorClip"/> / <see cref="ContainCursor"/>（高频轮询，不能被几秒的迁移堵住）。</para>
+    /// </summary>
+    private readonly SemaphoreSlim _transition = new(1, 1);
+
     public TakeoverController(
         IDisplayTopology topology,
         IDisplayEngine engine,
@@ -166,6 +191,19 @@ public sealed class TakeoverController
 
     public async Task<bool> EnterAsync()
     {
+        await _transition.WaitAsync();
+        try
+        {
+            return await EnterCoreAsync();
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
+    private async Task<bool> EnterCoreAsync()
+    {
         // 只允许从正常模式进入：重复进入（如 --takeover 与自动接管同时触发）
         // 会把状态机从 Active 打回 Normal 却继续上屏——直接拒掉。
         if (_state.State != TakeoverState.Normal)
@@ -216,6 +254,19 @@ public sealed class TakeoverController
 
     public async Task ExitAsync()
     {
+        await _transition.WaitAsync();
+        try
+        {
+            await ExitCoreAsync();
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
+    private async Task ExitCoreAsync()
+    {
         if (_state.State == TakeoverState.Normal)
         {
             return;
@@ -234,6 +285,19 @@ public sealed class TakeoverController
 
     /// <summary>紧急恢复（Ctrl+Alt+M）：任何状态强制回正常模式。</summary>
     public async Task EmergencyResetAsync()
+    {
+        await _transition.WaitAsync();
+        try
+        {
+            await EmergencyResetCoreAsync();
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
+    private async Task EmergencyResetCoreAsync()
     {
         if (_state.State == TakeoverState.Normal)
         {
@@ -260,6 +324,19 @@ public sealed class TakeoverController
     /// <returns>是否发生了 Active → Degraded 迁移（供上层决定要不要弹托盘提示）。</returns>
     public async Task<bool> HandleDisplayLostAsync()
     {
+        await _transition.WaitAsync();
+        try
+        {
+            return await HandleDisplayLostCoreAsync();
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
+    private async Task<bool> HandleDisplayLostCoreAsync()
+    {
         await SafeExitAsync();
         var transitioned = _state.TryFire(TakeoverEvent.DisplayLost);
         if (transitioned)
@@ -273,6 +350,19 @@ public sealed class TakeoverController
 
     /// <summary>副屏恢复：重新走一遍进入流程。</summary>
     public async Task HandleDisplayRestoredAsync()
+    {
+        await _transition.WaitAsync();
+        try
+        {
+            await HandleDisplayRestoredCoreAsync();
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
+    private async Task HandleDisplayRestoredCoreAsync()
     {
         if (_state.State != TakeoverState.TakeoverDegraded)
         {
@@ -314,12 +404,25 @@ public sealed class TakeoverController
     /// </summary>
     public async Task<TopologyReconcileResult> ReconcileTopologyAsync(TopologySnapshot? before, TopologySnapshot after)
     {
+        await _transition.WaitAsync();
+        try
+        {
+            return await ReconcileTopologyCoreAsync(before, after);
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
+    private async Task<TopologyReconcileResult> ReconcileTopologyCoreAsync(TopologySnapshot? before, TopologySnapshot after)
+    {
         var plan = TopologyChangePlanner.Plan(before, after, _state.State, _policy.ShouldAutoEnter);
         _log.Info($"拓扑对账：{plan.Reason}。");
 
         if (plan.ForceCleanup)
         {
-            var degraded = await HandleDisplayLostAsync();
+            var degraded = await HandleDisplayLostCoreAsync();
             return new TopologyReconcileResult(plan, Success: true, Error: null, Degraded: degraded);
         }
 
@@ -332,11 +435,11 @@ public sealed class TakeoverController
         {
             if (_state.State == TakeoverState.TakeoverDegraded)
             {
-                await HandleDisplayRestoredAsync();
+                await HandleDisplayRestoredCoreAsync();
                 return new TopologyReconcileResult(plan, IsActive, IsActive ? null : LastError, AutoEntered: IsActive);
             }
 
-            var entered = await EnterAsync();
+            var entered = await EnterCoreAsync();
             return new TopologyReconcileResult(plan, entered, entered ? null : LastError, AutoEntered: entered);
         }
 
