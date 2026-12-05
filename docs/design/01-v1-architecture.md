@@ -122,6 +122,7 @@ ScreenMate/
 | Microsoft.Windows.SDK.NET.Ref / Windows TFM | WinRT（v2 Display Core 预留，v1 仅用 Win32 互操作） | .NET Windows TFM 自带 |
 | Vortice.Windows（或等价 D3D 封装） | v2 合成器渲染 | **v1 不引**，仅记录 |
 | xunit | 单元测试 | 测试项目 |
+| System.Management | WMI：机箱风扇转速、主板 CPU 温度（系统监控插件） | 已引入 10.0.15（2026-12-06）；见 docs/design/33。**仅此一个新增依赖**，其余传感器走 Win32 P/Invoke（DXGI / PDH）与 nvidia-smi |
 
 JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视需要最小引入）；不引 UI 框架以外的重型库。
 

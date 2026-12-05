@@ -4,6 +4,7 @@ using System.Windows;
 using ScreenMate.App.Diagnostics;
 using ScreenMate.App.Hosting;
 using ScreenMate.App.Interop;
+using ScreenMate.App.Monitoring;
 using ScreenMate.App.Tray;
 using ScreenMate.App.Windows;
 using ScreenMate.Content;
@@ -56,6 +57,7 @@ public partial class App : Application
     private BridgeDispatcher? _bridge;
     private PluginSettingsStore? _pluginSettings;
     private SecretStore? _secrets;
+    private SystemStatsProvider? _systemStats;
     private PluginService? _pluginService;
     private SettingsStore? _settingsStore;
 
@@ -153,6 +155,13 @@ public partial class App : Application
         if (args.Any(a => a.Equals("--gdi-probe", StringComparison.OrdinalIgnoreCase)))
         {
             Diagnostics.GdiProbe.Run(message => _bootstrapLog?.Info(message));
+            return;
+        }
+
+        // 系统状态探针（诊断工具）：打印 CPU / 内存 / 温度 / 风扇 / 显卡的原始快照。
+        if (args.Any(a => a.Equals("--sys-stats-probe", StringComparison.OrdinalIgnoreCase)))
+        {
+            Diagnostics.SysStatsProbe.Run(message => _bootstrapLog?.Info(message));
             return;
         }
 
@@ -393,6 +402,7 @@ public partial class App : Application
     private void PrepareForExit()
     {
         _hostedApp?.Detach();
+        _systemStats?.Dispose();
         _seamClipper?.Dispose();
         _mouseTracker?.Dispose();
         _scheduleCoordinator?.Dispose();
@@ -572,6 +582,11 @@ public partial class App : Application
 
         _bridge = new BridgeDispatcher(_log);
         _bridge.PermissionResolver = pluginId => ResolvePermissions(pluginId);
+
+        // 系统状态快照（CPU/内存/温度/风扇/GPU）：后台采样，插件拿到的是上一轮结果。
+        _systemStats = new SystemStatsProvider(_log);
+        _systemStats.Warmup();
+
         new PluginBridge(
             _bridge,
             _pluginCatalog,
@@ -586,6 +601,7 @@ public partial class App : Application
             _log,
             () => _topology?.Primary.ToString() ?? string.Empty,
             () => _topology?.SecondaryScreens.Select(s => s.ToString()).ToArray() ?? Array.Empty<string>(),
+            _systemStats,
             trayInfo: _trayInfo)
             .Register();
 

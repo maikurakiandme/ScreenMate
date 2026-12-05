@@ -81,7 +81,7 @@ v1 方法表（宿主实现）：
 |---|---|---|
 | `time.now()` | time | 服务器/本机时间（通常直接用 `Date` 即可） |
 | `system.info()` | system-stats | 主机名、OS 版本、显示器列表 |
-| `system.stats()` | system-stats | CPU / 内存 / 磁盘 / 网络速率快照 |
+| `system.stats()` | system-stats | 系统状态快照：**CPU / 内存 / 温度 / 风扇 / 每块 GPU**（结构见 docs/design/33）；采样在宿主后台完成，返回的是上一轮结果 |
 | `net.fetch(url, opts)` | net | 受控网络代理（用户可在全局设置禁用）；协议/内网/超时/体积边界见 docs/design/04-plugin-ecosystem.md |
 | `secrets.list()` | net | 本插件声明的密钥的**元信息**（是否已配置、更新时间）；**永不含明文** |
 | `net.fetchSecret(opts)` | net | 宿主带密钥发请求（`{secret, url, method?, headers?, body?, timeoutMs?, authHeader?, authPrefix?}`）；插件拿不到密钥本身 |

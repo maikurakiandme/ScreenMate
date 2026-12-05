@@ -37,6 +37,7 @@
 | 12 | [Token Plan 用量插件](design/12-token-usage-plugin.md) | 现行 | 宿主代持密钥 + 多 provider 分块 |
 | 16 | [插件供给侧闭环](design/16-plugin-supply.md) | 现行 | 示例插件随包一键安装 + `tools/package-plugin.ps1` + 插件目录 |
 | 29 | [托盘信息区回退到系统 tooltip](design/29-tray-tooltip-fallback.md) | 现行 | 托盘展示层的**当前实现**；内容模型与插件通道沿用 25 的设计 |
+| 33 | [系统监控插件（GPU / 温度 / 风扇）](design/33-system-monitor-plugin.md) | 现行 | 各指标的数据源分工（DXGI / PDH / nvidia-smi / WMI）、LUID 关联键、采样不卡 UI 的约束、已知边界 |
 
 ### 接管与光标
 

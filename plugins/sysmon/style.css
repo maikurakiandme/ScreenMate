@@ -1,43 +1,163 @@
+/* 系统监控插件样式：上「系统」下「显卡」两段；数值一律等宽（tabular-nums），缺数据显示「—」。 */
 .sysmon {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 14px;
+  gap: 10px;
+  font-size: 13px;
+  color: #eee;
 }
 
-.sysmon .row {
+/* ---- 上半：CPU / 内存 / 风扇 ---- */
+.sm-sys {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.sysmon .label {
-  color: rgba(255, 255, 255, 0.65);
+.sm-row {
+  display: grid;
+  grid-template-columns: 42px minmax(60px, 1fr) 52px auto auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.sm-name {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
   letter-spacing: 1px;
+  white-space: nowrap;
 }
 
-.sysmon .value {
-  font-variant-numeric: tabular-nums;
-}
-
-.sysmon .bar {
+.sm-bar {
+  display: block;
   height: 6px;
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
 }
 
-.sysmon .fill {
+.sm-fill {
+  display: block;
   height: 100%;
   width: 0;
   border-radius: 3px;
   transition: width 0.4s ease;
 }
 
-.sysmon .cpu-fill {
+.sm-cpu-fill {
   background: #78aaff;
 }
 
-.sysmon .mem-fill {
+.sm-mem-fill {
   background: #ffc857;
+}
+
+.sm-gpu-fill {
+  background: #6ee7a8;
+}
+
+.sm-pct {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sm-note {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 温度：<70 正常，70~85 偏热，>=85 过热 */
+.sm-temp.sm-warm {
+  color: #ffc857;
+}
+
+.sm-temp.sm-hot {
+  color: #ff7a7a;
+}
+
+/* 温度来源标签（ACPI = 机身温度，不是 CPU 封装温度） */
+.sm-src {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.35);
+  letter-spacing: 0.5px;
+}
+
+.sm-fan-row {
+  grid-template-columns: 42px 1fr;
+}
+
+/* ---- 下半：每块 GPU 一段 ---- */
+.sm-gpus {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.sm-gpu {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sm-gpu-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.sm-gpu-dot {
+  flex: 0 0 auto;
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.sm-gpu-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #eee;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sm-gpu-vendor {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 7px;
+  padding: 0 6px;
+  line-height: 15px;
+}
+
+.sm-gpu-metrics {
+  display: grid;
+  grid-template-columns: 42px minmax(60px, 1fr) 52px auto;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 占位：让 GPU 的进度条与百分比列跟上面 CPU / 内存行对齐 */
+.sm-spacer {
+  display: block;
+}
+
+.sm-gpu-meta {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.42);
+  padding-left: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sm-empty {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
 }

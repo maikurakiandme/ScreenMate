@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ScreenMate.App.Monitoring;
 using ScreenMate.Core.Bridge;
 using ScreenMate.Core.Diagnostics;
 using ScreenMate.Core.Net;
@@ -39,6 +40,9 @@ public sealed class PluginBridge
     private readonly NetProxy _netProxy;
     private readonly SecretUsageLimiter _secretLimiter;
 
+    /// <summary>系统状态快照（CPU / 内存 / 温度 / 风扇 / GPU），后台采样。</summary>
+    private readonly SystemStatsProvider _systemStats;
+
     /// <summary>托盘信息区（宿主所有；插件通过 tray.publish 往里发布内容）。</summary>
     private readonly TrayInfoService _trayInfo;
 
@@ -56,6 +60,7 @@ public sealed class PluginBridge
         IAppLog log,
         Func<string> primaryScreen,
         Func<string[]> secondaryScreens,
+        SystemStatsProvider systemStats,
         NetProxy? netProxy = null,
         SecretUsageLimiter? secretLimiter = null,
         TrayInfoService? trayInfo = null)
@@ -76,6 +81,7 @@ public sealed class PluginBridge
         _netProxy = netProxy ?? new NetProxy();
         _secretLimiter = secretLimiter ?? new SecretUsageLimiter();
         _trayInfo = trayInfo ?? new TrayInfoService();
+        _systemStats = systemStats;
     }
 
     /// <summary>把全部桥方法注册到分发器。</summary>
@@ -93,16 +99,9 @@ public sealed class PluginBridge
             secondary = SecondaryScreens(),
         }, "system-stats");
 
-        _dispatcher.Register("system.stats", _ =>
-        {
-            var (cpu, total, available) = global::ScreenMate.App.Interop.SystemStats.Sample();
-            return new
-            {
-                cpuPercent = cpu,
-                memoryTotalMb = total / 1024 / 1024,
-                memoryUsedMb = (total - available) / 1024 / 1024,
-            };
-        }, "system-stats");
+        // 系统状态快照：后台线程采样，这里返回上一轮的结果（不卡 UI 线程）。
+        // 结构见 ScreenMate.Core/Monitoring/SystemSnapshot.cs。
+        _dispatcher.Register("system.stats", _ => _systemStats.GetSnapshot(), "system-stats");
 
         _dispatcher.Register("settings.get", parameters =>
         {

@@ -2,14 +2,14 @@
   "id": "sysmon",
   "name": "系统监控",
   "icon": "📊",
-  "description": "CPU / 内存实时占用",
-  "version": "1.0.0",
+  "description": "CPU / 内存 / GPU / 温度 / 风扇",
+  "version": "1.1.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
   "size": {
     "w": 2,
-    "h": 1
+    "h": 3
   },
   "settings": [
     {
@@ -17,6 +17,30 @@
       "type": "number",
       "label": "刷新间隔（秒）",
       "default": 2
+    },
+    {
+      "key": "showTemperatures",
+      "type": "boolean",
+      "label": "显示温度（CPU / GPU）",
+      "default": true
+    },
+    {
+      "key": "showFans",
+      "type": "boolean",
+      "label": "显示风扇转速",
+      "default": true
+    },
+    {
+      "key": "showGpuMemory",
+      "type": "boolean",
+      "label": "显示显存占用",
+      "default": true
+    },
+    {
+      "key": "showGpuPower",
+      "type": "boolean",
+      "label": "显示 GPU 功耗（仅 NVIDIA）",
+      "default": true
     }
   ],
   "permissions": [
