@@ -19,18 +19,63 @@ public class TrayTooltipTextTests
         new(label, percent, text, low);
 
     /// <summary>按格数拼出条形（字形取自被测常量，避免测试里硬编码字符）。</summary>
-    private static string Bar(int filled) =>
-        new string(TrayTooltipText.BarFilled, filled)
-        + new string(TrayTooltipText.BarEmpty, TrayTooltipText.BarSegments - filled);
+    private static string Bar(int full, bool partial = false) =>
+        new string(TrayTooltipText.BarFilled, full)
+        + (partial ? TrayTooltipText.BarPartial.ToString() : string.Empty)
+        + new string(TrayTooltipText.BarEmpty, TrayTooltipText.BarSegments - full - (partial ? 1 : 0));
 
     // ---- 条形 ---------------------------------------------------------------
 
     [Fact]
-    public void BuildBar_43百分比_填充4格()
+    public void BuildBar_43百分比_三格满加一格正在消耗()
     {
-        // 43 / 100 * 8 = 3.44 → 四舍五入（AwayFromZero）= 3 格。
+        // 43 / 100 * 8 = 3.44 → 3 格吃满 + 第 4 格正在被消耗。
+        Assert.Equal(Bar(3, partial: true), TrayTooltipText.BuildBar(43));
         Assert.Equal(3, TrayTooltipText.BuildBar(43).Count(c => c == TrayTooltipText.BarFilled));
         Assert.Equal(TrayTooltipText.BarSegments, TrayTooltipText.BuildBar(43).Length);
+    }
+
+    [Fact]
+    public void BuildBar_整数格的百分比_没有正在消耗的格子()
+    {
+        // 正好落在格边界（25% = 2 格 / 50% = 4 格 / 75% = 6 格）→ 不画「>」。
+        Assert.Equal(Bar(2), TrayTooltipText.BuildBar(25));
+        Assert.Equal(Bar(4), TrayTooltipText.BuildBar(50));
+        Assert.Equal(Bar(6), TrayTooltipText.BuildBar(75));
+        Assert.Equal(Bar(8), TrayTooltipText.BuildBar(100));
+    }
+
+    [Fact]
+    public void BuildBar_正在消耗的格子前后分别是满格与空格()
+    {
+        for (var percent = 1; percent < 100; percent++)
+        {
+            var bar = TrayTooltipText.BuildBar(percent);
+            var index = bar.IndexOf(TrayTooltipText.BarPartial);
+
+            if (index < 0)
+            {
+                continue;
+            }
+
+            // 「>」前面全是吃满的格，后面全是没动的格。
+            Assert.All(bar[..index], c => Assert.Equal(TrayTooltipText.BarFilled, c));
+            Assert.All(bar[(index + 1)..], c => Assert.Equal(TrayTooltipText.BarEmpty, c));
+        }
+    }
+
+    [Fact]
+    public void BuildBar_用量越大_满格数不减()
+    {
+        var previous = 0;
+
+        for (var percent = 0; percent <= 100; percent++)
+        {
+            var filled = TrayTooltipText.BuildBar(percent).Count(c => c == TrayTooltipText.BarFilled);
+
+            Assert.True(filled >= previous, $"{percent}% 的满格数反而变少了");
+            previous = filled;
+        }
     }
 
     [Fact]
@@ -40,6 +85,7 @@ public class TrayTooltipTextTests
 
         Assert.Equal(TrayTooltipText.BarSegments, bar.Length);
         Assert.DoesNotContain(TrayTooltipText.BarFilled, bar);
+        Assert.DoesNotContain(TrayTooltipText.BarPartial, bar);
     }
 
     [Fact]
@@ -107,8 +153,8 @@ public class TrayTooltipTextTests
         });
 
         Assert.Equal(2, lines.Count);
-        Assert.StartsWith(Bar(3), lines[0]);
-        Assert.StartsWith(Bar(6), lines[1]);
+        Assert.StartsWith(Bar(3, partial: true), lines[0]);
+        Assert.StartsWith(Bar(6, partial: true), lines[1]);
         Assert.Contains("MiniMax", lines[0]);
         Assert.Contains("MiMo", lines[1]);
     }
@@ -139,14 +185,70 @@ public class TrayTooltipTextTests
         });
 
         // 每行都是「条形 + 空格 + 百分比 + 空格 + 厂商名 …」→ 条形列、百分比列对齐。
-        foreach (var line in lines)
-        {
-            Assert.StartsWith(Bar(line.Count(c => c == TrayTooltipText.BarFilled)), line);
-        }
+        Assert.StartsWith(Bar(3, partial: true), lines[0]);
+        Assert.StartsWith(Bar(7, partial: true), lines[1]);
+        Assert.StartsWith(Bar(6, partial: true), lines[2]);
 
         Assert.Contains("43% MiniMax", lines[0]);
         Assert.Contains("92% MiniMax", lines[1]);
         Assert.Contains("78% MiMo", lines[2]);
+    }
+
+    [Fact]
+    public void BuildLines_厂商名补空格_标签列对齐()
+    {
+        // 2026-12-05 用户要求：厂商名短的补空格到最长的那个长度 → 后面的标签列对齐。
+        var lines = TrayTooltipText.BuildLines(new[]
+        {
+            Usage("MiniMax", Entry("5h", 43, "17:14重置")),
+            Usage("MiMo", Entry("月", 78, "12-18到期")),
+        });
+
+        // 「MiniMax」是 7 个半角单位 → 「MiMo」补 3 个空格。
+        Assert.Contains("MiMo   ", lines[1]);
+
+        // 标签列起点相同 → 标签对齐。
+        Assert.Equal(
+            lines[0].IndexOf("5h", StringComparison.Ordinal),
+            lines[1].IndexOf("月", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BuildLines_没有厂商名_占住标题列不挤后面的标签()
+    {
+        var lines = TrayTooltipText.BuildLines(new[]
+        {
+            Usage("MiniMax", Entry("5h", 43, "17:14重置")),
+            Usage(string.Empty, Entry("月", 78, "12-18到期")),
+        });
+
+        // 标题列宽 = 「MiniMax」→ 没有标题的行也占住这 7 个单位 → 标签列仍然对齐。
+        Assert.Equal(
+            lines[0].IndexOf("5h", StringComparison.Ordinal),
+            lines[1].IndexOf("月", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void MeasureTitleColumn_取最宽的厂商名()
+    {
+        var width = TrayTooltipText.MeasureTitleColumn(new[]
+        {
+            Usage("MiniMax", Entry("5h", 43)),
+            Usage("MiMo", Entry("月", 78)),
+            Usage("天气", Entry("北京", null)),
+        });
+
+        // 「MiniMax」= 7 个半角单位；「天气」= 4（中文算 2）。
+        Assert.Equal(7, width);
+    }
+
+    [Fact]
+    public void PadToWidth_补空格到目标宽度()
+    {
+        Assert.Equal("MiMo   ", TrayTooltipText.PadToWidth("MiMo", 7));
+        Assert.Equal("MiniMax", TrayTooltipText.PadToWidth("MiniMax", 7));
+        // 中文按 2 个半角单位算 → 「天气」(4) 补到 6 需要 2 个空格。
+        Assert.Equal("天气  ", TrayTooltipText.PadToWidth("天气", 6));
     }
 
     [Fact]
@@ -213,7 +315,7 @@ public class TrayTooltipTextTests
             Usage("MiniMax", Entry("5h", 43, "17:14重置")),
         });
 
-        Assert.StartsWith(Bar(3), text);
+        Assert.StartsWith(Bar(3, partial: true), text);
         Assert.DoesNotContain("ScreenMate", text);
         Assert.DoesNotContain("接管模式", text);
     }
@@ -267,6 +369,32 @@ public class TrayTooltipTextTests
         Assert.Equal(TrayTooltipText.OverflowMarker.ToString(), lines[^1]);
         Assert.NotEqual(TrayTooltipText.OverflowMarker.ToString(), lines[^2]);
         Assert.DoesNotContain(TrayTooltipText.OverflowMarker.ToString(), lines[^2]);
+    }
+
+    [Fact]
+    public void Compose_补齐会把内容挤掉_退回不补齐保内容()
+    {
+        // 厂商名补空格会吃字符预算 → 可能把整行内容挤掉。
+        // 内容优先于对齐：补齐版丢行时自动退回自然流。
+        var sections = new List<TrayInfoSection>
+        {
+            Usage("SomeVeryLongVendorName", Entry("5h", 40, "14:18重置")),
+        };
+
+        for (var i = 0; i < 6; i++)
+        {
+            sections.Add(Usage("MiniMax", Entry("窗口" + i, 40, "14:18重置")));
+        }
+
+        var text = TrayTooltipText.Compose(sections);
+        var contentLines = text.Split('\n').Where(line => line != TrayTooltipText.OverflowMarker.ToString()).ToArray();
+
+        // 自然流能留下 3 行，补齐版只能留下 2 行 → 选自然流。
+        Assert.Equal(3, contentLines.Length);
+        Assert.EndsWith(TrayTooltipText.OverflowMarker.ToString(), text);
+
+        // 没有补空格（厂商名后只有一个分隔空格）。
+        Assert.DoesNotContain("MiniMax" + new string(' ', 5), text);
     }
 
     [Fact]
