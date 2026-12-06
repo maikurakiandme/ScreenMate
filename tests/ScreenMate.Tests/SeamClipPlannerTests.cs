@@ -31,9 +31,10 @@ public class SeamClipPlannerTests
         CursorClipDepth? safe = null,
         int? rawX = null,
         bool inputActive = false,
-        int y = 900)
+        int y = 900,
+        bool cursorVisible = true)
     {
-        return new SeamClipTick(x, y, rawX, y, inputActive, ArrowInk, safe ?? CursorClipDepth.None, Zones);
+        return new SeamClipTick(x, y, rawX, y, inputActive, ArrowInk, safe ?? CursorClipDepth.None, Zones, 0, cursorVisible);
     }
 
     [Fact]
@@ -195,5 +196,29 @@ public class SeamClipPlannerTests
         Assert.True(
             maxHotspot + drawn <= Primary.Right - 1,
             $"rawX={rawX} 时不变式被破坏：热点 {maxHotspot} + 墨迹 {drawn} 越过接缝 {Primary.Right}");
+    }
+
+    [Fact]
+    public void 光标不可见时位置内缩为零_死区消失()
+    {
+        var planner = new SeamClipPlanner();
+
+        var plan = planner.Tick(Tick(Primary.Right - 26, cursorVisible: false));
+
+        Assert.True(plan.Engaged);
+        Assert.Equal(0, plan.EffectiveInk.Right);
+        Assert.Equal(0, plan.EffectiveInk.Left);
+        Assert.Equal(0, plan.EffectiveInk.Up);
+        Assert.Equal(0, plan.EffectiveInk.Down);
+    }
+
+    [Fact]
+    public void 光标可见时位置内缩照旧()
+    {
+        var planner = new SeamClipPlanner();
+
+        var plan = planner.Tick(Tick(Primary.Right - 26));
+
+        Assert.True(plan.EffectiveInk.Right > 0);
     }
 }

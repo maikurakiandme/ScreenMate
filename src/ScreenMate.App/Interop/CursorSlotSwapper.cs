@@ -59,6 +59,17 @@ public sealed class CursorSlotSwapper : ISeamClipper, IDisposable
     private bool _clipping;
     private uint _appliedSlot;
     private IntPtr _appliedHandle;
+
+    /// <summary>
+    /// 替换后**系统槽位里挂着的那个句柄**（系统自己的副本）。
+    ///
+    /// <para><b>为什么必须记住它</b>（2026-12-06 真机日志抓到的 bug）：
+    /// 我们把裁剪变体装进系统槽位后，系统对外返回的光标句柄就变成了**我们这个变体的副本**
+    /// —— 它是个私有 HCURSOR，**不在系统槽位表里**。若把它当成「形状变了」→ 下一 tick 就
+    /// <c>RestoreCore()</c> 还原 → 再装 → **每 16ms 自我撤销一次**：裁剪只在一半时间里生效，
+    /// 另一半时间引擎认为「裁不动」→ 退回保守内缩 → 接缝处出现「一个鼠标宽」的死区。</para>
+    /// </summary>
+    private IntPtr _appliedSystemHandle;
     private CursorClipDepth _appliedDepth = CursorClipDepth.None;
 
     // 位图缓存：光标句柄的图是不可变的，同句柄换深度时不用重读。
@@ -146,8 +157,14 @@ public sealed class CursorSlotSwapper : ISeamClipper, IDisposable
 
             var handle = SystemCursorReader.GetCurrentHandle();
 
+            // **我们自己的裁剪变体**在系统里也是一个「私有句柄」（不在槽位表里）。
+            // 必须先认出它，否则会被当成「形状变了」→ 每 tick 自我撤销 → 裁剪只剩一半生效。
+            var isOwnVariant = _clipping
+                && handle != IntPtr.Zero
+                && handle == _appliedSystemHandle;
+
             // 形状变了：先把旧槽还原（任意时刻至多一个槽位持有变体，状态永远清晰）。
-            if (_clipping && handle != _appliedHandle)
+            if (_clipping && !isOwnVariant && handle != _appliedHandle)
             {
                 RestoreCore();
             }
@@ -163,14 +180,16 @@ public sealed class CursorSlotSwapper : ISeamClipper, IDisposable
                 return SeamClipResult.Unchanged;
             }
 
-            if (_clipping && depth.Equals(_appliedDepth) && handle == _appliedHandle)
-            {
-                return SeamClipResult.Unchanged;
-            }
+            uint slotId;
 
-            // 不是系统槽位的光标（应用自定义光标）→ 裁不了，调用方按全墨迹内缩。
-            // 共享句柄理论上是固定伪句柄，但不赌：查不到就重扫一遍反查表（12 个 LoadCursor，微秒级）。
-            if (!_slotByHandle.TryGetValue(handle, out var slotId))
+            // 不是系统槽位的光标（应用自定义光标 / 我们自己装的变体）→ 裁不了，
+            // 调用方按全墨迹内缩（局部退化为保守）。
+            if (isOwnVariant)
+            {
+                // 还是我们装着变体的那个槽位 → 继续用它（只是深度变了）。
+                slotId = _appliedSlot;
+            }
+            else if (!_slotByHandle.TryGetValue(handle, out slotId))
             {
                 RefreshSlotMap();
                 if (!_slotByHandle.TryGetValue(handle, out slotId))
@@ -179,7 +198,18 @@ public sealed class CursorSlotSwapper : ISeamClipper, IDisposable
                 }
             }
 
-            if (!TryGetImage(handle, out var image))
+            if (_clipping && depth.Equals(_appliedDepth) && slotId == _appliedSlot)
+            {
+                return SeamClipResult.Unchanged;
+            }
+
+            // 位图来源：**必须是未裁剪的原始图**。
+            // 当前句柄可能已经是「我们自己的裁剪变体」→ 拿它当源会越裁越小 ✗。
+            var sourceHandle = isOwnVariant && _originals.TryGetValue(_appliedSlot, out var original)
+                ? original
+                : handle;
+
+            if (!TryGetImage(sourceHandle, out var image))
             {
                 return SeamClipResult.Failed;
             }
@@ -209,6 +239,17 @@ public sealed class CursorSlotSwapper : ISeamClipper, IDisposable
             _appliedSlot = slotId;
             _appliedHandle = handle;
             _appliedDepth = depth;
+
+            // 记下「系统槽位里现在挂着哪个句柄」→ 下一 tick 认得出这是我们自己的变体。
+            try
+            {
+                _appliedSystemHandle = NativeMethods.LoadCursor(IntPtr.Zero, (IntPtr)slotId);
+            }
+            catch (Exception)
+            {
+                _appliedSystemHandle = IntPtr.Zero;
+            }
+
             _recentSwaps.Enqueue((DateTime.UtcNow, previousDepth));
             while (_recentSwaps.Count > 8)
             {
@@ -281,6 +322,7 @@ public sealed class CursorSlotSwapper : ISeamClipper, IDisposable
 
         _clipping = false;
         _appliedHandle = IntPtr.Zero;
+        _appliedSystemHandle = IntPtr.Zero;
         _appliedDepth = CursorClipDepth.None;
     }
 

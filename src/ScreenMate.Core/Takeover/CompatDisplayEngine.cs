@@ -43,6 +43,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     private readonly ICursorMetricsProvider? _cursorMetrics;
     private readonly ISeamClipper? _seamClipper;
     private readonly IRawCursorPosition? _rawPosition;
+    private readonly ICursorVisibilityProvider? _cursorVisibility;
     private readonly SeamClipPlanner _planner = new();
 
     /// <summary>
@@ -115,6 +116,12 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     private DateTime _lastTamperReport = DateTime.MinValue;
     private DateTime _lastContainReport = DateTime.MinValue;
 
+    /// <summary>上次记录的光标状态（用于「状态变化才记日志」；null = 还没记过）。</summary>
+    private bool? _lastCursorVisible;
+
+    private bool? _lastCursorClippable;
+
+
     public CompatDisplayEngine(
         ICursorClipper clipper,
         ITakeoverSurface surface,
@@ -124,7 +131,8 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         bool conservativeBoundary = false,
         ISeamClipper? seamClipper = null,
         bool smartBoundary = false,
-        IRawCursorPosition? rawPosition = null)
+        IRawCursorPosition? rawPosition = null,
+        ICursorVisibilityProvider? cursorVisibility = null)
     {
         _clipper = clipper;
         _surface = surface;
@@ -135,6 +143,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         _seamClipper = seamClipper;
         _smartBoundary = smartBoundary;
         _rawPosition = rawPosition;
+        _cursorVisibility = cursorVisibility;
     }
 
     /// <summary>切换光标边界模式（设置保存后立即生效，无需重启接管）。</summary>
@@ -320,6 +329,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             }
 
             TrackVelocity(x, y);
+            ReportCursorState(_cursorVisibility?.IsCursorVisible ?? true, null, LastInk());
             RunSeamClipTick(x, y);
             RefreshBoundary();
             var rect = _clipRect.Value;
@@ -371,8 +381,12 @@ public sealed class CompatDisplayEngine : IDisplayEngine
         var metrics = _cursorMetrics?.GetMetrics() ?? CursorMetrics.Default;
         var shapeInk = CursorBoundary.GetInk(metrics, _primaryDpi);
 
+        // 屏幕上此刻有没有光标（应用接管鼠标时可能自己藏了光标 → 没有任何墨迹会越过接缝，
+        // docs/design/35）。读不到时保守按「可见」处理。
+        var visible = _cursorVisibility?.IsCursorVisible ?? true;
+
         var plan = _planner.Tick(new SeamClipTick(
-            x, y, rawX, rawY, inputActive, shapeInk, _seamClipper.SafeDepth, _seamZones, CurrentCrossLead()));
+            x, y, rawX, rawY, inputActive, shapeInk, _seamClipper.SafeDepth, _seamZones, CurrentCrossLead(), visible));
         _lastPlan = plan;
 
         if (!plan.Engaged)
@@ -386,7 +400,20 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             return;
         }
 
+        // 光标不可见：保持已装的裁剪变体待命，**不换图**——
+        // ① 此刻读到的光标句柄不可信（隐藏态下 GetCursorInfo 给空句柄，兜底的 GetCursor 是本线程的）；
+        // ② 应用恢复显示光标时若用的是系统光标，显示的就是我们裁过的版本 → 不会漏一帧碎片。
+        if (!visible)
+        {
+            return;
+        }
+
         var result = _seamClipper.TryApply(plan.TargetDepth);
+        ReportCursorState(
+            visible: true,
+            clippable: result != SeamClipResult.ShapeNotClippable,
+            ink: shapeInk);
+
         if (result == SeamClipResult.Failed)
         {
             _seamFallback = true;
@@ -571,6 +598,18 @@ public sealed class CompatDisplayEngine : IDisplayEngine
 
         var metrics = _cursorMetrics?.GetMetrics() ?? CursorMetrics.Default;
 
+        // 光标可见性：应用接管鼠标并隐藏光标时，屏幕上没有任何墨迹 → 不需要任何位置内缩
+        // （docs/design/35：位置内缩 = 真正会被画到接缝另一侧的墨迹）。
+        var visible = _cursorVisibility?.IsCursorVisible ?? true;
+        var shapeInk = visible
+            ? CursorBoundary.GetInk(metrics, _primaryDpi)
+            : SeamCursorPolicy.None;
+
+        // 虚拟缝：主屏与相邻屏之间在**桌面上**的空洞（用户可在显示设置里拖出来）。
+        // 空洞不属于任何显示器 → 越过接缝的墨迹落进去不会被渲染 →
+        // 内缩量可以缩到「墨迹 − 缝宽」→ 死区与漏出同时消失（docs/design/34）。
+        var gaps = CurrentGaps();
+
         // 接缝带：智能模式用它做裁剪接管；保守/降级模式只用来做角落分段判定。
         _seamZones = SeamCursorZones.Compute(
             _primaryRect,
@@ -584,7 +623,7 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             // 裁剪执行器可用且确实存在接缝 → 位置内缩跟着裁剪深度走（动态放松）。
             if (_seamClipper is { IsSupported: true } && _seamZones.Count > 0)
             {
-                var ink = _lastPlan?.EffectiveInk ?? CursorBoundary.GetInk(metrics, _primaryDpi);
+                var ink = SeamCursorPolicy.ApplyGap(_lastPlan?.EffectiveInk ?? shapeInk, gaps);
                 var rect = CursorBoundary.ComputeInsetRect(_primaryRect, _otherMonitors, ink);
                 _clipRect = ChooseClipRect(rect.IsEmpty ? _primaryRect : rect);
                 LogSeamZones();
@@ -600,7 +639,10 @@ public sealed class CompatDisplayEngine : IDisplayEngine
             return;
         }
 
-        var inset = CursorBoundary.ComputeInsetRect(_primaryRect, _otherMonitors, metrics, _primaryDpi);
+        var inset = CursorBoundary.ComputeInsetRect(
+            _primaryRect,
+            _otherMonitors,
+            SeamCursorPolicy.ApplyGap(shapeInk, gaps));
 
         // 内缩过头（屏太小）时退回主屏原矩形，别把光标关死在框里。
         _clipRect = ChooseClipRect(inset.IsEmpty ? _primaryRect : inset);
@@ -677,6 +719,96 @@ public sealed class CompatDisplayEngine : IDisplayEngine
 
         _log(message);
         _onTampered?.Invoke(message);
+    }
+
+    /// <summary>当前光标形状的墨迹（物理像素，含端点与余量；读不到时用兜底值）。</summary>
+    private CursorBoundary.Ink LastInk()
+    {
+        var metrics = _cursorMetrics?.GetMetrics() ?? CursorMetrics.Default;
+        return CursorBoundary.GetInk(metrics, _primaryDpi);
+    }
+
+    /// <summary>
+    /// 主屏四个方向上的「虚拟缝」宽度（物理像素）。
+    ///
+    /// <para>缝 = 主屏与相邻显示器在**虚拟桌面**上的空隙。缝不属于任何显示器 →
+    /// 不会被任何屏幕渲染 → 光标越过接缝时多出来的那一截落进缝里 → 看不见。</para>
+    ///
+    /// <para>用户可在「设置 → 系统 → 显示」里把副屏往外拖一条缝（一次性、可撤销、
+    /// 不需要改注册表）；程序化改不了（现代 Windows 把横向位置当派生量，docs/design/34）。</para>
+    /// </summary>
+    private SeamCursorPolicy.SeamGaps CurrentGaps()
+    {
+        var left = int.MaxValue;
+        var right = int.MaxValue;
+        var top = int.MaxValue;
+        var bottom = int.MaxValue;
+
+        foreach (var other in _otherMonitors)
+        {
+            var (side, distance, overlap) = SeamGapPlanner.Classify(_primaryRect, other.Rect);
+            if (side == SeamSide.None || overlap <= 0)
+            {
+                continue;
+            }
+
+            var gap = Math.Max(0, distance);
+            switch (side)
+            {
+                case SeamSide.Left:
+                    left = Math.Min(left, gap);
+                    break;
+                case SeamSide.Right:
+                    right = Math.Min(right, gap);
+                    break;
+                case SeamSide.Top:
+                    top = Math.Min(top, gap);
+                    break;
+                case SeamSide.Bottom:
+                    bottom = Math.Min(bottom, gap);
+                    break;
+            }
+        }
+
+        return new SeamCursorPolicy.SeamGaps(
+            left == int.MaxValue ? 0 : left,
+            right == int.MaxValue ? 0 : right,
+            top == int.MaxValue ? 0 : top,
+            bottom == int.MaxValue ? 0 : bottom);
+    }
+
+    /// <summary>
+    /// 光标状态变化时记一行日志（真机核对用）。
+    ///
+    /// <para>为什么要记：接管模式下光标的三种状态决定接缝行为完全不同 ——
+    /// <b>可见</b>且是系统槽位 → 位图裁剪有效（无死区无漏出）；
+    /// <b>可见</b>但是私有光标（应用自绘）→ 裁不动，只能钳位置（死区 = 墨迹宽）；
+    /// <b>不可见</b>（应用隐藏了系统光标）→ 没有任何墨迹 → 内缩 = 0（docs/design/35）。
+    /// 这三种在日志里一眼可辨，不用猜 —— 全屏游戏这类场景尤其需要（焦点在游戏上，从终端量不到）。</para>
+    /// </summary>
+    private void ReportCursorState(bool visible, bool? clippable, CursorBoundary.Ink ink)
+    {
+        var changed = _lastCursorVisible != visible
+            || (clippable is not null && _lastCursorClippable != clippable);
+
+        if (!changed)
+        {
+            return;
+        }
+
+        _lastCursorVisible = visible;
+        if (clippable is not null)
+        {
+            _lastCursorClippable = clippable;
+        }
+
+        var what = !visible
+            ? "不可见（应用隐藏了系统光标 → 位置内缩 = 0，无死区）"
+            : clippable == true
+                ? "可见 + 系统槽位（位图裁剪有效 → 无死区、无漏出）"
+                : "可见 + 私有光标（裁不动 → 只能钳位置，死区 = 墨迹宽）";
+
+        _log($"接缝光标状态：{what}（朝接缝方向的墨迹 右{ink.Right} 左{ink.Left} 下{ink.Down} 上{ink.Up} 物理像素）");
     }
 
     /// <summary>光标越界被拉回：记日志（节流）。这是「鼠标跑进副屏」的直接证据。</summary>

@@ -58,12 +58,14 @@ public partial class SecondaryPage : UserControl, ISettingsPage
             ? item.Tag as string ?? CursorBoundaryModes.Conservative
             : CursorBoundaryModes.Conservative;
 
+
         settings.AutoTakeoverOnConnect = AutoTakeoverBox.IsChecked == true;
     }
 
     public void OnShown()
     {
         RefreshSecondaryScreens();
+        UpdateSeamGapHint();
     }
 
     /// <summary>刷新副屏列表（设置窗口可能被反复打开，显示器拓扑会变）。</summary>
@@ -106,6 +108,38 @@ public partial class SecondaryPage : UserControl, ISettingsPage
 
     private void OnCursorBoundaryChanged(object sender, SelectionChangedEventArgs e) => UpdateCursorBoundaryHint();
 
+    /// <summary>
+    /// 「虚拟缝」提示：主屏与副屏在**桌面上**的缝隙。
+    ///
+    /// <para>缝不属于任何显示器 → 不会被任何屏幕渲染 → 光标越过接缝时多出来的那一截
+    /// 落进缝里 → 看不见 → 内缩量可以缩到「墨迹 − 缝宽」→
+    /// **死区与碎片同时消失**（这是不动系统的前提下唯一能两全的办法）。</para>
+    /// </summary>
+    private void UpdateSeamGapHint()
+    {
+        var primary = _context.PrimaryScreen();
+        var gap = 0;
+        foreach (var screen in _context.SecondaryScreens())
+        {
+            var (side, distance, overlap) = SeamGapPlanner.Classify(primary, screen.Rect);
+            if (side == SeamSide.None || overlap <= 0)
+            {
+                continue;
+            }
+
+            gap = Math.Max(gap, distance);
+        }
+
+        SeamGapHint.Text = gap > 0
+            ? $"当前虚拟缝：{gap} 物理像素（{gap / 2.0:F0} 逻辑像素 @200%）。"
+              + "光标越过接缝时多出来的部分会落进缝里（缝不属于任何屏幕 → 不会被渲染）→ "
+              + "接缝处既能贴到屏幕最边缘，另一块屏上也不会出现光标碎片。"
+            : "当前没有虚拟缝（两块屏在桌面上紧贴）。"
+              + "补充：若应用使用**自己的光标图案**接管鼠标（如部分游戏），我们无法裁剪它的位图"
+              + "（只能改系统光标槽位），接缝处只能靠位置内缩挡住碎片 —— 代价是那条边差一点够得到"
+              + "（实测约 24 逻辑像素）。系统光标不受影响（零溢出、零死区）。";
+    }
+
     /// <summary>光标边界模式（精确 / 保守）。</summary>
     private void RefreshCursorBoundary(AppSettings settings)
     {
@@ -116,6 +150,7 @@ public partial class SecondaryPage : UserControl, ISettingsPage
         CursorBoundaryBox.SelectedItem = match ?? CursorBoundaryBox.Items[0];
 
         UpdateCursorBoundaryHint();
+        UpdateSeamGapHint();
     }
 
     private void UpdateCursorBoundaryHint()
@@ -130,6 +165,8 @@ public partial class SecondaryPage : UserControl, ISettingsPage
                 ? "智能（推荐）：把系统光标位图在接缝侧裁透明——副屏边缘无碎片，"
                   + "热点能到屏幕最边缘（贴边观感与单屏一致；没有相邻屏的角落段完全可达）。"
                   + "若位图替换在本机不生效，会自动退化为保守模式。"
+                  + "例外：应用用自己的光标图案接管鼠标时（如部分游戏），系统光标槽位管不到它，"
+                  + "那条边只能靠位置内缩挡住碎片（差约 24 逻辑像素）。"
                 : CursorBoundaryModes.IsAuto(mode)
                     ? "自动：按系统状态选策略。MPO 关闭时用「精确」（完美）；MPO 开启时用「智能」（接缝裁剪位图）。"
                     : "精确：光标能到屏幕最边缘（和单屏一样）；"

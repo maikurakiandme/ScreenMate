@@ -36,6 +36,9 @@ public sealed class SettingsContext
     /// <summary>当前可用的副屏列表（供副屏选择器使用）。</summary>
     public required Func<IReadOnlyList<DisplayInfo>> SecondaryScreens { get; init; }
 
+    /// <summary>主屏矩形（虚拟桌面物理像素）——用来算「虚拟缝」宽度。</summary>
+    public required Func<ScreenRect> PrimaryScreen { get; init; }
+
     /// <summary>捕获当前前台窗口（返回进程名与标题；无前台窗口返回 null）。</summary>
     public required Func<(string ProcessName, string Title)?> CaptureForegroundWindow { get; init; }
 

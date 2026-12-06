@@ -40,6 +40,8 @@
 
             <TextBlock x:Name="CursorBoundaryHint" TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,10,0,0" />
 
+            <TextBlock x:Name="SeamGapHint" TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,10,0,0" />
+
             <Separator Margin="0,14,0,12" />
 
             <TextBlock Text="副屏上托管一个应用窗口" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />

@@ -112,6 +112,7 @@ public sealed class AppSettings
     /// </summary>
     public string CursorBoundaryMode { get; set; } = CursorBoundaryModes.Conservative;
 
+
     /// <summary>宿主应用（被托管到副屏的第三方窗口）。</summary>
     public HostedAppSettings HostedApp { get; set; } = new();
 }

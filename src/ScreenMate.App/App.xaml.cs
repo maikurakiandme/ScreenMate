@@ -165,6 +165,28 @@ public partial class App : Application
             return;
         }
 
+        // 接缝几何探针（诊断工具）：打印显示器几何 / 接缝 / 光标可见性 / 碎片落点。
+        // 只读，不改任何显示配置。
+        if (args.Any(a => a.Equals("--display-probe", StringComparison.OrdinalIgnoreCase)))
+        {
+            Diagnostics.DisplayProbe.Run(args, message => _bootstrapLog?.Info(message));
+            return;
+        }
+
+        // 接缝死区实测探针（诊断工具）：把鼠标顶到接缝，量出死区宽度。
+        if (args.Any(a => a.Equals("--cursor-edge-probe", StringComparison.OrdinalIgnoreCase)))
+        {
+            Diagnostics.CursorEdgeProbe.Run(message => _bootstrapLog?.Info(message));
+            return;
+        }
+
+        // 全局隐藏光标抗不抗得住应用 SetCursor（决定性实验）。
+        if (args.Any(a => a.Equals("--cursor-hide-test", StringComparison.OrdinalIgnoreCase)))
+        {
+            Diagnostics.CursorHideTest.Run(message => _bootstrapLog?.Info(message));
+            return;
+        }
+
         // WinForms 的未处理异常：绝不能让 WinForms 弹自己的错误对话框。
         //
         // <para><b>为什么必须在这里</b>（2026-12-02 真机事故）：WinForms 的
@@ -648,7 +670,8 @@ public partial class App : Application
             CursorBoundaryModes.IsConservative(_appSettings.CursorBoundaryMode),
             _seamClipper,
             CursorBoundaryModes.IsSmart(_appSettings.CursorBoundaryMode),
-            _mouseTracker);
+            _mouseTracker,
+            new CursorVisibilityProbe());
         _engine = engine;
 
         // 宿主应用：把第三方窗口托管到副屏（窗口守卫对它豁免）。
@@ -1222,6 +1245,7 @@ public partial class App : Application
                 Startup = _startup,
                 ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,
                 SecondaryScreens = () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
+                PrimaryScreen = () => _topology?.Primary ?? default,
                 CaptureForegroundWindow = CaptureForegroundWindow,
                 Update = _updateService ?? VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, new Core.Diagnostics.ConsoleAppLog()),
                 OnSaved = (before, after) => ApplySettings(before, after),

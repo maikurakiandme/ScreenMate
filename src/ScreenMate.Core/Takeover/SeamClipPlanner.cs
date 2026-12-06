@@ -28,7 +28,14 @@ public sealed record SeamClipTick(
     IReadOnlyList<SeamCursorZone> Zones,
 
     /// <summary>横向提前量（速度 × 轮询间隔）：盖住裁剪矩形切换的时延，防止快速贴边滑动时露碎片。</summary>
-    int CrossLead = 0);
+    int CrossLead = 0,
+
+    /// <summary>
+    /// 屏幕上此刻是否有光标被绘制（docs/design/35）。
+    /// false = 应用接管鼠标并隐藏了系统光标 → 没有任何墨迹会越过接缝 → 位置内缩 = 0（死区消失）。
+    /// 读不到状态时传 true（保守）。
+    /// </summary>
+    bool CursorVisible = true);
 
 /// <summary>接缝裁剪计划器的一次输出。</summary>
 public sealed record SeamClipPlan(
@@ -169,6 +176,13 @@ public sealed class SeamClipPlanner
             }
 
             effective = SetExtent(effective, side, drawn);
+        }
+
+        // 光标被应用隐藏时，屏幕上没有任何墨迹 → 位置内缩 = 0（docs/design/35）。
+        // 不变式的另一半（位图裁剪深度）照旧计算，但引擎在光标不可见时不会换图。
+        if (!tick.CursorVisible)
+        {
+            effective = SeamCursorPolicy.None;
         }
 
         return new SeamClipPlan(true, target, effective);

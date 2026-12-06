@@ -51,5 +51,9 @@ public readonly record struct ScreenRect(int X, int Y, int Width, int Height)
     public bool Contains(ScreenRect other)
         => other.X >= X && other.Y >= Y && other.Right <= Right && other.Bottom <= Bottom;
 
+    /// <summary>平移后的矩形（虚拟接缝靠它把副屏在虚拟桌面上挪开，见 SeamGapPlanner）。</summary>
+    public ScreenRect Moved(int dx, int dy)
+        => new(X + dx, Y + dy, Width, Height);
+
     public override string ToString() => $"{X},{Y} {Width}x{Height}";
 }

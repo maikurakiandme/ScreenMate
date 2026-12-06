@@ -137,11 +137,17 @@ public class SeamCursorEngineTests
         }
     }
 
+    private sealed class FakeVisibility : ICursorVisibilityProvider
+    {
+        public bool IsCursorVisible { get; set; } = true;
+    }
+
     private static CompatDisplayEngine Create(
         FakeClipper clipper,
         FakeSeamClipper seam,
         List<string>? logs = null,
-        FakeRawPosition? raw = null)
+        FakeRawPosition? raw = null,
+        ICursorVisibilityProvider? visibility = null)
         => new(
             clipper,
             new FakeSurface(),
@@ -151,7 +157,8 @@ public class SeamCursorEngineTests
             conservativeBoundary: false,
             seamClipper: seam,
             smartBoundary: true,
-            rawPosition: raw);
+            rawPosition: raw,
+            cursorVisibility: visibility);
 
     private static CompatDisplayEngine CreateConservative(FakeClipper clipper)
         => new(
@@ -217,6 +224,58 @@ public class SeamCursorEngineTests
 
         Assert.False(seam.IsClipping);
         Assert.True(seam.RestoreCalls >= 1);
+    }
+
+    [Fact]
+    public async Task 应用隐藏光标时_接缝处不留死区()
+    {
+        var clipper = new FakeClipper();
+        var seam = new FakeSeamClipper();
+        var visibility = new FakeVisibility { IsCursorVisible = false };
+        var engine = Create(clipper, seam, visibility: visibility);
+
+        await EnterAsync(engine);
+
+        // 屏幕上没有光标 → 没有任何墨迹会越过接缝 → 裁剪矩形 = 主屏完整矩形（无死区）。
+        Assert.Equal(Primary.Right, clipper.Current!.Value.Right);
+
+        // 光标就在接缝边上也一样不内缩。
+        clipper.CursorX = Primary.Right - 1;
+        engine.ContainCursor();
+
+        Assert.Equal(Primary.Right, clipper.Current!.Value.Right);
+    }
+
+    [Fact]
+    public async Task 应用隐藏光标时_不换图且保持裁剪变体()
+    {
+        var clipper = new FakeClipper();
+        var seam = new FakeSeamClipper();
+        var visibility = new FakeVisibility { IsCursorVisible = false };
+        var engine = Create(clipper, seam, visibility: visibility);
+
+        await EnterAsync(engine);
+
+        clipper.CursorX = Primary.Right - 1;
+        engine.ContainCursor();
+
+        // 隐藏态下读到的光标句柄不可信 → 不换图；也不会还原已装的变体。
+        Assert.Empty(seam.Applied);
+        Assert.Equal(0, seam.RestoreCalls);
+    }
+
+    [Fact]
+    public async Task 光标可见时_接缝处仍按墨迹内缩()
+    {
+        var clipper = new FakeClipper();
+        var seam = new FakeSeamClipper();
+        var visibility = new FakeVisibility { IsCursorVisible = true };
+        var engine = Create(clipper, seam, visibility: visibility);
+
+        await EnterAsync(engine);
+
+        // 回归：光标可见时仍然内缩（碎片防护不能丢）。
+        Assert.Equal(Primary.Right - FullInkInset, clipper.Current!.Value.Right);
     }
 
     [Fact]

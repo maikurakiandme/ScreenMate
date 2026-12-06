@@ -177,6 +177,14 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     ② 焦点变化钩子（`ForegroundWatcher`，WinEvent）→ ~2ms 补回裁剪；
     ③ **16ms 光标硬约束循环** → 裁剪不对就补、光标越界就 `SetCursorPos` 拉回主屏边界（“精准只在主屏内”的硬保证）；
     ④ 良性清空（被重置为整个虚拟桌面）不记日志、不弹托盘，否则每次切窗口都刷屏；
+    ④′ **位置内缩只补偿「真正会被画出来」的墨迹**（docs/design/35）：
+       内缩量 = 真正会越过接缝的那部分墨迹宽度，**不是光标形状的墨迹宽度**。
+       应用接管鼠标并**隐藏**系统光标时（游戏 / Unity / 远程桌面）屏幕上零墨迹 →
+       内缩 = 0 → **主屏接缝处不再有「一个鼠标宽」的死区**（旧逻辑白留死区，且碎片本来也不会出现）。
+       可见性用 `GetCursorInfo` 的 `CURSOR_SHOWING` 位判（`ICursorVisibilityProvider`）；
+       **读不到状态 → 保守按「可见」处理**（宁可留死区也不冒碎片）。
+       光标不可见期间**不换图、不还原**已装的裁剪变体（隐藏态下句柄不可信；
+       应用恢复显示时若用系统光标，显示的就是我们裁过的版本 → 不漏那一帧）。
     ⑤ **光标图像边界**（`CursorBoundary` + `SeamClipPlanner` + 设置「光标在主屏边缘的行为」）：前三层都只管**位置**，
        而 `ClipCursor` 也只管位置 —— 光标贴边时整张位图会画到隔壁屏上（用户看到的「副屏左边缘一块光标碎片」）。
        **这一层有三个模式（v1.5.1 起重构为「接缝裁剪光标」，docs/design/21-seam-clipped-cursor.md）**：
@@ -221,6 +229,20 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     DWORD `OverlayTestMode=5` + 重启，NVIDIA/微软官方方案）→ 光标由 DWM 合成、Windows 自己按输出裁剪。
     → 设置项「自动（推荐）」按 MPO 状态选策略（MPO 关→精确；MPO 开→智能=接缝裁剪位图）；
     探测见 `MultiPlaneOverlayProbe`，状态与修复指引直接显示在设置页里。
+    - **「虚拟接缝」是根治路线，但缝要用户手动拖**（docs/design/34）：
+      造「碎片墓地」的几何成立，但现代 Windows **不允许程序化改显示的横向位置**
+      （`ChangeDisplaySettingsEx` 返回成功却不动；`SetDisplayConfig` 只能改纵向偏移，横向由系统派生）
+      → 缝由用户在「设置 → 系统 → 显示」里把副屏往外拖（一次性、可撤销、不碰注册表）；
+      程序检测到缝宽 G 后，内缩量改成 `max(0, 墨迹 − G)`（`SeamCursorPolicy.ApplyGap`）
+      → **死区与漏出同时为零**。
+    - **「自绘接管光标绘制权」路线已被历史实验证伪**（docs/archive/20 战报 #2/#3/#7/#8，
+      2026-12-06 又用 `--cursor-hide-test` 复核）：`MagShowSystemCursor` 只在有 MAG_FILTER 宿主窗口时生效，
+      **且鼠标一动就被应用的 `SetCursor` 恢复**；1ms 补隐藏循环追不上硬件平面的即时绘制；
+      硬件光标平面在所有窗口之上，自绘盖不住 → **不要再实现它**。
+    - 结论：**不动注册表 / 不改显示配置的前提下，「应用用私有光标位图接管鼠标」这一格
+      物理上只剩「死区 ↔ 漏出」一个取舍**（docs/design/36）。
+    - **Win32 的 `DEVMODE` 实际大小由系统给**（本机 `dmSize=188`，与新 SDK 头文件的 228 不一致）→
+      只能按稳定偏移（`dmFields`=72、位置=76/80）打补丁，别写死结构体。
   - **Win32 结构体布局必须与文档一致（v1.5.1 修掉三个隐形 bug）**：
     - `ICONINFO` = `{hbmMask, hbmColor, xHotspot, yHotspot}`（24 字节）。
       写成 Win3.1 老布局（`fIcon` 在前）会让读回来的值整体错位 → **光标墨迹从来没读到过**；
@@ -453,6 +475,7 @@ ScreenMate/
 - **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）
 - **托盘悬停回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-hover-check.ps1`（找托盘图标 → 读它的 **UIA 可访问名**（= NotifyIcon.Text 全文）→ 断言内容可读且长度 ≤127；**图标在溢出区时需要人工点开「^」弹层** —— Win11 的 XAML 弹层只认真实指针输入，合成点击打不开，脚本会明确提示；docs/design/29 + 30）
 - **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径并打印 GDI 对象增量，**任何一段的增量都必须是 0**；改了 Win32 互操作路径必跑（docs/design/28）
+- **接缝几何探针**：`ScreenMate.App.exe --display-probe`（**只读**，不改显示配置）→ 打印各屏虚拟桌面矩形、接缝方向与当前空洞宽度、**光标可见性**（应用隐藏光标时为“不可见”）、当前光标墨迹与**碎片落点判定**；真机核对死区/碎片时先跑它（docs/design/34 + 35）
 - **托盘右键菜单回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-context-menu-check.ps1`（右键托盘图标 → 断言 ToolStrip 下拉窗口真的出现 + 新日志里没有绘制类异常；docs/design/28）
 - **GDI 对象数观察**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/gdi-usage-watch.ps1 -Minutes 20`（接管模式下连看 20 分钟，GDI 对象数必须**不涨**；旧实现 17 分钟就打满 10000）
 - 发版前手动冒烟清单：见 `docs/design/01-v1-architecture.md`「验证计划」与两处「实现进度 → 实测通过」

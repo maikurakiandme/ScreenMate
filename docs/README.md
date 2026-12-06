@@ -47,6 +47,9 @@
 | 13 | [光标边界 · 副屏布局 · 设置窗口重构](design/13-cursor-boundary-and-layout.md) | 现行 | v1.3.0：光标内缩根因、自由布局、设置窗口重构 |
 | 14 | [光标边界二选一 · 布局编辑器重做](design/14-cursor-boundary-and-layout-fix.md) | 现行 | v1.3.1：精确/保守二选一、拖拽重做、**版本号规则** |
 | 21 | [接缝裁剪光标](design/21-seam-clipped-cursor.md) | 现行 | **光标碎片的现行解法**：位图接缝侧裁透明 + 位置不变式 |
+| 34 | [虚拟接缝（空洞）](design/34-virtual-seam-gap.md) | 部分现行 | **几何成立但不可程序化实现**：现代 Windows 不允许程序化改显示的横向位置 → 降级为手动可选；含 `SetDisplayConfig` 原型/结构体尺寸等实测知识 |
+| 35 | [可见性感知的接缝内缩](design/35-cursor-visibility-aware-inset.md) | 现行 | **死区（接缝处一个鼠标宽够不到）的根因与修法**：位置内缩只补偿“真正会被画出来”的墨迹；应用隐藏光标时内缩 = 0 |
+| 36 | [接缝的最终取舍](design/36-seam-cursor-guard.md) | 现行 | **不动系统的前提下只剩一个取舍**：自绘接管绘制权已被历史实验证伪（archive/20）→ 私有光标这一格只能“死区 ↔ 漏出”二选一 |
 | 22 | [拓扑变化统一处理](design/22-topology-change-and-auto-takeover.md) | 现行 | 热插拔自动接管、拔屏残留清理、主屏切换迁移 |
 
 ### 界面与稳定性
