@@ -112,6 +112,24 @@ public sealed class AppSettings
     /// </summary>
     public string CursorBoundaryMode { get; set; } = CursorBoundaryModes.Conservative;
 
+    /// <summary>
+    /// 接管期间是否启用「无接缝布局」：把副屏在虚拟桌面上挪到与主屏**不共享任何一条边**
+    /// （docs/design/37）。
+    ///
+    /// <para><b>为什么</b>：硬件光标平面按输出矩形绘制 → 主屏贴边时越过接缝的墨迹会被副屏画出来
+    /// （异缩放下就是「放大的鼠标」）。应用层只能钳住热点（→ 死区）或裁系统光标位图
+    /// （→ 应用一 <c>SetCursor</c> 就失效），所以游戏用私有光标时永远是死区。
+    /// 接管模式下副屏只显示我们的仪表盘，**它在桌面上的位置没人看得见** →
+    /// 挪到不共享边 → 碎片物理上不存在，且**不需要任何位置内缩**（死区为零）。
+    /// 2026-12-07 真机验证：右缘无碎片 + 热点能到最后一列。</para>
+    ///
+    /// <para><b>代价</b>：进入 / 退出接管会各改一次显示配置（屏幕闪一下、全局 <c>WM_DISPLAYCHANGE</c>；
+    /// 正在独占全屏的游戏可能被踢出全屏）。**不写数据库** → 用户原布局重启即恢复。</para>
+    ///
+    /// <para>关掉它就退回旧行为（位图裁剪 + 位置内缩）。</para>
+    /// </summary>
+    public bool SeamFreeLayout { get; set; } = true;
+
 
     /// <summary>宿主应用（被托管到副屏的第三方窗口）。</summary>
     public HostedAppSettings HostedApp { get; set; } = new();

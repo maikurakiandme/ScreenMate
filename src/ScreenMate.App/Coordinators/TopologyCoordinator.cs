@@ -31,6 +31,22 @@ public sealed class TopologyCoordinator
     /// <summary>上次对账时的快照（null = 还没对过账）。</summary>
     private TopologySnapshot? _lastSnapshot;
 
+    /// <summary>
+    /// 抑制拓扑对账的截止时间。
+    ///
+    /// <para><b>为什么需要</b>（docs/design/37）：应用 / 还原「无接缝布局」本身会触发
+    /// <c>WM_DISPLAYCHANGE</c> → 拓扑变化事件 → 对账。若不抑制，对账会把我们自己刚做的
+    /// 布局变化当成「用户改了显示设置」，可能触发迁移甚至按记忆意图**自动重新接管**
+    /// （用户刚手动退出接管就被拉回来）。</para>
+    /// </summary>
+    private DateTimeOffset _suppressUntil = DateTimeOffset.MinValue;
+
+    /// <summary>在 <paramref name="duration"/> 时间内忽略拓扑变化事件。</summary>
+    public void SuppressFor(TimeSpan duration)
+        => _suppressUntil = DateTimeOffset.UtcNow + duration;
+
+    private bool IsSuppressed => DateTimeOffset.UtcNow < _suppressUntil;
+
     /// <summary>拓扑变化去抖：dock 插拔会连发多次事件，等枚举稳定再对账。</summary>
     private DispatcherTimer? _debounce;
 
@@ -64,6 +80,13 @@ public sealed class TopologyCoordinator
     /// <summary>拓扑变化事件处理（订阅在 <c>IDisplayTopology.Changed</c> 上）。</summary>
     public void OnTopologyChanged(object? sender, EventArgs e)
     {
+        if (IsSuppressed)
+        {
+            _log.Info($"显示器拓扑变化（无接缝布局引发，抑制对账）：主屏 {_topology.Primary}；"
+                + $"副屏 {string.Join(" / ", _topology.SecondaryScreens)}。");
+            return;
+        }
+
         _log.Info($"显示器拓扑变化：主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens)}。");
 
         // 副屏没了 → 立即对账（残留要抢在 Windows 把副屏窗口搬到主屏之前撤掉）；

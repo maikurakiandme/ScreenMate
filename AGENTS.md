@@ -16,7 +16,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 - **阶段**：v1 功能已完成，进入维护期；**当前已发布版本 v1.10.1**（2026-12-06 发布，
   接缝光标死区修复：位置内缩只补偿「真正会被画出来」的墨迹 + 修「裁剪变体被误判成私有光标」
   导致的自助撤销；新增三个诊断探针与光标状态日志），
-  **开发中的版本号 `1.10.2-dev`**（csproj 里的 `<Version>`）。
+  **开发中的版本号 `1.11.0-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
@@ -244,7 +244,30 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
       物理上只剩「死区 ↔ 漏出」一个取舍**（docs/design/36）。
     - **Win32 的 `DEVMODE` 实际大小由系统给**（本机 `dmSize=188`，与新 SDK 头文件的 228 不一致）→
       只能按稳定偏移（`dmFields`=72、位置=76/80）打补丁，别写死结构体。
-  - **Win32 结构体布局必须与文档一致（v1.5.1 修掉三个隐形 bug）**：
+  - **CCD（`QueryDisplayConfig` / `SetDisplayConfig`）的数组必须按字节处理，不要用结构体往返**（docs/design/37 §八）：
+  本机实测 `DISPLAYCONFIG_MODE_INFO` 的真实布局是 **stride = 64、union 在偏移 16**（SDK 头文件是 56 / 8），
+  `DISPLAYCONFIG_PATH_INFO` 的真实 stride 是 **72**（结构体封送算出来是 68）。
+  用 `Marshal.PtrToStructure` 往返会把 `position` 写到错位置 → **改错屏**或 `SetDisplayConfig` 直接失败。
+  做法：**自检布局**（解析结果必须与 `EnumDisplayMonitors` 的矩形集合一致）→ **只按字节改 `position` 的两个 int32**，其余原样保留。
+  改显示配置属红线（`SDC_APPLY`），探针一律只用 `SDC_VALIDATE`（只校验不生效）；真正应用时**不传 `SDC_SAVE_TO_DATABASE`**（临时配置，重启即恢复用户原布局）
+- **接管期间默认启用「无接缝布局」**（docs/design/37，2026-12-07 真机验证通过）：
+  把副屏在虚拟桌面上挪到与主屏**不共享任何一条边**的位置（**只改纵向**；实测横向位置被 Windows 当派生量忽略）。
+  主屏四条边的外侧就不属于任何显示器 → 硬件光标平面没有屏幕可画越界的墨迹 →
+  **碎片物理上不存在，且不需要任何位置内缩（死区为零）**；**与应用是否接管鼠标、用什么光标完全无关**
+  （这是 21/35/36 都做不到的那一格：文明 6 用私有光标，死区 48 物理像素）。
+  - **只覆盖「副屏在主屏左 / 右」**（挪纵向让纵向范围不重叠 → 只在一个角相接）；
+    副屏在主屏**正上 / 正下方且横向有重叠**时只挪纵向消不掉 → `SeamFreePlan.CannotFix` → 保持现有接缝防护。
+  - **改显示配置是红线**：应用时**绝不传 `SDC_SAVE_TO_DATABASE`**（临时配置 → 重启即恢复用户原布局）；
+    应用前先写字节级还原记录；启动时发现遗留记录先还原**并重新枚举拓扑**；
+    看门狗子进程在主进程退出时顺带还原；**应用后必须验证**（Windows 可能重排）——仍共享边就立刻还原并回退；
+    应用 / 还原引发的拓扑事件要**抑制对账**（否则会把用户的「手动退出」当成拓扑变化又自动接管回去）。
+  - **过界手势 / 布局编辑期间的光标跨屏靠「推力检测」**（`DisplayArrangementService.WarpIfStranded`）：
+    **Windows 把光标限制在显示器矩形的并集内**（实测 `SetCursorPos(3000,900)` 被夹回 `2879`）→
+    光标**永远进不了无人区**，不能靠「进无人区」触发。判据 = 鼠标钩子事件数在涨 +
+    **过界方向**的坐标不动（另一轴会沿边界滑动）+ 正好在过界那条边上，连续 3 拍。
+    落点 = 目标屏**朝向出发屏**的那条边（从左边缘出去落在目标右边缘，反之亦然）。
+  - 设置项 `SeamFreeLayout`（默认 true）+ 命令行 `--no-seam-free`；`dev-sim` 不动；只支持一块副屏。
+- **Win32 结构体布局必须与文档一致（v1.5.1 修掉三个隐形 bug）**：
     - `ICONINFO` = `{hbmMask, hbmColor, xHotspot, yHotspot}`（24 字节）。
       写成 Win3.1 老布局（`fIcon` 在前）会让读回来的值整体错位 → **光标墨迹从来没读到过**；
     - `CURSORINFO` = `{cbSize, flags, hCursor, ptScreenPos}`（24 字节）。漏 `flags` → `GetCursorInfo` 静默失败；
@@ -477,6 +500,11 @@ ScreenMate/
 - **托盘悬停回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-hover-check.ps1`（找托盘图标 → 读它的 **UIA 可访问名**（= NotifyIcon.Text 全文）→ 断言内容可读且长度 ≤127；**图标在溢出区时需要人工点开「^」弹层** —— Win11 的 XAML 弹层只认真实指针输入，合成点击打不开，脚本会明确提示；docs/design/29 + 30）
 - **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径并打印 GDI 对象增量，**任何一段的增量都必须是 0**；改了 Win32 互操作路径必跑（docs/design/28）
 - **接缝几何探针**：`ScreenMate.App.exe --display-probe`（**只读**，不改显示配置）→ 打印各屏虚拟桌面矩形、接缝方向与当前空洞宽度、**光标可见性**（应用隐藏光标时为“不可见”）、当前光标墨迹与**碎片落点判定**；真机核对死区/碎片时先跑它（docs/design/34 + 35）
+- **无接缝布局探针**：`ScreenMate.App.exe --seam-probe`（**只读**，用 `SDC_VALIDATE` 只校验不生效）→ 打印 CCD 路径/source 模式、**自检出的结构体布局**（MODE stride 64 / union 偏移 16、PATH stride 72），并逐个校验候选布局是否被 Windows 接受（docs/design/37）
+  - `--seam-apply <秒>`：**会临时修改显示配置**（红线，需用户点头）→ 应用「副屏挪到与主屏不共享边」→ 保持 N 秒供肉眼验证 → 自动还原；**不传 `SDC_SAVE_TO_DATABASE`**（用户原布局仍在数据库里，重启即恢复）+ 原始字节还原记录
+  - `--seam-shift <dx>,<dy>,<秒>`：任意位移实验（验证横向 / 纵向到底哪个能程序化改；实测**横向改不动**）
+  - `--seam-restore`：从还原记录 / 数据库还原
+  - `--no-seam-free`：启动时关掉无接缝布局（退回旧行为）
 - **托盘右键菜单回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-context-menu-check.ps1`（右键托盘图标 → 断言 ToolStrip 下拉窗口真的出现 + 新日志里没有绘制类异常；docs/design/28）
 - **GDI 对象数观察**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/gdi-usage-watch.ps1 -Minutes 20`（接管模式下连看 20 分钟，GDI 对象数必须**不涨**；旧实现 17 分钟就打满 10000）
 - 发版前手动冒烟清单：见 `docs/design/01-v1-architecture.md`「验证计划」与两处「实现进度 → 实测通过」

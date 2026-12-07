@@ -86,6 +86,9 @@ public partial class App : Application
     private bool _environmentErrorShown;
     private VelopackUpdateService? _updateService;
 
+    /// <summary>无接缝布局服务（接管期间把副屏挪到与主屏不共享任何一条边，docs/design/37）。</summary>
+    private DisplayArrangementService? _displayArrangement;
+
     /// <summary>GDI 对象数看门狗（句柄泄漏的早期预警，docs/design/28）。</summary>
     private Diagnostics.GdiUsageWatcher? _gdiWatcher;
 
@@ -170,6 +173,18 @@ public partial class App : Application
         if (args.Any(a => a.Equals("--display-probe", StringComparison.OrdinalIgnoreCase)))
         {
             Diagnostics.DisplayProbe.Run(args, message => _bootstrapLog?.Info(message));
+            return;
+        }
+
+        // 无接缝布局探针（诊断工具）：用 SDC_VALIDATE **只校验不生效** 地问 Windows
+        // 「把副屏挪到主屏净空之外」这套布局认不认（docs/design/37）。只读，不改任何显示配置。
+        // `--seam-apply <秒>` 会临时改显示配置（红线，需用户授权）；`--seam-restore` 还原。
+        if (args.Any(a => a.Equals("--seam-probe", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("--seam-apply", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("--seam-restore", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("--seam-shift", StringComparison.OrdinalIgnoreCase)))
+        {
+            Diagnostics.SeamProbe.Run(args, message => _bootstrapLog?.Info(message));
             return;
         }
 
@@ -567,6 +582,33 @@ public partial class App : Application
             },
             ShowDevPreviewAsync);
 
+        // 无接缝布局（docs/design/37）：接管期间把副屏挪到与主屏不共享任何一条边 →
+        // 主屏四条边的外侧不属于任何显示器 → 光标越界墨迹无处可画（碎片物理上不存在），
+        // 且不需要任何位置内缩（死区为零）。与应用是否接管鼠标、用什么光标完全无关。
+        //
+        // 启动先扫一遍：上次异常退出时布局可能还停在「无接缝」状态 → 先还原。
+        var rawArrangement = new DisplayArrangement(_paths.LogDirectory);
+        if (rawArrangement.RestoreIfRecordExists(message => _log.Info(message)))
+        {
+            // 还原会改显示配置 → 必须重新枚举，否则下面拿到的还是「挪开时」的旧矩形
+            // （2026-12-07 真机 bug：计划器以为副屏已经无接缝 → 不再挪 → 容器停错位置）。
+            _topology.Refresh();
+            _log.Info($"还原后的拓扑：主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens.Select(s => $"{s.DisplayName} {s.Rect}"))}。");
+        }
+
+        var seamFreeEnabled = _appSettings.SeamFreeLayout
+            && !args.Any(a => a.Equals("--no-seam-free", StringComparison.OrdinalIgnoreCase));
+
+        _displayArrangement = new DisplayArrangementService(
+            rawArrangement,
+            _topology,
+            () => _topology.SimulationEnabled,
+            duration => _topologyCoordinator?.SuppressFor(duration),
+            _log,
+            seamFreeEnabled,
+            () => _controller is { IsActive: true } && (_controller.InputMode == InputMode.Unlocked || _controller.LayoutEditMode),
+            () => _mouseTracker);
+
         _layoutCoordinator = new Coordinators.LayoutCoordinator(
             _settingsMutator!,
             () => _controller,
@@ -689,7 +731,13 @@ public partial class App : Application
 
         // 光标硬约束：裁剪被清掉时立刻补上、光标越界就拉回（16ms 一轮）。
         // 起因：Windows 切换前台窗口时会清掉裁剪矩形，只靠 250ms 看门狗，光标能跑到副屏上。
-        var containmentTimer = new SystemPeriodicTimer(() => _controller?.ContainCursor());
+        var containmentTimer = new SystemPeriodicTimer(() =>
+        {
+            _controller?.ContainCursor();
+
+            // 过界手势 / 布局编辑期间：副屏被挪到主屏上方后，把落在无人区的光标映射回副屏。
+            _displayArrangement?.WarpIfStranded();
+        });
 
         // 自动接管策略（记忆态 + 可选强制，docs/design/22）：意图持久化在 settings.json，
         // 所以这里写的是「写穿到设置文件」的回调，而不是内存字段。
@@ -698,7 +746,7 @@ public partial class App : Application
             intent => _settingsMutator?.Mutate(s => s.LastTakeoverIntent = intent),
             () => _appSettings.AutoTakeoverOnConnect);
 
-        _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log, _secondaryProvider, containmentTimer, autoPolicy);
+        _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log, _secondaryProvider, containmentTimer, autoPolicy, _displayArrangement);
         _controller.StateChanged += (_, state) =>
         {
             UpdateTrayState(state);

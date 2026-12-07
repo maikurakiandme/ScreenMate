@@ -44,6 +44,7 @@ public static class CursorGuard
             // 主进程已经不在了 → 直接恢复光标（可能正是它崩了）。
             log?.Invoke("[光标看门狗] 打不开主进程句柄，直接恢复系统光标。");
             RestoreSystemCursor(log);
+            RestoreDisplayArrangement(log);
             return true;
         }
 
@@ -62,7 +63,33 @@ public static class CursorGuard
 
         log?.Invoke("[光标看门狗] 主进程已退出，恢复系统光标。");
         RestoreSystemCursor(log);
+        RestoreDisplayArrangement(log);
         return true;
+    }
+
+    /// <summary>
+    /// 主进程崩了 → 把显示布局还原成用户原本的样子（docs/design/37）。
+    ///
+    /// <para><b>只在有还原记录时才动</b>：没有记录说明主进程从未改过布局，
+    /// 这时去碰显示配置（<c>SDC_USE_DATABASE_CURRENT</c>）只会把用户自己刚调的设置冲掉。</para>
+    /// </summary>
+    private static void RestoreDisplayArrangement(Action<string>? log)
+    {
+        try
+        {
+            var arrangement = new DisplayArrangement(new AppPaths().LogDirectory);
+            if (!arrangement.HasRestoreRecord)
+            {
+                return;
+            }
+
+            log?.Invoke("[光标看门狗] 发现显示布局还原记录 → 还原。");
+            arrangement.Restore(log);
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"[光标看门狗] 还原显示布局失败：{ex.Message}");
+        }
     }
 
     /// <summary>

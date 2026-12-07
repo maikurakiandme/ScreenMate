@@ -47,6 +47,7 @@ public sealed class MousePositionTracker : IRawCursorPosition, IDisposable
     private long _packed;
 
     private int _lastEventTick = int.MinValue;
+    private long _moveEventCount;
     private LowLevelMouseProc? _proc;
     private IntPtr _hook;
     private bool _disposed;
@@ -102,6 +103,15 @@ public sealed class MousePositionTracker : IRawCursorPosition, IDisposable
         => _hook != IntPtr.Zero
            && unchecked(Environment.TickCount - _lastEventTick) < InputActiveWindowMs;
 
+    /// <summary>
+    /// 累计收到的鼠标移动事件数（只增不减）。
+    ///
+    /// <para><b>用途</b>（docs/design/37）：光标被裁剪 / 被 Windows 限制在显示器矩形并集内时，
+    /// 物理鼠标一动钩子<b>仍会</b>收到事件，但 <c>pt</c> 不变 —— 「事件数在涨、坐标不动」
+    /// 就是「用户正顶着边缘往外推」的可靠信号。位置本身看不出推力（坐标被夹住了）。</para>
+    /// </summary>
+    public long MoveEventCount => Interlocked.Read(ref _moveEventCount);
+
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         if (nCode >= 0 && wParam == (IntPtr)WM_MOUSEMOVE)
@@ -113,6 +123,7 @@ public sealed class MousePositionTracker : IRawCursorPosition, IDisposable
                 var y = Marshal.ReadInt32(lParam, 4);
                 Interlocked.Exchange(ref _packed, ((long)x << 32) | (uint)y);
                 _lastEventTick = Environment.TickCount;
+                Interlocked.Increment(ref _moveEventCount);
             }
             catch (Exception)
             {

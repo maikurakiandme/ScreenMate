@@ -53,6 +53,7 @@ public sealed class TakeoverController
     private readonly ITakeoverWindowGuard _guard;
     private readonly TakeoverAutoPolicy _policy;
     private readonly IAppLog _log;
+    private readonly IDisplayArrangement _arrangement;
 
     /// <summary>
     /// 状态迁移串行化闸门（2026-12-04 补）。
@@ -87,7 +88,8 @@ public sealed class TakeoverController
         IAppLog log,
         ISecondaryScreenProvider? secondary = null,
         IPeriodicTimer? containmentTimer = null,
-        TakeoverAutoPolicy? autoPolicy = null)
+        TakeoverAutoPolicy? autoPolicy = null,
+        IDisplayArrangement? arrangement = null)
     {
         _topology = topology;
         _secondary = secondary ?? new SecondaryScreenProvider(topology);
@@ -97,6 +99,41 @@ public sealed class TakeoverController
         _log = log;
         _containmentTimer = containmentTimer;
         _policy = autoPolicy ?? TakeoverAutoPolicy.Disabled;
+        _arrangement = arrangement ?? NullDisplayArrangement.Instance;
+    }
+
+    /// <summary>
+    /// 应用「无接缝布局」：把副屏挪到与主屏不共享任何一条边（docs/design/37）。
+    ///
+    /// <para><b>必须在引擎上屏 / 算裁剪矩形之前调用</b>：挪完之后副屏的桌面矩形变了，
+    /// 容器定位、窗口守卫、光标接缝带全都要按新矩形算。
+    /// 失败不阻塞接管 —— 继续用现有的接缝防护（位图裁剪 + 位置内缩）。</para>
+    /// </summary>
+    private void EnsureSeamFree()
+    {
+        if (_arrangement.IsApplied)
+        {
+            return;
+        }
+
+        try
+        {
+            var secondary = _secondary.Current;
+            if (secondary is null)
+            {
+                return;
+            }
+
+            if (_arrangement.TryApplySeamFree(_topology.Primary, secondary.Id, secondary.Rect, out var applied))
+            {
+                _log.Info($"无接缝布局已生效：副屏 {secondary.Id} {secondary.Rect} → {applied}"
+                    + "（主屏四条边的外侧不再属于任何显示器 → 光标碎片无处可画，位置内缩归零）。");
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Error("应用无接缝布局失败（继续使用现有接缝防护）。", ex);
+        }
     }
 
     public TakeoverState State => _state.State;
@@ -220,6 +257,20 @@ public sealed class TakeoverController
 
         if (!_state.TryFire(TakeoverEvent.UserToggle))
         {
+            return false;
+        }
+
+        // 先把副屏挪到「无接缝」位置：之后的容器定位 / 接缝带 / 裁剪矩形全按新矩形算。
+        EnsureSeamFree();
+
+        // 挪完要重新读一次副屏（矩形变了）。
+        secondary = _secondary.Current;
+        if (secondary is null)
+        {
+            _log.Warn("应用无接缝布局后副屏不可用，接管未启动。");
+            _state.TryFire(TakeoverEvent.EmergencyReset);
+            await SafeExitAsync();
+            NotifyStateChanged();
             return false;
         }
 
@@ -376,7 +427,17 @@ public sealed class TakeoverController
         }
 
         _state.TryFire(TakeoverEvent.DisplayRestored);
-        var context = BuildContext(secondary.Rect);
+        EnsureSeamFree();
+
+        var restored = _secondary.Current;
+        if (restored is null)
+        {
+            _state.TryFire(TakeoverEvent.RecoveryFailed);
+            NotifyStateChanged();
+            return;
+        }
+
+        var context = BuildContext(restored.Rect);
         try
         {
             await _engine.EnterTakeoverAsync(context);
@@ -465,11 +526,14 @@ public sealed class TakeoverController
             return new TopologyReconcileResult(plan, Success: true, Error: null, Degraded: degraded);
         }
 
-        var context = BuildContext(secondary.Rect);
+        EnsureSeamFree();
+
+        var current = _secondary.Current ?? secondary;
+        var context = BuildContext(current.Rect);
         try
         {
             await _engine.ReconfigureAsync(context);
-            _log.Info($"接管已迁移到新拓扑：副屏 {secondary.DisplayName}（{secondary.Rect}），光标裁剪至 {_topology.Primary}。");
+            _log.Info($"接管已迁移到新拓扑：副屏 {current.DisplayName}（{current.Rect}），光标裁剪至 {_topology.Primary}。");
             return new TopologyReconcileResult(plan, Success: true, Error: null);
         }
         catch (Exception ex)
@@ -514,6 +578,9 @@ public sealed class TakeoverController
         TryStep(() => _watchdogTimer.Stop(), "停止看门狗");
         TryStep(() => _containmentTimer?.Stop(), "停止光标硬约束");
         await TryStepAsync(() => _engine.ExitTakeoverAsync(), "撤下内容表面并解除光标裁剪");
+
+        // 最后把显示布局还原成用户原本的样子（不写数据库 → 重启也会自己恢复）。
+        TryStep(() => _arrangement.Restore(), "还原显示布局");
     }
 
     private void TryStep(Action action, string what)

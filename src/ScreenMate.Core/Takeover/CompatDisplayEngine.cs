@@ -649,44 +649,78 @@ public sealed class CompatDisplayEngine : IDisplayEngine
     }
 
     /// <summary>
-    /// 分段选择：热点（或原始坐标）在任何接缝的横向带内 → 用内缩矩形；
-    /// 否则放开到主屏完整矩形（角落段没有相邻屏，图像根本不会越界）。
-    /// 取不到位置时保守取内缩。
+    /// 分段选择：**每条边独立判定**。
+    ///
+    /// <para>只有热点落在<b>该边</b>的横向带内，那条边才内缩；其余边放开到主屏完整矩形
+    /// （没有相邻屏的角落段，图像根本不会越界 → 光标应该能顶到屏幕边缘，和单屏一致）。</para>
+    ///
+    /// <para><b>为什么必须逐边判定</b>（2026-12-07 真机 bug）：以前是「落在<b>任意</b>接缝带
+    /// → 套用<b>全部</b>边的内缩矩形」。无接缝布局下接缝带变成两条——
+    /// 右边只覆盖顶部 18px（<c>Right 边，范围 0,0 2880x18</c>）、
+    /// 顶边只覆盖右侧 46px（<c>Top 边，范围 2834,0 46x1800</c>）——
+    /// 热点在右缘中段时会命中 <b>Top</b> 带（它是一条竖带），于是<b>右边也被内缩</b>，
+    /// 整条右缘都够不到最后一列（日志：<c>光标越出主屏（2879,1104）→ 拉回 2833</c>）。
+    /// 逐边判定后，右缘中段只命中 Top 带 → 只内缩顶边 → 右缘完全可达。</para>
+    ///
+    /// <para>取不到位置时保守取全内缩（宁可留死区也不漏）。</para>
     /// </summary>
     private ScreenRect ChooseClipRect(ScreenRect insetRect)
     {
-        if (_seamZones.Count == 0)
+        if (_seamZones.Count == 0 || insetRect.IsEmpty)
         {
             return insetRect;
         }
 
         var lead = CurrentCrossLead();
-        if (_clipper.TryGetCursorPosition(out var x, out var y) && InAnyCrossBand(x, y, lead))
+        var hasPos = _clipper.TryGetCursorPosition(out var x, out var y);
+        var rx = 0;
+        var ry = 0;
+        var hasRaw = _rawPosition is not null && _rawPosition.TryGetRawPosition(out rx, out ry);
+
+        if (!hasPos && !hasRaw)
         {
             return insetRect;
         }
 
-        if (_rawPosition is not null
-            && _rawPosition.TryGetRawPosition(out var rx, out var ry)
-            && InAnyCrossBand(rx, ry, lead))
-        {
-            return insetRect;
-        }
+        var insetLeft = insetRect.X - _primaryRect.X;
+        var insetTop = insetRect.Y - _primaryRect.Y;
+        var insetRight = _primaryRect.Right - insetRect.Right;
+        var insetBottom = _primaryRect.Bottom - insetRect.Bottom;
 
-        return _primaryRect;
-    }
+        var left = _primaryRect.X;
+        var top = _primaryRect.Y;
+        var right = _primaryRect.Right;
+        var bottom = _primaryRect.Bottom;
 
-    private bool InAnyCrossBand(int x, int y, int lead)
-    {
         foreach (var zone in _seamZones)
         {
-            if (zone.IsInCrossBand(x, y, lead))
+            var inBand = (hasPos && zone.IsInCrossBand(x, y, lead))
+                || (hasRaw && zone.IsInCrossBand(rx, ry, lead));
+
+            if (!inBand)
             {
-                return true;
+                continue;
+            }
+
+            switch (zone.Edge)
+            {
+                case SeamEdge.Right:
+                    right = Math.Min(right, _primaryRect.Right - insetRight);
+                    break;
+                case SeamEdge.Left:
+                    left = Math.Max(left, _primaryRect.X + insetLeft);
+                    break;
+                case SeamEdge.Top:
+                    top = Math.Max(top, _primaryRect.Y + insetTop);
+                    break;
+                case SeamEdge.Bottom:
+                    bottom = Math.Min(bottom, _primaryRect.Bottom - insetBottom);
+                    break;
             }
         }
 
-        return false;
+        var result = new ScreenRect(left, top, right - left, bottom - top);
+        return result.IsEmpty ? insetRect : result;
     }
 
     /// <summary>
