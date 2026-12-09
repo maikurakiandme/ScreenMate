@@ -85,7 +85,31 @@ if ($branch -ne 'main') {
 }
 Write-Host '  分支 main'
 
-$remoteTag = @(git ls-remote --tags origin "refs/tags/$tag" 2>$null)
+$remoteTag = @()
+$remoteQueryOk = $false
+for ($attempt = 1; $attempt -le 6; $attempt++) {
+    # PowerShell 在 $ErrorActionPreference='Stop' 下会把 native command 的 stderr 当异常抛出来
+    # → 这里临时降成 Continue，改用退出码判断成败。
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $queryOutput = @(git ls-remote --tags origin "refs/tags/$tag" 2>$null)
+    $queryExitCode = $LASTEXITCODE
+    $ErrorActionPreference = $previousPreference
+
+    if ($queryExitCode -eq 0) {
+        $remoteTag = @($queryOutput | Where-Object { $_ -and $_.Trim().Length -gt 0 })
+        $remoteQueryOk = $true
+        break
+    }
+
+    Write-Host "  远端查询失败（第 $attempt 次：GitHub 连接被重置），$($attempt * 5) 秒后重试…" -ForegroundColor Yellow
+    Start-Sleep -Seconds ($attempt * 5)
+}
+
+if (-not $remoteQueryOk) {
+    Fail "连不上 GitHub（重试 6 次都失败）→ 先解决网络再发版。`ntag 推送顺序不能乱（坑①），宁可停下也不要半推。"
+}
+
 if ($remoteTag.Count -gt 0) {
     Fail "远端已经有 tag $tag。要重发该版本：先删 GitHub 上的旧 Release 与远端 tag，并同步 published-hashes.json。"
 }
