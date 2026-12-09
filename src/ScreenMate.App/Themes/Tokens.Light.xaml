@@ -1,0 +1,52 @@
+<!--
+  ScreenMate 设计 token —— **产物，不是源头**（浅色变体）。
+
+  源头：src/ScreenMate.Core/Themes/ThemeTokens.cs（docs/design/38-fluent-visual-language.md）。
+  tests/ScreenMate.Tests/ThemeArtifactTests.cs 断言本文件与源头一致。
+
+  运行时切换：App/Themes/ThemeService.cs 换掉 Application.Resources 里合并的字典
+  （浅色 → Tokens.Light.xaml，深色 → Tokens.Dark.xaml）。
+
+  颜色是「画刷」资源（键 = token 名 + Brush）：页面写 {DynamicResource TextPrimaryBrush}。
+  DynamicResource 而不是 StaticResource：主题切换后要能自动刷新。
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- 表面 -->
+  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FFFAFAFA" />
+  <SolidColorBrush x:Key="SurfaceSecondaryBrush" Color="#FFF3F3F3" />
+  <SolidColorBrush x:Key="SurfaceTertiaryBrush" Color="#FFEEEEEE" />
+  <SolidColorBrush x:Key="SurfaceCardBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FFFFFFFF" />
+
+  <!-- 文本 -->
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FF242424" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF616161" />
+  <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FF6A6A6A" />
+  <SolidColorBrush x:Key="TextDisabledBrush" Color="#FFB0B0B0" />
+
+  <!-- 描边 -->
+  <SolidColorBrush x:Key="StrokeDefaultBrush" Color="#FFD6D6D6" />
+  <SolidColorBrush x:Key="StrokeControlBrush" Color="#FFC8C8C8" />
+  <SolidColorBrush x:Key="StrokeDividerBrush" Color="#FFE5E5E5" />
+
+  <!-- 强调（运行时可被系统强调色覆盖） -->
+  <SolidColorBrush x:Key="AccentBaseBrush" Color="#FF0F6CBD" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF115EA3" />
+  <SolidColorBrush x:Key="AccentPressedBrush" Color="#FF0C3B5E" />
+  <SolidColorBrush x:Key="AccentSubtleBrush" Color="#FFEFF6FC" />
+  <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFFFF" />
+
+  <!-- 语义 -->
+  <SolidColorBrush x:Key="DangerBrush" Color="#FFC42B1C" />
+  <SolidColorBrush x:Key="WarningBrush" Color="#FF9D5D00" />
+  <SolidColorBrush x:Key="SuccessBrush" Color="#FF0F7B0F" />
+  <SolidColorBrush x:Key="InfoBrush" Color="#FF0078D4" />
+
+  <!-- 玻璃层（半透明） -->
+  <SolidColorBrush x:Key="GlassFillBrush" Color="#B8FFFFFF" />
+  <SolidColorBrush x:Key="GlassStrokeBrush" Color="#4DFFFFFF" />
+  <SolidColorBrush x:Key="GlassHighlightBrush" Color="#1FFFFFFF" />
+</ResourceDictionary>

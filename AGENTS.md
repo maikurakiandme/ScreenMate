@@ -151,6 +151,39 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     已知残留边界：设置窗口「草稿落盘 → `Commit`」之间几毫秒，后台改动可能被草稿覆盖。
   - **插件显示顺序只有一份实现**：`Plugins/PluginOrderResolver`（`Sort` / `EnabledInUiOrder`，有单测）。
     以前 App 层写了两份（组合根 + 设置窗口），都没测试。
+  - **颜色一律走设计 token，不写字面量**（2026-12-09，docs/design/38）：
+    单一来源 = `Core/Themes/ThemeTokens.cs`；产物 = `src/frontend/css/tokens.css` +
+    `src/ScreenMate.App/Themes/{Tokens.Light,Tokens.Dark,Metrics}.xaml`。
+    `tests/…/ThemeArtifactTests.cs` 断言「产物 == 源头」→ 改了源头忘了改产物会红。
+    ① **页面里不许出现 `#RRGGBB`**：用 `{DynamicResource XxxBrush}`（WPF）/ `var(--xxx)`（Web）；
+    ② 仪表盘**恒定深色玻璃层**（不跟随系统深浅色）：副屏是压在壁纸上的，要对任意壁纸可读；
+    ③ **数据色（CPU 蓝 / 内存黄 / GPU 绿 / 过热红 / 插件品牌色）保留字面量**——它们表达数据含义，
+       跟着主题变会让读数语义漂移；
+    ④ 改 token 必须同时改产物并跑 `tools/check.ps1`。
+  - **系统主题与强调色的取法**（2026-12-09 实锤）：
+    ① 深浅色 = `HKCU\…\Themes\Personalize\AppsUseLightTheme`（DWORD，1 = 浅色）；
+    ② 强调色 = `HKCU\…\Explorer\Accent\AccentPalette`（二进制调色板），
+       **取第 4 项（索引 3）**，每个 DWORD 是 **`0x00BBGGRR` 序（低字节是红）**；
+    ③ **Win32 没有 `SPI_GETACCENTCOLOR`**（`0x2000` 是 `SPI_GETFOREGROUNDLOCKTIMEOUT`）——
+       拿它当颜色读会读到超时值；
+    ④ 系统主题变化用**隐藏 HwndSource 收 `WM_SETTINGCHANGE`**（`Microsoft.Win32.SystemEvents`
+       不在 WindowsDesktop 共享框架里，引它要新增依赖）。
+  - **WPF 主题相关的三条坑**：
+    ① **XAML 里定义的画刷是冻结的共享实例**，改不了 `Color` → 运行时换色要**新建画刷放顶层资源**
+       （顶层优先于合并字典）；
+    ② WPF 的 XAML 编译器**不认 `x:Double`** → 数值资源用 `sys:Double`
+       （`xmlns:sys="clr-namespace:System;assembly=mscorlib"`）；
+    ③ **属性只认对应类型的资源**：`FontWeight` 只认 `FontWeight` 类型（把 Double 的 600 丢给它
+       → “600 不是有效值” → XAML 加载直接抛异常、设置窗口打不开）；`DynamicResource` 传过去的是
+       **装箱对象**，`TypeConverter` 只对字符串生效；
+    ④ **TextBlock 的默认 `Foreground` 是黑色** → 深色主题必须给 `Window` 设
+       `Foreground="{DynamicResource TextPrimaryBrush}"`，否则没写 `Foreground` 的标签在深底上看不见。
+  - **Win11 材质（Mica）三条硬约束**（2026-12-09，docs/design/38 §七）：
+    ① `DwmSetWindowAttribute` 在 Win10 上返回 `E_INVALIDARG`（**不抛异常**）→ 必须看返回值，
+       失败就降级为实心表面（**没有材质时表面不能半透明**，否则露出一片灰底）；
+    ② 材质需要 Win11 22H2（build 22621+），`app.manifest` **不抬最低版本**，靠运行时判断；
+    ③ WPF **不能用 `AllowsTransparency=true`**（分层窗口不支持 DWM backdrop）→ 材质要透出来，
+       根容器背景改成半透明即可（窗口本身保持不透明）。
   - **兼容引擎是多线程的**（2026-12-04，docs/design/32）：`CompatDisplayEngine` 的 public 入口全部在
     `_gate` 下执行，private 方法默认调用方已持锁。三条硬规矩：
     ① **不许持锁 await**（上屏 / 撤容器在锁外）；② 锁内只调纯 sink 与自带锁的 Win32 封装；
@@ -417,6 +450,7 @@ ScreenMate/
 │   ├── ScreenMate.App/        # WPF 主程序：托盘、容器窗口、设置窗口、组合根
 │   │   ├── Hosting/           # 仪表盘宿主、数据桥、热键、容器表面
 │   │   ├── Coordinators/      # 接线层协调器（拓扑对账 / 场景调度 / 布局编辑；组合根只做装配）
+│   │   ├── Themes/            # 设计 token 产物（资源字典 + 控件样式）、主题服务、窗口材质
 │   │   ├── Interop/           # Win32 封装（NativeMethods 按主题拆 partial：Cursor / Display / Gdi / Process / Window）
 │   │   ├── Tray/              # 托盘图标
 │   │   └── Windows/           # 副屏容器窗口（WebView2）

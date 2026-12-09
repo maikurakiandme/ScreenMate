@@ -20,11 +20,11 @@
 
                 <!-- 示例插件（随包）：一键装到副屏上 -->
                 <Border x:Name="ExamplesSection" Margin="0,18,0,0" Padding="0,12,0,0"
-                        BorderBrush="#DDDDDD" BorderThickness="0,1,0,0" Visibility="Collapsed">
+                        BorderBrush="{DynamicResource StrokeDividerBrush}" BorderThickness="0,1,0,0" Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock Text="示例插件" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <TextBlock Text="示例插件" FontSize="{DynamicResource FontSizeSubtitle2Value}" FontWeight="{DynamicResource FontWeightSemiBold}" Margin="0,0,0,4" />
                         <TextBlock Text="随程序附带的示例，点「安装」装到副屏上（装完可以卸载）。"
-                                   Foreground="#666" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSizeBody2Value}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <StackPanel x:Name="ExamplesPanel" />
                     </StackPanel>
                 </Border>
@@ -32,6 +32,6 @@
         </ScrollViewer>
 
         <TextBlock Grid.Row="2" x:Name="PluginHint"
-                   TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,10,0,0" />
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSizeBody2Value}" Margin="0,10,0,0" />
     </Grid>
 </UserControl>

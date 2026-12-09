@@ -31,7 +31,7 @@ $itemCond = New-Object System.Windows.Automation.PropertyCondition(
     [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
     [System.Windows.Automation.ControlType]::TreeItem)
 
-$targets = @('壁纸', '场景', '定时', '插件', 'Token 用量')
+$targets = @('外观', '壁纸', '场景', '定时', '插件', 'Token 用量')
 $visited = @()
 $failed = @()
 

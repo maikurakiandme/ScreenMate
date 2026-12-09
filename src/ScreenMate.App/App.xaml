@@ -4,6 +4,21 @@
              xmlns:local="clr-namespace:ScreenMate.App"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
+        <!--
+          设计 token（docs/design/38）：
+            索引 0 = 度量（Metrics.xaml）：圆角 / 间距 / 字阶 / 动效，与主题无关；
+            索引 1 = 当前颜色字典（Tokens.Light.xaml 或 Tokens.Dark.xaml）——
+                      运行时由 App/Themes/ThemeService.cs 换掉（跟随系统深浅色）。
 
+          颜色**不要**在页面里写字面量：一律用 DynamicResource 引用 XxxBrush 资源。
+          DynamicResource 而不是 StaticResource：换主题后要能自动刷新。
+        -->
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/Metrics.xaml" />
+                <ResourceDictionary Source="Themes/Tokens.Dark.xaml" />
+                <ResourceDictionary Source="Themes/Controls.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>

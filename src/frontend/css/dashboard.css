@@ -1,10 +1,22 @@
+/*
+ * 仪表盘样式（副屏）。
+ *
+ * 颜色 / 圆角 / 间距 / 字阶一律走 tokens.css 的变量（docs/design/38），
+ * 本文件里**不再出现字面量颜色** —— 有新颜色先加到 Core 的 token 表里。
+ *
+ * 仪表盘是「压在壁纸上的深色玻璃层」：卡片用半透明深色玻璃 + 浅色文字，
+ * 对任意壁纸都可读（可读性由 tests/ScreenMate.Tests/ThemeTokensTests.cs 断言）。
+ */
+
 html,
 body {
   margin: 0;
   height: 100%;
-  background: #000;
-  color: #eee;
-  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: var(--surface-base);
+  color: var(--text-primary);
+  font-family: var(--font-family-text);
+  font-size: var(--font-size-body-1);
+  line-height: var(--line-height-body-1);
   overflow: hidden;
 }
 
@@ -39,8 +51,8 @@ body {
   z-index: 2;
   display: grid;
   grid-template-columns: repeat(var(--columns, 4), 1fr);
-  gap: 16px;
-  padding: 24px;
+  gap: var(--space-4);
+  padding: var(--space-6);
   box-sizing: border-box;
   min-height: 100%;
   align-content: start;
@@ -69,13 +81,13 @@ body {
   z-index: 1;
   pointer-events: none;
   box-sizing: border-box;
-  border-right: 1px solid rgba(255, 255, 255, 0.12);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-right: 1px solid var(--glass-stroke);
+  border-bottom: 1px solid var(--glass-stroke);
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.22) 0 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.22) 0 1px, transparent 1px),
-    linear-gradient(to right, rgba(255, 255, 255, 0.12) 0 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.12) 0 1px, transparent 1px);
+    linear-gradient(to right, var(--glass-stroke) 0 1px, transparent 1px),
+    linear-gradient(to bottom, var(--glass-stroke) 0 1px, transparent 1px),
+    linear-gradient(to right, var(--glass-highlight) 0 1px, transparent 1px),
+    linear-gradient(to bottom, var(--glass-highlight) 0 1px, transparent 1px);
   background-size:
     calc(600% / var(--grid-cols, 24)) 100%,
     100% calc(600% / var(--grid-rows, 12)),
@@ -83,7 +95,7 @@ body {
     100% calc(100% / var(--grid-rows, 12));
 }
 
-/* 智能参考线与等距提示层：盖在卡片之上（拖动遮罩是透明的，不挡视线） */
+/* 智能参考线与等距提示层：盖在卡片之上（拖拽遮罩是透明的，不挡视线） */
 .sm-guides {
   position: fixed;
   inset: 0;
@@ -93,7 +105,7 @@ body {
 
 .sm-guide-line {
   position: absolute;
-  background: #ff4fd8;
+  background: var(--accent-base);
 }
 
 .sm-guide-v {
@@ -110,42 +122,46 @@ body {
 
 /* 网格来源的命中画虚线（与卡片/屏幕对齐的实线区分） */
 .sm-guide-grid {
-  background: repeating-linear-gradient(to bottom, #ff4fd8 0 4px, transparent 4px 8px);
+  background: repeating-linear-gradient(to bottom, var(--accent-base) 0 4px, transparent 4px 8px);
 }
 
 .sm-guide-h.sm-guide-grid {
-  background: repeating-linear-gradient(to right, #ff4fd8 0 4px, transparent 4px 8px);
+  background: repeating-linear-gradient(to right, var(--accent-base) 0 4px, transparent 4px 8px);
 }
 
 /* 等距吸附：两段间距高亮带 + 「80 = 80」标签 */
 .sm-spacing-band {
   position: absolute;
-  background: rgba(255, 79, 216, 0.18);
+  background: var(--accent-subtle);
+  opacity: 0.75;
 }
 
 .sm-spacing-label {
   position: absolute;
   transform: translate(-50%, -50%);
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.72);
-  color: #ffb3ec;
-  font-size: 12px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--accent-base);
+  font-size: var(--font-size-caption-1);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+/* 插件卡片：半透明深色玻璃层（压在壁纸上）。 */
 .plugin {
   position: relative;
-  background: rgba(255, 255, 255, 0.06);
-  border-radius: 12px;
-  padding: 16px;
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
   pointer-events: auto;
+  overflow: hidden;
 }
 
 /* 编辑布局模式：可拖动 + 右下角缩放手柄 */
 .plugin.sm-editable {
-  outline: 1px dashed rgba(120, 200, 255, 0.9);
+  outline: 1px dashed var(--accent-base);
   outline-offset: -1px;
   cursor: move;
   touch-action: none;
@@ -153,7 +169,7 @@ body {
 
 /* 选中态（多选）：实线高亮盖过虚线框 */
 .plugin.sm-editable.sm-selected {
-  outline: 2px solid rgba(120, 200, 255, 1);
+  outline: 2px solid var(--accent-base);
   outline-offset: -2px;
 }
 
@@ -164,9 +180,14 @@ body {
   width: 28px;
   height: 28px;
   cursor: nwse-resize;
-  background: rgba(120, 200, 255, 0.35);
-  border-top-left-radius: 12px;
+  background: var(--accent-base);
+  border-top-left-radius: var(--radius-card);
+  opacity: 0.55;
   z-index: 3;
+}
+
+.plugin.sm-editable .sm-resize:hover {
+  opacity: 0.85;
 }
 
 /* 缩放手柄的握把纹路（看得见才抓得住） */
@@ -178,21 +199,21 @@ body {
   width: 12px;
   height: 12px;
   background:
-    linear-gradient(135deg, transparent 0 45%, rgba(255, 255, 255, 0.85) 45% 55%, transparent 55%),
-    linear-gradient(135deg, transparent 0 70%, rgba(255, 255, 255, 0.85) 70% 80%, transparent 80%);
+    linear-gradient(135deg, transparent 0 45%, var(--on-accent) 45% 55%, transparent 55%),
+    linear-gradient(135deg, transparent 0 70%, var(--on-accent) 70% 80%, transparent 80%);
 }
 
 /* 缩放时显示的尺寸提示 */
 .sm-size-badge {
   position: absolute;
-  left: 8px;
-  bottom: 8px;
+  left: var(--space-2);
+  bottom: var(--space-2);
   z-index: 4;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.72);
-  color: #cfe8ff;
-  font-size: 12px;
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: var(--font-size-caption-1);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
@@ -221,7 +242,7 @@ body.sm-editing #wallpaper-layer img {
 
 /* 壁纸层也参与布局：编辑时可拖动/缩放（默认铺满副屏） */
 #wallpaper-layer.sm-editable {
-  outline: 1px dashed rgba(120, 200, 255, 0.55);
+  outline: 1px dashed var(--accent-base);
   outline-offset: -1px;
   cursor: move;
   pointer-events: auto;
@@ -235,8 +256,9 @@ body.sm-editing #wallpaper-layer img {
   width: 28px;
   height: 28px;
   cursor: nwse-resize;
-  background: rgba(120, 200, 255, 0.35);
-  border-top-left-radius: 12px;
+  background: var(--accent-base);
+  border-top-left-radius: var(--radius-card);
+  opacity: 0.55;
   z-index: 2;
 }
 
@@ -244,29 +266,29 @@ body.sm-editing #wallpaper-layer img {
 .sm-layout-bar {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: var(--space-6);
   transform: translateX(-50%);
   z-index: 50;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: rgba(18, 20, 26, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  border: 1px solid var(--stroke-default);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
 }
 
 .sm-bar-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .sm-bar-sep {
   width: 1px;
   height: 22px;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--stroke-default);
 }
 
 .sm-bar-spacer {
@@ -275,16 +297,18 @@ body.sm-editing #wallpaper-layer img {
 
 .sm-layout-bar button {
   font: inherit;
-  color: #eee;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--surface-tertiary);
+  border: 1px solid var(--stroke-control);
+  border-radius: var(--radius-md);
   padding: 6px 14px;
   cursor: pointer;
+  transition: background var(--duration-fast) var(--easing-standard);
 }
 
 .sm-layout-bar button:hover {
-  background: rgba(120, 200, 255, 0.28);
+  background: var(--accent-subtle);
+  border-color: var(--accent-base);
 }
 
 .sm-layout-bar button:disabled {
@@ -293,20 +317,22 @@ body.sm-editing #wallpaper-layer img {
 }
 
 .sm-layout-bar button:disabled:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--surface-tertiary);
+  border-color: var(--stroke-control);
 }
 
 /* 开关按钮的开启态 */
 .sm-layout-bar button.sm-on {
-  background: rgba(120, 200, 255, 0.38);
-  border-color: rgba(120, 200, 255, 0.6);
+  background: var(--accent-base);
+  border-color: var(--accent-base);
+  color: var(--on-accent);
 }
 
 /* 网格密度三档（稀/标/密）与对齐工具组：小组件用紧凑按钮 */
 .sm-density,
 .sm-align-group {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .sm-density button,
@@ -319,30 +345,30 @@ body.sm-editing #wallpaper-layer img {
 .sm-numeric {
   display: flex;
   gap: 6px;
-  margin-left: 8px;
+  margin-left: var(--space-2);
 }
 
 .sm-numeric label {
   display: flex;
   align-items: center;
   gap: 3px;
-  color: rgba(255, 255, 255, 0.65);
-  font-size: 12px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption-1);
 }
 
 .sm-numeric input {
   width: 58px;
   padding: 3px 6px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.1);
-  color: #eee;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--stroke-control);
+  background: var(--surface-tertiary);
+  color: var(--text-primary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-caption-1);
   font-variant-numeric: tabular-nums;
 }
 
 .sm-layout-hint {
-  color: rgba(255, 255, 255, 0.65);
-  font-size: 12px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption-1);
 }

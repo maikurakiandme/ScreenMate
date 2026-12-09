@@ -21,7 +21,7 @@
 
             <TextBlock Grid.Row="1" Grid.Column="0" Text="更新源" VerticalAlignment="Center" Margin="0,10,0,0" />
             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="UpdateSourceText"
-                       TextWrapping="Wrap" Margin="0,14,0,0" Foreground="#666" />
+                       TextWrapping="Wrap" Margin="0,14,0,0" Foreground="{DynamicResource TextSecondaryBrush}" />
 
             <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,14,0,0">
                 <Button Content="检查更新" Width="96" Margin="0,0,8,0" Click="OnCheckUpdate" />
@@ -38,7 +38,7 @@
 
             <ScrollViewer Grid.Row="5" Grid.Column="1" Margin="0,12,0,0"
                           HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <TextBlock x:Name="ReleaseNotesText" TextWrapping="Wrap" Foreground="#444" />
+                <TextBlock x:Name="ReleaseNotesText" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" />
             </ScrollViewer>
         </Grid>
     </ScrollViewer>

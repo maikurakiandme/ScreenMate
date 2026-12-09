@@ -35,7 +35,7 @@
             <CheckBox x:Name="DayBoxFri" Content="周五" Margin="0,0,6,0" />
             <CheckBox x:Name="DayBoxSat" Content="周六" Margin="0,0,6,0" />
             <CheckBox x:Name="DayBoxSun" Content="周日" Margin="0,0,10,0" />
-            <TextBlock Text="（不勾选 = 每天）" Foreground="#666" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Text="（不勾选 = 每天）" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSizeBody2Value}" VerticalAlignment="Center" />
         </WrapPanel>
 
         <WrapPanel Grid.Row="3" Margin="0,10,0,0">
@@ -45,6 +45,6 @@
         </WrapPanel>
 
         <TextBlock Grid.Row="4" x:Name="ScheduleHint"
-                   TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,6,0,0" />
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSizeBody2Value}" Margin="0,6,0,0" />
     </Grid>
 </UserControl>

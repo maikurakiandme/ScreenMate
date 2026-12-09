@@ -72,6 +72,9 @@ public partial class App : Application
     private HotkeyWatcher? _emergencyWatcher;
     private StartupService? _startup;
     private SettingsWindow? _settingsWindow;
+
+    /// <summary>界面主题（深浅色 + 系统强调色；docs/design/38）。</summary>
+    private Themes.ThemeService? _theme;
     private AppSettings _appSettings = new();
     private SecondaryScreenProvider? _secondaryProvider;
     private HostedAppManager? _hostedApp;
@@ -282,6 +285,8 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            // 启动失败也要进日志：以前只弹窗，进程退出后什么痕迹都不留（真机事故排查不到）。
+            _log?.Error("ScreenMate 启动失败。", ex);
             System.Windows.MessageBox.Show(
                 $"ScreenMate 启动失败：\n{ex.Message}\n\n日志：{_paths?.LogDirectory}",
                 "ScreenMate",
@@ -550,6 +555,11 @@ public partial class App : Application
         var firstRun = !File.Exists(_paths.SettingsFile);
         _appSettings = settingsStore.Load();
         _settingsMutator = new SettingsMutator(_appSettings, settingsStore);
+
+        // 界面主题：跟随系统深浅色 + 系统强调色（docs/design/38）。
+        // 必须早于任何窗口创建 —— 设置窗口与欢迎窗口一开就要是对的颜色。
+        _theme = new Themes.ThemeService(_paths, () => _dashboard, msg => _log?.Info(msg));
+        _theme.Initialize(_appSettings.AppTheme);
 
         _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
         _log.Info($"主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens.Select(s => $"{s.DisplayName} {s.Rect}"))}。");
@@ -1059,7 +1069,7 @@ public partial class App : Application
     /// <summary>首次运行引导窗。</summary>
     private void ShowWelcome()
     {
-        var window = new Windows.WelcomeWindow(ShowSettingsWindow);
+        var window = new Windows.WelcomeWindow(ShowSettingsWindow, () => _theme?.Variant == Core.Themes.ThemeVariant.Dark);
         window.Closed += (_, _) => _welcomeWindow = null;
         _welcomeWindow = window;
         window.Show();
@@ -1294,8 +1304,9 @@ public partial class App : Application
                 ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,
                 SecondaryScreens = () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
                 PrimaryScreen = () => _topology?.Primary ?? default,
-                CaptureForegroundWindow = CaptureForegroundWindow,
+                CaptureForegroundWindow = () => ScreenMate.App.Windows.WindowCapture.Foreground(msg => _log?.Warn(msg)),
                 Update = _updateService ?? VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, new Core.Diagnostics.ConsoleAppLog()),
+                Theme = _theme,
                 OnSaved = (before, after) => ApplySettings(before, after),
                 SettingsSaver = new SettingsSaveService(_settingsStore!),
                 EditLayout = () => _layoutCoordinator?.SetEditMode(true),
@@ -1368,6 +1379,9 @@ public partial class App : Application
         _engine?.SetSmartBoundary(CursorBoundaryModes.IsSmart(settings.CursorBoundaryMode));
         _pluginCatalog?.Invalidate();
 
+        // 界面主题（深浅色）：保存后立即生效（docs/design/38）。
+        _theme?.SetMode(settings.AppTheme);
+
         // 插件设置（托盘显示开关 / 刷新间隔）刚变过：让托盘用量立即重取，不等刷新间隔。
         _tokenTray?.Kick();
         WritePluginManifest();
@@ -1409,26 +1423,6 @@ public partial class App : Application
                 await controller.EnterAsync();
             },
             "换副屏后重新接管");
-    }
-
-    /// <summary>捕获当前前台窗口（设置页「捕获当前窗口」用）。</summary>
-    private (string ProcessName, string Title)? CaptureForegroundWindow()
-    {
-        try
-        {
-            var foreground = new Win32HostedWindowService().GetForeground();
-            if (foreground is null || string.IsNullOrWhiteSpace(foreground.Value.ProcessName))
-            {
-                return null;
-            }
-
-            return (foreground.Value.ProcessName, foreground.Value.Title);
-        }
-        catch (Exception ex)
-        {
-            _log?.Warn($"捕获前台窗口失败：{ex.Message}");
-            return null;
-        }
     }
 
     /// <summary>

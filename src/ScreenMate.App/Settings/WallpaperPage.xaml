@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,4,8,0">
-            <TextBlock Text="壁纸" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
+            <TextBlock Text="壁纸" FontSize="{DynamicResource FontSizeSubtitle2Value}" FontWeight="{DynamicResource FontWeightSemiBold}" Margin="0,0,0,8" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -35,7 +35,7 @@
                 <ComboBox Grid.Row="3" Grid.Column="1" x:Name="WallpaperFitBox" Margin="0,14,0,0" />
             </Grid>
 
-            <TextBlock x:Name="WallpaperHint" TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,14,0,0" />
+            <TextBlock x:Name="WallpaperHint" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSizeBody2Value}" Margin="0,14,0,0" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

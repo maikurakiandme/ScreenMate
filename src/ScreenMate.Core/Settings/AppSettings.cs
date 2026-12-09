@@ -1,5 +1,7 @@
 namespace ScreenMate.Core.Settings;
 
+using ScreenMate.Core.Themes;
+
 /// <summary>壁纸轮播顺序。</summary>
 public enum WallpaperOrder
 {
@@ -130,6 +132,16 @@ public sealed class AppSettings
     /// </summary>
     public bool SeamFreeLayout { get; set; } = true;
 
+
+    /// <summary>
+    /// 界面主题模式（docs/design/38）：
+    /// - <c>auto</c>（默认）：跟随系统深浅色；
+    /// - <c>light</c> / <c>dark</c>：强制。
+    ///
+    /// <para><b>只作用于设置窗口与欢迎窗口</b>；副屏仪表盘恒定深色玻璃层
+    /// （要压在任意壁纸上都能看清，见 docs/design/38 §4.1）。</para>
+    /// </summary>
+    public ThemeMode AppTheme { get; set; } = ThemeMode.Auto;
 
     /// <summary>宿主应用（被托管到副屏的第三方窗口）。</summary>
     public HostedAppSettings HostedApp { get; set; } = new();

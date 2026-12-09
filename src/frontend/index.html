@@ -28,6 +28,8 @@
     http-equiv="Content-Security-Policy"
     content="default-src 'self' https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; script-src 'self' https://screenmate.local https://screenmate.user.local; style-src 'self' 'unsafe-inline' https://screenmate.local https://screenmate.user.local; img-src 'self' data: blob: https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; media-src 'self' data: blob: https://screenmate.local https://screenmate.wall.local; frame-src *; connect-src 'self' https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; object-src 'none'; base-uri 'none'; form-action 'none'"
   />
+  <!-- 设计 token（颜色 / 圆角 / 间距 / 字阶）：必须排在 dashboard.css 之前。 -->
+  <link rel="stylesheet" href="css/tokens.css" />
   <link rel="stylesheet" href="css/dashboard.css" />
 </head>
 <body>

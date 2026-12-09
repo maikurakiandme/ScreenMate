@@ -30,6 +30,6 @@
         </WrapPanel>
 
         <TextBlock Grid.Row="3" x:Name="SceneHint"
-                   TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,6,0,0" />
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSizeBody2Value}" Margin="0,6,0,0" />
     </Grid>
 </UserControl>

@@ -1,3 +1,4 @@
+/* 天气插件样式：中性色走 token（docs/design/38）。 */
 .weather {
   display: flex;
   flex-direction: column;
@@ -7,24 +8,25 @@
 }
 
 .wx-city {
-  font-size: 15px;
-  opacity: 0.75;
-  margin-bottom: 4px;
+  font-size: var(--font-size-body-1);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-1);
 }
 
 .wx-main {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-3);
   font-size: 40px;
   font-weight: 300;
+  color: var(--text-primary);
 }
 
 .wx-main.muted {
-  font-size: 16px;
+  font-size: var(--font-size-subtitle-2);
   font-weight: 400;
-  opacity: 0.6;
+  color: var(--text-secondary);
 }
 
 .wx-icon {
@@ -32,13 +34,13 @@
 }
 
 .wx-unit {
-  font-size: 16px;
-  opacity: 0.7;
+  font-size: var(--font-size-subtitle-2);
+  color: var(--text-secondary);
   margin-left: 2px;
 }
 
 .wx-desc {
-  font-size: 13px;
-  opacity: 0.6;
+  font-size: var(--font-size-body-2);
+  color: var(--text-secondary);
   margin-top: 2px;
 }

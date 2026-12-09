@@ -1,6 +1,8 @@
+/* 时钟插件样式：显示型元素，字号是「仪表盘读数」不参与 UI 字阶。 */
 .clock {
   font-size: 64px;
   font-weight: 300;
   letter-spacing: 2px;
   text-align: center;
+  color: var(--text-primary);
 }

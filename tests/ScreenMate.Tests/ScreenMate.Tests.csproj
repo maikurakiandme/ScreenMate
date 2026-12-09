@@ -32,4 +32,14 @@
     <None Include="..\fixtures\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures" />
   </ItemGroup>
 
+  <!-- 设计 token 产物（docs/design/38）：源头在 Core，这里复制产物用于「产物一致性」断言。
+       App 项目（WPF）不被测试项目引用，所以直接复制文件。 -->
+  <ItemGroup>
+    <None Include="..\..\src\frontend\css\tokens.css" CopyToOutputDirectory="PreserveNewest" LinkBase="theme" />
+    <None Include="..\..\src\ScreenMate.App\Themes\*.xaml" CopyToOutputDirectory="PreserveNewest" LinkBase="theme" />
+    <!-- App 的全部 XAML：用来断言「引用的资源键都存在、类型也对得上」
+         （App 层没有自动化测试，这类错只能靠这里兜）。 -->
+    <None Include="..\..\src\ScreenMate.App\**\*.xaml" CopyToOutputDirectory="PreserveNewest" LinkBase="xaml" />
+  </ItemGroup>
+
 </Project>

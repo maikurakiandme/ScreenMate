@@ -1,3 +1,4 @@
+/* 倒计时插件样式：中性色走 token（docs/design/38）。 */
 .countdown {
   display: flex;
   flex-direction: column;
@@ -7,31 +8,32 @@
 }
 
 .cd-title {
-  font-size: 16px;
-  opacity: 0.75;
-  margin-bottom: 6px;
+  font-size: var(--font-size-subtitle-2);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-1);
 }
 
 .cd-days {
   font-size: 52px;
   font-weight: 300;
   line-height: 1.05;
+  color: var(--text-primary);
 }
 
 .cd-days.muted {
-  font-size: 16px;
+  font-size: var(--font-size-subtitle-2);
   font-weight: 400;
-  opacity: 0.6;
+  color: var(--text-secondary);
 }
 
 .cd-unit {
-  font-size: 18px;
-  margin-left: 6px;
-  opacity: 0.7;
+  font-size: var(--font-size-subtitle-1);
+  margin-left: var(--space-1);
+  color: var(--text-secondary);
 }
 
 .cd-hint {
-  font-size: 13px;
-  opacity: 0.6;
-  margin-top: 4px;
+  font-size: var(--font-size-body-2);
+  color: var(--text-secondary);
+  margin-top: var(--space-1);
 }

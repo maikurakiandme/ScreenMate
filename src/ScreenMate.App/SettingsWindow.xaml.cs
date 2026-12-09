@@ -1,10 +1,12 @@
 using System.Windows;
 using System.Windows.Controls;
 using ScreenMate.App.Settings;
+using ScreenMate.App.Themes;
 using ScreenMate.Core.Display;
 using ScreenMate.Core.Secrets;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Startup;
+using ScreenMate.Core.Themes;
 using ScreenMate.Core.Update;
 using ScreenMate.Plugins;
 
@@ -60,6 +62,12 @@ public sealed class SettingsContext
     /// <summary>更新服务（供「关于」页签的检查更新使用）。</summary>
     public required IUpdateService Update { get; init; }
 
+    /// <summary>
+    /// 主题服务（读系统深浅色与强调色，供「外观」页显示当前状态；docs/design/38）。
+    /// 没有主题服务时页面仍能用，只是少显示状态。
+    /// </summary>
+    public Themes.ThemeService? Theme { get; init; }
+
     /// <summary>开启副屏布局编辑（光标解锁，用户直接在副屏上拖卡片）。</summary>
     public Action? EditLayout { get; init; }
 
@@ -94,6 +102,16 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         _context = context;
 
+        // Win11 材质（Mica）+ 圆角；不支持的系统自动降级为实心表面（docs/design/38 §七）。
+        WindowBackdrop.Apply(this, () => _context.Theme?.Variant == ThemeVariant.Dark);
+
+        // 主题变了 → 标题栏深浅色跟着变。
+        if (_context.Theme is not null)
+        {
+            _context.Theme.Changed += (_, _) => Dispatcher.Invoke(() =>
+                WindowBackdrop.UpdateDarkMode(this, _context.Theme?.Variant == ThemeVariant.Dark));
+        }
+
         // 场景快照要的是「界面上的当前值」：插件启用状态由设置窗口自己掌握（插件总览页）。
         _context.EnabledPluginIds = () => _pluginStates
             .Where(s => s.Enabled)
@@ -124,6 +142,7 @@ public partial class SettingsWindow : Window
         _navItems.Clear();
 
         AddNavItem("general", "常规", () => new GeneralPage(_context));
+        AddNavItem("appearance", "外观", () => new AppearancePage(_context));
         AddNavItem("secondary", "副屏", () => new SecondaryPage(_context));
         AddNavItem("display", "显示与布局", () => new DisplayPage(_context));
         AddNavItem("wallpaper", "壁纸", () => new WallpaperPage(_context));
@@ -217,6 +236,11 @@ public partial class SettingsWindow : Window
         if (key == "general")
         {
             return new GeneralPage(_context);
+        }
+
+        if (key == "appearance")
+        {
+            return new AppearancePage(_context);
         }
 
         if (key == "secondary")

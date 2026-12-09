@@ -3,14 +3,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,4,8,0">
-            <TextBlock Text="开机与后台" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
+            <TextBlock Text="开机与后台" FontSize="{DynamicResource FontSizeSubtitle2Value}" FontWeight="{DynamicResource FontWeightSemiBold}" Margin="0,0,0,8" />
 
             <CheckBox x:Name="StartupBox" Content="开机自启（写入当前用户的启动项）" Margin="0,0,0,6" />
             <CheckBox x:Name="NetProxyBox" Content="允许插件通过宿主发起网络请求（net.fetch）" Margin="0,0,0,6" />
 
             <Separator Margin="0,12,0,12" />
 
-            <TextBlock Text="接管与快捷键" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
+            <TextBlock Text="接管与快捷键" FontSize="{DynamicResource FontSizeSubtitle2Value}" FontWeight="{DynamicResource FontWeightSemiBold}" Margin="0,0,0,8" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -29,7 +29,7 @@
                 <TextBox Grid.Row="1" Grid.Column="1" x:Name="HotkeyBox" Margin="0,12,0,0" />
             </Grid>
 
-            <TextBlock x:Name="HintText" TextWrapping="Wrap" Foreground="#666" FontSize="12" Margin="0,14,0,0" />
+            <TextBlock x:Name="HintText" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSizeBody2Value}" Margin="0,14,0,0" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

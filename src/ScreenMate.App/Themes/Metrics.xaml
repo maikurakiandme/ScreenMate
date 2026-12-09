@@ -1,0 +1,86 @@
+<!--
+  ScreenMate 设计 token —— **产物，不是源头**（与主题无关的度量：圆角 / 间距 / 字阶 / 动效）。
+
+  源头：src/ScreenMate.Core/Themes/ThemeTokens.cs（docs/design/38-fluent-visual-language.md）。
+  tests/ScreenMate.Tests/ThemeArtifactTests.cs 断言本文件与源头一致。
+
+  用法：
+    圆角     <Border CornerRadius="{DynamicResource RadiusCardCorner}" …>
+    间距     <StackPanel Margin="{DynamicResource Space4Margin}" …>  ← 见下（Margin 用 Thickness）
+    字号     <TextBlock FontSize="{DynamicResource FontSizeBody1Value}" …>
+
+  间距的 Margin/Thickness：直接用 DynamicResource 引用 Double 不行（WPF 的 Margin 是 Thickness），
+  所以下面额外给了每个间距对应的 Thickness 资源（键 = 间距名 + "Margin"）。
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+  <!-- 圆角 -->
+  <CornerRadius x:Key="RadiusSmCorner">2</CornerRadius>
+  <CornerRadius x:Key="RadiusMdCorner">4</CornerRadius>
+  <CornerRadius x:Key="RadiusLgCorner">8</CornerRadius>
+  <CornerRadius x:Key="RadiusCardCorner">12</CornerRadius>
+
+  <sys:Double x:Key="RadiusSmValue">2</sys:Double>
+  <sys:Double x:Key="RadiusMdValue">4</sys:Double>
+  <sys:Double x:Key="RadiusLgValue">8</sys:Double>
+  <sys:Double x:Key="RadiusCardValue">12</sys:Double>
+
+  <!-- 间距 -->
+  <sys:Double x:Key="Space1Value">4</sys:Double>
+  <sys:Double x:Key="Space2Value">8</sys:Double>
+  <sys:Double x:Key="Space3Value">12</sys:Double>
+  <sys:Double x:Key="Space4Value">16</sys:Double>
+  <sys:Double x:Key="Space5Value">20</sys:Double>
+  <sys:Double x:Key="Space6Value">24</sys:Double>
+  <sys:Double x:Key="Space7Value">32</sys:Double>
+
+  <Thickness x:Key="Space1Margin">4</Thickness>
+  <Thickness x:Key="Space2Margin">8</Thickness>
+  <Thickness x:Key="Space3Margin">12</Thickness>
+  <Thickness x:Key="Space4Margin">16</Thickness>
+  <Thickness x:Key="Space5Margin">20</Thickness>
+  <Thickness x:Key="Space6Margin">24</Thickness>
+  <Thickness x:Key="Space7Margin">32</Thickness>
+
+  <!-- 字阶：字号 -->
+  <sys:Double x:Key="FontSizeCaption2Value">10</sys:Double>
+  <sys:Double x:Key="FontSizeCaption1Value">12</sys:Double>
+  <sys:Double x:Key="FontSizeBody2Value">12</sys:Double>
+  <sys:Double x:Key="FontSizeBody1Value">14</sys:Double>
+  <sys:Double x:Key="FontSizeSubtitle2Value">16</sys:Double>
+  <sys:Double x:Key="FontSizeSubtitle1Value">20</sys:Double>
+  <sys:Double x:Key="FontSizeTitle3Value">20</sys:Double>
+  <sys:Double x:Key="FontSizeTitle2Value">24</sys:Double>
+
+  <!-- 字阶：行高（WPF 文本块用 LineHeight + LineStackingStrategy=BlockLineHeight） -->
+  <sys:Double x:Key="LineHeightCaption2Value">14</sys:Double>
+  <sys:Double x:Key="LineHeightCaption1Value">16</sys:Double>
+  <sys:Double x:Key="LineHeightBody2Value">16</sys:Double>
+  <sys:Double x:Key="LineHeightBody1Value">20</sys:Double>
+  <sys:Double x:Key="LineHeightSubtitle2Value">22</sys:Double>
+  <sys:Double x:Key="LineHeightSubtitle1Value">28</sys:Double>
+  <sys:Double x:Key="LineHeightTitle3Value">28</sys:Double>
+  <sys:Double x:Key="LineHeightTitle2Value">32</sys:Double>
+
+  <sys:Double x:Key="FontWeightSemiBoldValue">600</sys:Double>
+
+  <!-- 字重要用 **FontWeight 类型**的资源，不能把 Double 丢给 FontWeight 属性：
+       DynamicResource 给过去的是装箱的 Double，TypeConverter 只对字符串生效
+       → “600 不是属性 FontWeight 的有效值”（2026-12-09 真机事故：设置窗口直接打不开）。 -->
+  <FontWeight x:Key="FontWeightSemiBold">SemiBold</FontWeight>
+
+  <!-- 动效 -->
+  <sys:Double x:Key="DurationFastValue">100</sys:Double>
+  <sys:Double x:Key="DurationNormalValue">200</sys:Double>
+  <sys:Double x:Key="DurationSlowValue">300</sys:Double>
+
+  <!-- 焦点环 -->
+  <sys:Double x:Key="FocusStrokeWidthValue">1</sys:Double>
+
+  <!-- 字体 -->
+  <FontFamily x:Key="FontFamilyText">Segoe UI Variable Text, Segoe UI, Microsoft YaHei</FontFamily>
+  <FontFamily x:Key="FontFamilyDisplay">Segoe UI Variable Display, Segoe UI, Microsoft YaHei</FontFamily>
+</ResourceDictionary>

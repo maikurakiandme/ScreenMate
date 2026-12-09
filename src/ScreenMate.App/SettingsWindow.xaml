@@ -6,8 +6,11 @@
         Width="900"
         MinHeight="480"
         MinWidth="780"
-        WindowStartupLocation="CenterScreen">
-    <Grid>
+        WindowStartupLocation="CenterScreen"
+        Background="Transparent"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        TextOptions.TextFormattingMode="Display">
+    <Grid Background="{DynamicResource SurfaceBaseBrush}">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="236" />
             <ColumnDefinition Width="*" />
@@ -18,7 +21,7 @@
         </Grid.RowDefinitions>
 
         <!-- 左侧：设置菜单（分类 + 每个插件一个子项） -->
-        <Border Grid.Row="0" Grid.Column="0" Background="#F6F7F9" BorderBrush="#E3E6EB" BorderThickness="0,0,1,0">
+        <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource SurfaceBaseBrush}" BorderBrush="{DynamicResource StrokeDividerBrush}" BorderThickness="0,0,1,0">
             <TreeView x:Name="NavTree"
                       Margin="6,10,6,10"
                       BorderThickness="0"
@@ -32,14 +35,15 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <TextBlock x:Name="PageTitle" FontSize="19" FontWeight="SemiBold" />
+            <TextBlock x:Name="PageTitle" FontSize="{DynamicResource FontSizeSubtitle1Value}" FontWeight="{DynamicResource FontWeightSemiBold}" />
             <ContentControl x:Name="PageHost" Grid.Row="1" Margin="0,14,0,0" />
         </Grid>
 
         <!-- 底部：保存 / 取消 -->
-        <Border Grid.Row="1" Grid.ColumnSpan="2" BorderBrush="#E3E6EB" BorderThickness="0,1,0,0">
+        <Border Grid.Row="1" Grid.ColumnSpan="2" BorderBrush="{DynamicResource StrokeDividerBrush}" BorderThickness="0,1,0,0" Background="Transparent">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,24,12">
-                <Button Content="保存" Width="88" Margin="0,0,8,0" Click="OnSave" IsDefault="True" />
+                <Button Content="保存" Width="88" Margin="0,0,8,0" Click="OnSave" IsDefault="True"
+                        Style="{StaticResource AccentButtonStyle}" />
                 <Button Content="取消" Width="88" Click="OnCancel" IsCancel="True" />
             </StackPanel>
         </Border>

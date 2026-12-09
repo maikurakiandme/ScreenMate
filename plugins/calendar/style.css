@@ -1,7 +1,8 @@
+/* 日历插件样式：中性色走 token（docs/design/38），数据/状态色保留语义。 */
 .calendar {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   height: 100%;
 }
 
@@ -12,40 +13,42 @@
 }
 
 .cal-title {
-  font-size: 18px;
-  font-weight: 500;
+  font-size: var(--font-size-subtitle-1);
+  font-weight: var(--font-weight-semi-bold);
 }
 
 .cal-today {
-  font-size: 13px;
-  opacity: 0.65;
+  font-size: var(--font-size-body-2);
+  color: var(--text-secondary);
 }
 
 .cal-week,
 .cal-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .cal-week span {
   text-align: center;
-  font-size: 12px;
-  opacity: 0.55;
+  font-size: var(--font-size-body-2);
+  color: var(--text-tertiary);
 }
 
 .cal-grid .cell {
   text-align: center;
-  font-size: 14px;
-  padding: 4px 0;
-  border-radius: 6px;
+  font-size: var(--font-size-body-1);
+  padding: var(--space-1) 0;
+  border-radius: var(--radius-md);
 }
 
 .cal-grid .cell.blank {
   visibility: hidden;
 }
 
+/* 「今天」是界面状态，不是数据 → 用强调色弱背景。 */
 .cal-grid .cell.today {
-  background: rgba(120, 190, 255, 0.28);
-  font-weight: 600;
+  background: var(--accent-subtle);
+  color: var(--accent-base);
+  font-weight: var(--font-weight-semi-bold);
 }

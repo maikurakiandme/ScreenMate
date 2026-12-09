@@ -66,6 +66,31 @@
   const MANIFEST_URL = "https://screenmate.data.local/plugins.json";
   const LAYOUT_URL = "https://screenmate.data.local/layout.json";
 
+  // ---- 宿主主题（强调色）----------------------------------------------------
+  // 仪表盘的强调色**跟随系统**（Windows「个性化 → 颜色」），但 WebView2 读不到注册表，
+  // 所以由宿主写入 web-data/theme.json 并在变化时推事件（docs/design/38 §4.2）。
+  // 深浅色不推：副屏恒定深色玻璃层（要压在任意壁纸上都能看清，docs/design/38 §4.1）。
+  const THEME_URL = "https://screenmate.data.local/theme.json";
+
+  function applyHostTheme(theme) {
+    if (!theme || !theme.accent) return;
+    const accent = theme.accent;
+    const root = document.documentElement;
+    root.style.setProperty("--accent-base", accent.base);
+    root.style.setProperty("--accent-hover", accent.hover);
+    root.style.setProperty("--accent-pressed", accent.pressed);
+    root.style.setProperty("--accent-subtle", accent.subtle);
+    root.style.setProperty("--on-accent", accent.onAccent);
+    root.setAttribute("data-theme", theme.variant || "dark");
+  }
+
+  fetch(THEME_URL)
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(applyHostTheme)
+    .catch(function () { /* 没有主题文件 = 用 tokens.css 里的默认值 */ });
+
+  window.ScreenMate.on("theme", applyHostTheme);
+
   function loadPlugin(meta) {
     const root = document.createElement("section");
     root.className = "plugin";

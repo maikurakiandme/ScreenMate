@@ -1,0 +1,46 @@
+<!--
+  ScreenMate 设计 token —— **产物，不是源头**（深色变体）。
+
+  源头：src/ScreenMate.Core/Themes/ThemeTokens.cs（docs/design/38-fluent-visual-language.md）。
+  tests/ScreenMate.Tests/ThemeArtifactTests.cs 断言本文件与源头一致。
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- 表面 -->
+  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FF202020" />
+  <SolidColorBrush x:Key="SurfaceSecondaryBrush" Color="#FF272727" />
+  <SolidColorBrush x:Key="SurfaceTertiaryBrush" Color="#FF2C2C2C" />
+  <SolidColorBrush x:Key="SurfaceCardBrush" Color="#FF2B2B2B" />
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FF323232" />
+
+  <!-- 文本 -->
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FFD6D6D6" />
+  <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FFADADAD" />
+  <SolidColorBrush x:Key="TextDisabledBrush" Color="#FF6E6E6E" />
+
+  <!-- 描边 -->
+  <SolidColorBrush x:Key="StrokeDefaultBrush" Color="#FF525252" />
+  <SolidColorBrush x:Key="StrokeControlBrush" Color="#FF6B6B6B" />
+  <SolidColorBrush x:Key="StrokeDividerBrush" Color="#FF3B3B3B" />
+
+  <!-- 强调（运行时可被系统强调色覆盖） -->
+  <SolidColorBrush x:Key="AccentBaseBrush" Color="#FF479EF5" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF62ABF5" />
+  <SolidColorBrush x:Key="AccentPressedBrush" Color="#FF2886DE" />
+  <SolidColorBrush x:Key="AccentSubtleBrush" Color="#FF132C47" />
+  <SolidColorBrush x:Key="OnAccentBrush" Color="#FF000000" />
+
+  <!-- 语义 -->
+  <SolidColorBrush x:Key="DangerBrush" Color="#FFFF99A4" />
+  <SolidColorBrush x:Key="WarningBrush" Color="#FFFCE100" />
+  <SolidColorBrush x:Key="SuccessBrush" Color="#FF6CCB5F" />
+  <SolidColorBrush x:Key="InfoBrush" Color="#FF54B6E2" />
+
+  <!-- 玻璃层（半透明） -->
+  <SolidColorBrush x:Key="GlassFillBrush" Color="#B81A1A1A" />
+  <SolidColorBrush x:Key="GlassStrokeBrush" Color="#33FFFFFF" />
+  <SolidColorBrush x:Key="GlassHighlightBrush" Color="#14FFFFFF" />
+</ResourceDictionary>
