@@ -220,6 +220,31 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  /* 卡片比内容矮时**滚动**而不是被裁掉（自由布局里卡片高度是用户定的；
+     2026-12-10 真机目检：待办与系统监控的内容被卡片底边切掉）。 */
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* 注意：不要写 `scrollbar-width` / `scrollbar-color` —— Chromium 一旦见到这两个标准属性，
+     就会**忽略**下面的 ::-webkit-scrollbar 自绘（细滚动条 + 去掉箭头按钮全靠它；
+     2026-12-10 真机目检：写了标准属性后卡片右侧冒出上下箭头）。 */
+}
+
+.plugin-body::-webkit-scrollbar {
+  width: var(--space-4);
+}
+
+.plugin-body::-webkit-scrollbar-thumb {
+  background: var(--glass-stroke);
+  border-radius: var(--radius-small);
+}
+
+.plugin-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* WebView2 默认会画上下箭头按钮 → 在 4px 的细滚动条上非常显眼 */
+.plugin-body::-webkit-scrollbar-button {
+  display: none;
 }
 
 .plugin-body > * {

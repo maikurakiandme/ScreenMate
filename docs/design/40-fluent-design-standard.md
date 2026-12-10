@@ -206,7 +206,10 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
 
 副屏（`src/frontend/css/dashboard.css`）：
 
-- 卡片外壳：`.plugin`（玻璃层）+ `.plugin-head`（**宿主渲染**的图标 + 标题）+ `.plugin-body`（插件内容）
+- 卡片外壳：`.plugin`（玻璃层）+ `.plugin-head`（**宿主渲染**的图标 + 标题）+ `.plugin-body`（插件内容）。
+  **内容比卡片矮时滚动、不裁切**（自由布局里卡片高度是用户定的）；滚动条自绘成 4px 细条，
+  **不要写 `scrollbar-width` / `scrollbar-color`** —— Chromium 见到这两个标准属性就会忽略 `::-webkit-scrollbar` 自绘
+  （2026-12-10 真机目检：写了之后卡片右侧冒出上下箭头）。
 - 状态：`.plugin-state` / `.plugin-state.error`（宿主统一提供空 / 加载 / 错误态）
 - 编辑器：`.sm-layout-bar`（工具条，按钮与 WPF 侧同源）、`.sm-resize`（透明 + 握把纹）、`.sm-guide-*`（参考线用玻璃上的强调色）
 - 徽标 chip：`.sm-size-badge`（拖拽时的尺寸提示，**`aria-hidden`**——读屏走数值面板）、

@@ -348,10 +348,20 @@ function ConvertFrom-SmJsonLog {
 }
 
 function Stop-SmApp {
-    Get-Process -Name 'ScreenMate.App' -ErrorAction SilentlyContinue | ForEach-Object {
-        Stop-Process -Id $_.Id -Force
+    # **只杀主实例**：看门狗子进程（--cursor-guard）也是 ScreenMate.App，按镜像名一刀切会把它一起杀掉
+    # → 主进程被强杀时没人还原显示布局（2026-12-10 真机踩到：副屏停在「无接缝」位置回不来）。
+    Get-CimInstance Win32_Process -Filter "Name = 'ScreenMate.App.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -notlike '*--cursor-guard*' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+    # 等看门狗把光标与显示布局还原完（它等主进程句柄结束 → 立刻还原）。
+    Start-Sleep -Milliseconds 2500
+
+    # 兜底：看门狗没起来 / 也被杀了 → 用还原记录再还原一次（幂等）。
+    if (Test-Path (Join-Path $LogDir 'seam-restore.bin')) {
+        Write-Host '  （发现显示布局还原记录 → 兜底还原一次）'
+        & $AppExe --seam-restore | Out-Null
     }
-    Start-Sleep -Milliseconds 800
 }
 
 function Start-SmApp {
@@ -555,6 +565,16 @@ function Invoke-BasicPhase {
     }
     Start-Sleep -Seconds 4
 
+    # 无接缝布局（docs/design/37）：接管期间副屏会被挪到与主屏**不共享任何边**的位置，
+    # 所以期望值必须以「挪动后」重新枚举的结果为准（否则容器覆盖 / 窗口守卫两条会误报 FAIL；
+    # 2026-12-10 真机踩到）。
+    $secondaryAfter = Get-SmDisplays | Where-Object { -not $_.IsPrimary } | Select-Object -First 1
+    if ($secondaryAfter -and ($secondaryAfter.X -ne $secondary.X -or $secondaryAfter.Y -ne $secondary.Y)) {
+        Add-Result '无接缝布局（信息）' (Format-Rect $secondary) (Format-Rect $secondaryAfter) $true `
+            '接管期间把副屏挪到与主屏不共享边（不写数据库，重启即恢复）；后续期望以挪动后的位置为准' -Info
+        $secondary = $secondaryAfter
+    }
+
     # 容器窗口是否精确覆盖副屏
     $container = Get-ContainerWindow
     if ($container) {
@@ -620,7 +640,9 @@ function Invoke-BasicPhase {
         [void][SmNative]::SetWindowPos($noteWin.Handle, [IntPtr]::Zero, $targetX, $targetY, 800, 600,
         [SmNative]::SWP_NOZORDER -bor [SmNative]::SWP_NOACTIVATE)
 
-        $moveLine = Wait-Log "窗口守卫：已把越界窗口搬回主屏（.*→ $expectX,$targetY" 10
+        # 只匹配前缀：落点坐标由应用自己算（无接缝布局下副屏位置变了，写死期望坐标会匹配不到；
+        # 2026-12-10 真机踩到）。搬没搬回由下面的位置断言负责。
+        $moveLine = Wait-Log '窗口守卫：已把越界窗口搬回主屏（' 10
         Start-Sleep -Milliseconds 300
         $after = Get-NotepadWindow
         $movedBack = $after -and $after.X -lt $secondary.X
@@ -629,7 +651,8 @@ function Invoke-BasicPhase {
         # 日志格式：窗口守卫：已把越界窗口搬回主屏（3080,481 400x300@96dpi → 200,481）
         $logicalBefore = 0.0
         $rawBefore = ''
-        if ($moveLine -match '（(\d+),(\d+) (\d+)x(\d+)@(\d+)dpi') {
+        # 坐标可能是负数（无接缝布局把副屏挪到主屏上方 → 越界窗口的 y 为负；2026-12-10 真机踩到）
+        if ($moveLine -match '（(-?\d+),(-?\d+) (\d+)x(\d+)@(\d+)dpi') {
             $rawBefore = "$($Matches[3])x$($Matches[4])@$($Matches[5])dpi"
             $logicalBefore = [double]$Matches[3] * 96.0 / [double]$Matches[5]
         }

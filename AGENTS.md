@@ -29,6 +29,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   **已完成（2026-12-10 第三轮，P0–P2 + D）**：宿主 chrome 违规修复（emoji / 字号 11 / 阴影字面量 /
   手拼 Grid）、副屏无障碍（aria）+ 高对比度（forced-colors）+ 双层焦点环、空状态组件与禁用态、
   滚动条 / ToolTip / 下拉弹层动效、**Fluent 托盘菜单（+ WinForms 回退）**。
+  **已完成（2026-12-10 第四轮，P3 真机）**：真实副屏（1920x1080@100% + 主屏 2880x1800@200%）跑
+  `real-screen-regression.ps1 -Phase basic` **全绿**（17 项 + 2 条信息）；接管态副屏截图目检
+  （卡片头 / 玻璃层 / 层级）；修掉三处：回归脚本按镜像名杀进程会**连看门狗一起杀**（显示布局没人还原）、
+  脚本期望值没考虑无接缝布局、卡片内容被底边裁切（改成内容区滚动）。
+  **未验**：真实系统高对比度主题下的观感、150% 缩放（两项都要手动改系统设置）。
   **已验**：编译 + `check.ps1` 全绿（单测 809）+ 界面冒烟（逐页截图 + 对话框）+ 真实指针 hover 实测
   （叠加层确实淡入）+ 滚动条实测（静止 8 物理像素 / 悬停 16，DPI 200%）+ 高对比度强制预览截图
   （`SCREENMATE_FORCE_HIGH_CONTRAST=1`）+ 托盘图标两态 PNG 目检。
@@ -77,13 +82,14 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
 - **下一轮待办（设计系统，按优先级）**：
-  1. **插上副屏做真机验证**：玻璃模糊在真壁纸上的观感与 GPU 开销、卡片头在自由布局下的表现、接管态整体观感；
-     顺带确认 `--dev-preview` 预览窗在单屏环境下创建后被隐藏（`IsWindowVisible=false`）是不是环境问题
-     （本轮没碰容器代码，多半是单屏所致，但没验证）。
-  2. **真实系统高对比度主题下的目检**（现在只验了 `SCREENMATE_FORCE_HIGH_CONTRAST=1` 强制分支：
-     映射与接线已验，但用户在系统里选的具体主题配色没看过）。
-  3. （可选）托盘图标在**真实任务栏 / 溢出区**的目检 —— 形状与配色已用 `--tray-icon-preview` 看过，
+  1. **真实系统高对比度主题下的目检**（现在只验了 `SCREENMATE_FORCE_HIGH_CONTRAST=1` 强制分支：
+     映射与接线已验，但用户在系统里选的具体主题配色没看过；需要用户手动切系统主题）。
+  2. **150% 缩放目检**（需要用户手动改主屏缩放；本轮截图全是 200% DPI）。
+  3. **副屏卡片尺寸**：当前自由布局里卡片普遍比插件内容矮（内容区现在会滚动）。
+     要不要在编辑器里按「内容高度」设最小尺寸、或让用户「重置为网格」—— **待用户决定**（会改布局行为 / 用户数据）。
+  4. （可选）托盘图标在**真实任务栏 / 溢出区**的目检 —— 形状与配色已用 `--tray-icon-preview` 看过，
      剩下的是「真实托盘里的像素对齐与 DPI」。
+  - **已结案**：`--dev-preview` 预览窗「单屏环境下创建后被隐藏」—— 多屏环境实测可见，是环境问题（单屏），不是 bug。
   - 已做完（2026-12-10）：WPF 侧动效、高对比度走系统色、细滚动条、静态 `assets/tray*.ico` 重绘。
   - **不做**：文本缩放（Win11 文字大小）—— 已知边界，要做等于重排所有行基元，收益低。
 - 下一步：**不再做 winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
@@ -642,7 +648,11 @@ ScreenMate/
   不给目录则落到 `%LOCALAPPDATA%\ScreenMate\tray-icon-preview`
 - **高对比度强制预览**：环境变量 `SCREENMATE_FORCE_HIGH_CONTRAST=1`（诊断用，正常运行时不存在）
   → 没开系统高对比度的机器上也能验证「颜色跟随系统色」这条分支（配合 `tools\smoke\settings-shots.ps1` 截图目检）
-- **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）
+- **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）。
+  **两条硬规矩（2026-12-10 真机踩过）**：
+  ① 收进程**只杀主实例**（看门狗子进程 `--cursor-guard` 也是 `ScreenMate.App`，按镜像名杀会把它一起杀掉 →
+  没人还原显示布局，副屏停在「无接缝」位置回不来；脚本现在按命令行过滤 + 兜底跑一次 `--seam-restore`）；
+  ② 接管期间副屏会被挪到无接缝位置，**期望值要在接管后重新枚举显示器**（否则容器覆盖 / 窗口守卫会误报 FAIL）。
 - **托盘悬停回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-hover-check.ps1`（找托盘图标 → 读它的 **UIA 可访问名**（= NotifyIcon.Text 全文）→ 断言内容可读且长度 ≤127；**图标在溢出区时需要人工点开「^」弹层** —— Win11 的 XAML 弹层只认真实指针输入，合成点击打不开，脚本会明确提示；docs/design/29 + 30）
 - **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径并打印 GDI 对象增量，**任何一段的增量都必须是 0**；改了 Win32 互操作路径必跑（docs/design/28）
 - **接缝几何探针**：`ScreenMate.App.exe --display-probe`（**只读**，不改显示配置）→ 打印各屏虚拟桌面矩形、接缝方向与当前空洞宽度、**光标可见性**（应用隐藏光标时为“不可见”）、当前光标墨迹与**碎片落点判定**；真机核对死区/碎片时先跑它（docs/design/34 + 35）
