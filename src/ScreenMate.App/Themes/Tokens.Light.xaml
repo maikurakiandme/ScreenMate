@@ -16,6 +16,9 @@
 
   <!-- 表面 -->
   <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FFFAFAFA" />
+  <SolidColorBrush x:Key="SurfaceWindowBrush" Color="#FFFAFAFA" />
+  <SolidColorBrush x:Key="SubtleHoverBrush" Color="#FFF5F5F5" />
+  <SolidColorBrush x:Key="SubtleSelectedBrush" Color="#FFEBEBEB" />
   <SolidColorBrush x:Key="SurfaceSecondaryBrush" Color="#FFF3F3F3" />
   <SolidColorBrush x:Key="SurfaceTertiaryBrush" Color="#FFEEEEEE" />
   <SolidColorBrush x:Key="SurfaceCardBrush" Color="#FFFFFFFF" />

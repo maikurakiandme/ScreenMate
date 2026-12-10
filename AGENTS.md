@@ -166,6 +166,23 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     ③ **数据色（CPU 蓝 / 内存黄 / GPU 绿 / 过热红 / 插件品牌色）保留字面量**——它们表达数据含义，
        跟着主题变会让读数语义漂移；
     ④ 改 token 必须同时改产物并跑 `tools/check.ps1`。
+  - **设置窗口的界面基元**（2026-12，docs/design/39）：
+    ① 页面**不许再拼 Grid 排标签**：用 `SettingRow`（标题 / 说明在左、控件在右）+ `SettingCardStyle` 卡片 +
+      `SectionHeaderStyle` 分组标题；样式与基元都在 `App/Themes/Controls.xaml`、`App/Settings/SettingRow.cs`；
+    ② 控件宽度只有三档：输入 / 下拉 `InputWidthValue`(260)、短输入 `InputWidthNarrowValue`(160)、
+      按钮**按内容**（去掉所有固定 `Width`）；页面里不写标签列宽、不写字号、不写颜色字面量；
+    ③ 二元设置用 `ToggleSwitchStyle`（不是 CheckBox）；危险动作用 `DangerButtonStyle`；
+    ④ 页面说明走 `ISettingsPage.Description`（显示在页标题下）；内容列限宽用「`*` + `MaxWidth` 两列」；
+    ⑤ 导航项 `Header` **必须是字符串**（界面冒烟靠 UIA 的 TreeItem 可访问名），图标走附加属性 `NavChrome.Glyph`；
+    ⑥ 弹窗用 `ContentDialog`（按钮可访问名保持「确定 / 是 / 否」，默认与取消按钮是「否」）；
+    ⑦ **导航图标的 Segoe Fluent Icons 码位必须先渲染验证**（豆腐块只有肉眼能发现）。
+  - **WPF 控件模板的三条硬规矩**（2026-12 实测，docs/design/39 §六）：
+    ① **`ScrollBar` 模板不要给 `PART_Track` 加 `Maximum / Value / ViewportSize` 的 `TemplateBinding`**——
+       `ScrollBar` 在 `OnApplyTemplate` 里用代码接线，加了绑定拖动反而失效（实测 `ScrollBar.Value` 恒为 0）；
+    ② **Aero2 的 `ComboBox` 不吃 `Background`** → 深色主题下必须自绘模板；本项目只用 `IsEditable=False`；
+    ③ **隐式 `TextBlock` 样式不要设 `LineHeight`**（会裁掉单独放大字号的文本块）；
+    ④ **窗口表面用资源 `SurfaceWindowBrush`**（材质可用时半透明，否则实心），**不要一次性改根容器 Background**
+       （断 `DynamicResource` → 主题切换后底色停在旧主题）。
   - **系统主题与强调色的取法**（2026-12-09 实锤）：
     ① 深浅色 = `HKCU\…\Themes\Personalize\AppsUseLightTheme`（DWORD，1 = 浅色）；
     ② 强调色 = `HKCU\…\Explorer\Accent\AccentPalette`（二进制调色板），
@@ -456,10 +473,11 @@ ScreenMate/
 │   ├── ScreenMate.App/        # WPF 主程序：托盘、容器窗口、设置窗口、组合根
 │   │   ├── Hosting/           # 仪表盘宿主、数据桥、热键、容器表面
 │   │   ├── Coordinators/      # 接线层协调器（拓扑对账 / 场景调度 / 布局编辑；组合根只做装配）
-│   │   ├── Themes/            # 设计 token 产物（资源字典 + 控件样式）、主题服务、窗口材质
+│   │   ├── Settings/          # 设置窗口各页面（UserControl）+ SettingRow 基元 + ContentDialog 弹窗
+│   │   ├── Themes/            # 设计 token 产物（资源字典 + 控件样式）、主题服务、窗口材质、NavChrome
 │   │   ├── Interop/           # Win32 封装（NativeMethods 按主题拆 partial：Cursor / Display / Gdi / Process / Window）
 │   │   ├── Tray/              # 托盘图标
-│   │   └── Windows/           # 副屏容器窗口（WebView2）
+│   │   └── Windows/           # 副屏容器窗口（WebView2）+ 欢迎窗口
 │   ├── ScreenMate.Core/       # 状态机、显示器引擎边界、设置存储（无 UI 依赖，可单测）
 │   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理（Content/Hosting）
 │   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、安装器（导入/卸载/排序）、JS 桥

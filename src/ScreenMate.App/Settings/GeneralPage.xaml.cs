@@ -19,6 +19,9 @@ public partial class GeneralPage : UserControl, ISettingsPage
 
     public string Title => "常规";
 
+    /// <inheritdoc />
+    public string? Description => "开机自启、插件联网权限，以及接管模式的两个按键。";
+
     public void Load(AppSettings settings)
     {
         StartupBox.IsChecked = _context.Startup.IsEnabled();

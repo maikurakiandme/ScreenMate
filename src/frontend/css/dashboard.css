@@ -157,6 +157,14 @@ body {
   padding: var(--space-4);
   pointer-events: auto;
   overflow: hidden;
+  box-shadow: var(--shadow-4);
+  transition: border-color var(--duration-normal) var(--easing-standard),
+    box-shadow var(--duration-normal) var(--easing-standard);
+}
+
+.plugin:hover {
+  border-color: var(--glass-highlight);
+  box-shadow: var(--shadow-8);
 }
 
 /* 编辑布局模式：可拖动 + 右下角缩放手柄 */
@@ -276,7 +284,7 @@ body.sm-editing #wallpaper-layer img {
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
   border: 1px solid var(--stroke-default);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-16);
 }
 
 .sm-bar-row {
@@ -301,6 +309,7 @@ body.sm-editing #wallpaper-layer img {
   background: var(--surface-tertiary);
   border: 1px solid var(--stroke-control);
   border-radius: var(--radius-md);
+  min-height: var(--control-height);
   padding: 6px 14px;
   cursor: pointer;
   transition: background var(--duration-fast) var(--easing-standard);
@@ -371,4 +380,20 @@ body.sm-editing #wallpaper-layer img {
 .sm-layout-hint {
   color: var(--text-secondary);
   font-size: var(--font-size-caption-1);
+}
+
+/* ---- 键盘焦点与动效偏好（docs/design/39 M5）---- */
+
+.sm-layout-bar button:focus-visible,
+.sm-numeric input:focus-visible {
+  outline: 2px solid var(--accent-base);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugin,
+  .sm-layout-bar button,
+  .sm-fill {
+    transition: none;
+  }
 }

@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
-using System.Windows.Media;
 using ScreenMate.Core.Settings;
 using ScreenMate.Plugins;
 using CheckBox = System.Windows.Controls.CheckBox;
@@ -38,6 +37,9 @@ public partial class PluginsPage : UserControl, ISettingsPage
 
     public string Title => "插件";
 
+    /// <inheritdoc />
+    public string? Description => "每个插件一张卡片：启用与顺序在这里改，参数与密钥在它自己的设置页里。";
+
     public void Load(AppSettings settings)
     {
         Rebuild();
@@ -64,11 +66,9 @@ public partial class PluginsPage : UserControl, ISettingsPage
 
         if (_states.Count == 0)
         {
-            PluginsPanel.Children.Add(new TextBlock
-            {
-                Text = "没有找到插件。",
-                Foreground = Brushes.Gray,
-            });
+            var empty = new TextBlock { Text = "没有找到插件。" };
+            empty.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            PluginsPanel.Children.Add(empty);
             PluginHint.Text = "点「导入插件（zip）…」装一个插件试试。";
         }
         else
@@ -107,31 +107,29 @@ public partial class PluginsPage : UserControl, ISettingsPage
 
     private UIElement BuildExampleRow(PluginExampleInfo example)
     {
-        var row = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        var border = new Border { Style = (Style)FindResource("SettingCardStyle") };
+
+        var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var title = new TextBlock { FontSize = 13 };
+        var title = new TextBlock();
         title.Inlines.Add(new Run { Text = $"{example.Icon ?? "🧩"}  {example.Name}" });
-        title.Inlines.Add(new Run
-        {
-            Text = $"   v{example.Version}",
-            Foreground = Brushes.Gray,
-            FontSize = 11,
-        });
+        var version = new Run { Text = $"   v{example.Version}", FontSize = 11 };
+        version.SetResourceReference(TextElement.ForegroundProperty, "TextTertiaryBrush");
+        title.Inlines.Add(version);
         info.Children.Add(title);
 
         if (!string.IsNullOrWhiteSpace(example.Description))
         {
-            info.Children.Add(new TextBlock
+            var description = new TextBlock
             {
                 Text = example.Description,
-                Foreground = Brushes.DimGray,
-                FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 2, 0, 0),
-            });
+                Style = (Style)FindResource("SettingDescriptionStyle"),
+            };
+            info.Children.Add(description);
         }
 
         Grid.SetColumn(info, 0);
@@ -140,8 +138,7 @@ public partial class PluginsPage : UserControl, ISettingsPage
         var button = new Button
         {
             Content = example.Installed ? "已安装" : "安装",
-            Width = 62,
-            Margin = new Thickness(8, 0, 0, 0),
+            Margin = new Thickness(12, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             IsEnabled = !example.Installed,
         };
@@ -154,7 +151,8 @@ public partial class PluginsPage : UserControl, ISettingsPage
         Grid.SetColumn(button, 1);
         row.Children.Add(button);
 
-        return row;
+        border.Child = row;
+        return border;
     }
 
     private void InstallExample(PluginExampleInfo example)
@@ -173,13 +171,7 @@ public partial class PluginsPage : UserControl, ISettingsPage
     {
         var plugin = state.Descriptor;
 
-        var border = new Border
-        {
-            BorderBrush = new SolidColorBrush(Color.FromArgb(30, 0, 0, 0)),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(0, 8, 0, 8),
-            Margin = new Thickness(0, 0, 0, 4),
-        };
+        var border = new Border { Style = (Style)FindResource("SettingCardStyle") };
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
@@ -191,7 +183,7 @@ public partial class PluginsPage : UserControl, ISettingsPage
             Width = 34,
             Height = 34,
             CornerRadius = new CornerRadius(8),
-            Background = new SolidColorBrush(Color.FromArgb(40, 120, 200, 255)),
+            VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
                 Text = plugin.Badge,
@@ -200,10 +192,11 @@ public partial class PluginsPage : UserControl, ISettingsPage
                 VerticalAlignment = VerticalAlignment.Center,
             },
         };
+        badge.SetResourceReference(Border.BackgroundProperty, "SubtleSelectedBrush");
         Grid.SetColumn(badge, 0);
         grid.Children.Add(badge);
 
-        var info = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
+        var info = new StackPanel { Margin = new Thickness(10, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(info, 1);
 
         var title = new StackPanel { Orientation = Orientation.Horizontal };
@@ -213,13 +206,16 @@ public partial class PluginsPage : UserControl, ISettingsPage
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
         });
-        title.Children.Add(new TextBlock
+
+        var meta = new TextBlock
         {
             Text = $"{plugin.Id} · v{plugin.Version}{(plugin.IsBuiltIn ? " · 内置" : string.Empty)}",
-            Foreground = Brushes.Gray,
-            FontSize = 12,
+            FontSize = 11,
             Margin = new Thickness(8, 1, 0, 0),
-        });
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        meta.SetResourceReference(TextBlock.ForegroundProperty, "TextTertiaryBrush");
+        title.Children.Add(meta);
         info.Children.Add(title);
 
         if (!string.IsNullOrWhiteSpace(plugin.Description))
@@ -227,10 +223,8 @@ public partial class PluginsPage : UserControl, ISettingsPage
             info.Children.Add(new TextBlock
             {
                 Text = plugin.Description,
-                Foreground = Brushes.DimGray,
-                FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 3, 0, 0),
+                Style = (Style)FindResource("SettingDescriptionStyle"),
             });
         }
 
@@ -244,25 +238,30 @@ public partial class PluginsPage : UserControl, ISettingsPage
             Content = "启用",
             IsChecked = state.Enabled,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 10, 0),
+            Margin = new Thickness(0, 0, 12, 0),
+            Style = (Style)FindResource("ToggleSwitchStyle"),
         };
         enabled.Checked += (_, _) => state.Enabled = true;
         enabled.Unchecked += (_, _) => state.Enabled = false;
         actions.Children.Add(enabled);
 
-        var settingsButton = new Button { Content = "设置…", Width = 58, Margin = new Thickness(0, 0, 6, 0) };
+        var settingsButton = new Button { Content = "设置…", Margin = new Thickness(0, 0, 6, 0) };
         settingsButton.Click += (_, _) => _navigateToPlugin(plugin.Id);
         actions.Children.Add(settingsButton);
 
-        var upButton = new Button { Content = "上移", Width = 46, Margin = new Thickness(0, 0, 6, 0) };
+        var upButton = new Button { Content = "上移", Margin = new Thickness(0, 0, 6, 0) };
         upButton.Click += (_, _) => Move(index, -1);
         actions.Children.Add(upButton);
 
-        var downButton = new Button { Content = "下移", Width = 46, Margin = new Thickness(0, 0, 6, 0) };
+        var downButton = new Button { Content = "下移", Margin = new Thickness(0, 0, 6, 0) };
         downButton.Click += (_, _) => Move(index, 1);
         actions.Children.Add(downButton);
 
-        var uninstallButton = new Button { Content = "卸载", Width = 46 };
+        var uninstallButton = new Button
+        {
+            Content = "卸载",
+            Style = (Style)FindResource("DangerButtonStyle"),
+        };
         uninstallButton.Click += (_, _) => Uninstall(plugin);
         if (plugin.IsBuiltIn)
         {

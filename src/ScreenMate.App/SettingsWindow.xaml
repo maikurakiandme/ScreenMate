@@ -2,17 +2,20 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ScreenMate 设置"
-        Height="640"
-        Width="900"
+        Height="680"
+        Width="980"
         MinHeight="480"
-        MinWidth="780"
+        MinWidth="820"
         WindowStartupLocation="CenterScreen"
         Background="Transparent"
         Foreground="{DynamicResource TextPrimaryBrush}"
         TextOptions.TextFormattingMode="Display">
-    <Grid Background="{DynamicResource SurfaceBaseBrush}">
+    <Grid Background="{DynamicResource SurfaceWindowBrush}">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="236" />
+            <!-- 导航栏宽度用 Auto + Border.Width（Double token）：
+                 ColumnDefinition.Width 是 GridLength，给 Double 会在真机抛 XamlParseException
+                 （2026-12-10 冒烟踩到，见 docs/design/39 §六）。 -->
+            <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
@@ -20,8 +23,11 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 左侧：设置菜单（分类 + 每个插件一个子项） -->
-        <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource SurfaceBaseBrush}" BorderBrush="{DynamicResource StrokeDividerBrush}" BorderThickness="0,0,1,0">
+        <!-- 左侧：设置菜单（分类 + 每个插件一个子项）。背景透明 = 继承窗口表面（材质要透出来） -->
+        <Border Grid.Row="0" Grid.Column="0"
+                Width="{DynamicResource NavPaneWidthValue}"
+                BorderBrush="{DynamicResource StrokeDividerBrush}"
+                BorderThickness="0,0,1,0">
             <TreeView x:Name="NavTree"
                       Margin="6,10,6,10"
                       BorderThickness="0"
@@ -30,21 +36,46 @@
         </Border>
 
         <!-- 右侧：当前页面的内容 -->
-        <Grid Grid.Row="0" Grid.Column="1" Margin="24,20,24,0">
+        <Grid Grid.Row="0" Grid.Column="1" Margin="{DynamicResource PageMarginThickness}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <TextBlock x:Name="PageTitle" FontSize="{DynamicResource FontSizeSubtitle1Value}" FontWeight="{DynamicResource FontWeightSemiBold}" />
-            <ContentControl x:Name="PageHost" Grid.Row="1" Margin="0,14,0,0" />
+
+            <StackPanel Grid.Row="0">
+                <TextBlock x:Name="PageTitle"
+                           FontSize="{DynamicResource FontSizeTitle3Value}"
+                           LineHeight="{DynamicResource LineHeightTitle3Value}"
+                           FontWeight="{DynamicResource FontWeightSemiBold}" />
+                <TextBlock x:Name="PageDescription"
+                           Style="{DynamicResource SettingDescriptionStyle}"
+                           Margin="0,4,0,0" />
+            </StackPanel>
+
+            <!--
+              内容列限宽（官方指南：可滚动单列，最大宽度约 1000–1100px）。
+              左列 `*` + MaxWidth 吃满可用宽度（封顶 1000），右列 Auto 且为空 → 剩余空间留白，
+              于是既限宽又**左对齐**。
+              （踩过的两个坑：容器设 MaxWidth + Left 会塌成内容宽度 → 页面消失；
+              Stretch + MaxWidth 会被居中；两列都写 `*` 会各分一半 → 卡片只有半宽。）
+            -->
+            <Grid Grid.Row="1" Margin="0,16,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="{DynamicResource ContentMaxWidthValue}" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ContentControl x:Name="PageHost" Grid.Column="0" />
+            </Grid>
         </Grid>
 
         <!-- 底部：保存 / 取消 -->
-        <Border Grid.Row="1" Grid.ColumnSpan="2" BorderBrush="{DynamicResource StrokeDividerBrush}" BorderThickness="0,1,0,0" Background="Transparent">
+        <Border Grid.Row="1" Grid.ColumnSpan="2"
+                BorderBrush="{DynamicResource StrokeDividerBrush}"
+                BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,24,12">
-                <Button Content="保存" Width="88" Margin="0,0,8,0" Click="OnSave" IsDefault="True"
+                <Button Content="取消" MinWidth="88" Margin="0,0,8,0" Click="OnCancel" IsCancel="True" />
+                <Button Content="保存" MinWidth="88" Click="OnSave" IsDefault="True"
                         Style="{StaticResource AccentButtonStyle}" />
-                <Button Content="取消" Width="88" Click="OnCancel" IsCancel="True" />
             </StackPanel>
         </Border>
     </Grid>

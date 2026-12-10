@@ -62,6 +62,7 @@
 | 28 | [GDI 对象泄漏](design/28-gdi-object-leak.md) | 现行 | `GetIconInfo` 泄漏 → 17 分钟打满 10000；修法与看门狗 |
 | 15 | [对抗式代码审查与加固](design/15-adversarial-review-2026-11.md) | 现行 | SSRF、插件身份不可信、并发写入、CI 与规范落地 |
 | 38 | [Fluent 视觉语言](design/38-fluent-visual-language.md) | 现行 | **已实施**：只做「设计语言统一」（token 表 / 深浅色策略 / 品牌色与强调色分工 / Win11 材质与 Win10 降级），不做 WinUI 3 迁移、不碰托盘层；含实施记录与三处实锤知识 |
+| 39 | [界面视觉审查与整改方案](design/39-visual-audit-and-refresh.md) | 现行 | **M1–M6 已实施**（真机目检与冒烟待跑）：38 只落地了 token 源头与少量控件模板 → 缺陷清单（PasswordBox / ComboBox / 材质 / 导航）+ 官方 SettingsCard 指南对照 + 实施记录与五条实锤知识（含被实测证伪的滚动条判断） |
 
 ### 副屏内容
 

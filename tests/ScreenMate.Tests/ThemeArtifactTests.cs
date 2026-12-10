@@ -224,9 +224,12 @@ public sealed class ThemeArtifactTests
     private static Dictionary<string, string> ResourceTypes()
     {
         var types = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var file in new[] { "Metrics.xaml", "Tokens.Light.xaml", "Tokens.Dark.xaml", "Controls.xaml" })
+
+        // 扫 Themes/ 下的**全部**字典（不只是四个）：新增字典时不必改测试，
+        // 否则新字典里定义的资源会被误报成「引用了不存在的资源键」。
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "theme"), "*.xaml"))
         {
-            var doc = LoadXaml(file);
+            var doc = XDocument.Parse(File.ReadAllText(file));
             foreach (var element in doc.Root!.Elements())
             {
                 var key = (string?)element.Attribute(KeyAttribute);
@@ -260,6 +263,34 @@ public sealed class ThemeArtifactTests
         }
 
         Assert.True(missing.Count == 0, "XAML 引用了不存在的资源键：\n" + string.Join("\n", missing));
+    }
+
+    [Fact]
+    public void GridDefinitionsOnlyTakeGridLengthResources()
+    {
+        // 真机事故（2026-12-10）：ColumnDefinition.Width 是 GridLength，
+        // 丢一个 Double 资源给它 → XamlParseException → 设置窗口直接打不开。
+        // 上面的类型表只比「属性名 ↔ 资源元素类型」，管不到「同一个属性名在不同元素上类型不同」。
+        var types = ResourceTypes();
+        var problems = new List<string>();
+
+        foreach (var file in AppXamlFiles())
+        {
+            var text = File.ReadAllText(file);
+            var pattern = @"<(ColumnDefinition|RowDefinition)\b[^>]*\b(Width|Height)=""\{(?:Dynamic|Static)Resource\s+([A-Za-z0-9_.]+)\}""";
+
+            foreach (Match match in Regex.Matches(text, pattern))
+            {
+                var key = match.Groups[3].Value;
+                if (types.TryGetValue(key, out var actual)
+                    && !string.Equals(actual, "GridLength", StringComparison.Ordinal))
+                {
+                    problems.Add($"{Path.GetFileName(file)}：{match.Groups[1].Value}.{match.Groups[2].Value} 引用了 {key}（{actual}），应为 GridLength");
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, "网格定义的 Width/Height 引用了非 GridLength 资源：\n" + string.Join("\n", problems));
     }
 
     [Fact]

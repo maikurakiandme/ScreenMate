@@ -27,6 +27,9 @@ public partial class DisplayPage : UserControl, ISettingsPage
 
     public string Title => "显示与布局";
 
+    /// <inheritdoc />
+    public string? Description => "副屏卡片的排布方式：固定网格，或自己拖出来的自由布局。";
+
     public void Load(AppSettings settings)
     {
         _pendingMode = string.IsNullOrWhiteSpace(settings.LayoutMode) ? LayoutModes.Grid : settings.LayoutMode;

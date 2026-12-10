@@ -141,37 +141,57 @@ public partial class SettingsWindow : Window
         NavTree.Items.Clear();
         _navItems.Clear();
 
-        AddNavItem("general", "常规", () => new GeneralPage(_context));
-        AddNavItem("appearance", "外观", () => new AppearancePage(_context));
-        AddNavItem("secondary", "副屏", () => new SecondaryPage(_context));
-        AddNavItem("display", "显示与布局", () => new DisplayPage(_context));
-        AddNavItem("wallpaper", "壁纸", () => new WallpaperPage(_context));
+        AddNavItem("general", "常规", () => new GeneralPage(_context), glyph: "\uE80F");
+        AddNavItem("appearance", "外观", () => new AppearancePage(_context), glyph: "\uE790");
+        AddNavItem("secondary", "副屏", () => new SecondaryPage(_context), glyph: "\uE7F4");
+        AddNavItem("display", "显示与布局", () => new DisplayPage(_context), glyph: "\uE8A9");
+        AddNavItem("wallpaper", "壁纸", () => new WallpaperPage(_context), glyph: "\uE8B9");
 
-        // 插件：父节点是总览，子节点是每个插件自己的设置页。
-        var group = new TreeViewItem { Header = "插件", IsExpanded = true };
+        // 插件：父节点是分组（可折叠），子节点是每个插件自己的设置页。
+        var group = new TreeViewItem
+        {
+            Header = "插件",
+            IsExpanded = true,
+            Style = (Style)FindResource("NavGroupStyle"),
+        };
+        NavChrome.SetGlyph(group, "\uE71D");
         NavTree.Items.Add(group);
 
-        AddNavItem("plugins", null, () => new PluginsPage(_context, _pluginStates, NavigateToPlugin, ReloadPlugins), group);
+        // 插件总览原来 Header 是空串 → 导航里是一行看不见也点不到的空白行（2026-12-10 目检发现）。
+        AddNavItem("plugins", "插件总览", () => new PluginsPage(_context, _pluginStates, NavigateToPlugin, ReloadPlugins), group, glyph: null);
 
         foreach (var state in _pluginStates)
         {
             var plugin = state.Descriptor;
             var key = "plugin:" + plugin.Id;
-            AddNavItem(key, $"{plugin.Badge}  {plugin.Name}", () => new PluginPage(_context, state), group);
+            // 插件子项不配图标字形（Header 里已经有插件自己的 emoji 标识）。
+            AddNavItem(key, $"{plugin.Badge}  {plugin.Name}", () => new PluginPage(_context, state), group, glyph: null);
         }
 
-        AddNavItem("scenes", "场景", () => new ScenesPage(_context));
-        AddNavItem("schedule", "定时", () => new SchedulePage(_context));
-        AddNavItem("about", "关于", () => new AboutPage(_context));
+        AddNavItem("scenes", "场景", () => new ScenesPage(_context), glyph: "\uE8F1");
+        AddNavItem("schedule", "定时", () => new SchedulePage(_context), glyph: "\uE917");
+        AddNavItem("about", "关于", () => new AboutPage(_context), glyph: "\uE946");
     }
 
-    private void AddNavItem(string key, string? header, Func<FrameworkElement> factory, TreeViewItem? parent = null)
+    private void AddNavItem(
+        string key,
+        string? header,
+        Func<FrameworkElement> factory,
+        TreeViewItem? parent = null,
+        string? glyph = null)
     {
         var item = new TreeViewItem
         {
+            // Header 必须是字符串：冒烟脚本靠 UIA 的 TreeItem 可访问名定位菜单项。
             Header = header ?? string.Empty,
             Tag = key,
+            Style = (Style)FindResource("NavItemStyle"),
         };
+
+        if (glyph is not null)
+        {
+            NavChrome.SetGlyph(item, glyph);
+        }
 
         _navItems[key] = item;
         if (parent is null)
@@ -217,6 +237,12 @@ public partial class SettingsWindow : Window
 
         PageHost.Content = page;
         PageTitle.Text = (page as ISettingsPage)?.Title ?? string.Empty;
+
+        var description = (page as ISettingsPage)?.Description;
+        PageDescription.Text = description ?? string.Empty;
+        PageDescription.Visibility = string.IsNullOrWhiteSpace(description)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
 
         if (page is ISettingsPage shown)
         {
@@ -377,12 +403,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show(
-                this,
-                $"保存失败：{ex.Message}\n\n日志目录：{_context.LogDirectory}",
-                "ScreenMate",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            Dialogs.Error(this, $"保存失败：{ex.Message}\n\n日志目录：{_context.LogDirectory}", "ScreenMate");
             return;
         }
 
@@ -397,12 +418,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show(
-                this,
-                $"保存失败：{ex.Message}\n\n日志目录：{_context.LogDirectory}",
-                "ScreenMate",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            Dialogs.Error(this, $"保存失败：{ex.Message}\n\n日志目录：{_context.LogDirectory}", "ScreenMate");
             return;
         }
 
@@ -412,12 +428,10 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show(
+            Dialogs.Error(
                 this,
                 $"设置保存失败：{ex.Message}\n\n请检查磁盘空间与文件夹权限后重试。日志目录：{_context.LogDirectory}",
-                "ScreenMate",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+                "ScreenMate");
             return;
         }
 

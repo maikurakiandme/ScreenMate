@@ -1,0 +1,187 @@
+﻿# 界面冒烟：把设置窗口逐页截图存盘（视觉整改后的人工目检用，docs/design/39）
+# 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke\settings-shots.ps1
+#       可加 -ShotDir <目录>（默认 .pi\generated-shots）
+param(
+    # 被测程序（默认 Debug 构建）；指向发布产物可验「装出来的版本」：
+    #   -Exe dist\ScreenMate\ScreenMate.App.exe
+    [string]$Exe,
+    # 截图输出目录（产物，不进 git）
+    [string]$ShotDir
+)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not $Exe) {
+    $Exe = Join-Path $RepoRoot 'src/ScreenMate.App/bin/Debug/net10.0-windows/ScreenMate.App.exe'
+}
+if (-not $ShotDir) {
+    $ShotDir = Join-Path $RepoRoot '.pi/generated-shots'
+}
+$LogDir = Join-Path $env:APPDATA 'ScreenMate\logs'
+New-Item -ItemType Directory -Force -Path $ShotDir | Out-Null
+
+if (-not (Test-Path $Exe)) { throw "找不到 $Exe" }
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+
+if (-not ('SmokeWin' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class SmokeWin {
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+}
+'@
+}
+
+. "$PSScriptRoot/common.ps1"
+
+Wait-NoScreenMateInstance
+$snapshot = Get-LogSnapshot -LogDir $LogDir
+$proc = Start-SmokeApp -Exe $Exe
+$win = Find-SettingsWindow -Process $proc
+
+function Save-Shot([string]$file) {
+    # 截**设置窗口所在区域**（不是主屏）：自动接管时设置窗口可能在副屏或被容器盖住。
+    $r = $win.Current.BoundingRectangle
+    $w = [int][Math]::Max(1, $r.Width)
+    $h = [int][Math]::Max(1, $r.Height)
+    $bmp = New-Object System.Drawing.Bitmap($w, $h)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen([int]$r.Left, [int]$r.Top, 0, 0, (New-Object System.Drawing.Size($w, $h)))
+    $bmp.Save((Join-Path $ShotDir $file), [System.Drawing.Imaging.ImageFormat]::Png)
+    $g.Dispose(); $bmp.Dispose()
+    Write-Host "截图：$file（${w}x${h}）"
+}
+
+# 接管模式下设置窗口可能被摆在副屏（被全屏容器盖住）→ 截图全黑。
+# 先把它挪回主屏左上角并置前，再截。
+function Move-SettingsWindowToPrimary {
+    $handle = [IntPtr]$win.Current.NativeWindowHandle
+    [void][SmokeWin]::ShowWindow($handle, 9)          # SW_RESTORE
+    # SWP_NOSIZE(0x0001) | SWP_NOZORDER(0x0004)
+    [void][SmokeWin]::SetWindowPos($handle, [IntPtr]::Zero, 40, 40, 0, 0, 0x0001 -bor 0x0004)
+    [void][SmokeWin]::SetForegroundWindow($handle)
+    Start-Sleep -Milliseconds 500
+}
+
+function Select-Nav([string]$name) {
+    $itemCond = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::TreeItem)
+    foreach ($it in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCond)) {
+        if ($it.Current.Name -like "*$name*") {
+            $it.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            Start-Sleep -Milliseconds 900
+            return $true
+        }
+    }
+    Write-Host "菜单项没找到：$name" -ForegroundColor Yellow
+    return $false
+}
+
+function Invoke-Button([string]$name) {
+    $btnCond = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Button)
+    foreach ($b in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond)) {
+        if ($b.Current.Name -like "*$name*") {
+            # 用 Invoke 而不是「挪鼠标 + 回车」：回车会打到当前焦点 / 默认按钮上，可能误触发「保存」。
+            $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Start-Sleep -Milliseconds 900
+            return $true
+        }
+    }
+    Write-Host "按钮没找到：$name" -ForegroundColor Yellow
+    return $false
+}
+
+function Scroll-PageToBottom {
+    $paneCond = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Pane)
+    foreach ($pane in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $paneCond)) {
+        $sp = $null
+        if ($pane.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$sp)) {
+            try { $sp.SetScrollPercent(-1, 100) } catch { }
+        }
+    }
+    Start-Sleep -Milliseconds 700
+}
+
+Move-SettingsWindowToPrimary
+
+try {
+    # ---- 逐页截图（顺序 = 左侧菜单顺序）----
+    # 注意：选中「插件」命中的是**分组**（Tag 为空）→ 页面不会切，要选「插件总览」。
+    $pages = @(
+        @{ Nav = '常规'; File = '01-general.png' },
+        @{ Nav = '外观'; File = '02-appearance.png' },
+        @{ Nav = '副屏'; File = '03-secondary.png' },
+        @{ Nav = '显示与布局'; File = '04-display.png' },
+        @{ Nav = '壁纸'; File = '05-wallpaper.png' },
+        @{ Nav = '插件总览'; File = '06-plugins.png' },
+        @{ Nav = '场景'; File = '07-scenes.png' },
+        @{ Nav = '定时'; File = '08-schedule.png' },
+        @{ Nav = '关于'; File = '09-about.png' }
+    )
+
+    foreach ($page in $pages) {
+        Assert-SettingsWindowAlive -Window $win -Stage $page.Nav
+        if (Select-Nav $page.Nav) {
+            Save-Shot $page.File
+        }
+    }
+
+    # ---- 插件独立设置页：逐个点开（每个截两张：顶部 + 滚到底）----
+    $itemCond = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::TreeItem)
+    $pluginItems = @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCond) |
+        Where-Object { $_.Current.Name -match '\S' -and $_.Current.Name -notmatch '^(常规|外观|副屏|显示与布局|壁纸|插件|插件总览|场景|定时|关于)$' })
+
+    $index = 10
+    foreach ($it in $pluginItems) {
+        $name = $it.Current.Name
+        try {
+            $it.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            Start-Sleep -Milliseconds 900
+            $safe = ($name -replace '[^\w一-龥]+', '_')
+            Save-Shot ("{0:d2}-plugin-{1}.png" -f $index, $safe)
+            Scroll-PageToBottom
+            Save-Shot ("{0:d2}-plugin-{1}-bottom.png" -f $index, $safe)
+            $index++
+        }
+        catch {
+            Write-Host "点开插件页失败：$name（$($_.Exception.Message)）" -ForegroundColor Yellow
+        }
+    }
+
+    # ---- 主题化对话框（ContentDialog）目检：场景页名称留空 → 点「从当前设置创建」→ 应弹提示 ----
+    # 这一步**不写任何设置**（空名只走校验并弹窗）。
+    Assert-SettingsWindowAlive -Window $win -Stage '对话框'
+    if (Select-Nav '场景') {
+        if (Invoke-Button '从当前设置创建') {
+            Save-Shot '20-dialog.png'
+        }
+
+        if (-not (Close-ModalDialog -Process $proc -SettingsWindow $win)) {
+            Write-Host '（没找到对话框：校验提示可能没弹出）' -ForegroundColor Yellow
+        }
+        Start-Sleep -Milliseconds 700
+    }
+
+    if ($proc.HasExited) { throw "交互过程中进程崩溃（exit=$($proc.ExitCode)）" }
+
+    Start-Sleep -Seconds 1
+    Write-LogProblems (Get-NewLogProblems -LogDir $LogDir -Snapshot $snapshot)
+}
+finally {
+    # 失败也要收尾：实例留在跑 → 光标被关在主屏、显示布局停在「无接缝」的临时位置
+    # （2026-12-10 踩过：脚本中途抛错，手工杀进程后还得跑 --seam-restore 还原）。
+    Close-SmokeApp -Process $proc
+}
+
+Write-Host "截图目录：$ShotDir"

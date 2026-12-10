@@ -45,6 +45,15 @@
   <Thickness x:Key="Space6Margin">24</Thickness>
   <Thickness x:Key="Space7Margin">32</Thickness>
 
+  <!-- 尺寸：控件 / 导航 / 内容列 -->
+  <sys:Double x:Key="ControlHeightValue">32</sys:Double>
+  <sys:Double x:Key="NavItemHeightValue">36</sys:Double>
+  <sys:Double x:Key="NavPaneWidthValue">248</sys:Double>
+  <sys:Double x:Key="ContentMaxWidthValue">1000</sys:Double>
+  <sys:Double x:Key="IconSizeValue">16</sys:Double>
+  <sys:Double x:Key="InputWidthValue">260</sys:Double>
+  <sys:Double x:Key="InputWidthNarrowValue">160</sys:Double>
+
   <!-- 字阶：字号 -->
   <sys:Double x:Key="FontSizeCaption2Value">10</sys:Double>
   <sys:Double x:Key="FontSizeCaption1Value">12</sys:Double>
@@ -83,4 +92,12 @@
   <!-- 字体 -->
   <FontFamily x:Key="FontFamilyText">Segoe UI Variable Text, Segoe UI, Microsoft YaHei</FontFamily>
   <FontFamily x:Key="FontFamilyDisplay">Segoe UI Variable Display, Segoe UI, Microsoft YaHei</FontFamily>
+  <FontFamily x:Key="FontFamilyIcon">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+  <!-- 组合用 Thickness（不是 token，是几个 token 的组合；页面里直接引用，省得每处重写） -->
+  <Thickness x:Key="CardPaddingThickness">16,12</Thickness>
+  <Thickness x:Key="CardMarginThickness">0,0,0,12</Thickness>
+  <Thickness x:Key="NavItemMarginThickness">4,2</Thickness>
+  <Thickness x:Key="PageMarginThickness">28,20,28,0</Thickness>
+  <Thickness x:Key="ButtonRowMarginThickness">0,8,0,0</Thickness>
 </ResourceDictionary>

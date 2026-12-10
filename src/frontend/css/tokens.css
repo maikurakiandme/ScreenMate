@@ -17,10 +17,15 @@
 :root {
   /* ---- 颜色：表面 ---- */
   --surface-base: #202020;
+  --surface-window: #202020;
   --surface-secondary: #272727;
   --surface-tertiary: #2c2c2c;
   --surface-card: #2b2b2b;
   --surface-raised: #323232;
+
+  /* ---- 颜色：中性交互态（悬停 / 选中）---- */
+  --subtle-hover: #383838;
+  --subtle-selected: #333333;
 
   /* ---- 颜色：文本 ---- */
   --text-primary: #ffffff;
@@ -56,6 +61,15 @@
   --radius-md: 4px;
   --radius-lg: 8px;
   --radius-card: 12px;
+
+  /* ---- 尺寸：控件 / 导航 / 内容列 ---- */
+  --control-height: 32px;
+  --nav-item-height: 36px;
+  --nav-pane-width: 248px;
+  --content-max-width: 1000px;
+  --icon-size: 16px;
+  --input-width: 260px;
+  --input-width-narrow: 160px;
 
   /* ---- 间距 ---- */
   --space-1: 4px;
@@ -93,9 +107,16 @@
   --duration-slow: 300ms;
   --easing-standard: cubic-bezier(0.33, 0, 0.67, 1);
 
+  /* ---- 阴影 ---- */
+  --shadow-4: 0 1px 2px rgba(0, 0, 0, 0.14);
+  --shadow-8: 0 2px 4px rgba(0, 0, 0, 0.16);
+  --shadow-16: 0 4px 8px rgba(0, 0, 0, 0.18);
+  --shadow-28: 0 8px 16px rgba(0, 0, 0, 0.22);
+
   /* ---- 字体 ---- */
   --font-family-text: Segoe UI Variable Text, Segoe UI, Microsoft YaHei, sans-serif;
   --font-family-display: Segoe UI Variable Display, Segoe UI, Microsoft YaHei, sans-serif;
+  --font-family-icon: Segoe Fluent Icons, Segoe MDL2 Assets;
 
   /* ---- 焦点环 ---- */
   --focus-stroke-width: 1px;

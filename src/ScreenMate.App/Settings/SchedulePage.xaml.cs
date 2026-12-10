@@ -28,6 +28,9 @@ public partial class SchedulePage : UserControl, ISettingsPage
 
     public string Title => "定时";
 
+    /// <inheritdoc />
+    public string? Description => "到点自动切换场景（如 09:00 工作、18:00 休息）。";
+
     public void Load(AppSettings settings)
     {
         RefreshScheduleList();
@@ -70,6 +73,11 @@ public partial class SchedulePage : UserControl, ISettingsPage
 
         ScheduleSceneBox.ItemsSource = null;
         ScheduleSceneBox.ItemsSource = _context.Settings.Scenes;
+
+        // 空列表时卡片不要撑满整页（不然是一大块空白卡片）。
+        var empty = _context.Settings.SceneSchedules.Count == 0;
+        SchedulesEmptyHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ListRow.Height = empty ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
     }
 
     private string DescribeSchedule(SceneSchedule schedule)

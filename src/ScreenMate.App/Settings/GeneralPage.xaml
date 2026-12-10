@@ -1,35 +1,40 @@
 <UserControl x:Class="ScreenMate.App.Settings.GeneralPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:settings="clr-namespace:ScreenMate.App.Settings">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="0,4,8,0">
-            <TextBlock Text="开机与后台" FontSize="{DynamicResource FontSizeSubtitle2Value}" FontWeight="{DynamicResource FontWeightSemiBold}" Margin="0,0,0,8" />
+        <StackPanel>
+            <TextBlock Text="开机与后台" Style="{DynamicResource SectionHeaderStyle}" />
 
-            <CheckBox x:Name="StartupBox" Content="开机自启（写入当前用户的启动项）" Margin="0,0,0,6" />
-            <CheckBox x:Name="NetProxyBox" Content="允许插件通过宿主发起网络请求（net.fetch）" Margin="0,0,0,6" />
+            <Border Style="{DynamicResource SettingCardStyle}">
+                <StackPanel>
+                    <settings:SettingRow Header="开机自启"
+                                         Description="写入当前用户的启动项，登录后自动运行。">
+                        <CheckBox x:Name="StartupBox" Style="{DynamicResource ToggleSwitchStyle}" />
+                    </settings:SettingRow>
+                    <settings:SettingRow Header="允许插件联网（net.fetch）"
+                                         Description="关闭后，插件无法通过宿主发起任何网络请求。">
+                        <CheckBox x:Name="NetProxyBox" Style="{DynamicResource ToggleSwitchStyle}" />
+                    </settings:SettingRow>
+                </StackPanel>
+            </Border>
 
-            <Separator Margin="0,12,0,12" />
+            <TextBlock Text="接管与快捷键" Style="{DynamicResource SectionHeaderStyle}" />
 
-            <TextBlock Text="接管与快捷键" FontSize="{DynamicResource FontSizeSubtitle2Value}" FontWeight="{DynamicResource FontWeightSemiBold}" Margin="0,0,0,8" />
+            <Border Style="{DynamicResource SettingCardStyle}">
+                <StackPanel>
+                    <settings:SettingRow Header="过界手势修饰键"
+                                         Description="按住这个键时，光标可以越过接缝到副屏上操作；松开立即锁回主屏。">
+                        <TextBox x:Name="GestureBox" Width="{DynamicResource InputWidthNarrowValue}" />
+                    </settings:SettingRow>
+                    <settings:SettingRow Header="紧急恢复热键"
+                                         Description="鼠标被关住或接管出问题时按它：立即回到正常模式并解除光标裁剪。">
+                        <TextBox x:Name="HotkeyBox" Width="{DynamicResource InputWidthNarrowValue}" />
+                    </settings:SettingRow>
+                </StackPanel>
+            </Border>
 
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="140" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <TextBlock Grid.Row="0" Grid.Column="0" Text="过界手势修饰键" VerticalAlignment="Center" />
-                <TextBox Grid.Row="0" Grid.Column="1" x:Name="GestureBox" Margin="0,2" />
-
-                <TextBlock Grid.Row="1" Grid.Column="0" Text="紧急恢复热键" VerticalAlignment="Center" Margin="0,10,0,0" />
-                <TextBox Grid.Row="1" Grid.Column="1" x:Name="HotkeyBox" Margin="0,12,0,0" />
-            </Grid>
-
-            <TextBlock x:Name="HintText" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSizeBody2Value}" Margin="0,14,0,0" />
+            <TextBlock x:Name="HintText" Style="{DynamicResource HintTextStyle}" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

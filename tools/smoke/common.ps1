@@ -170,6 +170,26 @@ function Close-ModalDialog {
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
         [System.Windows.Automation.ControlType]::TreeItem)
 
+    function Test-IsModalWindow($element) {
+        try {
+            $pattern = $element.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+            return [bool]$pattern.Current.IsModal
+        }
+        catch {
+            return $false
+        }
+    }
+
+    function Invoke-Safely($button) {
+        try {
+            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            return $true
+        }
+        catch {
+            return $false
+        }
+    }
+
     # 候选容器：进程的所有顶层窗口 + 设置窗口子树里的嵌套 Window
     #（被拥有的对话框在 UIA 树里可能挂在宿主窗口**下面**，不只是桌面的直接子窗口）。
     $candidates = New-Object System.Collections.Generic.List[object]
@@ -183,25 +203,41 @@ function Close-ModalDialog {
         }
     }
 
+    # 去掉设置窗口自己（它有导航树，对话框没有）。
+    $usable = @()
     foreach ($w in $candidates) {
-        # 设置窗口自己有导航树；对话框没有。
-        if ($w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $treeCond).Count -gt 0) { continue }
+        try {
+            if ($w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $treeCond).Count -gt 0) { continue }
+            $buttons = @($w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond))
+            if ($buttons.Count -eq 0) { continue }
+            $usable += [pscustomobject]@{ Window = $w; Buttons = $buttons; IsModal = (Test-IsModalWindow $w) }
+        }
+        catch {
+            # 窗口在枚举途中没了 / 元素过期 → 跳过。
+        }
+    }
 
-        $buttons = @($w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond))
-        if ($buttons.Count -eq 0) { continue }
-
-        # Win32 MessageBox 的可访问名可能是「确 定」（中间带空格），所以先去空格再匹配。
-        $ok = $buttons | Where-Object {
+    # **第一轮：按钮名对得上就点**（确定 / OK / 是 / 好；Win32 MessageBox 的可访问名可能是「确 定」，先去空格）。
+    # 先扫完所有候选再考虑兜底：副屏容器里的 WebView2（仪表盘）也是进程的顶层窗口、也没有导航树，
+    # 而且可能刚好只有一个可见按钮（待办的「＋ 添加」）——旧的「单按钮兜底」会把那个按钮当「确定」点掉
+    # （2026-12-10 实测：关对话框时点了仪表盘上的「＋ 添加」）。
+    foreach ($c in $usable) {
+        $ok = $c.Buttons | Where-Object {
             ($_.Current.Name -replace '\s', '') -match '^(确定|OK|是|好)$'
         } | Select-Object -First 1
 
-        # 只有一个按钮的提示框：它就是「确定」（名字可能是「Button」之类）。
-        if (-not $ok -and $buttons.Count -eq 1) { $ok = $buttons[0] }
-
-        if ($ok) {
-            $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        if ($ok -and (Invoke-Safely $ok)) {
             Start-Sleep -Milliseconds 600
-            Write-Host "已关闭对话框「$($w.Current.Name)」（点了「$($ok.Current.Name)」）"
+            Write-Host "已关闭对话框「$($c.Window.Current.Name)」（点了「$($ok.Current.Name)」）"
+            return $true
+        }
+    }
+
+    # **第二轮兜底：只有一个按钮的模态窗口**（按钮名可能是「Button」之类）。
+    foreach ($c in $usable) {
+        if ($c.IsModal -and $c.Buttons.Count -eq 1 -and (Invoke-Safely $c.Buttons[0])) {
+            Start-Sleep -Milliseconds 600
+            Write-Host "已关闭对话框「$($c.Window.Current.Name)」（单按钮兜底）"
             return $true
         }
     }

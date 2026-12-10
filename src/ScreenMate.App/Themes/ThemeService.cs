@@ -175,7 +175,18 @@ public sealed class ThemeService : IDisposable
         SetBrush(resources, "AccentPressedBrush", Accent.Pressed);
         SetBrush(resources, "AccentSubtleBrush", Accent.Subtle);
         SetBrush(resources, "OnAccentBrush", Accent.OnAccent);
+
+        // 窗口表面：材质可用时半透明（Mica 透出来），否则实心。
+        // 窗口根容器用 DynamicResource 引用它 → 主题切换后仍然跟随（docs/design/39 A4）。
+        var plan = ThemeBackdrop.Plan(Environment.OSVersion.Version.Build, _variant == ThemeVariant.Dark);
+        var windowSurface = ThemeTokens.ColorOf("SurfaceWindow", _variant)!.Value;
+        SetBrush(resources, "SurfaceWindowBrush", plan.TranslucentSurface
+            ? windowSurface with { A = TranslucentSurfaceAlpha }
+            : windowSurface);
     }
+
+    /// <summary>材质生效时窗口表面的不透明度（0xD1 ≈ 0.82：透得出材质，又不影响文字对比度）。</summary>
+    private const byte TranslucentSurfaceAlpha = 0xD1;
 
     private static void SetBrush(ResourceDictionary resources, string key, ThemeColor color)
         => resources[key] = new SolidColorBrush(Color.FromArgb(color.A, color.R, color.G, color.B));

@@ -12,6 +12,9 @@ public interface ISettingsPage
     /// <summary>页面标题（显示在内容区顶部）。</summary>
     string Title { get; }
 
+    /// <summary>页面一句话说明（显示在标题下方；没有就留空）。</summary>
+    string? Description => null;
+
     /// <summary>把设置读进界面（页面第一次创建时调用）。</summary>
     void Load(AppSettings settings);
 

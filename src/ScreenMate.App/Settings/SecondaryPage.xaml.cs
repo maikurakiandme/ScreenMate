@@ -31,6 +31,9 @@ public partial class SecondaryPage : UserControl, ISettingsPage
 
     public string Title => "副屏";
 
+    /// <inheritdoc />
+    public string? Description => "接管哪块副屏、插拔时的行为、接缝处的光标策略，以及在副屏上托管应用窗口。";
+
     public void Load(AppSettings settings)
     {
         RefreshSecondaryScreens();

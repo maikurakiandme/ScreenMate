@@ -59,6 +59,9 @@ public static class ThemeTokens
     public static IReadOnlyList<ThemeColorToken> Colors { get; } =
     [
         new("SurfaceBase", Parse("#FAFAFA"), Parse("#202020"), "窗口底 / 侧栏底"),
+        new("SurfaceWindow", Parse("#FAFAFA"), Parse("#202020"), "窗口表面（材质生效时运行时改成半透明，让 Mica 透出来；否则等同 SurfaceBase）"),
+        new("SubtleHover", Parse("#F5F5F5"), Parse("#383838"), "中性悬停底（列表项 / 导航项 / 菜单项）"),
+        new("SubtleSelected", Parse("#EBEBEB"), Parse("#333333"), "中性选中底（列表项 / 导航项 / 分段控件）"),
         new("SurfaceSecondary", Parse("#F3F3F3"), Parse("#272727"), "内容区分层"),
         new("SurfaceTertiary", Parse("#EEEEEE"), Parse("#2C2C2C"), "输入框 / 分组块"),
         new("SurfaceCard", Parse("#FFFFFF"), Parse("#2B2B2B"), "卡片 / 面板"),
@@ -115,6 +118,13 @@ public static class ThemeTokens
         new("LineHeightTitle3", 28, "px", "行高 Title3"),
         new("LineHeightTitle2", 32, "px", "行高 Title2"),
         new("FontWeightSemiBold", 600, "", "半粗字重"),
+        new("ControlHeight", 32, "px", "控件标准高度（按钮 / 输入框 / 下拉）"),
+        new("NavItemHeight", 36, "px", "设置窗口导航项高度"),
+        new("NavPaneWidth", 248, "px", "设置窗口导航栏宽度"),
+        new("ContentMaxWidth", 1000, "px", "设置页内容列最大宽度（官方建议 1000–1100）"),
+        new("IconSize", 16, "px", "导航图标字号"),
+        new("InputWidth", 260, "px", "输入框 / 下拉框标准宽度"),
+        new("InputWidthNarrow", 160, "px", "短输入宽度（按键名 / 数量 / 间隔）"),
         new("DurationFast", 100, "ms", "动效：快（悬停反馈）"),
         new("DurationNormal", 200, "ms", "动效：常规"),
         new("DurationSlow", 300, "ms", "动效：慢（页面切换）"),
@@ -126,7 +136,12 @@ public static class ThemeTokens
     [
         new("FontFamilyText", "Segoe UI Variable Text, Segoe UI, Microsoft YaHei, sans-serif", "正文字体族"),
         new("FontFamilyDisplay", "Segoe UI Variable Display, Segoe UI, Microsoft YaHei, sans-serif", "标题字体族"),
+        new("FontFamilyIcon", "Segoe Fluent Icons, Segoe MDL2 Assets", "图标字体族（Win11 用 Fluent Icons，Win10 回退 MDL2）"),
         new("EasingStandard", "cubic-bezier(0.33, 0, 0.67, 1)", "标准缓动曲线"),
+        new("Shadow4", "0 1px 2px rgba(0, 0, 0, 0.14)", "阴影：卡片（贴地一层）"),
+        new("Shadow8", "0 2px 4px rgba(0, 0, 0, 0.16)", "阴影：悬浮按钮 / 工具条"),
+        new("Shadow16", "0 4px 8px rgba(0, 0, 0, 0.18)", "阴影：弹出层（下拉 / 菜单）"),
+        new("Shadow28", "0 8px 16px rgba(0, 0, 0, 0.22)", "阴影：对话框"),
     ];
 
     /// <summary>取颜色 token（找不到返回 null）。</summary>

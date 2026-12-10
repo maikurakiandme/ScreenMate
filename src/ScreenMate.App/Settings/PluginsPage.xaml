@@ -8,30 +8,26 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <WrapPanel Grid.Row="0" Margin="0,0,0,4">
-            <Button Content="导入插件（zip）…" Width="120" Margin="0,0,8,6" Click="OnImportPluginZip" />
-            <Button Content="从目录安装…" Width="100" Margin="0,0,8,6" Click="OnImportPluginDirectory" />
-            <Button Content="打开模板目录" Width="100" Margin="0,0,0,6" Click="OnOpenTemplateFolder" />
+        <WrapPanel Grid.Row="0" Margin="0,0,0,12">
+            <Button Content="导入插件（zip）…" Margin="0,0,8,6" Click="OnImportPluginZip" />
+            <Button Content="从目录安装…" Margin="0,0,8,6" Click="OnImportPluginDirectory" />
+            <Button Content="打开模板目录" Margin="0,0,0,6" Click="OnOpenTemplateFolder" />
         </WrapPanel>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
                 <StackPanel x:Name="PluginsPanel" />
 
                 <!-- 示例插件（随包）：一键装到副屏上 -->
-                <Border x:Name="ExamplesSection" Margin="0,18,0,0" Padding="0,12,0,0"
-                        BorderBrush="{DynamicResource StrokeDividerBrush}" BorderThickness="0,1,0,0" Visibility="Collapsed">
-                    <StackPanel>
-                        <TextBlock Text="示例插件" FontSize="{DynamicResource FontSizeSubtitle2Value}" FontWeight="{DynamicResource FontWeightSemiBold}" Margin="0,0,0,4" />
-                        <TextBlock Text="随程序附带的示例，点「安装」装到副屏上（装完可以卸载）。"
-                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSizeBody2Value}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <StackPanel x:Name="ExamplesPanel" />
-                    </StackPanel>
-                </Border>
+                <StackPanel x:Name="ExamplesSection" Margin="0,8,0,0" Visibility="Collapsed">
+                    <TextBlock Text="示例插件" Style="{DynamicResource SectionHeaderStyle}" />
+                    <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
+                               Text="随程序附带的示例，点「安装」装到副屏上（装完可以卸载）。" />
+                    <StackPanel x:Name="ExamplesPanel" />
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
 
-        <TextBlock Grid.Row="2" x:Name="PluginHint"
-                   TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSizeBody2Value}" Margin="0,10,0,0" />
+        <TextBlock Grid.Row="2" x:Name="PluginHint" Style="{DynamicResource HintTextStyle}" />
     </Grid>
 </UserControl>

@@ -30,6 +30,9 @@ public partial class WallpaperPage : UserControl, ISettingsPage
 
     public string Title => "壁纸";
 
+    /// <inheritdoc />
+    public string? Description => "副屏的底图：图片、视频、网页，或一个轮播的文件夹。";
+
     public void Load(AppSettings settings)
     {
         WallpaperPathBox.Text = settings.WallpaperPath;

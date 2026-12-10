@@ -21,6 +21,9 @@ public partial class ScenesPage : UserControl, ISettingsPage
 
     public string Title => "场景";
 
+    /// <inheritdoc />
+    public string? Description => "场景 = 一组内容预设（显示哪些插件 + 顺序 + 壁纸 + 列数），托盘里一键切换。";
+
     public void Load(AppSettings settings)
     {
         RefreshSceneList();
@@ -40,6 +43,10 @@ public partial class ScenesPage : UserControl, ISettingsPage
     {
         ScenesList.ItemsSource = null;
         ScenesList.ItemsSource = _context.Settings.Scenes;
+        // 空列表时卡片不要撑满整页（不然是一大块空白卡片）。
+        var empty = _context.Settings.Scenes.Count == 0;
+        ScenesEmptyHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ListRow.Height = empty ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
     }
 
     private Scene? SelectedScene => ScenesList.SelectedItem as Scene;

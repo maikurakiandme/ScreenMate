@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using ScreenMate.Core.Net;
 using ScreenMate.Core.Secrets;
 using ScreenMate.Core.Settings;
@@ -42,6 +41,9 @@ public partial class PluginPage : UserControl, ISettingsPage
     }
 
     public string Title => _state.Descriptor.Name;
+
+    /// <inheritdoc />
+    public string? Description => _state.Descriptor.Description;
 
     public void Load(AppSettings settings)
     {
@@ -99,16 +101,16 @@ public partial class PluginPage : UserControl, ISettingsPage
     {
         var plugin = _state.Descriptor;
 
-        var header = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var badge = new Border
         {
             Width = 44,
             Height = 44,
             CornerRadius = new CornerRadius(10),
-            Background = new SolidColorBrush(Color.FromArgb(40, 120, 200, 255)),
+            VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
                 Text = plugin.Badge,
@@ -117,10 +119,11 @@ public partial class PluginPage : UserControl, ISettingsPage
                 VerticalAlignment = VerticalAlignment.Center,
             },
         };
+        badge.SetResourceReference(Border.BackgroundProperty, "SubtleSelectedBrush");
         Grid.SetColumn(badge, 0);
-        header.Children.Add(badge);
+        grid.Children.Add(badge);
 
-        var info = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
+        var info = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(info, 1);
         info.Children.Add(new TextBlock
         {
@@ -128,36 +131,34 @@ public partial class PluginPage : UserControl, ISettingsPage
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
         });
-        info.Children.Add(new TextBlock
+
+        var meta = new TextBlock
         {
             Text = $"{plugin.Id} · v{plugin.Version}{(plugin.IsBuiltIn ? " · 内置" : " · 用户安装")}",
-            Foreground = Brushes.Gray,
-            FontSize = 12,
+            FontSize = 11,
             Margin = new Thickness(0, 2, 0, 0),
-        });
+        };
+        meta.SetResourceReference(TextBlock.ForegroundProperty, "TextTertiaryBrush");
+        info.Children.Add(meta);
 
-        if (!string.IsNullOrWhiteSpace(plugin.Description))
-        {
-            info.Children.Add(new TextBlock
-            {
-                Text = plugin.Description,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 6, 0, 0),
-            });
-        }
+        grid.Children.Add(info);
+        Root.Children.Add(NewCard(grid));
 
-        header.Children.Add(info);
-        Root.Children.Add(header);
-
+        // 启用开关单独一张卡：它是这个插件最重要的一项。
         _enabledBox = new CheckBox
         {
-            Content = "在副屏上显示这个插件",
             IsChecked = _state.Enabled,
-            Margin = new Thickness(0, 0, 0, 10),
+            Style = (Style)FindResource("ToggleSwitchStyle"),
         };
         _enabledBox.Checked += (_, _) => _state.Enabled = true;
         _enabledBox.Unchecked += (_, _) => _state.Enabled = false;
-        Root.Children.Add(_enabledBox);
+
+        Root.Children.Add(NewCard(new SettingRow
+        {
+            Header = "在副屏上显示这个插件",
+            Description = "关闭后卡片不出现，但它的设置与密钥都保留。",
+            RowContent = _enabledBox,
+        }));
     }
 
     // ---- 插件自己的字段 ---------------------------------------------------------
@@ -170,34 +171,32 @@ public partial class PluginPage : UserControl, ISettingsPage
             return;
         }
 
-        Root.Children.Add(new TextBlock
-        {
-            Text = "插件设置",
-            FontSize = 14,
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 4, 0, 6),
-        });
+        Root.Children.Add(NewSectionHeader("插件设置"));
 
+        var stack = new StackPanel();
         foreach (var setting in plugin.Schema)
         {
             plugin.Settings.TryGetValue(setting.Key, out var value);
-            Root.Children.Add(BuildField(setting, value));
+            stack.Children.Add(BuildField(setting, value));
         }
+
+        Root.Children.Add(NewCard(stack));
     }
 
     private UIElement BuildField(PluginSetting setting, JsonElement value)
     {
-        var stack = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-        stack.Children.Add(new TextBlock { Text = setting.Label });
-
         Control field;
         if (setting.IsBoolean)
         {
-            field = new CheckBox { IsChecked = PluginSettingValue.ToBoolean(value) };
+            field = new CheckBox
+            {
+                IsChecked = PluginSettingValue.ToBoolean(value),
+                Style = (Style)FindResource("ToggleSwitchStyle"),
+            };
         }
         else if (setting.IsSelect)
         {
-            var combo = new ComboBox();
+            var combo = new ComboBox { Width = (double)FindResource("InputWidthValue") };
             foreach (var option in setting.Options)
             {
                 combo.Items.Add(option);
@@ -209,12 +208,15 @@ public partial class PluginPage : UserControl, ISettingsPage
         }
         else
         {
-            field = new TextBox { Text = PluginSettingValue.ToDisplayText(setting, value) };
+            field = new TextBox
+            {
+                Text = PluginSettingValue.ToDisplayText(setting, value),
+                Width = (double)FindResource("InputWidthNarrowValue"),
+            };
         }
 
-        stack.Children.Add(field);
         _fields[setting.Key] = (field, setting);
-        return stack;
+        return new SettingRow { Header = setting.Label, RowContent = field };
     }
 
     // ---- 密钥（宿主代持）-------------------------------------------------------
@@ -227,20 +229,12 @@ public partial class PluginPage : UserControl, ISettingsPage
             return;
         }
 
-        Root.Children.Add(new TextBlock
-        {
-            Text = "密钥",
-            FontSize = 14,
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 14, 0, 4),
-        });
+        Root.Children.Add(NewSectionHeader("密钥"));
         Root.Children.Add(new TextBlock
         {
             Text = "Key 由本机 DPAPI 加密保存，插件本身拿不到明文（只拿得到查询结果）。",
-            Foreground = Brushes.Gray,
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 4),
+            Style = (Style)FindResource("HintTextStyle"),
+            Margin = new Thickness(0, 0, 0, 8),
         });
 
         foreach (var secret in plugin.Secrets)
@@ -251,20 +245,38 @@ public partial class PluginPage : UserControl, ISettingsPage
 
     private UIElement BuildSecretField(PluginDescriptor plugin, PluginSecret secret)
     {
-        var stack = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
-        stack.Children.Add(new TextBlock { Text = secret.Label, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        var stack = new StackPanel();
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = secret.Label,
+            Style = (Style)FindResource("SettingTitleStyle"),
+            FontWeight = FontWeights.SemiBold,
+        });
 
         var status = new TextBlock
         {
-            Foreground = Brushes.Gray,
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)FindResource("HintTextStyle"),
             Margin = new Thickness(0, 2, 0, 0),
         };
 
-        var passwordBox = new PasswordBox { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center };
-        var plainBox = new TextBox { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-        var showBox = new CheckBox { Content = "显示", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        var passwordBox = new PasswordBox
+        {
+            Width = (double)FindResource("InputWidthValue"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var plainBox = new TextBox
+        {
+            Width = (double)FindResource("InputWidthValue"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+        };
+        var showBox = new CheckBox
+        {
+            Content = "显示",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0),
+        };
 
         var showing = false;
         passwordBox.PasswordChanged += (_, _) =>
@@ -299,26 +311,31 @@ public partial class PluginPage : UserControl, ISettingsPage
             passwordBox.Visibility = Visibility.Visible;
         };
 
-        var inputRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        var inputRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
         inputRow.Children.Add(passwordBox);
         inputRow.Children.Add(plainBox);
         inputRow.Children.Add(showBox);
         stack.Children.Add(inputRow);
 
-        var buttonRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var buttonRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
 
         foreach (var link in secret.ConsoleLinks)
         {
-            var consoleButton = new Button { Content = link.Label, Width = 92, Margin = new Thickness(0, 0, 6, 0) };
+            var consoleButton = new Button { Content = link.Label, Margin = new Thickness(0, 0, 8, 6) };
             consoleButton.Click += (_, _) => OpenConsole(link, status);
             buttonRow.Children.Add(consoleButton);
         }
 
-        var testButton = new Button { Content = "测试连接", Width = 80, Margin = new Thickness(0, 0, 6, 0) };
+        var testButton = new Button { Content = "测试连接", Margin = new Thickness(0, 0, 8, 6) };
         testButton.Click += async (_, _) => await TestSecretAsync(plugin, secret, passwordBox.Password, status);
         buttonRow.Children.Add(testButton);
 
-        var clearButton = new Button { Content = "清除", Width = 56 };
+        var clearButton = new Button
+        {
+            Content = "清除",
+            Margin = new Thickness(0, 0, 0, 6),
+            Style = (Style)FindResource("DangerButtonStyle"),
+        };
         clearButton.Click += (_, _) => ClearSecret(plugin, secret, passwordBox, plainBox, status);
         buttonRow.Children.Add(clearButton);
 
@@ -335,7 +352,7 @@ public partial class PluginPage : UserControl, ISettingsPage
             Status = status,
         };
 
-        return stack;
+        return NewCard(stack);
     }
 
     private void RefreshSecretStatus(PluginDescriptor plugin, PluginSecret secret, TextBlock status)
@@ -429,31 +446,50 @@ public partial class PluginPage : UserControl, ISettingsPage
 
     private void BuildPositionHint()
     {
-        Root.Children.Add(new TextBlock
+        var stack = new StackPanel();
+
+        stack.Children.Add(new TextBlock
         {
             Text = "位置与尺寸",
-            FontSize = 14,
+            Style = (Style)FindResource("SettingTitleStyle"),
             FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 14, 0, 4),
         });
 
         _positionText = new TextBlock
         {
-            Foreground = Brushes.Gray,
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)FindResource("SettingDescriptionStyle"),
         };
-        Root.Children.Add(_positionText);
+        stack.Children.Add(_positionText);
 
-        Root.Children.Add(new TextBlock
+        stack.Children.Add(new TextBlock
         {
             Text = "想调整位置？在「显示与布局」里开启布局编辑，直接在副屏上拖动这张卡片。",
-            Foreground = Brushes.Gray,
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 6, 0, 0),
+            Style = (Style)FindResource("HintTextStyle"),
         });
+
+        Root.Children.Add(NewCard(stack));
     }
+
+    // ---- 页面基元（卡片 / 分组标题）---------------------------------------------
+
+    /// <summary>一张设置卡片（颜色 / 圆角 / 内边距全在 token 里）。</summary>
+    private static Border NewCard(UIElement child)
+    {
+        var border = new Border
+        {
+            Child = child,
+            Style = (Style)Application.Current.FindResource("SettingCardStyle"),
+        };
+        return border;
+    }
+
+    /// <summary>分组标题（官方指南：分组用 BodyStrong）。</summary>
+    private static TextBlock NewSectionHeader(string text)
+        => new()
+        {
+            Text = text,
+            Style = (Style)Application.Current.FindResource("SectionHeaderStyle"),
+        };
 
     private void RefreshPositionHint(AppSettings settings)
     {

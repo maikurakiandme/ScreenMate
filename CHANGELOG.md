@@ -6,6 +6,31 @@
 > **版本号规则**（2026-11-28 用户确认）：修 bug 只加第三位（补丁号），不加第二位；
 > 只有明确的大功能才动第二位。
 
+## v1.13.0 — 2026-12-10
+
+**设置窗口按 Windows 官方《应用设置设计指南》重做结构：导航带图标、设置项是「卡片 + 行」、开关取代复选框、弹窗主题化。**
+
+- **修掉三处「看着像坏了」的地方**：密钥输入框（`PasswordBox` 以前没有样式 → 深色下白底黑字）、
+  下拉框（Aero2 的 ComboBox 不吃 `Background` → 深色下白底浅字、展开列表同样不可读）、
+  「插件总览」导航项（`Header` 是空串 → 一行看不见也点不到的空白）。
+- **导航**：Segoe Fluent Icons 图标（Win10 回退 MDL2，码位已渲染验证）、圆角选中底 + 左侧强调色竖条、
+  「插件」是可折叠分组。
+- **页面结构**：页头（标题 + 一句话说明，`ISettingsPage.Description`）；`SettingRow` 基元（标题 / 说明在左、
+  控件在右）+ `SettingCardStyle` 卡片 + `SectionHeaderStyle`；内容列限宽 1000 并左对齐；
+  控件宽度三档（输入 260 / 短输入 160 / 按钮按内容）；二元设置用 `ToggleSwitchStyle`；
+  场景 / 定时空列表态。
+- **弹窗**：主题化 `ContentDialog` 替代 Win32 `MessageBox`（「否」是默认与取消按钮）。
+- **材质修正**：窗口表面改成资源 `SurfaceWindowBrush`（材质可用时半透明，否则实心）——
+  以前是一次性本地赋值，切换系统深浅色后窗口底色会停在旧主题。
+- **仪表盘**：卡片阴影 / 悬停走 token、工具条按钮与 WPF 侧同源、`:focus-visible`、`prefers-reduced-motion`。
+- **不改**：接管 / 光标 / 副屏布局 / 插件功能 / 托盘层 / 保存语义（草稿模型）。
+- **实锤知识**（docs/design/39 §六、§七）：
+  ① `ScrollBar` 模板**不要**给 `PART_Track` 加 `Maximum / Value / ViewportSize` 绑定（WPF 用代码接线，
+  加了反而拖不动 —— 审查时的判断被实测证伪）；
+  ② `ColumnDefinition.Width` 是 `GridLength`（给 Double 资源 → 设置窗口直接打不开，已补单测）;
+  ③ 隐式 `TextBlock` 样式不要设 `LineHeight`；④ 内容列限宽用「`*` + `MaxWidth` + `Auto` 空列」。
+- 单测 753 → **754**；设计文档：docs/design/39-visual-audit-and-refresh.md。
+
 ## v1.12.0 — 2026-12-09
 
 **界面换成 Fluent 2 视觉语言：设置窗口跟随系统深浅色与强调色，副屏卡片从「一层白雾」变成「深色玻璃」。**

@@ -2,41 +2,47 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="欢迎使用 ScreenMate"
-        Height="360"
-        Width="480"
+        Height="460"
+        Width="540"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         Background="Transparent"
         Foreground="{DynamicResource TextPrimaryBrush}"
         TextOptions.TextFormattingMode="Display">
-    <Grid Margin="24" Background="{DynamicResource SurfaceBaseBrush}">
+    <Grid Background="{DynamicResource SurfaceWindowBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0"
-                   Text="欢迎使用 ScreenMate"
-                   FontSize="{DynamicResource FontSizeTitle2Value}"
-                   FontWeight="{DynamicResource FontWeightSemiBold}"
-                   Margin="0,0,0,16" />
+        <StackPanel Grid.Row="0" Margin="28,24,28,0">
+            <TextBlock Text="欢迎使用 ScreenMate"
+                       FontSize="{DynamicResource FontSizeTitle2Value}"
+                       LineHeight="{DynamicResource LineHeightTitle2Value}"
+                       FontWeight="{DynamicResource FontWeightSemiBold}" />
 
-        <StackPanel Grid.Row="1">
-            <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource FontSizeBody1Value}" Margin="0,0,0,12"
+            <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
+                       Margin="0,8,0,0"
                        Text="接上外接屏后，ScreenMate 可以把副屏变成一块「专用屏」：只显示你选的内容（插件、图片、视频、网页），鼠标和窗口都不会跑到副屏。" />
-            <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource FontSizeBody1Value}" Margin="0,0,0,8"
-                       Text="• 左键单击托盘图标：接管模式 ⇄ 正常模式" />
-            <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource FontSizeBody1Value}" Margin="0,0,0,8"
-                       Text="• 按住 Alt：光标可过界到副屏（松开立即锁回）；Ctrl+Alt+M：紧急恢复" />
-            <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource FontSizeBody1Value}"
-                       Text="• 右键托盘图标：设置壁纸、插件、场景与定时切换；「打开日志目录」可查运行记录" />
+
+            <Border Style="{DynamicResource SettingCardStyle}" Margin="0,16,0,0">
+                <StackPanel>
+                    <TextBlock Style="{DynamicResource SettingTitleStyle}" TextWrapping="Wrap"
+                               Text="左键单击托盘图标：接管模式 ⇄ 正常模式" />
+                    <TextBlock Style="{DynamicResource SettingTitleStyle}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Text="按住 Alt：光标可过界到副屏（松开立即锁回）；Ctrl+Alt+M：紧急恢复" />
+                    <TextBlock Style="{DynamicResource SettingTitleStyle}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Text="右键托盘图标：设置壁纸、插件、场景与定时切换；「打开日志目录」可查运行记录" />
+                </StackPanel>
+            </Border>
         </StackPanel>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button Content="打开设置…" Width="100" Margin="0,0,10,0" Click="OnOpenSettings" />
-            <Button Content="开始使用" Width="100" IsDefault="True" Click="OnClose"
-                    Style="{StaticResource AccentButtonStyle}" />
-        </StackPanel>
+        <Border Grid.Row="1" Margin="28,16,28,20">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="打开设置…" MinWidth="104" Margin="0,0,8,0" Click="OnOpenSettings" />
+                <Button Content="开始使用" MinWidth="104" IsDefault="True" Click="OnClose"
+                        Style="{StaticResource AccentButtonStyle}" />
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

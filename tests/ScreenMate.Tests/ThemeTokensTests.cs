@@ -53,7 +53,11 @@ public sealed class ThemeTokensTests
         foreach (var variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
         {
             var foreground = ThemeTokens.ColorOf(textToken, variant)!.Value;
-            foreach (var surfaceToken in new[] { "SurfaceBase", "SurfaceSecondary", "SurfaceTertiary", "SurfaceCard" })
+            foreach (var surfaceToken in new[]
+                     {
+                         "SurfaceBase", "SurfaceWindow", "SurfaceSecondary", "SurfaceTertiary",
+                         "SurfaceCard", "SubtleHover", "SubtleSelected",
+                     })
             {
                 var background = ThemeTokens.ColorOf(surfaceToken, variant)!.Value;
                 var ratio = ThemeColor.ContrastRatio(foreground, background);

@@ -31,6 +31,9 @@ public partial class AppearancePage : UserControl, ISettingsPage
     public string Title => "外观";
 
     /// <inheritdoc />
+    public string? Description => "设置窗口的深浅色与强调色（跟随系统）。";
+
+    /// <inheritdoc />
     public void Load(AppSettings settings)
     {
         _suppressSelection = true;

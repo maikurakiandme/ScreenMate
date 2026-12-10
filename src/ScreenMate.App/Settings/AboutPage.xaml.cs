@@ -25,6 +25,9 @@ public partial class AboutPage : UserControl, ISettingsPage
 
     public string Title => "关于";
 
+    /// <inheritdoc />
+    public string? Description => "当前版本、更新源与更新说明。";
+
     public void Load(AppSettings settings)
     {
     }
