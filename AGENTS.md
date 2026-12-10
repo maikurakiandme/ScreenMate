@@ -13,37 +13,25 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能已完成，进入维护期；**当前已发布版本 v1.13.0**（2026-12-10 发布，
-  设置窗口按官方《应用设置设计指南》重做结构：卡片 + 行基元、导航图标、开关、主题化对话框；
-  修掉密钥框 / 下拉框在深色下的白底、材质切主题不跟随；见 docs/design/39），
-  **开发中的版本号 `1.13.1-dev`**（csproj 里的 `<Version>`）。
+- **阶段**：v1 功能已完成，进入维护期；**当前已发布版本 v1.14.0**（2026-12-10 发布：
+  Fluent 托盘菜单（+ WinForms 回退）、高对比度真正跟随系统、动效与空状态、副屏卡片内容不再被裁；
+  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.14.0.md`），
+  **开发中的版本号 `1.14.1-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
-- **进行中（未发版，2026-12-10 起）**：设计系统按 Fluent 2 官方 token 重构 —— **规范唯一权威 = docs/design/40**
-  （38 / 39 降为过程记录）。token 取值只引用 `Core/Themes/ThemeRamps.cs`（官方 global token 色阶）、
-  产物由 `tools/theme-gen` 生成、三道门禁（`ThemeTokensTests` / `ThemeArtifactTests` / `tools/check-design.py`）。
-  **已完成（2026-12-10 第二轮）**：WPF 侧动效（悬停 / 按下 / 焦点叠加层 + Opacity 动画、对话框进场 250ms、
-  页面切换 300ms、尊重 `SystemParameters.ClientAreaAnimation`）、高对比度走系统色
-  （`Core/Themes/ThemeHighContrastMap` + 生成的 `Tokens.HighContrast.xaml`）、细滚动条（滑块 4px / 悬停 8px）、
-  静态 `assets/tray*.ico` 重绘 + `--tray-icon-preview` 导出 PNG。
-  **已完成（2026-12-10 第三轮，P0–P2 + D）**：宿主 chrome 违规修复（emoji / 字号 11 / 阴影字面量 /
-  手拼 Grid）、副屏无障碍（aria）+ 高对比度（forced-colors）+ 双层焦点环、空状态组件与禁用态、
-  滚动条 / ToolTip / 下拉弹层动效、**Fluent 托盘菜单（+ WinForms 回退）**。
-  **已完成（2026-12-10 第四轮，P3 真机）**：真实副屏（1920x1080@100% + 主屏 2880x1800@200%）跑
-  `real-screen-regression.ps1 -Phase basic` **全绿**（17 项 + 2 条信息）；接管态副屏截图目检
-  （卡片头 / 玻璃层 / 层级）；修掉三处：回归脚本按镜像名杀进程会**连看门狗一起杀**（显示布局没人还原）、
-  脚本期望值没考虑无接缝布局、卡片内容被底边裁切（改成内容区滚动）。
-  **已完成（2026-12-10 第五轮，真实高对比度 + 150%）**：开了系统高对比度才验出来的三件事都修了 ——
-  `Flags` 是位掩码（本机 127）且是**字符串**（旧实现只认 `== 1` 的 int → 真实高对比度下根本不生效）；
-  中性交互态映射成 `Control` 时悬停完全看不见（改成系统高亮色 + 高亮文字色，新增 token
-  `SubtleHoverForeground`）；插件徽标跟着选中底变成高亮色（新增 token `BadgeFill`）。
-  150% 缩放下逐页截图无溢出无换行。
-  **已验**：编译 + `check.ps1` 全绿（单测 809）+ 界面冒烟（逐页截图 + 对话框）+ 真实指针 hover 实测
-  （叠加层确实淡入）+ 滚动条实测（静止 8 物理像素 / 悬停 16，DPI 200%）+ 高对比度强制预览截图
-  （`SCREENMATE_FORCE_HIGH_CONTRAST=1`）+ 托盘图标两态 PNG 目检。
-  **未验**：真实副屏上的玻璃模糊与卡片头（只有一块屏）、真实系统高对比度主题下的观感（只验了强制分支）。
-  **未做**：文本缩放（已知边界）。
-  **本轮改动未提交**；发版仍按 docs/design/30 走流程。
+- **设计系统现状（v1.14.0 已发版，2026-12-10）**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）。
+  token 取值只引用 `Core/Themes/ThemeRamps.cs`、产物由 `tools/theme-gen` 生成、
+  三道门禁（`ThemeTokensTests` / `ThemeArtifactTests` / `tools/check-design.py`）。
+  **已交付**：WPF 动效（悬停 / 按下 / 焦点叠加层 + Opacity 动画、对话框 250ms、页面切换 300ms、
+  尊重 `SystemParameters.ClientAreaAnimation`）、高对比度走系统色（`Core/Themes/ThemeHighContrastMap` +
+  生成的 `Tokens.HighContrast.xaml`）、细滚动条、Fluent 托盘菜单（+ 回退）、空状态组件与禁用态、
+  副屏 aria 与 `forced-colors`、布局编辑器按内容高度设最小尺寸、静态托盘图标重绘。
+  **已验**：`check.ps1` 全绿（单测 834）+ 界面冒烟逐页截图 + 真实指针 hover / 滚动条 / 托盘菜单实测 +
+  **真机回归** `real-screen-regression.ps1 -Phase basic` 全绿 + 真实系统高对比度与 150% 缩放截图目检 +
+  增量升级实测（1.13.0 → 1.14.0 走 delta，基包对上）。
+  **已知边界**：文本缩放（Win11 文字大小）不支持；副屏现有自由布局里卡片偏小（内容区带细滚动条，
+  动手调那张卡片或「重置为网格」即可）；发版当天本机 HTTPS 拉 GitHub 更新源失败（网络），
+  增量链路是用 `--update-source <dist\vp>` 本地源验的。
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
   插件机制（导入/排序/卸载/示例插件/打包工具/插件目录）、壁纸层（图片/视频/网页）、
   场景与定时切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
