@@ -11,7 +11,9 @@
       powershell -NoProfile -ExecutionPolicy Bypass -File tools\regression\tray-context-menu-check.ps1
 #>
 param(
-    [int]$TimeoutSeconds = 6
+    [int]$TimeoutSeconds = 6,
+    # 菜单出现后截一张图（光标附近），用于人工目检菜单形态；不给就不截。
+    [string]$Shot = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +37,7 @@ public static class TrayMenuProbe
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr hProcess, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 
     public delegate bool EnumProc(IntPtr h, IntPtr l);
     public const uint LEFTDOWN = 0x0002, LEFTUP = 0x0004;
@@ -136,6 +139,9 @@ function Open-Overflow {
     return $true
 }
 
+# 截图与光标坐标都按物理像素：脚本进程默认不感知 DPI，坐标系会被虚拟化（菜单看起来被屏幕切掉）。
+[void][TrayMenuProbe]::SetProcessDPIAware()
+
 $app = Get-Process ScreenMate.App -ErrorAction SilentlyContinue |
     Sort-Object WorkingSet64 -Descending | Select-Object -First 1
 if (-not $app) {
@@ -156,8 +162,14 @@ function Test-MenuWindowOpen {
     foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children,
                                  [System.Windows.Automation.Condition]::TrueCondition)) {
         try {
-            if ($w.Current.ClassName -like '#32768*' -and $w.Current.ProcessId -eq $pid0) {
-                return $true
+            if ($w.Current.ProcessId -ne $pid0) { continue }
+            if ($w.Current.ClassName -like '#32768*') { return $true }
+
+            # WPF 弹层：应用里还有隐藏的 HwndSource（主题监听窗摆在 -32000），
+            # 所以必须「可见 + 位置正常」才算残留菜单（踩过：2026-12-10 误判）。
+            if ($w.Current.ClassName -like 'HwndWrapper*' -and -not $w.Current.IsOffscreen) {
+                $b = $w.Current.BoundingRectangle
+                if ($b.Width -gt 0 -and $b.Left -gt -10000) { return $true }
             }
         } catch { }
     }
@@ -213,8 +225,12 @@ $menu = $null
 for ($i = 0; $i -lt $TimeoutSeconds; $i++) {
     Start-Sleep -Milliseconds 500
     $now = [TrayMenuProbe]::Windows([uint32]$pid0)
+    # 两种画法都算「菜单真的弹出来了」：
+    #   · WinForms 回退菜单：ToolStrip 的下拉窗口（类名含 WindowsForms）
+    #   · Fluent 菜单（默认）：WPF Popup 的窗口（类名含 HwndWrapper）
     $menu = $now | Where-Object {
-        $_ -like '*WindowsForms*' -and $_ -like '*visible=True*' -and ($before -notcontains $_)
+        $_ -like '*visible=True*' -and ($before -notcontains $_) -and
+        (($_ -like '*WindowsForms*') -or ($_ -like '*HwndWrapper*'))
     }
     if ($menu) { break }
 }
@@ -249,4 +265,18 @@ if (-not $menu) {
 }
 
 Write-Host "[OK] context menu appeared: $($menu -join ' | ')"
+
+if ($Shot) {
+    $x = [Math]::Max(0, $cx - 600)
+    $y = [Math]::Max(0, $cy - 800)
+    $bmp = New-Object System.Drawing.Bitmap(1200, 900)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size(1200, 900)))
+    $g.Dispose()
+    $dir = Split-Path -Parent $Shot
+    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $bmp.Save((Join-Path (Get-Location) $Shot), [System.Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
+    Write-Host ("screenshot: {0}" -f $Shot)
+}
 exit 0

@@ -11,8 +11,8 @@
 > ④ **三道门禁**：`ThemeTokensTests`（取值必须在官方 ramp 上 / 扩展必须登记 / 对比度）、
 >    `ThemeArtifactTests`（产物 == 生成器输出）、`tools/check-design.py`（页面与样式里不许有颜色字面量、
 >    尺寸不许跑到 ramp 外、图标码位必须渲染验证过）。三道都在 `tools/check.ps1` 里。
-> ⑤ **明确不做**：WinUI 3 迁移、WPF-UI / Fluent Web Components、托盘右键菜单 Fluent 化、自绘标题栏、
->    强制第三方插件的内部样式。
+> ⑤ **明确不做**：WinUI 3 迁移、WPF-UI / Fluent Web Components、自绘标题栏、强制第三方插件的内部样式。
+>    （托盘右键菜单 **2026-12-10 已做**：Fluent 菜单 + WinForms 回退，见 §七。）
 
 状态：**现行**（2026-12-10 起）。配套实现见 §十一「落地清单」。
 
@@ -199,6 +199,10 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
   图标 = `IconSizeXLarge` 24 + `TextTertiary`，标题 = Body Strong，说明 = Caption + `TextSecondary`）。
   **不许只放一句话**（场景 / 定时 / 插件列表为空时都要用它）。
 - 插件标识：`PluginBadge`（**唯一**的插件图标渲染方式）
+- 托盘菜单：`FluentTrayMenu` + `TrayMenuItem`（圆角 8 + 描边 + 阴影；图标 / 对勾 / 子菜单箭头全是字形；
+  悬停 100ms、进场 150ms；键盘上下 / 左右 / Home / End / Enter / Esc）。
+  **内容只有一份**：`Core/Tray/TrayMenuBuilder`（纯逻辑，有单测）；WPF 菜单与 WinForms 回退菜单都只是它的画法。
+  设置项「Fluent 托盘菜单」可关掉回到系统菜单；弹出失败也会自动回退。
 
 副屏（`src/frontend/css/dashboard.css`）：
 

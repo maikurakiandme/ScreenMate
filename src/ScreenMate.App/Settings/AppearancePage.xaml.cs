@@ -52,6 +52,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
 
             ThemeBox.SelectedIndex = index;
             BlurBox.IsChecked = settings.DashboardBlur;
+            FluentMenuBox.IsChecked = settings.UseFluentTrayMenu;
         }
         finally
         {
@@ -70,6 +71,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
         }
 
         settings.DashboardBlur = BlurBox.IsChecked == true;
+        settings.UseFluentTrayMenu = FluentMenuBox.IsChecked == true;
     }
 
     /// <inheritdoc />

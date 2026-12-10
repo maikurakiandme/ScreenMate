@@ -61,6 +61,8 @@ public static class ThemeArtifactWriter
         ("EmptyStateMarginThickness", "0,24", "空状态：上下留白 24"),
         ("EmptyStateTitleMarginThickness", "0,8,0,0", "空状态：图标与标题的间距 8"),
         ("EmptyStateDescriptionMarginThickness", "0,4,0,0", "空状态：标题与说明的间距 4"),
+        ("TrayMenuSeparatorMarginThickness", "8,4", "托盘菜单分隔线：左右 8 / 上下 4"),
+        ("TrayMenuArrowMarginThickness", "8,0,0,0", "托盘菜单子菜单箭头左边距 8"),
         ("SettingRowMarginThickness", "0,6", "设置行上下外边距 6"),
         ("DescriptionMarginThickness", "0,2,0,0", "说明文字上边距 2"),
         ("PageDescriptionMarginThickness", "0,4,0,0", "页头说明上边距 4"),

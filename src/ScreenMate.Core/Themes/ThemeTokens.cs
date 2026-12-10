@@ -221,6 +221,7 @@ public static class ThemeTokens
         new("ScrollThumbWidth", 4, "px", "滚动条滑块静止宽度（Win11 细滚动条观感）", "扩展"),
         new("ScrollThumbHoverWidth", 8, "px", "滚动条滑块悬停 / 拖动宽度", "扩展"),
         new("ProgressBarHeight", 6, "px", "进度条 / 用量条高度", "扩展"),
+        new("TrayMenuMinWidth", 200, "px", "托盘菜单最小宽度（短菜单不至于缩成一条）", "扩展"),
         new("GlassBlur", 30, "px", "副屏玻璃层的背景模糊半径（Acrylic 观感）", "扩展"),
         new("GlassSaturation", 1.4, "", "副屏玻璃层的背景饱和度提升倍数", "扩展"),
 
@@ -295,6 +296,7 @@ public static class ThemeTokens
         ("Shadow", "浮层阴影色：官方 shadow 的 key / ambient 都是黑；WPF 只有单层 DropShadowEffect，"
             + "所以颜色走 token、透明度由效果的 Opacity 给（参数是官方 shadow16 / shadow8 的单层近似）。"),
         ("ProgressBarHeight", "进度条 / 用量条高 6。"),
+        ("TrayMenuMinWidth", "托盘菜单最小宽 200：官方菜单有最小宽度，短文本的菜单不至于缩成一条。"),
         ("GlassBlur", "副屏玻璃层模糊半径 30px：参照 WinUI Acrylic 的模糊强度；v9 没有材质 token。"),
         ("GlassSaturation", "副屏玻璃层饱和度 ×1.4：Acrylic 会把背景提饱和，否则模糊后发灰。"),
     ];

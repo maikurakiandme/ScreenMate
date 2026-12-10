@@ -770,7 +770,8 @@ public partial class App : Application
             SelectSecondaryScreen,
             onLayoutEdit: () => _layoutCoordinator?.ToggleEditMode(),
             activeIconPath: Path.Combine(AppContext.BaseDirectory, "tray-active.ico"),
-            log: message => _log?.Warn(message));
+            log: message => _log?.Warn(message),
+            useFluentMenu: () => _appSettings.UseFluentTrayMenu);
 
         RegisterHotkey(_appSettings.EmergencyHotkey);
 
@@ -778,6 +779,18 @@ public partial class App : Application
         _trayTheme = _theme is null ? null : new Coordinators.TrayThemeCoordinator(_theme, () => _tray);
 
         UpdateTrayState(_controller.State);
+
+        // 诊断：启动 3 秒后在光标处弹一次托盘菜单（验证菜单形态 / 键盘导航用；正常运行时不存在这个变量）。
+        if (string.Equals(Environment.GetEnvironmentVariable("SCREENMATE_TRAY_MENU_PREVIEW"), "1", StringComparison.Ordinal))
+        {
+            var previewTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            previewTimer.Tick += (_, _) =>
+            {
+                previewTimer.Stop();
+                _tray?.ShowMenuForPreview();
+            };
+            previewTimer.Start();
+        }
 
         // 托盘用量提示：正常模式下仪表盘不跑（WebView2 不创建）、插件 JS 不执行，
         // Token 用量由宿主侧用同一批密钥取数（docs/design/12「托盘用量提示」）。

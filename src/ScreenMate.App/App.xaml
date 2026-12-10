@@ -18,6 +18,7 @@
                 <ResourceDictionary Source="Themes/Metrics.xaml" />
                 <ResourceDictionary Source="Themes/Tokens.Dark.xaml" />
                 <ResourceDictionary Source="Themes/Controls.xaml" />
+                <ResourceDictionary Source="Themes/TrayMenu.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

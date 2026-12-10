@@ -27,6 +27,17 @@
                 </StackPanel>
             </Border>
 
+            <TextBlock Text="托盘" Style="{DynamicResource SectionHeaderStyle}" />
+
+            <Border Style="{DynamicResource SettingCardStyle}">
+                <StackPanel>
+                    <settings:SettingRow Header="Fluent 托盘菜单"
+                                         Description="右键托盘图标时用圆角菜单（跟随主题与强调色）。关掉则回到系统菜单 —— 菜单显示异常时用。">
+                        <CheckBox x:Name="FluentMenuBox" Style="{DynamicResource ToggleSwitchStyle}" />
+                    </settings:SettingRow>
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="副屏仪表盘" Style="{DynamicResource SectionHeaderStyle}" />
 
             <Border Style="{DynamicResource SettingCardStyle}">

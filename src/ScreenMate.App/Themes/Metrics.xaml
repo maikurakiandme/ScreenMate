@@ -100,6 +100,7 @@
   <sys:Double x:Key="ScrollThumbWidthValue">4</sys:Double>
   <sys:Double x:Key="ScrollThumbHoverWidthValue">8</sys:Double>
   <sys:Double x:Key="ProgressBarHeightValue">6</sys:Double>
+  <sys:Double x:Key="TrayMenuMinWidthValue">200</sys:Double>
   <!-- 颜色：副屏玻璃层 -->
   <sys:Double x:Key="GlassBlurValue">30</sys:Double>
   <sys:Double x:Key="GlassSaturationValue">1.4</sys:Double>
@@ -177,6 +178,10 @@
   <Thickness x:Key="EmptyStateTitleMarginThickness">0,8,0,0</Thickness>
   <!-- 空状态：标题与说明的间距 4 -->
   <Thickness x:Key="EmptyStateDescriptionMarginThickness">0,4,0,0</Thickness>
+  <!-- 托盘菜单分隔线：左右 8 / 上下 4 -->
+  <Thickness x:Key="TrayMenuSeparatorMarginThickness">8,4</Thickness>
+  <!-- 托盘菜单子菜单箭头左边距 8 -->
+  <Thickness x:Key="TrayMenuArrowMarginThickness">8,0,0,0</Thickness>
   <!-- 设置行上下外边距 6 -->
   <Thickness x:Key="SettingRowMarginThickness">0,6</Thickness>
   <!-- 说明文字上边距 2 -->

@@ -26,6 +26,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   页面切换 300ms、尊重 `SystemParameters.ClientAreaAnimation`）、高对比度走系统色
   （`Core/Themes/ThemeHighContrastMap` + 生成的 `Tokens.HighContrast.xaml`）、细滚动条（滑块 4px / 悬停 8px）、
   静态 `assets/tray*.ico` 重绘 + `--tray-icon-preview` 导出 PNG。
+  **已完成（2026-12-10 第三轮，P0–P2 + D）**：宿主 chrome 违规修复（emoji / 字号 11 / 阴影字面量 /
+  手拼 Grid）、副屏无障碍（aria）+ 高对比度（forced-colors）+ 双层焦点环、空状态组件与禁用态、
+  滚动条 / ToolTip / 下拉弹层动效、**Fluent 托盘菜单（+ WinForms 回退）**。
   **已验**：编译 + `check.ps1` 全绿（单测 809）+ 界面冒烟（逐页截图 + 对话框）+ 真实指针 hover 实测
   （叠加层确实淡入）+ 滚动条实测（静止 8 物理像素 / 悬停 16，DPI 200%）+ 高对比度强制预览截图
   （`SCREENMATE_FORCE_HIGH_CONTRAST=1`）+ 托盘图标两态 PNG 目检。
@@ -200,6 +203,13 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
        （间距 2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56、圆角 2/4/6/8/12、描边 1/2/3/4、字号 12/14/18/20/28/40/68）；
     ⑤ 仪表盘**恒定深色玻璃层**（不跟随系统深浅色）+ 模糊（设置项可关）；
     ⑥ 强调色**填充**（`AccentBase`）与**文字**（`AccentForeground`）分开，文字那一档由 `ThemeAccent` 保证 ≥4.5:1。
+  - **托盘菜单四条硬线**（2026-12-10，docs/design/40 §七）：
+    ① **内容只有一份**（`Core/Tray/TrayMenuBuilder`，纯逻辑有单测）；WPF 菜单与 WinForms 回退都只是画法，
+       回退开关在「外观 → 托盘」；弹出失败自动回退；
+    ② **定位用弹层窗口的真实矩形 + 物理像素 `SetWindowPos`**（自己按 DesiredSize × DPI 算会偏小 →
+       翻转判断失效 → 菜单被屏幕底边切掉；真机踩过）；先量窗口、再落位；
+    ③ **不碰 GDI**（历史事故：GDI 泄漏打满 10000 → 菜单画不出来）；阴影用 WPF 的 `DropShadowEffect`；
+    ④ 菜单图标码位必须先渲染验证再登记（`TrayMenuGlyphs` + 单测核对 `tools/design/icon-glyphs.json`）。
   - **WPF 动效三条硬线**（2026-12-10 实装，docs/design/40 §八）：
     ① **状态类视觉必须用离散 Setter**（选中底色 / 勾选 / 开关滑块位置）—— 只有**瞬时反馈**
        （悬停 / 按下 / 焦点环）才用动画。`Trigger.EnterActions` 不保证在模板首次应用时跑，
@@ -641,7 +651,9 @@ ScreenMate/
   - `--seam-shift <dx>,<dy>,<秒>`：任意位移实验（验证横向 / 纵向到底哪个能程序化改；实测**横向改不动**）
   - `--seam-restore`：从还原记录 / 数据库还原
   - `--no-seam-free`：启动时关掉无接缝布局（退回旧行为）
-- **托盘右键菜单回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-context-menu-check.ps1`（右键托盘图标 → 断言 ToolStrip 下拉窗口真的出现 + 新日志里没有绘制类异常；docs/design/28）
+- **托盘右键菜单回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-context-menu-check.ps1`（右键托盘图标 → 断言菜单窗口真的出现：Fluent 菜单是 `HwndWrapper*`，WinForms 回退是 `*WindowsForms*`；加 `-Shot <路径>` 截一张图供目检；docs/design/28）
+- **托盘菜单预览（诊断）**：环境变量 `SCREENMATE_TRAY_MENU_PREVIEW=1` → 启动 3 秒后在光标处弹一次菜单
+  （托盘图标在溢出区时合成点击打不开弹层，验证菜单形态 / 键盘导航 / 子菜单就靠它；正常运行时不存在）
 - **GDI 对象数观察**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/gdi-usage-watch.ps1 -Minutes 20`（接管模式下连看 20 分钟，GDI 对象数必须**不涨**；旧实现 17 分钟就打满 10000）
 - 发版前手动冒烟清单：见 `docs/design/01-v1-architecture.md`「验证计划」与两处「实现进度 → 实测通过」
 - **收冒烟进程只按精确 PID 杀自己启动的那个，禁止 `taskkill //IM` 按镜像名**：

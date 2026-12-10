@@ -152,6 +152,9 @@ public sealed class AppSettings
     /// </summary>
     public bool DashboardBlur { get; set; } = true;
 
+    /// <summary>托盘右键菜单用 Fluent（WPF）菜单；关掉则回到系统（WinForms）菜单。</summary>
+    public bool UseFluentTrayMenu { get; set; } = true;
+
     /// <summary>宿主应用（被托管到副屏的第三方窗口）。</summary>
     public HostedAppSettings HostedApp { get; set; } = new();
 }

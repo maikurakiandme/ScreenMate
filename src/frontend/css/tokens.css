@@ -136,6 +136,7 @@
   --scroll-thumb-width: 4px;
   --scroll-thumb-hover-width: 8px;
   --progress-bar-height: 6px;
+  --tray-menu-min-width: 200px;
 /* ---- 颜色：副屏玻璃层 ---- */
   --glass-blur: 30px;
   --glass-saturation: 1.4;

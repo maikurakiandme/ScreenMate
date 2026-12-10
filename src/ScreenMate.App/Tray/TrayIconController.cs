@@ -39,6 +39,9 @@ public sealed class TrayIconController : IDisposable
     /// <summary>当前是不是接管态（渲染图标与静态图标共用）。</summary>
     private bool _isActive;
     private readonly ContextMenuStrip _menu;
+
+    /// <summary>菜单宿主（内容 + Fluent 弹出 + 按 id 分发）；WinForms 菜单是它的回退画法。</summary>
+    private readonly TrayMenuHost _menuHost;
     private readonly ToolStripMenuItem _takeoverItem;
     private readonly ToolStripMenuItem _reloadItem;
     private readonly ToolStripMenuItem _layoutEditItem;
@@ -105,10 +108,30 @@ public sealed class TrayIconController : IDisposable
         Action<string>? onDisplaySelected = null,
         string? activeIconPath = null,
         Action? onLayoutEdit = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        Func<bool>? useFluentMenu = null)
     {
         _trayInfo = trayInfo;
         _log = log;
+
+        _menuHost = new TrayMenuHost(
+            () => _isActive,
+            () => _sceneProvider?.Invoke() ?? Array.Empty<Scene>(),
+            () => _activeSceneId?.Invoke() ?? string.Empty,
+            () => _displayProvider?.Invoke() ?? Array.Empty<DisplayInfo>(),
+            () => _selectedDisplayId?.Invoke() ?? string.Empty,
+            () => useFluentMenu?.Invoke() != false,
+            () => _ = SafeToggleAsync(),
+            onReload,
+            onLayoutEdit,
+            onImportPlugin,
+            onSettings,
+            onOpenLogDirectory,
+            onSceneSelected,
+            onDisplaySelected,
+            enabled => ApplySimulation(enabled),
+            onExit,
+            log);
         _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         _onToggle = onToggle;
         _onReload = onReload;
@@ -153,7 +176,11 @@ public sealed class TrayIconController : IDisposable
         {
             CheckOnClick = true,
         };
-        _simulationItem.Click += (_, _) => Guard("托盘菜单：模拟副屏", () => _onSimulationChanged?.Invoke(_simulationItem.Checked));
+        _simulationItem.Click += (_, _) => Guard("托盘菜单：模拟副屏", () =>
+        {
+            // 回退路径（WinForms）自己切了 Checked → 同步到共用状态，两种画法不打架。
+            ApplySimulation(_simulationItem.Checked);
+        });
 
         _exitItem = new ToolStripMenuItem("退出 ScreenMate");
         _exitItem.Click += (_, _) => Guard("托盘菜单：退出", _onExit);
@@ -167,7 +194,9 @@ public sealed class TrayIconController : IDisposable
             Icon = LoadIcon(iconPath),
             Text = "ScreenMate",
             Visible = true,
-            ContextMenuStrip = _menu,
+
+            // **不**设 ContextMenuStrip：右键统一由我们分流（Fluent 菜单 / WinForms 回退），
+            // 否则两条路会各弹一次。
         };
 
         // 接管态图标（与正常态一眼能分开）：正常 = 空心主屏，接管 = 实心高亮主屏。
@@ -184,10 +213,41 @@ public sealed class TrayIconController : IDisposable
             {
                 Guard("托盘图标：左键切换接管", () => _ = SafeToggleAsync());
             }
+            else if (e.Button == MouseButtons.Right)
+            {
+                Guard("托盘图标：右键菜单", ShowContextMenu);
+            }
         };
 
         // 插件/宿主发布了新内容 → 重排提示文字。
         _trayInfo.Changed += OnTrayInfoChanged;
+    }
+
+    /// <summary>
+    /// 诊断入口：在当前光标处弹一次菜单（<c>SCREENMATE_TRAY_MENU_PREVIEW=1</c> 用）。
+    /// 托盘图标在溢出区时合成点击打不开弹层，验证菜单形态 / 键盘导航就靠它。
+    /// </summary>
+    public void ShowMenuForPreview() => Guard("托盘菜单预览", ShowContextMenu);
+
+    /// <summary>右键：优先 Fluent 菜单，失败或被设置关掉就回退到 WinForms 菜单。</summary>
+    private void ShowContextMenu()
+    {
+        if (_menuHost.TryShowFluent(id => Guard($"托盘菜单：{id}", () => _menuHost.Invoke(id))))
+        {
+            return;
+        }
+
+        _log?.Invoke("Fluent 托盘菜单不可用或已关闭，本次用 WinForms 菜单。");
+        RebuildMenu();
+        _menu.Show(Cursor.Position);
+    }
+
+    /// <summary>「开发：模拟副屏」开关（两种画法共用；WinForms 项的勾选也同步）。</summary>
+    /// <param name="enabled">是否打开。</param>
+    private void ApplySimulation(bool enabled)
+    {
+        _simulationItem.Checked = enabled;
+        _onSimulationChanged?.Invoke(enabled);
     }
 
     /// <summary>重建右键菜单（场景列表可能随时变化，每次打开菜单时拉最新）。</summary>
