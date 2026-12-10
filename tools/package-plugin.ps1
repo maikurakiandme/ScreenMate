@@ -101,4 +101,4 @@ finally {
 
 $sizeKb = [Math]::Round((Get-Item -LiteralPath $zipPath).Length / 1KB, 1)
 Write-Host "已打包：$zipPath（$sizeKb KB，$($files.Count) 个文件）"
-Write-Host "安装方式：ScreenMate → 托盘右键「导入插件…」→ 选这个 zip"
+Write-Host "安装方式：ScreenMate → 托盘右键「导入插件」→ 选这个 zip"

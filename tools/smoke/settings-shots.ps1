@@ -115,14 +115,13 @@ Move-SettingsWindowToPrimary
 
 try {
     # ---- 逐页截图（顺序 = 左侧菜单顺序）----
-    # 注意：选中「插件」命中的是**分组**（Tag 为空）→ 页面不会切，要选「插件总览」。
     $pages = @(
         @{ Nav = '常规'; File = '01-general.png' },
         @{ Nav = '外观'; File = '02-appearance.png' },
         @{ Nav = '副屏'; File = '03-secondary.png' },
         @{ Nav = '显示与布局'; File = '04-display.png' },
         @{ Nav = '壁纸'; File = '05-wallpaper.png' },
-        @{ Nav = '插件总览'; File = '06-plugins.png' },
+        @{ Nav = '插件'; File = '06-plugins.png' },
         @{ Nav = '场景'; File = '07-scenes.png' },
         @{ Nav = '定时'; File = '08-schedule.png' },
         @{ Nav = '关于'; File = '09-about.png' }
@@ -135,27 +134,34 @@ try {
         }
     }
 
-    # ---- 插件独立设置页：逐个点开（每个截两张：顶部 + 滚到底）----
-    $itemCond = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [System.Windows.Automation.ControlType]::TreeItem)
-    $pluginItems = @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCond) |
-        Where-Object { $_.Current.Name -match '\S' -and $_.Current.Name -notmatch '^(常规|外观|副屏|显示与布局|壁纸|插件|插件总览|场景|定时|关于)$' })
-
+    # ---- 插件独立设置页：从「插件」列表下钻进各插件（Windows 11 式层级），每个截两张：顶部 + 滚到底 ----
+    # 入口 = 行上的「设置」按钮（条目本身也可点，但 UIA 用按钮最稳）；返回 = 「返回插件列表」按钮。
     $index = 10
-    foreach ($it in $pluginItems) {
-        $name = $it.Current.Name
+    for ($i = 0; ; $i++) {
+        Assert-SettingsWindowAlive -Window $win -Stage '插件列表'
+        if (-not (Select-Nav '插件')) { break }
+
+        $btnCond = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::Button)
+        $settingsButtons = @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond) |
+            Where-Object { $_.Current.Name -eq '设置' })
+        if ($i -ge $settingsButtons.Count) { break }
+
         try {
-            $it.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            $settingsButtons[$i].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
             Start-Sleep -Milliseconds 900
-            $safe = ($name -replace '[^\w一-龥]+', '_')
-            Save-Shot ("{0:d2}-plugin-{1}.png" -f $index, $safe)
+            Save-Shot ("{0:d2}-plugin-{1}.png" -f $index, ($i + 1))
             Scroll-PageToBottom
-            Save-Shot ("{0:d2}-plugin-{1}-bottom.png" -f $index, $safe)
+            Save-Shot ("{0:d2}-plugin-{1}-bottom.png" -f $index, ($i + 1))
             $index++
+
+            # 回列表再点下一个（下钻页的返回按钮）。
+            if (-not (Invoke-Button '返回插件列表')) { break }
         }
         catch {
-            Write-Host "点开插件页失败：$name（$($_.Exception.Message)）" -ForegroundColor Yellow
+            Write-Host "点开第 $($i + 1) 个插件页失败（$($_.Exception.Message)）" -ForegroundColor Yellow
+            break
         }
     }
 

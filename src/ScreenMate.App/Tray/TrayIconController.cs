@@ -6,10 +6,16 @@ using ScreenMate.Core.Tray;
 
 using ScreenMate.Core.Themes;
 
+// 同名冲突：Core 的菜单项模型 vs App 的 WPF 菜单行控件 —— 用别名区分。
+using CoreMenuItem = ScreenMate.Core.Tray.TrayMenuItem;
+using CoreMenuKind = ScreenMate.Core.Tray.TrayMenuItemKind;
+
 namespace ScreenMate.App.Tray;
 
 /// <summary>
-/// 托盘图标：左键切换接管/正常，右键菜单（接管、重新加载、导入插件、设置、场景、退出）。
+/// 托盘图标：左键切换接管/正常，右键菜单。
+/// 菜单内容只有一份（Core 的 <see cref="TrayMenuBuilder" />）：Fluent 菜单与 WinForms 回退都只是画法，
+/// 文本 / 结构 / 勾选态 / 分发全部走同一个模型（docs/design/40 §七）。
 /// 「场景」子菜单在每次打开菜单时重建，永远反映最新场景列表。
 ///
 /// <para><b>托盘信息区</b>（docs/design/29）：内容由插件/宿主往 <see cref="TrayInfoService"/>
@@ -42,28 +48,9 @@ public sealed class TrayIconController : IDisposable
 
     /// <summary>菜单宿主（内容 + Fluent 弹出 + 按 id 分发）；WinForms 菜单是它的回退画法。</summary>
     private readonly TrayMenuHost _menuHost;
-    private readonly ToolStripMenuItem _takeoverItem;
-    private readonly ToolStripMenuItem _reloadItem;
-    private readonly ToolStripMenuItem _layoutEditItem;
-    private readonly ToolStripMenuItem _importItem;
-    private readonly ToolStripMenuItem _settingsItem;
-    private readonly ToolStripMenuItem _simulationItem;
-    private readonly ToolStripMenuItem _exitItem;
+
+    /// <summary>切换接管（其余动作都经 <see cref="TrayMenuHost.Invoke" /> 按 id 分发，不各留一份）。</summary>
     private readonly Func<Task> _onToggle;
-    private readonly Action _onReload;
-    private readonly Action _onSettings;
-    private readonly Action _onExit;
-    private readonly Action<bool>? _onSimulationChanged;
-    private readonly Action? _onImportPlugin;
-    private readonly Func<IReadOnlyList<Scene>>? _sceneProvider;
-    private readonly Func<string>? _activeSceneId;
-    private readonly Action<string>? _onSceneSelected;
-    private readonly Action? _onOpenLogDirectory;
-    private readonly ToolStripMenuItem _logItem;
-    private readonly Func<IReadOnlyList<DisplayInfo>>? _displayProvider;
-    private readonly Func<string>? _selectedDisplayId;
-    private readonly Action<string>? _onDisplaySelected;
-    private readonly Action? _onLayoutEdit;
 
     /// <summary>日志（诊断用；可空）。</summary>
     private readonly Action<string>? _log;
@@ -116,10 +103,10 @@ public sealed class TrayIconController : IDisposable
 
         _menuHost = new TrayMenuHost(
             () => _isActive,
-            () => _sceneProvider?.Invoke() ?? Array.Empty<Scene>(),
-            () => _activeSceneId?.Invoke() ?? string.Empty,
-            () => _displayProvider?.Invoke() ?? Array.Empty<DisplayInfo>(),
-            () => _selectedDisplayId?.Invoke() ?? string.Empty,
+            () => sceneProvider?.Invoke() ?? Array.Empty<Scene>(),
+            () => activeSceneId?.Invoke() ?? string.Empty,
+            () => displayProvider?.Invoke() ?? Array.Empty<DisplayInfo>(),
+            () => selectedDisplayId?.Invoke() ?? string.Empty,
             () => useFluentMenu?.Invoke() != false,
             () => _ = SafeToggleAsync(),
             onReload,
@@ -129,62 +116,13 @@ public sealed class TrayIconController : IDisposable
             onOpenLogDirectory,
             onSceneSelected,
             onDisplaySelected,
-            enabled => ApplySimulation(enabled),
+            enabled => onSimulationChanged?.Invoke(enabled),
             onExit,
             log);
         _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         _onToggle = onToggle;
-        _onReload = onReload;
-        _onSettings = onSettings;
-        _onExit = onExit;
-        _onSimulationChanged = onSimulationChanged;
-        _onImportPlugin = onImportPlugin;
-        _sceneProvider = sceneProvider;
-        _activeSceneId = activeSceneId;
-        _onSceneSelected = onSceneSelected;
-        _onOpenLogDirectory = onOpenLogDirectory;
-        _displayProvider = displayProvider;
-        _selectedDisplayId = selectedDisplayId;
-        _onDisplaySelected = onDisplaySelected;
-        _onLayoutEdit = onLayoutEdit;
 
-        _takeoverItem = new ToolStripMenuItem("接管模式（副屏专用）")
-        {
-            CheckOnClick = false,
-        };
-        _takeoverItem.Click += (_, _) => Guard("托盘菜单：接管模式", () => _ = SafeToggleAsync());
-
-        _reloadItem = new ToolStripMenuItem("重新加载副屏内容");
-        _reloadItem.Click += (_, _) => Guard("托盘菜单：重新加载副屏内容", _onReload);
-
-        _layoutEditItem = new ToolStripMenuItem("编辑副屏布局…")
-        {
-            CheckOnClick = false,
-        };
-        _layoutEditItem.Click += (_, _) => Guard("托盘菜单：编辑副屏布局", () => _onLayoutEdit?.Invoke());
-
-        _importItem = new ToolStripMenuItem("导入插件…");
-        _importItem.Click += (_, _) => Guard("托盘菜单：导入插件", () => _onImportPlugin?.Invoke());
-
-        _settingsItem = new ToolStripMenuItem("设置…");
-        _settingsItem.Click += (_, _) => Guard("托盘菜单：设置", _onSettings);
-
-        _logItem = new ToolStripMenuItem("打开日志目录");
-        _logItem.Click += (_, _) => Guard("托盘菜单：打开日志目录", () => _onOpenLogDirectory?.Invoke());
-
-        _simulationItem = new ToolStripMenuItem("开发：模拟副屏（无外接屏调试）")
-        {
-            CheckOnClick = true,
-        };
-        _simulationItem.Click += (_, _) => Guard("托盘菜单：模拟副屏", () =>
-        {
-            // 回退路径（WinForms）自己切了 Checked → 同步到共用状态，两种画法不打架。
-            ApplySimulation(_simulationItem.Checked);
-        });
-
-        _exitItem = new ToolStripMenuItem("退出 ScreenMate");
-        _exitItem.Click += (_, _) => Guard("托盘菜单：退出", _onExit);
-
+        // WinForms 回退菜单也是「画法」：每次打开时按 TrayMenuBuilder 的输出重建。
         _menu = new ContextMenuStrip();
         _menu.Opening += (_, _) => Guard("托盘菜单：重建", RebuildMenu);
         RebuildMenu();
@@ -242,77 +180,55 @@ public sealed class TrayIconController : IDisposable
         _menu.Show(Cursor.Position);
     }
 
-    /// <summary>「开发：模拟副屏」开关（两种画法共用；WinForms 项的勾选也同步）。</summary>
-    /// <param name="enabled">是否打开。</param>
-    private void ApplySimulation(bool enabled)
-    {
-        _simulationItem.Checked = enabled;
-        _onSimulationChanged?.Invoke(enabled);
-    }
-
-    /// <summary>重建右键菜单（场景列表可能随时变化，每次打开菜单时拉最新）。</summary>
+    /// <summary>重建右键菜单（WinForms 回退画法；每次打开时拉最新状态）。</summary>
     private void RebuildMenu()
     {
         _menu.Items.Clear();
-        _menu.Items.Add(_takeoverItem);
-        _menu.Items.Add(new ToolStripSeparator());
-        _menu.Items.Add(_reloadItem);
-        _menu.Items.Add(_layoutEditItem);
-        _menu.Items.Add(_importItem);
-        _menu.Items.Add(_settingsItem);
-        _menu.Items.Add(_logItem);
-
-        var scenes = _sceneProvider?.Invoke() ?? Array.Empty<Scene>();
-        if (scenes.Count > 0)
-        {
-            var active = _activeSceneId?.Invoke() ?? string.Empty;
-            var sceneMenu = new ToolStripMenuItem("场景");
-
-            foreach (var scene in scenes)
-            {
-                var id = scene.Id;
-                var item = new ToolStripMenuItem(scene.Name)
-                {
-                    Checked = string.Equals(id, active, StringComparison.OrdinalIgnoreCase),
-                };
-                item.Click += (_, _) => _onSceneSelected?.Invoke(id);
-                sceneMenu.DropDownItems.Add(item);
-            }
-
-            _menu.Items.Add(sceneMenu);
-        }
-
-        var displays = _displayProvider?.Invoke() ?? Array.Empty<DisplayInfo>();
-        if (displays.Count > 1)
-        {
-            var selected = _selectedDisplayId?.Invoke() ?? string.Empty;
-            var displayMenu = new ToolStripMenuItem("接管副屏");
-
-            foreach (var display in displays)
-            {
-                var id = display.Id;
-                var item = new ToolStripMenuItem(display.Label)
-                {
-                    Checked = string.Equals(id, selected, StringComparison.OrdinalIgnoreCase),
-                };
-                item.Click += (_, _) => _onDisplaySelected?.Invoke(id);
-                displayMenu.DropDownItems.Add(item);
-            }
-
-            _menu.Items.Add(displayMenu);
-        }
-
-        _menu.Items.Add(new ToolStripSeparator());
-        _menu.Items.Add(_simulationItem);
-        _menu.Items.Add(_exitItem);
+        AddWinFormsItems(_menu.Items, _menuHost.BuildItems());
     }
 
-    /// <summary>更新托盘菜单的勾选状态与提示文字。</summary>
+    /// <summary>
+    /// 把 <see cref="TrayMenuBuilder" /> 的输出画成 WinForms 菜单。
+    /// 勾选态用 WinForms 原生对勾（回退画法不带图标列）；点击一律按 id 走 <see cref="TrayMenuHost.Invoke" />。
+    /// </summary>
+    private void AddWinFormsItems(ToolStripItemCollection collection, IReadOnlyList<CoreMenuItem> items)
+    {
+        foreach (var item in items)
+        {
+            switch (item.Kind)
+            {
+                case CoreMenuKind.Separator:
+                    collection.Add(new ToolStripSeparator());
+                    break;
+                case CoreMenuKind.Submenu:
+                    var submenu = new ToolStripMenuItem(item.Text);
+                    if (item.Children is { } children)
+                    {
+                        AddWinFormsItems(submenu.DropDownItems, children);
+                    }
+
+                    collection.Add(submenu);
+                    break;
+                default:
+                    var row = new ToolStripMenuItem(item.Text)
+                    {
+                        Checked = item.IsChecked,
+                        CheckOnClick = false,
+                        Enabled = item.IsEnabled,
+                    };
+                    var label = item.Text;
+                    var id = item.Id;
+                    row.Click += (_, _) => Guard($"托盘菜单：{label}", () => _menuHost.Invoke(id));
+                    collection.Add(row);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>更新托盘图标状态（菜单内容在每次打开时由 TrayMenuBuilder 现算，勾选态含在内）。</summary>
     public void SetTakeoverState(bool active)
     {
         _isActive = active;
-        _takeoverItem.Text = active ? "接管模式（已启用）" : "接管模式（副屏专用）";
-        _takeoverItem.Checked = active;
         UpdateTooltip();
 
         ApplyIcon();
@@ -446,17 +362,16 @@ public sealed class TrayIconController : IDisposable
         }
     }
 
-    /// <summary>同步「模拟副屏」勾选状态（供外部切换时回写）。</summary>
+    /// <summary>同步「开发模式」（模拟副屏）状态（供外部切换时回写；菜单打开时重建会带上它）。</summary>
     public void SetSimulationState(bool enabled)
     {
-        _simulationItem.Checked = enabled;
+        _menuHost.SimulationEnabled = enabled;
     }
 
-    /// <summary>同步「编辑副屏布局」勾选状态（编辑模式开启时打勾）。</summary>
+    /// <summary>同步「编辑副屏布局」状态（菜单项文本随它切换：编辑中 = 「退出布局编辑」）。</summary>
     public void SetLayoutEditModeState(bool enabled)
     {
-        _layoutEditItem.Checked = enabled;
-        _layoutEditItem.Text = enabled ? "退出布局编辑" : "编辑副屏布局…";
+        _menuHost.LayoutEditing = enabled;
     }
 
     /// <summary>

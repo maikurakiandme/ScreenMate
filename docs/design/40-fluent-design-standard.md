@@ -134,7 +134,7 @@ whiteAlpha / blackAlpha    …                                …               
    尺寸只有四档：`IconSizeSmall` 12（仅传达信息）/ `IconSize` 16（导航、列表、按钮内）/
    `IconSizeLarge` 20 / `IconSizeXLarge` 24。**不画 Path、不写 `✓` / `×` / `＋` 这类字符当图标。**
 2. **码位必须渲染验证后登记**到 `tools/design/icon-glyphs.json`（豆腐块只有肉眼能发现）。
-   已验证清单（2026-12）：`E70D` `E70F` `E710` `E711` `E713` `E71D` `E73E` `E74D` `E762` `E76C` `E787` `E790`
+   已验证清单（2026-12）：`E70D` `E70F` `E710` `E711` `E713` `E71D` `E739` `E73A` `E73E` `E74D` `E762` `E76B` `E76C` `E787` `E790`
    `E7BA` `E7F4` `E80F` `E814` `E823` `E897` `E8A9` `E8B9` `E8BD` `E8F1` `E916` `E917` `E946` `E9D2` `E9D9` `E706` `E708`。
 3. **插件图标**：manifest 的 `iconGlyph`（四位十六进制码位）是宿主 chrome 的首选；
    `icon`（emoji）只作为老插件的兼容回退。**宿主 chrome 里不混排 emoji**。
@@ -209,7 +209,10 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
   可选 `LeadingContent` 前置图标 / 徽标、可选 `Meta` 标题右侧弱信息）、`PluginHeader`（插件页头：徽标 + 名称 + 元信息）
 - 按钮：默认（描边 + 中性悬停）、`AccentButtonStyle`（强调色填充）、`DangerButtonStyle`（只改文字色）
 - 表单：`TextBox` / `PasswordBox` / `ComboBox`（自绘模板）/ `CheckBox` / `ToggleSwitchStyle`（二元设置用开关）
-- 列表：`ListBox` / `ComboBoxItem` / 导航项 `NavItemStyle` + `NavGroupStyle`（36 高、圆角 4、选中竖条）
+- 列表：`ListBox` / `ComboBoxItem` / 导航项 `NavItemStyle`（36 高、圆角 4、选中竖条）。
+  设置窗口导航是**扁平**的（2026-12-10）：插件不折叠成树状子项 ——「插件」是列表页，
+  点条目**下钻**进各插件的独立设置页（Windows 11 式层级；下钻页高亮父项「插件」，
+  标题上方有返回按钮；导航分组样式 `NavGroupStyle` 已随之移除）。
 - 其它：`Separator` / `ProgressBar` / `ScrollBar` / `ToolTip` / `ContentDialog`（主题化对话框）
 - 空状态：`EmptyState`（图标 + 标题 + 说明 + 可选动作；整体居中；
   图标 = `IconSizeXLarge` 24 + `TextTertiary`，标题 = Body Strong，说明 = Caption + `TextSecondary`）。
@@ -218,6 +221,9 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
 - 托盘菜单：`FluentTrayMenu` + `TrayMenuItem`（圆角 8 + 描边 + 阴影；图标 / 对勾 / 子菜单箭头全是字形；
   悬停 100ms、进场 150ms；键盘上下 / 左右 / Home / End / Enter / Esc）。
   **内容只有一份**：`Core/Tray/TrayMenuBuilder`（纯逻辑，有单测）；WPF 菜单与 WinForms 回退菜单都只是它的画法。
+  开关类条目（接管模式 / 开发模式）用**复选框字形**（空框 `E739` = 未启用、打勾框 `E73A` = 已启用，
+  文字不带「（已启用）」这类状态后缀）；单选类（场景 / 副屏）沿用对勾替换图标位；
+  WinForms 回退画法用平台原生对勾（不带图标列）。
   设置项「Fluent 托盘菜单」可关掉回到系统菜单；弹出失败也会自动回退。
 
 副屏（`src/frontend/css/dashboard.css`）：

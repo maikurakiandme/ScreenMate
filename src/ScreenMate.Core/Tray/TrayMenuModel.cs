@@ -27,6 +27,8 @@ public enum TrayMenuItemKind
 /// <param name="Text">显示文本。</param>
 /// <param name="Kind">种类。</param>
 /// <param name="IsChecked">勾选态（仅 <see cref="TrayMenuItemKind.Toggle" /> 有意义）。</param>
+/// <param name="CheckboxStyle">勾选指示画成<b>复选框</b>字形（未勾 = 空框、勾选 = 打勾框，由画法层渲染）；
+/// false = 沿用对勾（勾选时替换图标位，用于场景 / 副屏这类单选项）。仅 Toggle 有意义。</param>
 /// <param name="IsEnabled">是否可点。</param>
 /// <param name="Glyph">图标字形（Segoe Fluent Icons 码位，必须在已渲染验证清单里；可空 = 无图标）。</param>
 /// <param name="Children">子菜单项（仅 <see cref="TrayMenuItemKind.Submenu" />）。</param>
@@ -37,7 +39,8 @@ public sealed record TrayMenuItem(
     bool IsChecked = false,
     bool IsEnabled = true,
     string? Glyph = null,
-    IReadOnlyList<TrayMenuItem>? Children = null)
+    IReadOnlyList<TrayMenuItem>? Children = null,
+    bool CheckboxStyle = false)
 {
     /// <summary>分隔线。</summary>
     public static TrayMenuItem Separator { get; } = new("separator", string.Empty, TrayMenuItemKind.Separator);

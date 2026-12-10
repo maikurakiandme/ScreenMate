@@ -31,7 +31,8 @@ $itemCond = New-Object System.Windows.Automation.PropertyCondition(
     [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
     [System.Windows.Automation.ControlType]::TreeItem)
 
-$targets = @('外观', '壁纸', '场景', '定时', '插件', 'Token 用量')
+# 导航是扁平的（Windows 11 式层级）：插件的独立设置页从「插件」列表页下钻进，不再挂在导航树下。
+$targets = @('外观', '壁纸', '场景', '定时', '插件')
 $visited = @()
 $failed = @()
 
@@ -44,12 +45,6 @@ foreach ($name in $targets) {
     if (-not $target) { $failed += "$name（菜单项没找到）"; continue }
 
     try {
-        # 先展开（有子节点的分组），再选中
-        $expand = $null
-        if ($target.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand)) {
-            try { $expand.Expand() } catch { }
-            Start-Sleep -Milliseconds 200
-        }
         $sel = $target.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
         $sel.Select()
         Start-Sleep -Milliseconds 700
@@ -61,6 +56,28 @@ foreach ($name in $targets) {
 
     if ($proc.HasExited) { throw "点开「$name」后进程崩溃了（exit=$($proc.ExitCode)）" }
 }
+
+# 插件的独立设置页：从「插件」列表点第一个「设置」按钮下钻（构造 PluginPage）。
+$btnCond = New-Object System.Windows.Automation.PropertyCondition(
+    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+    [System.Windows.Automation.ControlType]::Button)
+$settingsBtn = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond) |
+    Where-Object { $_.Current.Name -eq '设置' } | Select-Object -First 1
+if ($settingsBtn) {
+    try {
+        $settingsBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Milliseconds 700
+        $visited += '插件设置页'
+    }
+    catch {
+        $failed += "插件设置页（$($_.Exception.Message)）"
+    }
+}
+else {
+    $failed += '插件设置页（列表里没有「设置」按钮）'
+}
+
+if ($proc.HasExited) { throw "点开插件设置页后进程崩溃了（exit=$($proc.ExitCode)）" }
 
 Write-Host "已点开：$($visited -join ', ')"
 if ($failed) { Write-Host "失败：$($failed -join '; ')" }

@@ -35,8 +35,11 @@ public sealed class TrayMenuHost
 
     private readonly FluentTrayMenu _fluent;
 
-    /// <summary>「开发：模拟副屏」的当前状态（两种画法共用）。</summary>
+    /// <summary>「开发模式」（模拟副屏）的当前状态（两种画法共用）。</summary>
     public bool SimulationEnabled { get; set; }
+
+    /// <summary>「编辑副屏布局」的当前状态（菜单项文本随它切换，两种画法共用）。</summary>
+    public bool LayoutEditing { get; set; }
 
     /// <param name="isTakeoverActive">接管态。</param>
     /// <param name="scenes">场景列表。</param>
@@ -105,7 +108,8 @@ public sealed class TrayMenuHost
         SimulationEnabled,
         _layoutEdit is not null,
         _importPlugin is not null,
-        _openLogDirectory is not null));
+        _openLogDirectory is not null,
+        LayoutEditing));
 
     /// <summary>弹 Fluent 菜单（设置关掉或失败时返回 false，调用方回退到 WinForms 菜单）。</summary>
     /// <param name="onInvoke">点了某项（按 id）。</param>

@@ -50,7 +50,7 @@ clock/
   宿主按此校验桥调用：无权调用直接返回错误（`插件缺少权限：xxx`）。
 - `secrets`（可选）：插件需要的密钥声明（详见「密钥与宿主代持」）。老 manifest 没有这个字段照常加载。
 - `iconGlyph`（可选，2026-12-10 新增，**推荐**）：Segoe Fluent Icons 的四位十六进制码位（如 `"E787"`）。
-  宿主 chrome（设置窗口导航、插件页、插件总览）与副屏卡片头都用它渲染**单色图标**；
+  宿主 chrome（设置窗口导航、插件页、插件列表）与副屏卡片头都用它渲染**单色图标**；
   码位必须先渲染验证并登记到 `tools/design/icon-glyphs.json`（规范见 docs/design/40 §4）。
 - `icon` / `description`（可选，2026-11-28 新增）：一个图标文字（建议 emoji）与一句话说明，
   **仅作为没有 `iconGlyph` 时的兼容回退**（宿主 chrome 不混排 emoji），

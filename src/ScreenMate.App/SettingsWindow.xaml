@@ -23,7 +23,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 左侧：设置菜单（分类 + 每个插件一个子项）。背景透明 = 继承窗口表面（材质要透出来） -->
+        <!-- 左侧：设置菜单（扁平导航；插件设置页从「插件」列表下钻进入）。背景透明 = 继承窗口表面（材质要透出来） -->
         <Border Grid.Row="0" Grid.Column="0"
                 Width="{DynamicResource NavPaneWidthValue}"
                 BorderBrush="{DynamicResource StrokeDividerBrush}"
@@ -43,6 +43,23 @@
             </Grid.RowDefinitions>
 
             <StackPanel Grid.Row="0">
+                <!-- 插件设置页是「插件」列表的下钻页（Windows 11 式层级）：返回按钮回到列表 -->
+                <Button x:Name="BackButton"
+                        HorizontalAlignment="Left"
+                        Margin="0,0,0,4"
+                        Visibility="Collapsed"
+                        ToolTip="返回插件列表"
+                        AutomationProperties.Name="返回插件列表"
+                        Click="OnBack">
+                    <StackPanel Orientation="Horizontal">
+                        <!-- ChevronLeft（E76B，已渲染验证）；不画 Path -->
+                        <TextBlock Text="&#xE76B;"
+                                   FontFamily="{DynamicResource FontFamilyIcon}"
+                                   FontSize="{DynamicResource IconSizeValue}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="插件" Margin="6,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <TextBlock x:Name="PageTitle"
                            FontSize="{DynamicResource FontSizeSubtitleValue}"
                            LineHeight="{DynamicResource LineHeightSubtitleValue}"

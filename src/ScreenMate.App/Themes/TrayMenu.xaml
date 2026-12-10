@@ -69,6 +69,23 @@
                          Foreground="{DynamicResource AccentForegroundBrush}"
                          VerticalAlignment="Center"
                          Opacity="0" />
+              <!-- 复选框样式（CheckboxStyle 项）：未勾 = 空框（E739），勾选 = 打勾框（E73A） -->
+              <TextBlock x:Name="Box"
+                         Grid.Column="0"
+                         Text="&#xE739;"
+                         FontFamily="{DynamicResource FontFamilyIcon}"
+                         FontSize="{DynamicResource IconSizeValue}"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
+                         VerticalAlignment="Center"
+                         Opacity="0" />
+              <TextBlock x:Name="BoxChecked"
+                         Grid.Column="0"
+                         Text="&#xE73A;"
+                         FontFamily="{DynamicResource FontFamilyIcon}"
+                         FontSize="{DynamicResource IconSizeValue}"
+                         Foreground="{DynamicResource AccentForegroundBrush}"
+                         VerticalAlignment="Center"
+                         Opacity="0" />
 
               <TextBlock x:Name="Label"
                          Grid.Column="1"
@@ -94,6 +111,8 @@
               <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
               <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
               <Setter TargetName="Check" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
+              <Setter TargetName="Box" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
+              <Setter TargetName="BoxChecked" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
               <Setter TargetName="Arrow" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
               <Trigger.EnterActions>
                 <BeginStoryboard>
@@ -114,10 +133,29 @@
                 </BeginStoryboard>
               </Trigger.ExitActions>
             </Trigger>
-            <Trigger Property="IsChecked" Value="True">
+            <!-- 勾选指示：默认对勾替换图标位；CheckboxStyle 项换成打勾框 / 空框 -->
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsChecked" Value="True" />
+                <Condition Property="CheckboxStyle" Value="False" />
+              </MultiTrigger.Conditions>
               <Setter TargetName="Check" Property="Opacity" Value="1" />
               <Setter TargetName="Icon" Property="Opacity" Value="0" />
-            </Trigger>
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsChecked" Value="True" />
+                <Condition Property="CheckboxStyle" Value="True" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="BoxChecked" Property="Opacity" Value="1" />
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsChecked" Value="False" />
+                <Condition Property="CheckboxStyle" Value="True" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="Box" Property="Opacity" Value="1" />
+            </MultiTrigger>
             <Trigger Property="HasSubmenu" Value="True">
               <Setter TargetName="Arrow" Property="Opacity" Value="1" />
             </Trigger>

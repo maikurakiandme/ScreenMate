@@ -11,10 +11,11 @@ namespace ScreenMate.Core.Tray;
 /// <param name="ActiveSceneId">当前场景 id。</param>
 /// <param name="Displays">可用副屏列表。</param>
 /// <param name="SelectedDisplayId">当前接管的副屏 id。</param>
-/// <param name="SimulationEnabled">「开发：模拟副屏」是否打开。</param>
+/// <param name="SimulationEnabled">「开发模式」（模拟副屏）是否打开。</param>
 /// <param name="HasLayoutEdit">是否提供「编辑副屏布局」。</param>
 /// <param name="HasImportPlugin">是否提供「导入插件」。</param>
 /// <param name="HasOpenLogDirectory">是否提供「打开日志目录」。</param>
+/// <param name="LayoutEditing">是否正在编辑副屏布局（「编辑副屏布局」变成「退出布局编辑」）。</param>
 public sealed record TrayMenuState(
     bool TakeoverActive,
     IReadOnlyList<Scene> Scenes,
@@ -24,7 +25,8 @@ public sealed record TrayMenuState(
     bool SimulationEnabled,
     bool HasLayoutEdit,
     bool HasImportPlugin,
-    bool HasOpenLogDirectory);
+    bool HasOpenLogDirectory,
+    bool LayoutEditing = false);
 
 /// <summary>
 /// 托盘菜单构建器：状态 → 菜单项列表（纯函数，有单测）。
@@ -40,12 +42,14 @@ public static class TrayMenuBuilder
     {
         var items = new List<TrayMenuItem>
         {
+            // 两个模式开关用复选框字形（空框 = 未启用、打勾框 = 已启用）：状态一眼可辨，
+            // 勾选时图标位不再空一块（2026-12-10 用户要求）。
             new(
                 "takeover",
-                state.TakeoverActive ? "接管模式（已启用）" : "接管模式（副屏专用）",
+                "接管模式",
                 TrayMenuItemKind.Toggle,
                 IsChecked: state.TakeoverActive,
-                Glyph: TrayMenuGlyphs.Monitor),
+                CheckboxStyle: true),
 
             TrayMenuItem.Separator,
 
@@ -54,15 +58,15 @@ public static class TrayMenuBuilder
 
         if (state.HasLayoutEdit)
         {
-            items.Add(new("layout-edit", "编辑副屏布局…", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Grid));
+            items.Add(new("layout-edit", state.LayoutEditing ? "退出布局编辑" : "编辑副屏布局", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Grid));
         }
 
         if (state.HasImportPlugin)
         {
-            items.Add(new("import-plugin", "导入插件…", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Add));
+            items.Add(new("import-plugin", "导入插件", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Add));
         }
 
-        items.Add(new("settings", "设置…", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Settings));
+        items.Add(new("settings", "设置", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Settings));
 
         if (state.HasOpenLogDirectory)
         {
@@ -82,7 +86,7 @@ public static class TrayMenuBuilder
             items.Add(new("scenes", "场景", TrayMenuItemKind.Submenu, Glyph: TrayMenuGlyphs.Scenes, Children: children));
         }
 
-        // 只支持一块外屏，但系统里可能列出多块 → 多于一块时才给「接管副屏」子菜单。
+        // 只支持一块外屏，但系统里可能列出多块 → 多于一块时才给「选择副屏」子菜单。
         if (state.Displays.Count > 1)
         {
             var children = state.Displays
@@ -93,18 +97,19 @@ public static class TrayMenuBuilder
                     IsChecked: string.Equals(display.Id, state.SelectedDisplayId, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
 
-            items.Add(new("displays", "接管副屏", TrayMenuItemKind.Submenu, Children: children));
+            items.Add(new("displays", "选择副屏", TrayMenuItemKind.Submenu, Children: children));
         }
 
         items.Add(TrayMenuItem.Separator);
 
         items.Add(new(
             "simulation",
-            "开发：模拟副屏（无外接屏调试）",
+            "开发模式",
             TrayMenuItemKind.Toggle,
-            IsChecked: state.SimulationEnabled));
+            IsChecked: state.SimulationEnabled,
+            CheckboxStyle: true));
 
-        items.Add(new("exit", "退出 ScreenMate", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Power));
+        items.Add(new("exit", "退出", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Power));
 
         return items;
     }

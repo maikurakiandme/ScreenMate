@@ -120,6 +120,7 @@ public sealed class FluentTrayMenu
                 Text = item.Text,
                 Glyph = item.Glyph,
                 IsChecked = item.IsChecked,
+                CheckboxStyle = item.CheckboxStyle,
                 IsEnabled = item.IsEnabled,
                 HasSubmenu = item.Kind == CoreMenuKind.Submenu,
                 Tag = item,

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using ScreenMate.App.Settings;
 using ScreenMate.App.Themes;
 using ScreenMate.Core.Display;
@@ -82,20 +83,26 @@ public sealed class SettingsContext
 }
 
 /// <summary>
-/// 设置窗口：左侧菜单（分类 + 每个插件一个独立设置页）+ 右侧内容。
+/// 设置窗口：左侧菜单（扁平分类）+ 右侧内容。
 ///
 /// 结构与分工见 docs/design/13-cursor-boundary-and-layout.md：
 /// - 窗口只管导航与「保存 / 取消」；
 /// - 每个页面自己负责读（Load）/ 写（Capture）；
-/// - 插件的详细设置在**每个插件自己的页面**里，插件之间靠图标 + 名称 + id + 版本 + 说明区分。
+/// - 插件的详细设置在**每个插件自己的页面**里，从「插件」列表页下钻进入（Windows 11 式层级，
+///   2026-12-10 用户决定：导航不再把插件折叠成树状子项，左侧各项保持对齐）；
+///   下钻页高亮父项「插件」，标题上方有返回按钮。
 /// </summary>
 public partial class SettingsWindow : Window
 {
     private readonly SettingsContext _context;
     private readonly List<PluginEntryState> _pluginStates = new();
     private readonly Dictionary<string, FrameworkElement> _pages = new();
+    private readonly Dictionary<string, Func<FrameworkElement>> _pageFactories = new();
     private readonly Dictionary<string, TreeViewItem> _navItems = new();
     private bool _suppressNavEvents;
+
+    /// <summary>当前显示的页面 key（插件下钻页形如 <c>plugin:&lt;id&gt;</c>）。</summary>
+    private string _currentPageKey = "general";
 
     public SettingsWindow(SettingsContext context)
     {
@@ -112,7 +119,7 @@ public partial class SettingsWindow : Window
                 WindowBackdrop.UpdateDarkMode(this, _context.Theme?.Variant == ThemeVariant.Dark));
         }
 
-        // 场景快照要的是「界面上的当前值」：插件启用状态由设置窗口自己掌握（插件总览页）。
+        // 场景快照要的是「界面上的当前值」：插件启用状态由设置窗口自己掌握（插件列表页）。
         _context.EnabledPluginIds = () => _pluginStates
             .Where(s => s.Enabled)
             .Select(s => s.Descriptor.Id)
@@ -140,42 +147,16 @@ public partial class SettingsWindow : Window
     {
         NavTree.Items.Clear();
         _navItems.Clear();
+        _pageFactories.Clear();
 
+        // 扁平导航（Windows 11 式层级）：插件不再折叠成树状子项 ——
+        // 「插件」是一页列表，点条目下钻进各插件的独立设置页；左侧各项保持对齐。
         AddNavItem("general", "常规", () => new GeneralPage(_context), glyph: "\uE80F");
         AddNavItem("appearance", "外观", () => new AppearancePage(_context), glyph: "\uE790");
         AddNavItem("secondary", "副屏", () => new SecondaryPage(_context), glyph: "\uE7F4");
         AddNavItem("display", "显示与布局", () => new DisplayPage(_context), glyph: "\uE8A9");
         AddNavItem("wallpaper", "壁纸", () => new WallpaperPage(_context), glyph: "\uE8B9");
-
-        // 插件：父节点是分组（可折叠），子节点是每个插件自己的设置页。
-        var group = new TreeViewItem
-        {
-            Header = "插件",
-            IsExpanded = true,
-            Style = (Style)FindResource("NavGroupStyle"),
-        };
-        NavChrome.SetGlyph(group, "\uE71D");
-        NavTree.Items.Add(group);
-
-        // 插件总览原来 Header 是空串 → 导航里是一行看不见也点不到的空白行（2026-12-10 目检发现）。
-        AddNavItem("plugins", "插件总览", () => new PluginsPage(_context, _pluginStates, NavigateToPlugin, ReloadPlugins), group, glyph: null);
-
-        foreach (var state in _pluginStates)
-        {
-            var plugin = state.Descriptor;
-            var key = "plugin:" + plugin.Id;
-            // 宿主 chrome 一律用单色图标字形（manifest 的 iconGlyph）；
-            // 只有老插件没有字形时才回退到 emoji 标识（docs/design/40 §4）。
-            if (plugin.HasGlyph)
-            {
-                AddNavItem(key, plugin.Name, () => new PluginPage(_context, state), group, glyph: plugin.IconGlyph);
-            }
-            else
-            {
-                AddNavItem(key, $"{plugin.Badge}  {plugin.Name}", () => new PluginPage(_context, state), group, glyph: null);
-            }
-        }
-
+        AddNavItem("plugins", "插件", () => new PluginsPage(_context, _pluginStates, NavigateToPlugin, ReloadPlugins), glyph: "\uE71D");
         AddNavItem("scenes", "场景", () => new ScenesPage(_context), glyph: "\uE8F1");
         AddNavItem("schedule", "定时", () => new SchedulePage(_context), glyph: "\uE917");
         AddNavItem("about", "关于", () => new AboutPage(_context), glyph: "\uE946");
@@ -185,7 +166,6 @@ public partial class SettingsWindow : Window
         string key,
         string? header,
         Func<FrameworkElement> factory,
-        TreeViewItem? parent = null,
         string? glyph = null)
     {
         var item = new TreeViewItem
@@ -201,16 +181,27 @@ public partial class SettingsWindow : Window
             NavChrome.SetGlyph(item, glyph);
         }
 
+        // 已选中的项再点一次（下钻页里点「插件」回列表）：SelectedItemChanged 不会触发，这里兆住。
+        item.PreviewMouseLeftButtonDown += OnNavItemMouseDown;
+
         _navItems[key] = item;
-        if (parent is null)
+        _pageFactories[key] = factory;
+        NavTree.Items.Add(item);
+    }
+
+    private void OnNavItemMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is TreeViewItem item
+            && ReferenceEquals(NavTree.SelectedItem, item)
+            && item.Tag is string key
+            && key != _currentPageKey)
         {
-            NavTree.Items.Add(item);
-        }
-        else
-        {
-            parent.Items.Add(item);
+            ShowPage(key);
         }
     }
+
+    /// <summary>从插件的下钻设置页返回插件列表。</summary>
+    private void OnBack(object sender, RoutedEventArgs e) => ShowPage("plugins");
 
     private void OnNavSelectionChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
@@ -233,6 +224,12 @@ public partial class SettingsWindow : Window
             page = CreatePage(key);
             if (page is null)
             {
+                // 插件的下钻页可能随卸载消失 → 回退到插件列表。
+                if (key.StartsWith("plugin:", StringComparison.Ordinal))
+                {
+                    ShowPage("plugins");
+                }
+
                 return;
             }
 
@@ -242,6 +239,11 @@ public partial class SettingsWindow : Window
                 settingsPage.Load(_context.Settings);
             }
         }
+
+        _currentPageKey = key;
+        BackButton.Visibility = key.StartsWith("plugin:", StringComparison.Ordinal)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         PageHost.Content = page;
         PageTitle.Text = (page as ISettingsPage)?.Title ?? string.Empty;
@@ -261,7 +263,9 @@ public partial class SettingsWindow : Window
         // 系统关闭「动态效果」时 FadeIn 内部直接跳过。
         Motion.FadeIn(page, Motion.Page);
 
-        if (_navItems.TryGetValue(key, out var navItem))
+        // 插件的下钻页没有自己的导航项 → 高亮父项「插件」（Windows 11 式层级）。
+        var navKey = _navItems.ContainsKey(key) ? key : "plugins";
+        if (_navItems.TryGetValue(navKey, out var navItem))
         {
             _suppressNavEvents = true;
             navItem.IsSelected = true;
@@ -271,49 +275,9 @@ public partial class SettingsWindow : Window
 
     private FrameworkElement? CreatePage(string key)
     {
-        if (key == "general")
+        if (_pageFactories.TryGetValue(key, out var factory))
         {
-            return new GeneralPage(_context);
-        }
-
-        if (key == "appearance")
-        {
-            return new AppearancePage(_context);
-        }
-
-        if (key == "secondary")
-        {
-            return new SecondaryPage(_context);
-        }
-
-        if (key == "display")
-        {
-            return new DisplayPage(_context);
-        }
-
-        if (key == "wallpaper")
-        {
-            return new WallpaperPage(_context);
-        }
-
-        if (key == "plugins")
-        {
-            return new PluginsPage(_context, _pluginStates, NavigateToPlugin, ReloadPlugins);
-        }
-
-        if (key == "scenes")
-        {
-            return new ScenesPage(_context);
-        }
-
-        if (key == "schedule")
-        {
-            return new SchedulePage(_context);
-        }
-
-        if (key == "about")
-        {
-            return new AboutPage(_context);
+            return factory();
         }
 
         if (key.StartsWith("plugin:", StringComparison.Ordinal))
@@ -327,18 +291,8 @@ public partial class SettingsWindow : Window
         return null;
     }
 
-    /// <summary>从插件总览跳到某个插件的独立设置页。</summary>
-    private void NavigateToPlugin(string pluginId)
-    {
-        var key = "plugin:" + pluginId;
-        if (_navItems.TryGetValue(key, out var item))
-        {
-            item.IsSelected = true;
-            return;
-        }
-
-        ShowPage(key);
-    }
+    /// <summary>从插件列表下钻到某个插件的独立设置页（Windows 11 式层级导航）。</summary>
+    private void NavigateToPlugin(string pluginId) => ShowPage("plugin:" + pluginId);
 
     // ---- 插件列表 ---------------------------------------------------------------
 
@@ -376,7 +330,7 @@ public partial class SettingsWindow : Window
     /// <summary>导入 / 卸载插件后重建列表与导航。</summary>
     private void ReloadPlugins()
     {
-        var currentKey = SelectedNavKey();
+        var currentKey = _currentPageKey;
 
         LoadPluginStates();
 
@@ -387,11 +341,10 @@ public partial class SettingsWindow : Window
         }
 
         BuildNavigation();
-        ShowPage(currentKey ?? "plugins");
-    }
 
-    private string? SelectedNavKey()
-        => (NavTree.SelectedItem as TreeViewItem)?.Tag as string;
+        // 下钻页可能随卸载消失 → ShowPage 会自动回退到插件列表。
+        ShowPage(currentKey);
+    }
 
     // ---- 保存 / 取消 ------------------------------------------------------------
 

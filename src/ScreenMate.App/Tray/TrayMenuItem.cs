@@ -20,9 +20,13 @@ public class TrayMenuItem : Control
     public static readonly DependencyProperty GlyphProperty = DependencyProperty.Register(
         nameof(Glyph), typeof(string), typeof(TrayMenuItem), new PropertyMetadata(null));
 
-    /// <summary>勾选态（勾选时图标位换成对勾）。</summary>
+    /// <summary>勾选态（勾选时图标位换成对勾；CheckboxStyle 项则换成打勾框）。</summary>
     public static readonly DependencyProperty IsCheckedProperty = DependencyProperty.Register(
         nameof(IsChecked), typeof(bool), typeof(TrayMenuItem), new PropertyMetadata(false));
+
+    /// <summary>复选框样式（勾选指示画成空框 / 打勾框，不叠对勾、不换图标）。</summary>
+    public static readonly DependencyProperty CheckboxStyleProperty = DependencyProperty.Register(
+        nameof(CheckboxStyle), typeof(bool), typeof(TrayMenuItem), new PropertyMetadata(false));
 
     /// <summary>是不是子菜单（右侧显示箭头）。</summary>
     public static readonly DependencyProperty HasSubmenuProperty = DependencyProperty.Register(
@@ -65,6 +69,13 @@ public class TrayMenuItem : Control
     {
         get => (bool)GetValue(IsCheckedProperty);
         set => SetValue(IsCheckedProperty, value);
+    }
+
+    /// <summary>复选框样式。</summary>
+    public bool CheckboxStyle
+    {
+        get => (bool)GetValue(CheckboxStyleProperty);
+        set => SetValue(CheckboxStyleProperty, value);
     }
 
     /// <summary>是不是子菜单。</summary>

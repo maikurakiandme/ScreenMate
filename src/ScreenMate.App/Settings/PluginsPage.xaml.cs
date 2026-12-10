@@ -9,7 +9,8 @@ using UserControl = System.Windows.Controls.UserControl;
 namespace ScreenMate.App.Settings;
 
 /// <summary>
-/// 插件总览：一眼看清有哪些插件、分别是干什么的，然后点进各自的独立设置页。
+/// 插件列表：一眼看清有哪些插件、分别是干什么的，点条目下钻进各自的独立设置页
+/// （Windows 11 式层级导航）。
 /// 启用开关与显示顺序在这里改（插件自己的参数在它自己的页面里改）。
 /// </summary>
 public partial class PluginsPage : UserControl, ISettingsPage
@@ -82,7 +83,7 @@ public partial class PluginsPage : UserControl, ISettingsPage
                 PluginsPanel.Children.Add(BuildRow(_states[index], index));
             }
 
-            PluginHint.Text = "「启用」决定插件是否出现在副屏；点「设置…」进入该插件的独立设置页（参数、密钥都在那里）。"
+            PluginHint.Text = "「启用」决定插件是否出现在副屏；点插件条目（或「设置」按钮）进入它的独立设置页（参数、密钥都在那里）。"
                 + "上移/下移调整副屏上的顺序。需要 API Key 的插件在自己的页面里填写：Key 由本机 DPAPI 加密保存，插件拿不到明文。";
         }
 
@@ -173,7 +174,7 @@ public partial class PluginsPage : UserControl, ISettingsPage
         enabled.Unchecked += (_, _) => state.Enabled = false;
         actions.Children.Add(enabled);
 
-        var settingsButton = new Button { Content = "设置…", Margin = new Thickness(0, 0, 6, 0) };
+        var settingsButton = new Button { Content = "设置", Margin = new Thickness(0, 0, 6, 0) };
         settingsButton.Click += (_, _) => _navigateToPlugin(plugin.Id);
         actions.Children.Add(settingsButton);
 
@@ -204,7 +205,7 @@ public partial class PluginsPage : UserControl, ISettingsPage
         actions.Children.Add(uninstallButton);
 
         // 行形态统一走 SettingRow（硬线：页面不许手拼 Grid 排标签）；图标走 PluginBadge。
-        return NewCard(new SettingRow
+        var card = NewCard(new SettingRow
         {
             LeadingContent = PluginBadge.Create(plugin, "Space32Value", "IconSizeValue"),
             Header = plugin.Name,
@@ -212,6 +213,13 @@ public partial class PluginsPage : UserControl, ISettingsPage
             Description = plugin.Description,
             RowContent = actions,
         });
+
+        // 点条目任意空白处 = 进入该插件的设置页（Windows 11 式下钻导航）。
+        // 开关 / 按钮自己处理点击（ButtonBase 会把事件标成已处理），不会冒泡到这里；
+        // 「设置」按钮是键盘 / UIA 的显式入口。
+        card.Cursor = System.Windows.Input.Cursors.Hand;
+        card.MouseLeftButtonUp += (_, _) => _navigateToPlugin(plugin.Id);
+        return card;
     }
 
     /// <summary>上移/下移：交换相邻插件的位置（保留各插件已填好的设置）。</summary>

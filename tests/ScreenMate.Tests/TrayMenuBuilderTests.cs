@@ -20,7 +20,8 @@ public sealed class TrayMenuBuilderTests
         bool simulation = false,
         bool layoutEdit = true,
         bool import = true,
-        bool openLog = true)
+        bool openLog = true,
+        bool layoutEditing = false)
         => new(
             takeover,
             scenes ?? Array.Empty<Scene>(),
@@ -30,7 +31,8 @@ public sealed class TrayMenuBuilderTests
             simulation,
             layoutEdit,
             import,
-            openLog);
+            openLog,
+            layoutEditing);
 
     private static Scene MakeScene(string id, string name)
         => new() { Id = id, Name = name };
@@ -45,20 +47,64 @@ public sealed class TrayMenuBuilderTests
 
         Assert.Equal("takeover", items[0].Id);
         Assert.Equal(TrayMenuItemKind.Toggle, items[0].Kind);
+        Assert.Equal("退出", items[^1].Text);
         Assert.Equal("exit", items[^1].Id);
         Assert.Equal(TrayMenuItemKind.Command, items[^1].Kind);
     }
 
     [Fact]
-    public void TakeoverTextAndCheckFollowState()
+    public void TakeoverTextIsStableAndCheckFollowsState()
     {
         var off = TrayMenuBuilder.Build(State(takeover: false))[0];
         var on = TrayMenuBuilder.Build(State(takeover: true))[0];
 
-        Assert.Contains("副屏专用", off.Text, StringComparison.Ordinal);
+        // 文字不带状态后缀（勾选态由复选框字形表达，2026-12-10 用户要求）。
+        Assert.Equal("接管模式", off.Text);
+        Assert.Equal(off.Text, on.Text);
         Assert.False(off.IsChecked);
-        Assert.Contains("已启用", on.Text, StringComparison.Ordinal);
         Assert.True(on.IsChecked);
+        Assert.True(off.CheckboxStyle);
+        Assert.True(on.CheckboxStyle);
+    }
+
+    [Fact]
+    public void SimulationUsesCheckboxStyleAndShortText()
+    {
+        var idle = TrayMenuBuilder.Build(State(simulation: false));
+        var on = TrayMenuBuilder.Build(State(simulation: true));
+
+        Assert.Equal("开发模式", Assert.Single(idle, i => i.Id == "simulation").Text);
+        Assert.False(Assert.Single(idle, i => i.Id == "simulation").IsChecked);
+        Assert.True(Assert.Single(idle, i => i.Id == "simulation").CheckboxStyle);
+        Assert.True(Assert.Single(on, i => i.Id == "simulation").IsChecked);
+    }
+
+    [Fact]
+    public void LayoutEditItemTextFollowsEditingState()
+    {
+        var idle = TrayMenuBuilder.Build(State(layoutEditing: false));
+        var editing = TrayMenuBuilder.Build(State(layoutEditing: true));
+
+        Assert.Equal("编辑副屏布局", Assert.Single(idle, i => i.Id == "layout-edit").Text);
+        Assert.Equal("退出布局编辑", Assert.Single(editing, i => i.Id == "layout-edit").Text);
+    }
+
+    [Fact]
+    public void MenuTextsHaveNoEllipsisOrStateSuffix()
+    {
+        // 文案规范（2026-12-10 用户要求）：不带「（已启用）」这类状态后缀、不带省略号，菜单一眼扫过去整齐。
+        var items = TrayMenuBuilder.Build(State(
+            takeover: true,
+            simulation: true,
+            layoutEditing: true,
+            scenes: new[] { MakeScene("a", "日常") },
+            displays: new[] { MakeDisplay("one"), MakeDisplay("two") }));
+
+        foreach (var item in items)
+        {
+            Assert.DoesNotContain("…", item.Text);
+            Assert.DoesNotContain("（", item.Text);
+        }
     }
 
     [Fact]

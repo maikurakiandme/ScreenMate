@@ -23,25 +23,15 @@ $snapshot = Get-LogSnapshot -LogDir $LogDir
 $proc = Start-SmokeApp -Exe $Exe
 $win = Find-SettingsWindow -Process $proc
 
-# 选左侧「插件」菜单
+# 选左侧「插件」菜单（扁平导航：「插件」本身就是插件列表页，点条目再下钻进各插件）
 $itemCond = New-Object System.Windows.Automation.PropertyCondition(
     [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
     [System.Windows.Automation.ControlType]::TreeItem)
-# 「插件」是分组父节点；它下面第一个子项（header 为空）才是插件总览页。
-$group = $null
-foreach ($it in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCond)) {
-    if ($it.Current.Name -like '*插件*') { $group = $it; break }
-}
-if (-not $group) { throw '找不到「插件」分组' }
-$children = $group.FindAll([System.Windows.Automation.TreeScope]::Children, $itemCond)
-Write-Host ("插件分组下的子项：" + (($children | ForEach-Object { "[$($_.Current.Name)]" }) -join ' '))
-# 第一个子项就是插件总览页（BuildNavigation 里先加它，再加各插件自己的页）
 $overview = $null
-foreach ($child in $children) {
-    if ([string]::IsNullOrWhiteSpace($child.Current.Name) -or $child.Current.Name -like '*插件*') { $overview = $child; break }
+foreach ($it in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCond)) {
+    if ($it.Current.Name -like '*插件*') { $overview = $it; break }
 }
-if (-not $overview -and $children.Count -gt 0) { $overview = $children[0] }
-if (-not $overview) { throw '找不到插件总览页入口' }
+if (-not $overview) { throw '找不到「插件」导航项' }
 $overview.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
 Start-Sleep -Milliseconds 1200
 Write-Host '已打开「插件」页'
