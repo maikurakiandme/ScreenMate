@@ -2,6 +2,7 @@
   "id": "countdown",
   "name": "倒数日",
   "icon": "⏳",
+  "iconGlyph": "E916",
   "description": "重要日期倒计时",
   "version": "1.0.0",
   "apiVersion": 1,

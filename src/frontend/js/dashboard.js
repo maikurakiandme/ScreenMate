@@ -81,7 +81,17 @@
     root.style.setProperty("--accent-pressed", accent.pressed);
     root.style.setProperty("--accent-subtle", accent.subtle);
     root.style.setProperty("--on-accent", accent.onAccent);
+
+    // 强调色**文字 / 参考线**：与填充分开；玻璃层上用宿主算好的「对纯白壁纸也 ≥4.5:1」那一档。
+    if (accent.foreground) root.style.setProperty("--accent-foreground", accent.foreground);
+    if (accent.foregroundOnGlass) root.style.setProperty("--accent-foreground-on-glass", accent.foregroundOnGlass);
+
     root.setAttribute("data-theme", theme.variant || "dark");
+
+    // 玻璃模糊开关（宿主设置「副屏卡片背景模糊」）：关掉时退化成半透明纯色。
+    if (typeof theme.glassBlur === "boolean") {
+      document.body.classList.toggle("sm-no-blur", !theme.glassBlur);
+    }
   }
 
   fetch(THEME_URL)
@@ -92,12 +102,30 @@
   window.ScreenMate.on("theme", applyHostTheme);
 
   function loadPlugin(meta) {
-    const root = document.createElement("section");
-    root.className = "plugin";
-    root.id = "plugin-" + meta.id;
-    root.style.gridColumn = "span " + Math.min((meta.size && meta.size.w) || 2, 4);
-    grid.appendChild(root);
-    cards.set(meta.id, root);
+    const card = document.createElement("section");
+    card.className = "plugin";
+    card.id = "plugin-" + meta.id;
+    card.style.gridColumn = "span " + Math.min((meta.size && meta.size.w) || 2, 4);
+    grid.appendChild(card);
+    cards.set(meta.id, card);
+
+    // 卡片头由宿主渲染（图标 + 标题）：插件只填内容，不自己画外壳（docs/design/40 §7）。
+    // 图标优先用 manifest 的 iconGlyph（Segoe Fluent Icons 单色字形），老插件回退到 emoji / 首字。
+    const head = document.createElement("header");
+    head.className = "plugin-head";
+    const icon = document.createElement("span");
+    icon.className = "plugin-icon";
+    icon.textContent = meta.iconGlyph || meta.icon || (meta.name || meta.id || "?").slice(0, 1);
+    const title = document.createElement("span");
+    title.className = "plugin-title";
+    title.textContent = meta.name || meta.id;
+    head.appendChild(icon);
+    head.appendChild(title);
+
+    const body = document.createElement("div");
+    body.className = "plugin-body";
+    card.appendChild(head);
+    card.appendChild(body);
 
     if (meta.style) {
       const link = document.createElement("link");
@@ -113,7 +141,7 @@
       loadedPlugins++;
       if (!def) return;
       const ctx = {
-        root: root,
+        root: body,
         settings: meta.settings || {},
         size: meta.size || { w: 2, h: 1 },
         bridge: window.ScreenMate.bridge.scoped(meta.id),
@@ -126,12 +154,15 @@
       if (def.start) def.start();
       instances.push({ id: meta.id, def: def, ctx: ctx });
       applyCardLayout(meta.id);
-      if (editMode) makeEditable(root);
+      if (editMode) makeEditable(card);
       maybeFinishMeasure();
     };
     script.onerror = function () {
       loadedPlugins++;
-      root.textContent = "插件加载失败：" + meta.id;
+      const state = document.createElement("div");
+      state.className = "plugin-state error";
+      state.textContent = "插件加载失败：" + meta.id;
+      body.appendChild(state);
       maybeFinishMeasure();
     };
     document.body.appendChild(script);

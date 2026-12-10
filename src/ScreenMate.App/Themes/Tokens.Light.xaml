@@ -1,55 +1,74 @@
 <!--
-  ScreenMate 设计 token —— **产物，不是源头**（浅色变体）。
-
-  源头：src/ScreenMate.Core/Themes/ThemeTokens.cs（docs/design/38-fluent-visual-language.md）。
-  tests/ScreenMate.Tests/ThemeArtifactTests.cs 断言本文件与源头一致。
-
-  运行时切换：App/Themes/ThemeService.cs 换掉 Application.Resources 里合并的字典
-  （浅色 → Tokens.Light.xaml，深色 → Tokens.Dark.xaml）。
-
-  颜色是「画刷」资源（键 = token 名 + Brush）：页面写 {DynamicResource TextPrimaryBrush}。
-  DynamicResource 而不是 StaticResource：主题切换后要能自动刷新。
+  ScreenMate 设计 token —— 产物，不是源头（由 tools/theme-gen 生成，请勿手改）。
+  源头：src/ScreenMate.Core/Themes/ThemeTokens.cs；规范：docs/design/40-fluent-design-standard.md。
+  改了源头之后：用 tools/theme-gen 重新生成（参数 write）。
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-  <!-- 表面 -->
-  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FFFAFAFA" />
-  <SolidColorBrush x:Key="SurfaceWindowBrush" Color="#FFFAFAFA" />
-  <SolidColorBrush x:Key="SubtleHoverBrush" Color="#FFF5F5F5" />
-  <SolidColorBrush x:Key="SubtleSelectedBrush" Color="#FFEBEBEB" />
-  <SolidColorBrush x:Key="SurfaceSecondaryBrush" Color="#FFF3F3F3" />
-  <SolidColorBrush x:Key="SurfaceTertiaryBrush" Color="#FFEEEEEE" />
-  <SolidColorBrush x:Key="SurfaceCardBrush" Color="#FFFFFFFF" />
+  <!-- 颜色：表面与中性交互态 -->
+  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="SurfaceWindowBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="SurfaceSecondaryBrush" Color="#FFFAFAFA" />
+  <SolidColorBrush x:Key="SurfaceTertiaryBrush" Color="#FFF5F5F5" />
+  <SolidColorBrush x:Key="SurfaceCardBrush" Color="#FFFAFAFA" />
+  <SolidColorBrush x:Key="SurfaceCardHoverBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="SurfaceCardPressedBrush" Color="#FFF5F5F5" />
   <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FFFFFFFF" />
-
-  <!-- 文本 -->
+  <SolidColorBrush x:Key="SurfaceDisabledBrush" Color="#FFF0F0F0" />
+  <SolidColorBrush x:Key="SurfaceOverlayBrush" Color="#80000000" />
+  <SolidColorBrush x:Key="SubtleHoverBrush" Color="#FFF5F5F5" />
+  <SolidColorBrush x:Key="SubtlePressedBrush" Color="#FFE0E0E0" />
+  <SolidColorBrush x:Key="SubtleSelectedBrush" Color="#FFEBEBEB" />
+  <!-- 颜色：文本 -->
   <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FF242424" />
-  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF616161" />
-  <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FF6A6A6A" />
-  <SolidColorBrush x:Key="TextDisabledBrush" Color="#FFB0B0B0" />
-
-  <!-- 描边 -->
-  <SolidColorBrush x:Key="StrokeDefaultBrush" Color="#FFD6D6D6" />
-  <SolidColorBrush x:Key="StrokeControlBrush" Color="#FFC8C8C8" />
-  <SolidColorBrush x:Key="StrokeDividerBrush" Color="#FFE5E5E5" />
-
-  <!-- 强调（运行时可被系统强调色覆盖） -->
-  <SolidColorBrush x:Key="AccentBaseBrush" Color="#FF0F6CBD" />
-  <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF115EA3" />
-  <SolidColorBrush x:Key="AccentPressedBrush" Color="#FF0C3B5E" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF424242" />
+  <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FF616161" />
+  <SolidColorBrush x:Key="TextDisabledBrush" Color="#FFBDBDBD" />
+  <SolidColorBrush x:Key="TextOnBrandBrush" Color="#FFFFFFFF" />
+  <!-- 颜色：描边 -->
+  <SolidColorBrush x:Key="StrokeDefaultBrush" Color="#FFD1D1D1" />
+  <SolidColorBrush x:Key="StrokeHoverBrush" Color="#FFC7C7C7" />
+  <SolidColorBrush x:Key="StrokePressedBrush" Color="#FFB3B3B3" />
+  <SolidColorBrush x:Key="StrokeDividerBrush" Color="#FFE0E0E0" />
+  <SolidColorBrush x:Key="StrokeSubtleBrush" Color="#FFF0F0F0" />
+  <SolidColorBrush x:Key="StrokeAccessibleBrush" Color="#FF616161" />
+  <SolidColorBrush x:Key="StrokeDisabledBrush" Color="#FFE0E0E0" />
+  <SolidColorBrush x:Key="StrokeOnBrandBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="StrokeAlphaBrush" Color="#0D000000" />
+  <!-- 控件 / 导航 / 图标度量 -->
+  <SolidColorBrush x:Key="ScrollThumbRestBrush" Color="#66000000" />
+  <!-- 颜色：强调（运行时被系统强调色覆盖） -->
+  <SolidColorBrush x:Key="AccentBaseBrush" Color="#FF0078D4" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF106EBE" />
+  <SolidColorBrush x:Key="AccentPressedBrush" Color="#FF004578" />
   <SolidColorBrush x:Key="AccentSubtleBrush" Color="#FFEFF6FC" />
+  <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FF0078D4" />
   <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFFFF" />
-
-  <!-- 语义 -->
-  <SolidColorBrush x:Key="DangerBrush" Color="#FFC42B1C" />
-  <SolidColorBrush x:Key="WarningBrush" Color="#FF9D5D00" />
-  <SolidColorBrush x:Key="SuccessBrush" Color="#FF0F7B0F" />
+  <SolidColorBrush x:Key="FocusInnerBrush" Color="#FFFFFFFF" />
+  <!-- 颜色：状态（前景 / 背景 / 描边） -->
+  <SolidColorBrush x:Key="DangerBrush" Color="#FFB10E1C" />
+  <SolidColorBrush x:Key="DangerBgBrush" Color="#FFFDF3F4" />
+  <SolidColorBrush x:Key="DangerBgStrongBrush" Color="#FFEEACB2" />
+  <SolidColorBrush x:Key="DangerBorderBrush" Color="#FFEEACB2" />
+  <SolidColorBrush x:Key="SuccessBrush" Color="#FF0E700E" />
+  <SolidColorBrush x:Key="SuccessBgBrush" Color="#FFF1FAF1" />
+  <SolidColorBrush x:Key="SuccessBgStrongBrush" Color="#FF9FD89F" />
+  <SolidColorBrush x:Key="SuccessBorderBrush" Color="#FF9FD89F" />
+  <SolidColorBrush x:Key="WarningBrush" Color="#FFBC4B09" />
+  <SolidColorBrush x:Key="WarningBgBrush" Color="#FFFFF9F5" />
+  <SolidColorBrush x:Key="WarningBgStrongBrush" Color="#FFFDCFB4" />
+  <SolidColorBrush x:Key="WarningBorderBrush" Color="#FFFDCFB4" />
   <SolidColorBrush x:Key="InfoBrush" Color="#FF0078D4" />
-
-  <!-- 玻璃层（半透明） -->
-  <SolidColorBrush x:Key="GlassFillBrush" Color="#B8FFFFFF" />
-  <SolidColorBrush x:Key="GlassStrokeBrush" Color="#4DFFFFFF" />
-  <SolidColorBrush x:Key="GlassHighlightBrush" Color="#1FFFFFFF" />
+  <!-- 颜色：副屏玻璃层 -->
+  <SolidColorBrush x:Key="GlassFillBrush" Color="#E61A1A1A" />
+  <SolidColorBrush x:Key="GlassStrokeBrush" Color="#33FFFFFF" />
+  <SolidColorBrush x:Key="GlassStrokeHoverBrush" Color="#66FFFFFF" />
+  <SolidColorBrush x:Key="GlassHighlightBrush" Color="#1AFFFFFF" />
+  <!-- 颜色：副屏数据色板 -->
+  <SolidColorBrush x:Key="DataCpuBrush" Color="#FF5CAAE5" />
+  <SolidColorBrush x:Key="DataMemBrush" Color="#FFF2C661" />
+  <SolidColorBrush x:Key="DataGpuBrush" Color="#FF5AE0A0" />
+  <SolidColorBrush x:Key="DataHotBrush" Color="#FFE37D80" />
 </ResourceDictionary>

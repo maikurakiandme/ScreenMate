@@ -8,32 +8,32 @@
 }
 
 .cd-title {
-  font-size: var(--font-size-subtitle-2);
+  font-size: var(--font-size-body);
   color: var(--text-secondary);
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--space-4);
 }
 
 .cd-days {
-  font-size: 52px;
-  font-weight: 300;
-  line-height: 1.05;
+  font-size: var(--font-size-large-title);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-large-title);
   color: var(--text-primary);
 }
 
 .cd-days.muted {
-  font-size: var(--font-size-subtitle-2);
-  font-weight: 400;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
   color: var(--text-secondary);
 }
 
 .cd-unit {
-  font-size: var(--font-size-subtitle-1);
-  margin-left: var(--space-1);
+  font-size: var(--font-size-subtitle);
+  margin-left: var(--space-4);
   color: var(--text-secondary);
 }
 
 .cd-hint {
-  font-size: var(--font-size-body-2);
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
-  margin-top: var(--space-1);
+  margin-top: var(--space-4);
 }

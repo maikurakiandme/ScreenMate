@@ -17,8 +17,8 @@
 
         <StackPanel Grid.Row="0" Margin="28,24,28,0">
             <TextBlock Text="欢迎使用 ScreenMate"
-                       FontSize="{DynamicResource FontSizeTitle2Value}"
-                       LineHeight="{DynamicResource LineHeightTitle2Value}"
+                       FontSize="{DynamicResource FontSizeTitleValue}"
+                       LineHeight="{DynamicResource LineHeightTitleValue}"
                        FontWeight="{DynamicResource FontWeightSemiBold}" />
 
             <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
@@ -39,8 +39,8 @@
 
         <Border Grid.Row="1" Margin="28,16,28,20">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="打开设置…" MinWidth="104" Margin="0,0,8,0" Click="OnOpenSettings" />
-                <Button Content="开始使用" MinWidth="104" IsDefault="True" Click="OnClose"
+                <Button Content="打开设置…" Margin="{DynamicResource ToolbarButtonMarginThickness}" Click="OnOpenSettings" />
+                <Button Content="开始使用" IsDefault="True" Click="OnClose"
                         Style="{StaticResource AccentButtonStyle}" />
             </StackPanel>
         </Border>

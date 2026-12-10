@@ -1,11 +1,12 @@
 /*
  * 仪表盘样式（副屏）。
  *
- * 颜色 / 圆角 / 间距 / 字阶一律走 tokens.css 的变量（docs/design/38），
- * 本文件里**不再出现字面量颜色** —— 有新颜色先加到 Core 的 token 表里。
+ * 颜色 / 圆角 / 间距 / 字阶 / 描边 / 阴影 / 时长一律走 tokens.css 的变量
+ * （规范：docs/design/40-fluent-design-standard.md）—— 本文件里不出现字面量颜色与尺寸。
  *
- * 仪表盘是「压在壁纸上的深色玻璃层」：卡片用半透明深色玻璃 + 浅色文字，
- * 对任意壁纸都可读（可读性由 tests/ScreenMate.Tests/ThemeTokensTests.cs 断言）。
+ * 副屏是「压在壁纸上的深色玻璃层」：卡片 = 半透明深色 + **背景模糊**（Acrylic 的观感来源）
+ * + 1px 描边 + 顶部高光；Windows 上用描边代替 key shadow 抬起卡片（官方 elevation），
+ * 阴影只留给真正的浮层（编辑工具条）。
  */
 
 html,
@@ -15,8 +16,8 @@ body {
   background: var(--surface-base);
   color: var(--text-primary);
   font-family: var(--font-family-text);
-  font-size: var(--font-size-body-1);
-  line-height: var(--line-height-body-1);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
   overflow: hidden;
 }
 
@@ -51,8 +52,8 @@ body {
   z-index: 2;
   display: grid;
   grid-template-columns: repeat(var(--columns, 4), 1fr);
-  gap: var(--space-4);
-  padding: var(--space-6);
+  gap: var(--space-16);
+  padding: var(--space-24);
   box-sizing: border-box;
   min-height: 100%;
   align-content: start;
@@ -73,21 +74,20 @@ body {
 }
 
 /* 编辑模式的网格底纹：半透明细线叠在壁纸上、垫在卡片下（不遮内容）。
-   比例网格：格子 = 100%/列数 × 100%/行数，随屏幕自适应（docs/design/23）。
-   细线每格一条（alpha 0.12），每 6 格一条主线（alpha 0.22）；四缘用 border 补线。 */
+   比例网格：格子 = 100%/列数 × 100%/行数，随屏幕自适应（docs/design/23）。 */
 .sm-grid-overlay {
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
   box-sizing: border-box;
-  border-right: 1px solid var(--glass-stroke);
-  border-bottom: 1px solid var(--glass-stroke);
+  border-right: var(--stroke-width-thin) solid var(--glass-stroke);
+  border-bottom: var(--stroke-width-thin) solid var(--glass-stroke);
   background-image:
-    linear-gradient(to right, var(--glass-stroke) 0 1px, transparent 1px),
-    linear-gradient(to bottom, var(--glass-stroke) 0 1px, transparent 1px),
-    linear-gradient(to right, var(--glass-highlight) 0 1px, transparent 1px),
-    linear-gradient(to bottom, var(--glass-highlight) 0 1px, transparent 1px);
+    linear-gradient(to right, var(--glass-stroke) 0 var(--stroke-width-thin), transparent var(--stroke-width-thin)),
+    linear-gradient(to bottom, var(--glass-stroke) 0 var(--stroke-width-thin), transparent var(--stroke-width-thin)),
+    linear-gradient(to right, var(--glass-highlight) 0 var(--stroke-width-thin), transparent var(--stroke-width-thin)),
+    linear-gradient(to bottom, var(--glass-highlight) 0 var(--stroke-width-thin), transparent var(--stroke-width-thin));
   background-size:
     calc(600% / var(--grid-cols, 24)) 100%,
     100% calc(600% / var(--grid-rows, 12)),
@@ -105,123 +105,204 @@ body {
 
 .sm-guide-line {
   position: absolute;
-  background: var(--accent-base);
+  background: var(--accent-foreground-on-glass, var(--accent-foreground));
 }
 
 .sm-guide-v {
   top: 0;
   bottom: 0;
-  width: 1px;
+  width: var(--stroke-width-thin);
 }
 
 .sm-guide-h {
   left: 0;
   right: 0;
-  height: 1px;
+  height: var(--stroke-width-thin);
 }
 
 /* 网格来源的命中画虚线（与卡片/屏幕对齐的实线区分） */
 .sm-guide-grid {
-  background: repeating-linear-gradient(to bottom, var(--accent-base) 0 4px, transparent 4px 8px);
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--accent-foreground-on-glass, var(--accent-foreground)) 0 var(--space-4),
+    transparent var(--space-4) var(--space-8)
+  );
 }
 
 .sm-guide-h.sm-guide-grid {
-  background: repeating-linear-gradient(to right, var(--accent-base) 0 4px, transparent 4px 8px);
+  background: repeating-linear-gradient(
+    to right,
+    var(--accent-foreground-on-glass, var(--accent-foreground)) 0 var(--space-4),
+    transparent var(--space-4) var(--space-8)
+  );
 }
 
 /* 等距吸附：两段间距高亮带 + 「80 = 80」标签 */
 .sm-spacing-band {
   position: absolute;
-  background: var(--accent-subtle);
-  opacity: 0.75;
+  background: var(--accent-foreground-on-glass, var(--accent-foreground));
+  opacity: 0.2;
 }
 
 .sm-spacing-label {
   position: absolute;
   transform: translate(-50%, -50%);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-md);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-medium);
   background: var(--surface-raised);
-  color: var(--accent-base);
-  font-size: var(--font-size-caption-1);
+  color: var(--accent-foreground);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-/* 插件卡片：半透明深色玻璃层（压在壁纸上）。 */
+/* ---- 插件卡片：深色玻璃层（Acrylic 观感）---- */
+
 .plugin {
   position: relative;
+  display: flex;
+  flex-direction: column;
   background: var(--glass-fill);
-  border: 1px solid var(--glass-stroke);
+  border: var(--stroke-width-thin) solid var(--glass-stroke);
   border-radius: var(--radius-card);
-  padding: var(--space-4);
+  padding: var(--space-16);
   pointer-events: auto;
   overflow: hidden;
-  box-shadow: var(--shadow-4);
-  transition: border-color var(--duration-normal) var(--easing-standard),
-    box-shadow var(--duration-normal) var(--easing-standard);
+  /* 描边抬起卡片（Windows 的做法），阴影只给贴地的一层 ambient */
+  box-shadow: var(--shadow-2);
+  /* Acrylic：模糊 + 饱和度提升（不支持时自动退化为半透明纯色） */
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  transition: border-color var(--duration-normal) var(--easing-standard);
 }
 
 .plugin:hover {
-  border-color: var(--glass-highlight);
-  box-shadow: var(--shadow-8);
+  border-color: var(--glass-stroke-hover);
+}
+
+/* 顶部高光：Acrylic 的「光源在上」暗示 */
+.plugin::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--stroke-width-thin);
+  background: var(--glass-highlight);
+  pointer-events: none;
+}
+
+/* 宿主渲染的卡片头：图标 + 标题（插件只填内容，不自己画外壳 —— docs/design/40 §7） */
+.plugin-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+  flex: 0 0 auto;
+}
+
+.plugin-icon {
+  font-family: var(--font-family-icon);
+  font-size: var(--icon-size);
+  line-height: var(--line-height-body);
+  color: var(--text-secondary);
+}
+
+.plugin-title {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semi-bold);
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plugin-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.plugin-body > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 空 / 加载 / 错误态：宿主统一提供，插件不自己发明 */
+.plugin-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  height: 100%;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  text-align: center;
+}
+
+.plugin-state.error {
+  color: var(--danger);
 }
 
 /* 编辑布局模式：可拖动 + 右下角缩放手柄 */
 .plugin.sm-editable {
-  outline: 1px dashed var(--accent-base);
-  outline-offset: -1px;
+  outline: var(--stroke-width-thin) dashed var(--accent-foreground-on-glass, var(--accent-foreground));
+  outline-offset: calc(var(--stroke-width-thin) * -1);
   cursor: move;
   touch-action: none;
 }
 
 /* 选中态（多选）：实线高亮盖过虚线框 */
 .plugin.sm-editable.sm-selected {
-  outline: 2px solid var(--accent-base);
-  outline-offset: -2px;
+  outline: var(--stroke-width-thick) solid var(--accent-foreground-on-glass, var(--accent-foreground));
+  outline-offset: calc(var(--stroke-width-thick) * -1);
 }
 
-.plugin.sm-editable .sm-resize {
+/* 缩放手柄：透明 + 细握把纹（不是实心色块） */
+.plugin.sm-editable .sm-resize,
+#wallpaper-layer.sm-editable .sm-resize {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 28px;
-  height: 28px;
+  width: var(--space-28);
+  height: var(--space-28);
   cursor: nwse-resize;
-  background: var(--accent-base);
+  border-top: var(--stroke-width-thin) solid var(--glass-stroke-hover);
+  border-left: var(--stroke-width-thin) solid var(--glass-stroke-hover);
   border-top-left-radius: var(--radius-card);
-  opacity: 0.55;
+  background: transparent;
   z-index: 3;
 }
 
-.plugin.sm-editable .sm-resize:hover {
-  opacity: 0.85;
+.plugin.sm-editable .sm-resize:hover,
+#wallpaper-layer.sm-editable .sm-resize:hover {
+  background: var(--glass-highlight);
 }
 
-/* 缩放手柄的握把纹路（看得见才抓得住） */
-.plugin.sm-editable .sm-resize::after {
+.plugin.sm-editable .sm-resize::after,
+#wallpaper-layer.sm-editable .sm-resize::after {
   content: "";
   position: absolute;
-  right: 5px;
-  bottom: 5px;
-  width: 12px;
-  height: 12px;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  width: var(--space-12);
+  height: var(--space-12);
   background:
-    linear-gradient(135deg, transparent 0 45%, var(--on-accent) 45% 55%, transparent 55%),
-    linear-gradient(135deg, transparent 0 70%, var(--on-accent) 70% 80%, transparent 80%);
+    linear-gradient(135deg, transparent 0 45%, var(--text-secondary) 45% 55%, transparent 55%),
+    linear-gradient(135deg, transparent 0 70%, var(--text-secondary) 70% 80%, transparent 80%);
 }
 
 /* 缩放时显示的尺寸提示 */
 .sm-size-badge {
   position: absolute;
-  left: var(--space-2);
-  bottom: var(--space-2);
+  left: var(--space-8);
+  bottom: var(--space-8);
   z-index: 4;
-  padding: 3px var(--space-2);
-  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-medium);
   background: var(--surface-raised);
+  border: var(--stroke-width-thin) solid var(--stroke-default);
   color: var(--text-primary);
-  font-size: var(--font-size-caption-1);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
@@ -250,52 +331,39 @@ body.sm-editing #wallpaper-layer img {
 
 /* 壁纸层也参与布局：编辑时可拖动/缩放（默认铺满副屏） */
 #wallpaper-layer.sm-editable {
-  outline: 1px dashed var(--accent-base);
-  outline-offset: -1px;
+  outline: var(--stroke-width-thin) dashed var(--accent-foreground-on-glass, var(--accent-foreground));
+  outline-offset: calc(var(--stroke-width-thin) * -1);
   cursor: move;
   pointer-events: auto;
   touch-action: none;
-}
-
-#wallpaper-layer.sm-editable .sm-resize {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 28px;
-  height: 28px;
-  cursor: nwse-resize;
-  background: var(--accent-base);
-  border-top-left-radius: var(--radius-card);
-  opacity: 0.55;
-  z-index: 2;
 }
 
 /* 编辑模式的浮动工具条（两行：控件行 + 提示/数值行） */
 .sm-layout-bar {
   position: fixed;
   left: 50%;
-  bottom: var(--space-6);
+  bottom: var(--space-24);
   transform: translateX(-50%);
   z-index: 50;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-x-large);
   background: var(--surface-raised);
-  border: 1px solid var(--stroke-default);
+  border: var(--stroke-width-thin) solid var(--stroke-default);
   box-shadow: var(--shadow-16);
 }
 
 .sm-bar-row {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-8);
 }
 
 .sm-bar-sep {
-  width: 1px;
-  height: 22px;
+  width: var(--stroke-width-thin);
+  height: var(--space-20);
   background: var(--stroke-default);
 }
 
@@ -303,31 +371,40 @@ body.sm-editing #wallpaper-layer img {
   flex: 1;
 }
 
+/* 工具条按钮：与 WPF 侧同源（描边 + 中性悬停；强调色只留给「开启态」） */
 .sm-layout-bar button {
   font: inherit;
   color: var(--text-primary);
-  background: var(--surface-tertiary);
-  border: 1px solid var(--stroke-control);
-  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  border: var(--stroke-width-thin) solid var(--stroke-default);
+  border-radius: var(--radius-medium);
   min-height: var(--control-height);
-  padding: 6px 14px;
+  padding: var(--space-4) var(--space-12);
   cursor: pointer;
-  transition: background var(--duration-fast) var(--easing-standard);
+  transition: background var(--duration-faster) var(--easing-standard),
+    border-color var(--duration-faster) var(--easing-standard);
 }
 
 .sm-layout-bar button:hover {
-  background: var(--accent-subtle);
-  border-color: var(--accent-base);
+  background: var(--subtle-hover);
+  border-color: var(--stroke-hover);
+}
+
+.sm-layout-bar button:active {
+  background: var(--subtle-pressed);
+  border-color: var(--stroke-pressed);
 }
 
 .sm-layout-bar button:disabled {
-  opacity: 0.35;
+  color: var(--text-disabled);
+  background: var(--surface-disabled);
+  border-color: var(--stroke-disabled);
   cursor: default;
 }
 
 .sm-layout-bar button:disabled:hover {
-  background: var(--surface-tertiary);
-  border-color: var(--stroke-control);
+  background: var(--surface-disabled);
+  border-color: var(--stroke-disabled);
 }
 
 /* 开关按钮的开启态 */
@@ -341,59 +418,77 @@ body.sm-editing #wallpaper-layer img {
 .sm-density,
 .sm-align-group {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--space-4);
 }
 
 .sm-density button,
 .sm-align-group button {
-  padding: 4px 9px;
-  min-width: 30px;
+  padding: var(--space-4) var(--space-8);
+  min-width: var(--space-32);
 }
 
 /* 数值面板：单选时显示 X/Y/宽/高，回车或失焦生效 */
 .sm-numeric {
   display: flex;
-  gap: 6px;
-  margin-left: var(--space-2);
+  gap: var(--space-6);
+  margin-left: var(--space-8);
 }
 
 .sm-numeric label {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--space-2);
   color: var(--text-secondary);
-  font-size: var(--font-size-caption-1);
+  font-size: var(--font-size-caption);
 }
 
 .sm-numeric input {
-  width: 58px;
-  padding: 3px 6px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--stroke-control);
-  background: var(--surface-tertiary);
+  width: var(--space-48);
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-small);
+  border: var(--stroke-width-thin) solid var(--stroke-default);
+  background: var(--surface-raised);
   color: var(--text-primary);
   font: inherit;
-  font-size: var(--font-size-caption-1);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
+}
+
+.sm-numeric input:hover {
+  border-color: var(--stroke-hover);
 }
 
 .sm-layout-hint {
   color: var(--text-secondary);
-  font-size: var(--font-size-caption-1);
+  font-size: var(--font-size-caption);
 }
 
-/* ---- 键盘焦点与动效偏好（docs/design/39 M5）---- */
+/* ---- 键盘焦点与动效 / 材质偏好（docs/design/40 §8）---- */
 
 .sm-layout-bar button:focus-visible,
 .sm-numeric input:focus-visible {
-  outline: 2px solid var(--accent-base);
-  outline-offset: 2px;
+  outline: var(--stroke-width-thick) solid var(--accent-foreground-on-glass, var(--accent-foreground));
+  outline-offset: var(--stroke-width-thick);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .plugin,
   .sm-layout-bar button,
-  .sm-fill {
+  .sm-fill,
+  .tu-fill {
     transition: none;
   }
+}
+
+/* 用户要求「减少透明度」或宿主关掉模糊时：退化为半透明纯色（不模糊） */
+@media (prefers-reduced-transparency: reduce) {
+  .plugin {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+body.sm-no-blur .plugin {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }

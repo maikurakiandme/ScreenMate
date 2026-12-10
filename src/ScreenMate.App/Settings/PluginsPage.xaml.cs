@@ -174,25 +174,11 @@ public partial class PluginsPage : UserControl, ISettingsPage
         var border = new Border { Style = (Style)FindResource("SettingCardStyle") };
 
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var badge = new Border
-        {
-            Width = 34,
-            Height = 34,
-            CornerRadius = new CornerRadius(8),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock
-            {
-                Text = plugin.Badge,
-                FontSize = 17,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
-        };
-        badge.SetResourceReference(Border.BackgroundProperty, "SubtleSelectedBrush");
+        var badge = PluginBadge.Create(plugin, "Space32Value", "IconSizeValue");
         Grid.SetColumn(badge, 0);
         grid.Children.Add(badge);
 
@@ -210,8 +196,8 @@ public partial class PluginsPage : UserControl, ISettingsPage
         var meta = new TextBlock
         {
             Text = $"{plugin.Id} · v{plugin.Version}{(plugin.IsBuiltIn ? " · 内置" : string.Empty)}",
-            FontSize = 11,
-            Margin = new Thickness(8, 1, 0, 0),
+            FontSize = (double)FindResource("FontSizeCaptionValue"),
+            Margin = new Thickness(8, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
         meta.SetResourceReference(TextBlock.ForegroundProperty, "TextTertiaryBrush");

@@ -2,6 +2,7 @@
   "id": "token-usage",
   "name": "Token 用量",
   "icon": "📈",
+  "iconGlyph": "E9D2",
   "description": "AI 订阅额度用量（MiniMax / MiMo）",
   "version": "1.2.0",
   "apiVersion": 1,

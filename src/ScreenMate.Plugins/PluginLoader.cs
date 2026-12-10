@@ -20,12 +20,16 @@ public sealed record PluginDescriptor(
     bool IsBuiltIn,
     string? Description = null,
     string? Icon = null,
-    IReadOnlyDictionary<string, TrayProviderTheme>? Theme = null)
+    IReadOnlyDictionary<string, TrayProviderTheme>? Theme = null,
+    string? IconGlyph = null)
 {
-    /// <summary>列表里显示的标识（图标优先，否则用名字首字）。</summary>
+    /// <summary>列表里显示的标识（emoji 图标优先，否则用名字首字）。</summary>
     public string Badge => string.IsNullOrWhiteSpace(Icon)
         ? (string.IsNullOrWhiteSpace(Name) ? "?" : Name[..1])
         : Icon!;
+
+    /// <summary>宿主 chrome 该不该用单色图标字形（有 <c>iconGlyph</c> 就用，不再混排 emoji）。</summary>
+    public bool HasGlyph => !string.IsNullOrEmpty(IconGlyph);
 }
 
 /// <summary>插件来源：一个目录 + 该目录下插件的 URL 前缀。</summary>
@@ -166,6 +170,7 @@ public sealed class PluginLoader
             source.IsBuiltIn,
             manifest.Description,
             manifest.Icon,
-            manifest.Theme);
+            manifest.Theme,
+            PluginManifestParser.GlyphFromHex(manifest.IconGlyph));
     }
 }

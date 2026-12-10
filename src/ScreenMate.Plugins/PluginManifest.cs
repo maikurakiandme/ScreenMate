@@ -65,7 +65,8 @@ public sealed record PluginManifest(
     IReadOnlyList<PluginSecret> Secrets,
     string? Description = null,
     string? Icon = null,
-    IReadOnlyDictionary<string, TrayProviderTheme>? Theme = null);
+    IReadOnlyDictionary<string, TrayProviderTheme>? Theme = null,
+    string? IconGlyph = null);
 public sealed class PluginManifestException(string message) : Exception(message);
 
 public static class PluginManifestParser
@@ -241,6 +242,12 @@ public static class PluginManifestParser
             ? iconEl.GetString()
             : null;
 
+        // 可选字段：Segoe Fluent Icons 的码位（四位十六进制，如 "E787"）。
+        // 宿主 chrome 一律用单色图标字形；emoji 只作为老插件的兼容回退（docs/design/40 §4）。
+        var iconGlyphHex = root.TryGetProperty("iconGlyph", out var glyphEl) && glyphEl.ValueKind == JsonValueKind.String
+            ? glyphEl.GetString()
+            : null;
+
         // 可选字段：品牌主题（颜色单一来源，副屏 JS 与宿主托盘都读它）。
         var theme = ParseTheme(root);
 
@@ -258,7 +265,35 @@ public static class PluginManifestParser
             secrets,
             description,
             icon,
-            theme);
+            theme,
+            iconGlyphHex);
+    }
+
+    /// <summary>
+    /// 把 manifest 里的 <c>iconGlyph</c>（四位十六进制码位）转成真正的字符。
+    /// </summary>
+    /// <param name="hex">码位文本，如 <c>E787</c>。</param>
+    /// <returns>单字符字符串；格式不对返回 null（调用方回退到 emoji / 首字）。</returns>
+    public static string? GlyphFromHex(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex))
+        {
+            return null;
+        }
+
+        var text = hex.Trim();
+        if (text.StartsWith("U+", StringComparison.OrdinalIgnoreCase))
+        {
+            text = text[2..];
+        }
+
+        if (text.Length != 4 || !ushort.TryParse(text, System.Globalization.NumberStyles.HexNumber,
+                System.Globalization.CultureInfo.InvariantCulture, out var code))
+        {
+            return null;
+        }
+
+        return ((char)code).ToString();
     }
 
     /// <summary>

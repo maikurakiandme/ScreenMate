@@ -14,7 +14,8 @@
 #   5. JS 语法检查（node --check，全部 js/mjs —— 插件 JS 出错只会在 WebView2 里静默失败）
 #   6. 架构预算（App 层文件行数上限 —— App 层没有自动化测试，文件越长越难回归）
 #   7. Markdown 链接检查（docs/ 与根 README 的内部链接不得断）
-#   8. 覆盖率（可选，-Coverage）
+#   8. 设计门禁（主题产物是否被手改 + 颜色 / 尺寸 / 图标码位是否越界，docs/design/40）
+#   9. 覆盖率（可选，-Coverage）
 #
 # 退出码：0 = 全过；非 0 = 有步骤失败（脚本会指出是哪一步）。
 param(
@@ -24,6 +25,7 @@ param(
     [switch]$SkipFrontend,
     [switch]$SkipLinks,
     [switch]$SkipArchitecture,
+    [switch]$SkipDesign,
     # 覆盖率（coverlet）：本地按需开；CI 常开并上传报表。
     [switch]$Coverage,
     # 严格模式：缺工具（node / python）算失败而不是跳过。CI 用它保证门禁不会因为环境缺件而"假绿"。
@@ -176,6 +178,31 @@ if (-not $SkipArchitecture) {
 }
 else {
     Write-Host '（跳过架构预算）'
+}
+
+# 设计门禁（docs/design/40）：① 主题产物必须与源头一致（不许手改）；
+# ② XAML / CSS 里不许出现颜色字面量、尺寸不许跑到官方 ramp 之外；③ 图标码位必须渲染验证过。
+if (-not $SkipDesign) {
+    Invoke-Step '主题产物一致性（theme-gen 校验）' {
+        dotnet run --project tools/theme-gen -c $Configuration -- --verify
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host '   修法：改 src/ScreenMate.Core/Themes/ThemeTokens.cs 后跑 dotnet run --project tools/theme-gen -- --write'
+        }
+    }
+
+    Invoke-Step '设计门禁（颜色 / 尺寸 / 图标码位）' {
+        $python = (Get-Command python -ErrorAction SilentlyContinue)
+        if (-not $python) {
+            if ($Strict) { throw '没装 python（严格模式下不能跳过）' }
+            Write-Host '   没装 python → 跳过设计门禁'
+            return
+        }
+        $env:PYTHONIOENCODING = 'utf-8'
+        python tools\check-design.py
+    }
+}
+else {
+    Write-Host '（跳过设计门禁）'
 }
 
 if (-not $SkipLinks) {

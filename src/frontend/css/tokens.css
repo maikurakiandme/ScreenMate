@@ -1,123 +1,170 @@
 /*
- * ScreenMate 设计 token —— **产物，不是源头**。
+ * ScreenMate 设计 token —— **产物，不是源头**（由 tools/theme-gen 生成，请勿手改）。
+ * 源头：src/ScreenMate.Core/Themes/ThemeTokens.cs；规范：docs/design/40-fluent-design-standard.md。
+ * 改了源头之后：dotnet run --project tools/theme-gen -- --write
  *
- * 源头是 src/ScreenMate.Core/Themes/ThemeTokens.cs（docs/design/38-fluent-visual-language.md）。
- * 改样式前先改源头，再改这里；tests/ScreenMate.Tests/ThemeArtifactTests.cs 会断言两边一致，
- * 忘了改就会红。
- *
- * 为什么仪表盘只有一套（深色）：
- *   副屏仪表盘是「压在壁纸上的玻璃层」，必须对任意壁纸都可读 → 恒定深色玻璃 + 浅色文字。
- *   设置窗口（WPF）才有浅色 / 深色两套（Themes/Tokens.Light.xaml、Tokens.Dark.xaml）。
- *   详见 docs/design/38 §4.1。
- *
- * 强调色（--accent-*）的默认值在下面；运行时由宿主用**系统强调色**覆盖
- * （页面侧由宿主推送，见 dashboard.js 的 applyHostTheme）。
+ * 仪表盘只有深色一套：副屏是「压在壁纸上的玻璃层」，必须对任意壁纸都可读（docs/design/40 §2.5）。
+ * 强调色（--accent-*）运行时由宿主用系统强调色覆盖（见 dashboard.js 的 applyHostTheme）。
  */
 
 :root {
-  /* ---- 颜色：表面 ---- */
-  --surface-base: #202020;
-  --surface-window: #202020;
-  --surface-secondary: #272727;
-  --surface-tertiary: #2c2c2c;
-  --surface-card: #2b2b2b;
-  --surface-raised: #323232;
-
-  /* ---- 颜色：中性交互态（悬停 / 选中）---- */
+/* ---- 颜色：表面与中性交互态 ---- */
+  --surface-base: #292929;
+  --surface-window: #292929;
+  --surface-secondary: #1F1F1F;
+  --surface-tertiary: #141414;
+  --surface-card: #333333;
+  --surface-card-hover: #3D3D3D;
+  --surface-card-pressed: #2E2E2E;
+  --surface-raised: #292929;
+  --surface-disabled: #141414;
+  --surface-overlay: rgba(0, 0, 0, 0.502);
   --subtle-hover: #383838;
+  --subtle-pressed: #2E2E2E;
   --subtle-selected: #333333;
-
-  /* ---- 颜色：文本 ---- */
-  --text-primary: #ffffff;
-  --text-secondary: #d6d6d6;
-  --text-tertiary: #adadad;
-  --text-disabled: #6e6e6e;
-
-  /* ---- 颜色：描边 ---- */
-  --stroke-default: #525252;
-  --stroke-control: #6b6b6b;
-  --stroke-divider: #3b3b3b;
-
-  /* ---- 颜色：强调（运行时被系统强调色覆盖）---- */
-  --accent-base: #479ef5;
-  --accent-hover: #62abf5;
-  --accent-pressed: #2886de;
-  --accent-subtle: #132c47;
-  --on-accent: #000000;
-
-  /* ---- 颜色：语义 ---- */
-  --danger: #ff99a4;
-  --warning: #fce100;
-  --success: #6ccb5f;
-  --info: #54b6e2;
-
-  /* ---- 颜色：副屏玻璃层（半透明，压在壁纸上）---- */
-  --glass-fill: rgba(26, 26, 26, 0.722);
+/* ---- 颜色：文本 ---- */
+  --text-primary: #FFFFFF;
+  --text-secondary: #D6D6D6;
+  --text-tertiary: #ADADAD;
+  --text-disabled: #5C5C5C;
+  --text-on-brand: #FFFFFF;
+/* ---- 颜色：描边 ---- */
+  --stroke-default: #666666;
+  --stroke-hover: #757575;
+  --stroke-pressed: #6B6B6B;
+  --stroke-divider: #525252;
+  --stroke-subtle: #3D3D3D;
+  --stroke-accessible: #ADADAD;
+  --stroke-disabled: #424242;
+  --stroke-on-brand: #292929;
+  --stroke-alpha: rgba(255, 255, 255, 0.102);
+/* ---- 控件 / 导航 / 图标度量 ---- */
+  --scroll-thumb-rest: rgba(255, 255, 255, 0.4);
+/* ---- 颜色：强调（运行时被系统强调色覆盖） ---- */
+  --accent-base: #106EBE;
+  --accent-hover: #0078D4;
+  --accent-pressed: #004578;
+  --accent-subtle: #002848;
+  --accent-foreground: #2899F5;
+  --on-accent: #FFFFFF;
+  --focus-inner: #000000;
+/* ---- 颜色：状态（前景 / 背景 / 描边） ---- */
+  --danger: #DC626D;
+  --danger-bg: #3B0509;
+  --danger-bg-strong: #6E0811;
+  --danger-border: #C50F1F;
+  --success: #54B054;
+  --success-bg: #052505;
+  --success-bg-strong: #094509;
+  --success-border: #107C10;
+  --warning: #FAA06B;
+  --warning-bg: #4A1E04;
+  --warning-bg-strong: #8A3707;
+  --warning-border: #F7630C;
+  --info: #5CAAE5;
+/* ---- 颜色：副屏玻璃层 ---- */
+  --glass-fill: rgba(26, 26, 26, 0.902);
   --glass-stroke: rgba(255, 255, 255, 0.2);
-  --glass-highlight: rgba(255, 255, 255, 0.078);
-
-  /* ---- 圆角 ---- */
-  --radius-sm: 2px;
-  --radius-md: 4px;
-  --radius-lg: 8px;
+  --glass-stroke-hover: rgba(255, 255, 255, 0.4);
+  --glass-highlight: rgba(255, 255, 255, 0.102);
+/* ---- 颜色：副屏数据色板 ---- */
+  --data-cpu: #5CAAE5;
+  --data-mem: #F2C661;
+  --data-gpu: #5AE0A0;
+  --data-hot: #E37D80;
+/* ---- 圆角 ---- */
+  --radius-small: 2px;
+  --radius-medium: 4px;
+  --radius-large: 6px;
+  --radius-x-large: 8px;
   --radius-card: 12px;
-
-  /* ---- 尺寸：控件 / 导航 / 内容列 ---- */
+  --radius-circular: 10000px;
+/* ---- 间距 ---- */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-28: 28px;
+  --space-32: 32px;
+  --space-36: 36px;
+  --space-40: 40px;
+  --space-48: 48px;
+/* ---- 字阶 ---- */
+  --font-size-caption: 12px;
+  --font-size-body: 14px;
+  --font-size-body-large: 18px;
+  --font-size-subtitle: 20px;
+  --font-size-title: 28px;
+  --font-size-large-title: 40px;
+  --font-size-display: 68px;
+  --line-height-caption: 16px;
+  --line-height-body: 20px;
+  --line-height-body-large: 24px;
+  --line-height-subtitle: 28px;
+  --line-height-title: 36px;
+  --line-height-large-title: 52px;
+  --line-height-display: 92px;
+/* ---- 字重 ---- */
+  --font-weight-regular: 400;
+  --font-weight-semi-bold: 600;
+  --font-weight-bold: 700;
+/* ---- 控件 / 导航 / 图标度量 ---- */
   --control-height: 32px;
   --nav-item-height: 36px;
   --nav-pane-width: 248px;
   --content-max-width: 1000px;
+  --icon-size-small: 12px;
   --icon-size: 16px;
+  --icon-size-large: 20px;
+  --icon-size-x-large: 24px;
   --input-width: 260px;
   --input-width-narrow: 160px;
-
-  /* ---- 间距 ---- */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-7: 32px;
-
-  /* ---- 字阶（字号 / 行高）---- */
-  --font-size-caption-2: 10px;
-  --font-size-caption-1: 12px;
-  --font-size-body-2: 12px;
-  --font-size-body-1: 14px;
-  --font-size-subtitle-2: 16px;
-  --font-size-subtitle-1: 20px;
-  --font-size-title-3: 20px;
-  --font-size-title-2: 24px;
-
-  --line-height-caption-2: 14px;
-  --line-height-caption-1: 16px;
-  --line-height-body-2: 16px;
-  --line-height-body-1: 20px;
-  --line-height-subtitle-2: 22px;
-  --line-height-subtitle-1: 28px;
-  --line-height-title-3: 28px;
-  --line-height-title-2: 32px;
-
-  --font-weight-semi-bold: 600;
-
-  /* ---- 动效 ---- */
-  --duration-fast: 100ms;
+  --icon-column-width: 20px;
+  --control-check-size: 18px;
+  --toggle-track-width: 40px;
+  --toggle-track-height: 20px;
+  --toggle-thumb-size: 12px;
+  --nav-indicator-height: 16px;
+  --scroll-bar-width: 12px;
+  --scroll-thumb-width: 4px;
+  --scroll-thumb-hover-width: 8px;
+  --progress-bar-height: 6px;
+/* ---- 颜色：副屏玻璃层 ---- */
+  --glass-blur: 30px;
+  --glass-saturation: 1.4;
+/* ---- 控件 / 导航 / 图标度量 ---- */
+  --stroke-width-thin: 1px;
+  --stroke-width-thick: 2px;
+  --stroke-width-thicker: 3px;
+  --focus-stroke-width: 2px;
+/* ---- 动效时长 ---- */
+  --duration-ultra-fast: 50ms;
+  --duration-faster: 100ms;
+  --duration-fast: 150ms;
   --duration-normal: 200ms;
+  --duration-gentle: 250ms;
   --duration-slow: 300ms;
-  --easing-standard: cubic-bezier(0.33, 0, 0.67, 1);
-
-  /* ---- 阴影 ---- */
-  --shadow-4: 0 1px 2px rgba(0, 0, 0, 0.14);
-  --shadow-8: 0 2px 4px rgba(0, 0, 0, 0.16);
-  --shadow-16: 0 4px 8px rgba(0, 0, 0, 0.18);
-  --shadow-28: 0 8px 16px rgba(0, 0, 0, 0.22);
-
-  /* ---- 字体 ---- */
+  --duration-slower: 400ms;
+  --duration-ultra-slow: 500ms;
+/* ---- 字体 ---- */
   --font-family-text: Segoe UI Variable Text, Segoe UI, Microsoft YaHei, sans-serif;
   --font-family-display: Segoe UI Variable Display, Segoe UI, Microsoft YaHei, sans-serif;
   --font-family-icon: Segoe Fluent Icons, Segoe MDL2 Assets;
-
-  /* ---- 焦点环 ---- */
-  --focus-stroke-width: 1px;
+/* ---- 缓动曲线 ---- */
+  --easing-standard: cubic-bezier(0.33, 0, 0.67, 1);
+  --easing-easy-ease-max: cubic-bezier(0.8, 0, 0.2, 1);
+  --easing-decelerate: cubic-bezier(0, 0, 0, 1);
+  --easing-accelerate: cubic-bezier(1, 0, 1, 1);
+/* ---- 阴影（key + ambient 双层） ---- */
+  --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.14), 0 0 2px rgba(0, 0, 0, 0.12);
+  --shadow-4: 0 2px 4px rgba(0, 0, 0, 0.14), 0 0 2px rgba(0, 0, 0, 0.12);
+  --shadow-8: 0 4px 8px rgba(0, 0, 0, 0.14), 0 0 2px rgba(0, 0, 0, 0.12);
+  --shadow-16: 0 8px 16px rgba(0, 0, 0, 0.14), 0 0 2px rgba(0, 0, 0, 0.12);
+  --shadow-28: 0 14px 28px rgba(0, 0, 0, 0.24), 0 0 8px rgba(0, 0, 0, 0.20);
+  --shadow-64: 0 32px 64px rgba(0, 0, 0, 0.24), 0 0 8px rgba(0, 0, 0, 0.20);
 }

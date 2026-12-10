@@ -1,0 +1,297 @@
+# 40 Fluent 设计规范（ScreenMate 设计系统的唯一权威）
+
+> 结论先行：
+> ① **本文件是设计规范**——后续所有界面开发只照它执行；38 / 39 是**过程记录**（怎么走到今天的），
+>    它们的实锤知识仍然有效，但「现在必须怎么做」以本文件为准。
+> ② **取值只有一个来源**：Fluent 2 官方 token。颜色一律引用 `Core/Themes/ThemeRamps.cs`
+>    （官方 global token 的色阶表），语义对齐官方 alias（每个 token 的 `Alias` 字段写明官方名）；
+>    产物（`tokens.css` / `Tokens.*.xaml` / `Metrics.xaml`）**由 `tools/theme-gen` 生成，不许手改**。
+> ③ **扩展必须登记**：官方没有的取值/语义（副屏玻璃层、数据色板、控件内部度量）逐条写在
+>    `ThemeTokens.Extensions`，不登记不准加——门禁会红。
+> ④ **三道门禁**：`ThemeTokensTests`（取值必须在官方 ramp 上 / 扩展必须登记 / 对比度）、
+>    `ThemeArtifactTests`（产物 == 生成器输出）、`tools/check-design.py`（页面与样式里不许有颜色字面量、
+>    尺寸不许跑到 ramp 外、图标码位必须渲染验证过）。三道都在 `tools/check.ps1` 里。
+> ⑤ **明确不做**：WinUI 3 迁移、WPF-UI / Fluent Web Components、托盘右键菜单 Fluent 化、自绘标题栏、
+>    强制第三方插件的内部样式。
+
+状态：**现行**（2026-12-10 起）。配套实现见 §十一「落地清单」。
+
+---
+
+## 一、体系结构：三层 token + 生成产物
+
+```
+官方 global token           官方 alias token                本项目 token                产物（生成）
+ThemeRamps.cs         →   （Alias 字段记名字）   →   ThemeTokens.cs        →   tools/theme-gen
+grey / brand /             colorNeutralBackground1        SurfaceBase …              tokens.css
+cranberry / green /        colorBrandForeground1           AccentForeground …         Tokens.Light.xaml
+orange / blue / …          colorStatusDangerBackground1    DangerBg …                 Tokens.Dark.xaml
+whiteAlpha / blackAlpha    …                                …                          Metrics.xaml
+```
+
+规则：
+
+1. **十六进制只允许出现在 `ThemeRamps.cs`**（逐个抄自 `microsoft/fluentui` 的
+   `packages/tokens/src/global/colors.ts`）。`ThemeTokens.cs` 里只能写 `ThemeRamps.Grey(84)` 这种引用。
+2. **每个 token 必须写 `Alias`**（对应的官方 alias 名）。写不出官方名 = 你是扩展 → 登记到 `Extensions`。
+3. **产物不许手改**。改了 `ThemeTokens` / `ThemeRamps` 之后跑：
+   `dotnet run --project tools/theme-gen -- --write`；CI 用 `--verify` 断言没被手改。
+4. **命名**（`ThemeNaming` 统一派生，不要各写各的）：
+   `SurfaceBase` → CSS `--surface-base` / XAML `SurfaceBaseBrush`；`RadiusMedium` → `--radius-medium` / `RadiusMediumValue` + `RadiusMediumCorner`；
+   `Space16` → `--space-16` / `Space16Value` + `Space16Margin`。
+5. **间距 token 按值命名**（`Space16` 就是 16px），不按序号（旧的 `Space4` = 16px 已废弃）——
+   序号命名让人必须查表才能知道值。
+
+---
+
+## 二、配色
+
+### 2.1 中性色：只从 grey ramp 取
+
+| 用途 | token | 官方 alias | 浅 | 深 |
+|---|---|---|---|---|
+| 页面 / 窗口底 | `SurfaceBase` / `SurfaceWindow` | `colorNeutralBackground1` | white | grey16 |
+| 低一层 | `SurfaceSecondary` | `colorNeutralBackground2` | grey98 | grey12 |
+| 更低一层 | `SurfaceTertiary` | `colorNeutralBackground3` | grey96 | grey8 |
+| 卡片 | `SurfaceCard` | `colorNeutralCardBackground` | grey98 | grey20 |
+| 浮层 | `SurfaceRaised` | `colorNeutralBackground1` | white | grey16 |
+| 悬停 / 按下 / 选中 | `SubtleHover` / `SubtlePressed` / `SubtleSelected` | `colorSubtleBackgroundHover/Pressed/Selected` | grey96 / 88 / 92 | grey22 / 18 / 20 |
+| 禁用底 | `SurfaceDisabled` | `colorNeutralBackgroundDisabled` | grey94 | grey8 |
+| 模态遮罩 | `SurfaceOverlay` | `colorBackgroundOverlay` | blackAlpha50 | blackAlpha50 |
+
+**层次模型**：深色下「卡片比页面亮」（grey20 on grey16），浅色下「卡片比页面略灰」（grey98 on white）+ 描边。
+**不要**自造「越高层越亮」的梯度去覆盖官方分层。
+
+### 2.2 文本 / 描边：各有状态档
+
+- 文本：`TextPrimary`（fg1）/ `TextSecondary`（fg2）/ `TextTertiary`（fg3）/ `TextDisabled` / `TextOnBrand`。
+  **浅色次要文字是 grey26（#424242），不是 grey38**——旧值浅了一档，已改。
+- 描边：`StrokeDefault`（stroke1）/ `StrokeHover` / `StrokePressed` / `StrokeDivider`（stroke2）/
+  `StrokeSubtle`（stroke3）/ `StrokeAccessible`（需要 3:1 的控件边界：复选框、开关轨道）/ `StrokeDisabled` / `StrokeOnBrand` / `StrokeAlpha`（材质表面上的发丝线）。
+
+### 2.3 强调色：填充与文字分开
+
+| 用途 | token | 官方 alias |
+|---|---|---|
+| 填充（主按钮 / 选中勾选 / 开关轨道） | `AccentBase` / `AccentHover` / `AccentPressed` | `colorBrandBackground` 三态 |
+| 弱背景（选中项 / 提示块） | `AccentSubtle` | `colorBrandBackground2` |
+| **文字 / 图标 / 焦点环** | `AccentForeground` | `colorBrandForeground1` |
+| 填充之上的文字 | `OnAccent` | `colorNeutralForegroundOnBrand` |
+
+- 运行时由 `ThemeService` 用**系统强调色**覆盖（读注册表调色板，字节序坑见 38 §十三）。
+- 系统强调色是任意颜色、没有官方 ramp → 派生规则（`ThemeAccent.Derive`，纯逻辑有单测）：
+  - 悬停 / 按下 = 朝**远离表面**的方向线性混合 8% / 16%（深色表面变亮、浅色表面变暗）。
+    **不用 HSL**——高饱和色在 HSL 下会算出超出 0..255 的通道，强转 byte 回绕成怪色（已修，见 `ThemeAccentTests`）。
+  - `AccentForeground` / `AccentForegroundOnGlass`：**保证 ≥4.5:1**（分别对表面色、对「玻璃压纯白壁纸」这个最坏情况）。
+  - `OnAccent` 取黑 / 白中对比度更高者。
+- **强调色不表达数据含义**（用户把系统主题调成橙色，界面语义不能跟着漂）。
+
+### 2.4 状态色：前景 / 背景 / 描边三件套
+
+`Danger*` / `Success*` / `Warning*` 各有 `Foreground1`（token 名就是 `Danger` / `Success` / `Warning`）、
+`Bg`（Background1）、`BgStrong`（Background2）、`Border`（Border1），取值来自 cranberry / green / orange 色阶。
+`Info` 不是 v9 状态色 → 用 blue 色阶（`colorPaletteBlueBackground3`），已登记。
+
+### 2.5 副屏玻璃层与数据色板（扩展）
+
+- 玻璃层：`GlassFill`（rgba(26,26,26,0.90)）+ `GlassStroke`（whiteAlpha20）+ `GlassStrokeHover`（whiteAlpha40）
+  + `GlassHighlight`（whiteAlpha10）+ 模糊 `GlassBlur`（30px）+ 饱和度 `GlassSaturation`（×1.4）。
+  **为什么是 0.90 而不是更透**：实测 0.72 时次要文字压在纯白壁纸上只有 3.07:1（不达 4.5）；
+  玻璃感靠**模糊 + 描边 + 高光**，不靠透明度。
+- 数据色板（语义 =「哪一路指标」，不随主题变）：`DataCpu`（blue tint30）/ `DataMem`（marigold tint30）/
+  `DataGpu`（seafoam tint30）/ `DataHot`（red tint30）。
+- 品牌色（插件 manifest 的 `theme.providers`）优先级最高，**不被主题覆盖**；与强调色撞色时品牌色优先。
+
+---
+
+## 三、排版（Windows 字阶）
+
+| 档位 | 字号 / 行高 | 字重 | 用在哪 |
+|---|---|---|---|
+| Caption | 12 / 16 | Regular | 说明、meta、弱提示 |
+| Body | 14 / 20 | Regular | **默认正文**、控件文字 |
+| Body Strong | 14 / 20 | Semibold | 分组标题、设置行标题、卡片标题 |
+| Body large | 18 / 24 | Regular | 引导正文、副屏引言 |
+| Subtitle | 20 / 28 | Semibold | 页头标题、对话框标题、副屏读数（小） |
+| Title | 28 / 36 | Semibold | 欢迎页标题 |
+| Large Title | 40 / 52 | Regular/Semibold | 副屏读数 |
+| Display | 68 / 92 | Regular | 副屏大读数（时钟） |
+
+规则：
+
+- **层级靠字号 + 字重，不靠颜色**；颜色只用来表达「主 / 次 / 弱」三级。
+- **不写 10px**（Windows 字阶最小 12）；**不写 16px**（官方 Windows ramp 没有这一档）。
+- 隐式 `TextBlock` 样式只设字体与字号，**不设 `LineHeight`**（会裁掉单独放大字号的文本块）；
+  需要精确行高的样式自己成对设 `FontSize` + `LineHeight`。
+- 句首大写（sentence case），不用全大写。
+- 副屏是**远看**的屏：正文最小 14，小字 12；读数走 Large Title / Display。
+
+---
+
+## 四、图标
+
+1. **宿主 chrome 一律用 Segoe Fluent Icons 单色字形**（Win10 回退 Segoe MDL2 Assets）。
+   尺寸只有四档：`IconSizeSmall` 12（仅传达信息）/ `IconSize` 16（导航、列表、按钮内）/
+   `IconSizeLarge` 20 / `IconSizeXLarge` 24。**不画 Path、不写 `✓` / `×` / `＋` 这类字符当图标。**
+2. **码位必须渲染验证后登记**到 `tools/design/icon-glyphs.json`（豆腐块只有肉眼能发现）。
+   已验证清单（2026-12）：`E70D` `E70F` `E710` `E711` `E713` `E71D` `E73E` `E74D` `E762` `E76C` `E787` `E790`
+   `E7BA` `E7F4` `E80F` `E814` `E823` `E897` `E8A9` `E8B9` `E8BD` `E8F1` `E916` `E917` `E946` `E9D2` `E9D9` `E706` `E708`。
+3. **插件图标**：manifest 的 `iconGlyph`（四位十六进制码位）是宿主 chrome 的首选；
+   `icon`（emoji）只作为老插件的兼容回退。**宿主 chrome 里不混排 emoji**。
+   插件**内容区**可以用 emoji（如天气状况），但那属于插件自己的表达。
+4. **托盘图标**：`App/Tray/TrayIconRenderer.cs` 运行时按主题 / 强调色渲染（空闲 = 中性文本色，
+   接管 = 强调色，**两态同形**）；静态 `tray*.ico` 只是渲染失败时的回退。
+   **不许用 `Icon.FromHandle(bitmap.GetHicon())`**（句柄泄漏，见 28）。
+5. **应用图标**：`assets/app.ico` 由 `tools/make-icons.ps1` 生成（强调色圆角方块 + 白色 Monitor 字形，多尺寸帧）。
+6. 图标颜色：默认 `TextSecondary`；选中 / 强调用 `AccentForeground`；**不给 system icon 上彩色**。
+
+---
+
+## 五、间距 / 圆角 / 描边
+
+- 间距只用官方 ramp：`2 4 6 8 10 12 16 20 24 28 32 36 40 48 52 56`（+ 0）。
+  页面里**可以写字面量，但只能写 ramp 里的值**；能复用 token / 组合 Thickness 的就用 token。
+- 圆角：`RadiusSmall` 2 / `RadiusMedium` 4（控件）/ `RadiusLarge` 6 / `RadiusXLarge` 8（卡片、浮层）/
+  `RadiusCard` 12（副屏大卡片 = 官方 2XLarge）/ `RadiusCircular`（**只给 Web/CSS 用**）。
+- **WPF 的 Border 不许用 `RadiusCircular`（10000）**：官方 `borderRadiusCircular` 在浏览器里会夹到半高，
+  WPF 却按 10000 的半径画弧 → 开关轨道变成**椭圆**（2026-12-10 真机目检）。
+  药丸 / 正圆用「半高」圆角资源：`ToggleTrackCorner`（= 轨道高 / 2）、`ToggleThumbCorner`（= 滑块 / 2），
+  由度量 token 派生、不手写数值；设计门禁会扫这条。
+- 描边宽度：`StrokeWidthThin` 1 / `StrokeWidthThick` 2 / `StrokeWidthThicker` 3。
+- 控件宽度只有三档：输入 / 下拉 `InputWidth` 260、短输入 `InputWidthNarrow` 160、**按钮按内容**（不写固定宽度）。
+- **滚动条**（2026-12-10 实测）：滑块**定宽居中**（静止 `ScrollThumbWidth` 4 / 悬停 `ScrollThumbHoverWidth` 8），
+  不靠「轨道宽 − Margin」—— ScrollViewer 的默认模板给竖直滚动条写死
+  `Width = SystemParameters.VerticalScrollBarWidth`（17，**本地值压过样式**），实测靠 Margin 算出来的滑块粗一倍；
+  轨道宽度用 `MaxWidth` 兜底夹回 token。静止色用**半透明** `ScrollThumbRest`：
+  窗口底色是 Mica（会采样到壁纸），不透明灰会和底色撞成同色 → 实测整条看不见。
+
+---
+
+## 六、材质与层次
+
+| 层 | 做法 |
+|---|---|
+| 主窗口（设置 / 欢迎） | Mica（`DWMWA_SYSTEMBACKDROP_TYPE`）+ 圆角 + 深色标题栏；**必须看 HRESULT**，失败降级实心；**禁止 `AllowsTransparency`** |
+| 窗口表面 | 资源 `SurfaceWindowBrush`（材质生效时半透明，否则实心）——**不要一次性改根容器 Background**（断 DynamicResource → 主题切换后停在旧色） |
+| 卡片 | `SurfaceCard` + 1px 描边；**Windows 用描边代替 key shadow 抬起卡片** |
+| 浮层（下拉 / 提示） | `SurfaceRaised` + 描边 + 阴影（`Shadow16` / `Shadow8` 的近似：WPF 只有单层 `DropShadowEffect`） |
+| 对话框 | 独立窗口（DWM 阴影 / 圆角自动有） |
+| 副屏卡片 | 深色玻璃层：模糊 + 饱和度 + 描边 + 顶部高光；设置项「卡片背景模糊」可关；`prefers-reduced-transparency` 自动关 |
+
+**阴影只留给浮层**；卡片靠描边。官方阴影是 key + ambient 双层（`Shadow2/4/8/16/28/64`），
+WPF 侧没有对应能力时用单层近似并在注释里说明。
+
+---
+
+## 七、组件清单（只有这些；新组件先写进本节再写代码）
+
+宿主 chrome（`App/Themes/Controls.xaml`）：
+
+- 文本：`SectionHeaderStyle`（Body Strong）、`SettingTitleStyle`、`SettingDescriptionStyle`（Caption）、`HintTextStyle`
+- 容器：`SettingCardStyle`（卡片）、`SettingRow`（标题 + 说明在左、控件在右）
+- 按钮：默认（描边 + 中性悬停）、`AccentButtonStyle`（强调色填充）、`DangerButtonStyle`（只改文字色）
+- 表单：`TextBox` / `PasswordBox` / `ComboBox`（自绘模板）/ `CheckBox` / `ToggleSwitchStyle`（二元设置用开关）
+- 列表：`ListBox` / `ComboBoxItem` / 导航项 `NavItemStyle` + `NavGroupStyle`（36 高、圆角 4、选中竖条）
+- 其它：`Separator` / `ProgressBar` / `ScrollBar` / `ToolTip` / `ContentDialog`（主题化对话框）
+- 插件标识：`PluginBadge`（**唯一**的插件图标渲染方式）
+
+副屏（`src/frontend/css/dashboard.css`）：
+
+- 卡片外壳：`.plugin`（玻璃层）+ `.plugin-head`（**宿主渲染**的图标 + 标题）+ `.plugin-body`（插件内容）
+- 状态：`.plugin-state` / `.plugin-state.error`（宿主统一提供空 / 加载 / 错误态）
+- 编辑器：`.sm-layout-bar`（工具条，按钮与 WPF 侧同源）、`.sm-resize`（透明 + 握把纹）、`.sm-guide-*`（参考线用玻璃上的强调色）
+
+**所有可聚焦控件必须有键盘焦点环**（双层：外圈 2px `AccentForeground` + 内圈 1px `FocusInner`）。
+
+---
+
+## 八、动效
+
+- 曲线只用官方：`EasingStandard`（`curveEasyEase`）、`EasingEasyEaseMax`、`EasingDecelerate`、`EasingAccelerate`。
+- 时长只用官方档：`DurationUltraFast` 50 / `Faster` 100 / `Fast` 150 / `Normal` 200 / `Gentle` 250 / `Slow` 300 / `Slower` 400 / `UltraSlow` 500。
+- 悬停 / 按下反馈 100–150ms；对话框进场 250ms；页面切换 300ms 淡入；**顶层导航用快速淡入，不做位移**。
+- **必须尊重 `prefers-reduced-motion`**（前端）与系统「减少动态效果」（WPF 侧读 `SystemParameters.ClientAreaAnimation`）。
+- 动效是**功能性的**（说明状态变化），不做纯装饰。
+
+**WPF 侧落地（2026-12-10）**：
+
+- 悬停 / 按下 / 焦点环 = **叠加层 Border + Opacity 动画**。**不对 Background 做颜色动画**：
+  XAML 里的画刷是冻结的共享实例，颜色动画要么不生效、要么每个控件得各建一张画刷。
+- **状态类视觉（选中底色 / 勾选 / 开关滑块位置）保持离散 Setter**，只有瞬时反馈才用动画：
+  `Trigger.EnterActions` 不保证在模板首次应用时跑，靠动画到位会让「创建时就是开的」开关停在关的位置。
+- 时长 / 曲线走**标记扩展** `{themes:MotionDuration Token=…}` / `{themes:MotionEasing Token=…}`
+  （Storyboard 不是 DependencyObject，用不了 DynamicResource）；token 名写错 = 设置窗口打不开，
+  由 `ThemeArtifactTests.MotionTokensReferencedFromXamlExist` 扫 XAML 兜住。
+- 「减少动态效果」：`Motion` 读 `SystemParameters.ClientAreaAnimation`，关闭时返回 0 时长；
+  `ThemeService` 在开关变化时**重载 `Controls.xaml`**（已解析进模板的时长不会自己变）。
+- WPF 没有 `SplineEase` → 自己实现 `KeySplineEase`；官方 cubic-bezier 的解析在 Core 的 `ThemeEasing`（有单测）。
+- 对话框进场 250ms（`ContentDialog` 的 `Loaded`）、页面切换 300ms（`SettingsWindow.ShowPage`）。
+
+---
+
+## 九、可访问性硬线
+
+1. 正文 ≥ 4.5:1；大字与图形 ≥ 3:1 —— **包括玻璃层压在纯白 / 纯黑壁纸上的最坏情况**（单测覆盖全部文本 / 数据 / 状态色）。
+2. 所有可聚焦控件有键盘焦点环（见 §七）。
+3. 高对比度：**已实现**（2026-12-10）—— 每个颜色 token 在 `Core/Themes/ThemeHighContrastMap` 里登记一个
+   **系统色角色**（Window / WindowText / Control / Highlight / HighlightText / GrayText），
+   产物是生成的 `Tokens.HighContrast.xaml`（只引用 `SystemColors`，**不许有十六进制**）；
+   单测断言「不许有漏登记的 token」。中性交互态（悬停 / 按下 / 选中）落在 `Control` 而不是 `Highlight` ——
+   我们的模板只换底色、不换文字色，底色变 Highlight 而文字还是 WindowText 可能直接看不清。
+   未验：用户在系统里选的具体高对比度主题配色（只验了 `SCREENMATE_FORCE_HIGH_CONTRAST=1` 强制分支）。
+4. 文本缩放（Win11 文字大小）不支持 → 已知边界。
+5. 图标必须有文本等价（导航项 `Header` 是字符串；图标按钮有 `aria-label` / `ToolTip`）。
+
+---
+
+## 十、门禁（都在 `tools/check.ps1`）
+
+| 步骤 | 抓什么 |
+|---|---|
+| `ThemeTokensTests` | 取值不在官方 ramp 上 / 扩展没登记 / 对比度不达标 / 圆角间距时长跑到体系外 |
+| `ThemeArtifactTests` | 产物与源头不一致（**手改产物**）/ XAML 引用了不存在的资源键 / 资源类型与属性不匹配 |
+| `theme-gen --verify` | 同上（CI 侧再查一次，防本地漏跑生成器） |
+| `tools/check-design.py` | 页面 / 样式里的颜色字面量；尺寸不在 ramp 上；manifest 的 `iconGlyph` 不在已验证清单里 |
+
+---
+
+## 十一、落地清单（2026-12-10 实施）
+
+| 项 | 位置 |
+|---|---|
+| 官方色阶表 | `Core/Themes/ThemeRamps.cs` |
+| token 表（+ `Alias` + `Extensions`） | `Core/Themes/ThemeTokens.cs` |
+| 强调色派生（色域安全 + 对比度兜底） | `Core/Themes/ThemeAccent.cs` |
+| 产物生成器 / 命令行 | `Core/Themes/ThemeArtifactWriter.cs`、`tools/theme-gen` |
+| 控件模板（焦点环、图标字形、去字面量） | `App/Themes/Controls.xaml` |
+| 插件标识块 | `App/Settings/PluginBadge.cs` |
+| 托盘图标渲染 | `App/Tray/TrayIconRenderer.cs` |
+| 应用图标生成 | `tools/make-icons.ps1` → `assets/app.ico` |
+| 副屏卡片头 / 玻璃层 / 工具条 | `src/frontend/js/dashboard.js`、`src/frontend/css/dashboard.css` |
+| 内置 / 示例 / 模板插件的 token 化与 `iconGlyph` | `plugins/*`、`examples/plugins/*`、`templates/plugin-template` |
+| 设计门禁 | `tools/check-design.py`、`tools/design/icon-glyphs.json` |
+| 高对比度映射 | `Core/Themes/ThemeHighContrast.cs`（+ `ThemeHighContrastTests`）→ 产物 `Tokens.HighContrast.xaml` |
+| 动效取值 | `App/Themes/Motion.cs`（标记扩展）+ `Core/Themes/ThemeEasing.cs`（曲线解析） |
+| 细滚动条 | `ScrollThumbWidth` / `ScrollThumbHoverWidth` / `ScrollThumbRest` token + `Controls.xaml` 的 ScrollBar 模板 |
+| 托盘图标预览 | `App/Diagnostics/TrayIconPreview.cs`（`--tray-icon-preview [目录]`） |
+| 静态托盘图标 | `tools/gen-tray-icon.ps1`（与运行时渲染器同形：Monitor 字形） |
+
+---
+
+## 十二、怎么加东西（流程）
+
+- **加一个颜色**：先在官方 alias 表里找对应项 → 在 `ThemeTokens` 里加 token（引用 `ThemeRamps` + 写 `Alias`）
+  → 跑 `theme-gen --write` → 跑 `check.ps1`。官方没有 → 登记到 `Extensions` 并写理由。
+- **加一个图标**：先渲染成图片肉眼确认 → 登记到 `tools/design/icon-glyphs.json` → 再用。
+- **加一个组件**：先在本文件 §七 写清它的形态与状态 → 再写模板 → 补焦点环 → 跑设计门禁。
+- **改一个已有取值**：先改本文件（如果它被写死了），再改代码 —— 规范先行。
+
+---
+
+## 十三、相关文档
+
+- `docs/design/38-fluent-visual-language.md` —— 第一轮 token 化的过程与实锤知识（`SPI_GETACCENTCOLOR` 不存在、画刷冻结、`FontWeight` 资源类型、TextBlock 默认前景）
+- `docs/design/39-visual-audit-and-refresh.md` —— 设置窗口结构重做的过程（SettingsCard / 行基元 / 控件模板的坑）
+- `docs/design/02-plugin-api-v1.md` —— 插件契约（`iconGlyph`、卡片头由宿主渲染）
+- `docs/design/29-tray-tooltip-fallback.md` —— 托盘 tooltip 为什么做不到 Fluent
+- `docs/design/28-gdi-object-leak.md` —— GDI 纪律（托盘图标渲染器为什么要绕开 `GetHicon`）

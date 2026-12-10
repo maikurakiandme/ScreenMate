@@ -1,5 +1,9 @@
 # 38 Fluent 视觉语言：只做「设计语言统一」，不做框架迁移
 
+> **本文件是过程记录**：「现在必须怎么做」以 [40 Fluent 设计规范](40-fluent-design-standard.md) 为准。
+> 下面的实锤知识（§十三）仍然有效，别删。
+
+
 > 结论先行：
 > ① **能支持 Fluent，但必须分层回答**——微软官方的 Fluent 只有两条落地路径：
 >    Windows 桌面 = **WinUI 3**（WPF 不支持）、Web = **Fluent 2 token / Web Components**。

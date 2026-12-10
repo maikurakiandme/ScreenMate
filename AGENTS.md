@@ -19,6 +19,19 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   **开发中的版本号 `1.13.1-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
+- **进行中（未发版，2026-12-10 起）**：设计系统按 Fluent 2 官方 token 重构 —— **规范唯一权威 = docs/design/40**
+  （38 / 39 降为过程记录）。token 取值只引用 `Core/Themes/ThemeRamps.cs`（官方 global token 色阶）、
+  产物由 `tools/theme-gen` 生成、三道门禁（`ThemeTokensTests` / `ThemeArtifactTests` / `tools/check-design.py`）。
+  **已完成（2026-12-10 第二轮）**：WPF 侧动效（悬停 / 按下 / 焦点叠加层 + Opacity 动画、对话框进场 250ms、
+  页面切换 300ms、尊重 `SystemParameters.ClientAreaAnimation`）、高对比度走系统色
+  （`Core/Themes/ThemeHighContrastMap` + 生成的 `Tokens.HighContrast.xaml`）、细滚动条（滑块 4px / 悬停 8px）、
+  静态 `assets/tray*.ico` 重绘 + `--tray-icon-preview` 导出 PNG。
+  **已验**：编译 + `check.ps1` 全绿（单测 809）+ 界面冒烟（逐页截图 + 对话框）+ 真实指针 hover 实测
+  （叠加层确实淡入）+ 滚动条实测（静止 8 物理像素 / 悬停 16，DPI 200%）+ 高对比度强制预览截图
+  （`SCREENMATE_FORCE_HIGH_CONTRAST=1`）+ 托盘图标两态 PNG 目检。
+  **未验**：真实副屏上的玻璃模糊与卡片头（只有一块屏）、真实系统高对比度主题下的观感（只验了强制分支）。
+  **未做**：文本缩放（已知边界）。
+  **本轮改动未提交**；发版仍按 docs/design/30 走流程。
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
   插件机制（导入/排序/卸载/示例插件/打包工具/插件目录）、壁纸层（图片/视频/网页）、
   场景与定时切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
@@ -60,6 +73,16 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 - 已结案：「智能光标边界退化」疑点——**不是回归**，是 `GetClipCursor` 读数依赖光标位置
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
+- **下一轮待办（设计系统，按优先级）**：
+  1. **插上副屏做真机验证**：玻璃模糊在真壁纸上的观感与 GPU 开销、卡片头在自由布局下的表现、接管态整体观感；
+     顺带确认 `--dev-preview` 预览窗在单屏环境下创建后被隐藏（`IsWindowVisible=false`）是不是环境问题
+     （本轮没碰容器代码，多半是单屏所致，但没验证）。
+  2. **真实系统高对比度主题下的目检**（现在只验了 `SCREENMATE_FORCE_HIGH_CONTRAST=1` 强制分支：
+     映射与接线已验，但用户在系统里选的具体主题配色没看过）。
+  3. （可选）托盘图标在**真实任务栏 / 溢出区**的目检 —— 形状与配色已用 `--tray-icon-preview` 看过，
+     剩下的是「真实托盘里的像素对齐与 DPI」。
+  - 已做完（2026-12-10）：WPF 侧动效、高对比度走系统色、细滚动条、静态 `assets/tray*.ico` 重绘。
+  - **不做**：文本缩放（Win11 文字大小）—— 已知边界，要做等于重排所有行基元，收益低。
 - 下一步：**不再做 winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
   我们控制不了节奏，维护成本不划算 → 已关掉两个 PR（#491687 / #491790），清单与提交脚本已删除。
   分发只留两条路：**GitHub Releases 安装包** + **应用内检查更新**（Velopack 差分包）
@@ -162,15 +185,53 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     已知残留边界：设置窗口「草稿落盘 → `Commit`」之间几毫秒，后台改动可能被草稿覆盖。
   - **插件显示顺序只有一份实现**：`Plugins/PluginOrderResolver`（`Sort` / `EnabledInUiOrder`，有单测）。
     以前 App 层写了两份（组合根 + 设置窗口），都没测试。
-  - **颜色一律走设计 token，不写字面量**（2026-12-09，docs/design/38）：
-    单一来源 = `Core/Themes/ThemeTokens.cs`；产物 = `src/frontend/css/tokens.css` +
-    `src/ScreenMate.App/Themes/{Tokens.Light,Tokens.Dark,Metrics}.xaml`。
-    `tests/…/ThemeArtifactTests.cs` 断言「产物 == 源头」→ 改了源头忘了改产物会红。
-    ① **页面里不许出现 `#RRGGBB`**：用 `{DynamicResource XxxBrush}`（WPF）/ `var(--xxx)`（Web）；
-    ② 仪表盘**恒定深色玻璃层**（不跟随系统深浅色）：副屏是压在壁纸上的，要对任意壁纸可读；
-    ③ **数据色（CPU 蓝 / 内存黄 / GPU 绿 / 过热红 / 插件品牌色）保留字面量**——它们表达数据含义，
-       跟着主题变会让读数语义漂移；
-    ④ 改 token 必须同时改产物并跑 `tools/check.ps1`。
+  - **设计规范只有一份：docs/design/40**（2026-12-10 起；38 / 39 是过程记录）。
+    下面几条是它里最容易被违反的硬线：
+    ① **颜色取值只能引用 `Core/Themes/ThemeRamps.cs`**（官方 global token 色阶表），
+       `ThemeTokens.cs` 里不写十六进制；每个 token 必须写 `Alias`（官方 alias 名）；
+       官方没有的扩展逐条登记在 `ThemeTokens.Extensions`（不登记门禁会红）；
+    ② **产物是生成的，不许手改**：`tokens.css` / `Tokens.{Light,Dark}.xaml` / `Metrics.xaml`
+       由 `dotnet run --project tools/theme-gen -- --write` 生成，`ThemeArtifactTests` + check.ps1 断言一致；
+    ③ **页面 / 样式里不许出现颜色字面量**（`tools/check-design.py` 扫）：
+       WPF 用 `{DynamicResource XxxBrush}`、Web 用 `var(--xxx)`；
+       **数据色（CPU / 内存 / GPU / 过热）也已经是 token**（`DataCpu` 等，取官方 palette 色阶），
+       品牌色只在插件 manifest 里；
+    ④ **尺寸不许跑到官方 ramp 之外**：页面里可以写字面量，但只能写 ramp 里的值
+       （间距 2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56、圆角 2/4/6/8/12、描边 1/2/3/4、字号 12/14/18/20/28/40/68）；
+    ⑤ 仪表盘**恒定深色玻璃层**（不跟随系统深浅色）+ 模糊（设置项可关）；
+    ⑥ 强调色**填充**（`AccentBase`）与**文字**（`AccentForeground`）分开，文字那一档由 `ThemeAccent` 保证 ≥4.5:1。
+  - **WPF 动效三条硬线**（2026-12-10 实装，docs/design/40 §八）：
+    ① **状态类视觉必须用离散 Setter**（选中底色 / 勾选 / 开关滑块位置）—— 只有**瞬时反馈**
+       （悬停 / 按下 / 焦点环）才用动画。`Trigger.EnterActions` 不保证在模板首次应用时跑，
+       靠动画到位会让「创建时就是开的」开关停在关的位置（实打实的错状态）；
+    ② **不对 Background 做颜色动画**：XAML 里的画刷是冻结的共享实例 → 一律「叠加层 Border + Opacity 动画」；
+    ③ 时长 / 曲线走标记扩展 `{themes:MotionDuration Token=…}` / `{themes:MotionEasing Token=…}`
+       （Storyboard 不是 DependencyObject，用不了 DynamicResource）—— token 名写错 = 设置窗口打不开，
+       由 `ThemeArtifactTests.MotionTokensReferencedFromXamlExist` 兜；系统关掉「动态效果」时
+       `Motion` 返回 0 时长，`ThemeService` 在开关变化时重载 `Controls.xaml`（已解析的时长不会自己变）。
+  - **高对比度走系统色**（2026-12-10，docs/design/40 §九）：每个颜色 token 必须在
+    `Core/Themes/ThemeHighContrastMap` 里有系统色角色（单测断言「不许有漏登记的 token」），
+    产物是生成的 `Themes/Tokens.HighContrast.xaml`（只引用 `SystemColors`，**不许有十六进制**）。
+    中性交互态（悬停 / 按下 / 选中）落在 `Control` 而不是 `Highlight` —— 模板只换底色不换文字色。
+  - **滚动条滑块定宽居中**（2026-12-10 实测）：ScrollViewer 的默认模板给竖直滚动条写死
+    `Width = SystemParameters.VerticalScrollBarWidth`（17，**本地值压过样式**）→ 靠 Margin 算出来的滑块粗一倍；
+    静止色用半透明 token `ScrollThumbRest`（窗口底色是 Mica，会采样到壁纸，不透明灰会与底色撞成同色而看不见）。
+  - **图标规范**（docs/design/40 §4）：
+    ① 宿主 chrome 一律 Segoe Fluent Icons 单色字形（尺寸 12/16/20/24），**不画 Path、不用 `✓`/`×`/`＋` 字符当图标**；
+    ② **码位必须先渲染验证**（豆腐块只有肉眼能发现）再登记到 `tools/design/icon-glyphs.json`；
+    ③ 插件图标走 manifest 的 `iconGlyph`（`icon` emoji 只作老插件回退，**宿主 chrome 不混排 emoji**）；
+    ④ 托盘图标由 `App/Tray/TrayIconRenderer.cs` 运行时按主题 / 强调色渲染（两态同形、只靠颜色区分），
+       **禁止 `Icon.FromHandle(bitmap.GetHicon())`**（句柄泄漏，docs/design/28）；
+    ⑤ 应用图标 `assets/app.ico` 由 `tools/make-icons.ps1` 生成。
+  - **WPF 的 Border 不许用 `RadiusCircular`（10000）**（2026-12-10 真机目检）：
+    WPF 不会把超大圆角夹到半高 → 开关轨道画成**椭圆**；药丸 / 正圆用半高圆角资源
+    （`ToggleTrackCorner` / `ToggleThumbCorner`，由度量 token 派生）。`RadiusCircular` 只给 Web/CSS。
+  - **键盘焦点环是硬线**（docs/design/40 §七）：所有可聚焦控件都要有双层焦点环
+    （外圈 2px `AccentForegroundBrush` + 内圈 1px `FocusInnerBrush`）—— 旧模板只给按钮 / 输入框加了，
+    复选框 / 开关 / 下拉项 / 列表项 / 导航项都补齐了，别再删。
+  - **副屏卡片外壳由宿主渲染**（2026-12-10）：卡片头（图标 + 标题）与空 / 加载 / 错误态都是宿主的，
+    插件拿到的是**内容区**（`ctx.root`），插件不要自己画标题栏或外框。
+
   - **设置窗口的界面基元**（2026-12，docs/design/39）：
     ① 页面**不许再拼 Grid 排标签**：用 `SettingRow`（标题 / 说明在左、控件在右）+ `SettingCardStyle` 卡片 +
       `SectionHeaderStyle` 分组标题；样式与基元都在 `App/Themes/Controls.xaml`、`App/Settings/SettingRow.cs`；
@@ -494,7 +555,11 @@ ScreenMate/
 │   └── fixtures/              # 共享契约 fixture（如 token-usage 孪生解析器：C# 与 node 读同一份）
 ├── assets/                    # 托盘图标等静态资源（用到时再建）
 └── tools/                     # 不随包分发
-    ├── check.ps1              # **单一验证入口**（编译/单测/格式/前端单测/JS 语法/架构预算/链接/覆盖率）
+    ├── check.ps1              # **单一验证入口**（编译/单测/格式/前端单测/JS 语法/架构预算/主题产物/设计门禁/链接/覆盖率）
+    ├── check-design.py        # 设计门禁（颜色字面量 / 尺寸越界 / 图标码位未验证）
+    ├── theme-gen/             # 设计 token 产物生成器（--write 写产物 / --verify 校验）
+    ├── make-icons.ps1         # 生成应用图标 assets/app.ico
+    ├── design/icon-glyphs.json  # 已渲染验证过的 Segoe Fluent Icons 码位清单
     ├── check-links.py         # Markdown 内部链接检查
     ├── pack.ps1               # 打包（自包含发布目录 + Velopack 更新产物）
     ├── release.ps1            # **发版编排**（preflight → check → pack → tag → push（需确认）→ Release → 校验）
@@ -540,6 +605,8 @@ ScreenMate/
   - 格式检查：`dotnet format ScreenMate.slnx --verify-no-changes`（**.editorconfig 是门禁不是装饰**；改法：`dotnet format ScreenMate.slnx`）
   - JS 语法：`node --check <每个 js/mjs>`（check.ps1 已批量做；插件 JS 出错只在 WebView2 里静默失败）
   - 链接检查：`python tools\check-links.py`（docs/ 与 README 的内部链接不得断）
+  - 主题产物：`dotnet run --project tools/theme-gen -- --verify`（改了 `ThemeTokens` / `ThemeRamps` 之后先 `--write`）
+  - 设计门禁：`python tools\check-design.py`（颜色字面量 / 尺寸不在官方 ramp 上 / 图标码位未验证）
 - **CI**：`.github/workflows/ci.yml` **直接调 `tools/check.ps1 -Strict -Coverage`**（不再各写一遍 ——
   2026-12-04 之前两边漂移过一次：check.ps1 有链接检查而 CI 没有），另有一个「能出包」job；
   打包冒烟与真机回归不入 CI。
@@ -548,6 +615,8 @@ ScreenMate/
   仓库根的 `.gitattributes`（`eol=lf`）是格式检查能成立的前提（否则 Windows runner 检出成 CRLF → 全量报错）
 - **架构预算门禁**（check.ps1）：App 层单文件 > 600 行、组合根 `App.xaml.cs` > 1600 行就红。
   超了要么拆、要么在 PR 里明说为什么不动 —— **不要默默调大上限**。现状与下一批拆分候选见 docs/design/32。
+- **诊断探针的分流只写在 `App/Diagnostics/ProbeDispatcher.cs`**：新增探针往那里加一条，
+  **不要**再往 `App.xaml.cs` 里塞早退分支（组合根有 1600 行预算，探针与组合根无关）
 - **界面冒烟（需本机真实桌面，不入 CI）**：`tools\smoke\*.ps1` —— 设置窗口页面构造 / 场景与定时的校验弹窗 / 示例插件一键安装；
   说明见 `tools/smoke/README.md`。**前提：没有 ScreenMate 实例在跑**（单实例互斥体）
 - 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
@@ -557,8 +626,12 @@ ScreenMate/
 - **打包插件**（给插件作者）：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录>` → `dist\plugins\<id>-<version>.zip`（manifest.json 在包根）；现成插件清单见 `docs/plugin-catalog.md`
 - 无外接屏时调试：`--dev-sim [n]`（模拟 n 块副屏，默认 1；容器切窗口化预览）、`--dev-sim-side <摆位>`（模拟副屏摆位：right / left / top / bottom / topright / topleft / bottomright / bottomleft，验证任意拼接方向的接缝几何）、`--dev-preview`（只显示仪表盘预览窗口，不接管）；托盘右键「开发：模拟副屏」可随时开关。方案与验证清单见 docs/research/03-headless-debugging.md
 - **调试开关**：`--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）打开页面自检 / 帧率探测 / DevTools；默认不开（省启动时间、少刷日志）
-- **托盘提示预览**：`--tray-preview`（旧名 `--usage-preview` 仍可用）把最终托盘提示文字**打到日志**
-  （逐行带宽度估算，排版目检用；docs/design/29）
+- **托盘提示预览**：`--tray-preview`（旧名 `--usage-preview` 仍可用）把最终托盘提示文字**打到日志**（逐行带宽度估算，排版目检用；docs/design/29）
+- **托盘图标渲染预览**：`ScreenMate.App.exe --tray-icon-preview [目录]`（在单实例互斥体之前分流）→ 把两态各尺寸（16/20/24/32）导成 PNG + 浅/深底对照图
+  （`sheet-light.png` / `sheet-dark.png`），**不依赖任务栏**就能目检形状与配色（docs/design/40 §4.4）；
+  不给目录则落到 `%LOCALAPPDATA%\ScreenMate\tray-icon-preview`
+- **高对比度强制预览**：环境变量 `SCREENMATE_FORCE_HIGH_CONTRAST=1`（诊断用，正常运行时不存在）
+  → 没开系统高对比度的机器上也能验证「颜色跟随系统色」这条分支（配合 `tools\smoke\settings-shots.ps1` 截图目检）
 - **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）
 - **托盘悬停回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-hover-check.ps1`（找托盘图标 → 读它的 **UIA 可访问名**（= NotifyIcon.Text 全文）→ 断言内容可读且长度 ≤127；**图标在溢出区时需要人工点开「^」弹层** —— Win11 的 XAML 弹层只认真实指针输入，合成点击打不开，脚本会明确提示；docs/design/29 + 30）
 - **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径并打印 GDI 对象增量，**任何一段的增量都必须是 0**；改了 Win32 互操作路径必跑（docs/design/28）

@@ -147,6 +147,27 @@ public sealed class ThemeArtifactTests
     }
 
     [Fact]
+    public void HighContrastDictionaryCoversEveryColorTokenWithoutLiterals()
+    {
+        var text = ReadArtifact("Tokens.HighContrast.xaml");
+        var doc = LoadXaml("Tokens.HighContrast.xaml");
+
+        foreach (var token in ThemeTokens.Colors)
+        {
+            var key = ThemeNaming.ToBrushKey(token.Name);
+            Assert.True(HasKey(doc, key), $"Tokens.HighContrast.xaml 缺少画刷：{key}");
+
+            var color = BrushColor(doc, key);
+            Assert.NotNull(color);
+            Assert.Contains("SystemColors.", color, StringComparison.Ordinal);
+            Assert.DoesNotContain("#", color, StringComparison.Ordinal);
+        }
+
+        // 高对比度的取值只能来自系统色 —— 产物里不许出现任何十六进制颜色。
+        Assert.DoesNotContain("#", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void MetricsDictionaryMatchesTheTokenTable()
     {
         var doc = LoadXaml("Metrics.xaml");
@@ -214,6 +235,7 @@ public sealed class ThemeArtifactTests
         ["CornerRadius"] = "CornerRadius",
         ["Margin"] = "Thickness",
         ["Padding"] = "Thickness",
+        ["BorderThickness"] = "Thickness",
         ["Height"] = "Double",
         ["Width"] = "Double",
     };
@@ -244,6 +266,29 @@ public sealed class ThemeArtifactTests
     }
 
     [Fact]
+    public void ArtifactsMatchTheGenerator()
+    {
+        // 产物是**生成**出来的（tools/theme-gen）：手改产物 = 下次重新生成时被覆盖，
+        // 而「手改过」这件事只有这里能发现。改了 ThemeTokens 之后跑 `theme-gen` 的 write 参数。
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["tokens.css"] = ThemeArtifactWriter.TokensCss(),
+            ["Tokens.Light.xaml"] = ThemeArtifactWriter.TokensXaml(ThemeVariant.Light),
+            ["Tokens.Dark.xaml"] = ThemeArtifactWriter.TokensXaml(ThemeVariant.Dark),
+            ["Tokens.HighContrast.xaml"] = ThemeArtifactWriter.HighContrastXaml(),
+            ["Metrics.xaml"] = ThemeArtifactWriter.MetricsXaml(),
+        };
+
+        foreach (var (fileName, content) in expected)
+        {
+            var actual = ReadArtifact(fileName).Replace("\r\n", "\n", StringComparison.Ordinal);
+            Assert.True(
+                string.Equals(actual, content.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal),
+                $"{fileName} 与生成器输出不一致（请勿手改产物；改源头后重新生成）");
+        }
+    }
+
+    [Fact]
     public void EveryDynamicResourceKeyExists()
     {
         var types = ResourceTypes();
@@ -263,6 +308,39 @@ public sealed class ThemeArtifactTests
         }
 
         Assert.True(missing.Count == 0, "XAML 引用了不存在的资源键：\n" + string.Join("\n", missing));
+    }
+
+    [Fact]
+    public void MotionTokensReferencedFromXamlExist()
+    {
+        // 动效的时长 / 曲线走标记扩展（Storyboard 不是 DependencyObject，用不了 DynamicResource），
+        // token 名写错 = XAML 解析时抛异常 → 设置窗口直接打不开。App 层没自动化测试，只能在这里兜。
+        var numbers = ThemeTokens.Numbers.Select(n => n.Name).ToHashSet(StringComparer.Ordinal);
+        var texts = ThemeTokens.Texts.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        var problems = new List<string>();
+
+        foreach (var file in AppXamlFiles())
+        {
+            var text = File.ReadAllText(file);
+
+            foreach (Match match in Regex.Matches(text, @"\{[A-Za-z0-9_]+:MotionDuration\s+Token=([A-Za-z0-9]+)\}"))
+            {
+                if (!numbers.Contains(match.Groups[1].Value))
+                {
+                    problems.Add($"{Path.GetFileName(file)}：MotionDuration 引用了不存在的时长 token {match.Groups[1].Value}");
+                }
+            }
+
+            foreach (Match match in Regex.Matches(text, @"\{[A-Za-z0-9_]+:MotionEasing\s+Token=([A-Za-z0-9]+)\}"))
+            {
+                if (!texts.Contains(match.Groups[1].Value))
+                {
+                    problems.Add($"{Path.GetFileName(file)}：MotionEasing 引用了不存在的缓动 token {match.Groups[1].Value}");
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, "XAML 里的动效 token 名有错：\n" + string.Join("\n", problems));
     }
 
     [Fact]
@@ -291,6 +369,45 @@ public sealed class ThemeArtifactTests
         }
 
         Assert.True(problems.Count == 0, "网格定义的 Width/Height 引用了非 GridLength 资源：\n" + string.Join("\n", problems));
+    }
+
+    [Fact]
+    public void SetterResourceTypesMatchThePropertiesTheySet()
+    {
+        // 回归（2026-12-10 冒烟）：Setter 把 Double 资源（StrokeWidthThinValue）给了 BorderThickness（Thickness）
+        // → 设置窗口一打开就 InvalidOperationException。
+        // 下面的属性扫描只认「属性="{DynamicResource …}"」写法，认不出 Setter 的 Property / Value 一对。
+        var types = ResourceTypes();
+        var problems = new List<string>();
+
+        foreach (var file in AppXamlFiles())
+        {
+            var text = File.ReadAllText(file);
+            var pattern = "<Setter\\s+Property=\"([A-Za-z]+)\"\\s+Value=\"\\{DynamicResource\\s+([A-Za-z0-9_.]+)\\}\"";
+
+            foreach (Match match in Regex.Matches(text, pattern))
+            {
+                var property = match.Groups[1].Value;
+                var key = match.Groups[2].Value;
+
+                if (!PropertyToElementType.TryGetValue(property, out var expected))
+                {
+                    continue;
+                }
+
+                if (!types.TryGetValue(key, out var actual))
+                {
+                    continue; // 缺失由另一个用例报。
+                }
+
+                if (!string.Equals(actual, expected, StringComparison.Ordinal))
+                {
+                    problems.Add($"{Path.GetFileName(file)}：Setter {property} 引用了 {key}（{actual}），应为 {expected}");
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, "Setter 的资源类型与属性不匹配：\n" + string.Join("\n", problems));
     }
 
     [Fact]

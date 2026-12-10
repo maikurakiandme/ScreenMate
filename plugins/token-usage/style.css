@@ -4,59 +4,58 @@
  * 本文件只负责中性色与结构（走 token，docs/design/38）。 */
 .tu {
   height: 100%;
-  font-size: var(--font-size-body-2);
+  font-size: var(--font-size-caption);
   color: var(--text-primary);
 }
 
 .tu-wrap {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-12);
   height: 100%;
 }
 
 .tu-empty {
   color: var(--text-secondary);
-  font-size: var(--font-size-body-2);
+  font-size: var(--font-size-caption);
   line-height: 1.6;
 }
 
 .tu-provider {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-4);
 }
 
 .tu-head {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-4);
 }
 
 .tu-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-circular);
   flex: 0 0 auto;
 }
 
 .tu-name {
-  font-size: var(--font-size-body-1);
+  font-size: var(--font-size-body);
   font-weight: var(--font-weight-semi-bold);
-  letter-spacing: 0.5px;
 }
 
 .tu-tag {
-  font-size: var(--font-size-caption-1);
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
-  border: 1px solid var(--stroke-control);
-  border-radius: var(--radius-sm);
-  padding: 0 6px;
-  line-height: 15px;
+  border: var(--stroke-width-thin) solid var(--stroke-default);
+  border-radius: var(--radius-small);
+  padding: 0 var(--space-6);
+  line-height: var(--line-height-caption);
 }
 
 .tu-warn {
-  font-size: var(--font-size-caption-1);
+  font-size: var(--font-size-caption);
   color: var(--warning);
   margin-left: auto;
 }
@@ -64,19 +63,19 @@
 .tu-window {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-8);
 }
 
 .tu-wlabel {
-  flex: 0 0 22px;
-  font-size: var(--font-size-caption-1);
+  flex: 0 0 var(--space-20);
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
 }
 
 .tu-bar {
   flex: 1 1 auto;
-  height: 6px;
-  border-radius: 3px;
+  height: var(--progress-bar-height);
+  border-radius: var(--radius-small);
   background: var(--surface-tertiary);
   overflow: hidden;
 }
@@ -84,16 +83,16 @@
 .tu-fill {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
   transition: width var(--duration-slow) var(--easing-standard);
 }
 
 .tu-pct {
   flex: 0 0 auto;
-  font-size: var(--font-size-caption-1);
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
-  min-width: 52px;
+  min-width: var(--space-48);
   text-align: right;
 }
 
@@ -102,13 +101,13 @@
 }
 
 .tu-meta {
-  font-size: var(--font-size-caption-1);
+  font-size: var(--font-size-caption);
   color: var(--text-tertiary);
-  padding-left: 30px;
+  padding-left: var(--space-24);
 }
 
 .tu-foot {
   margin-top: auto;
-  font-size: var(--font-size-caption-1);
+  font-size: var(--font-size-caption);
   color: var(--text-tertiary);
 }

@@ -2,6 +2,7 @@
   "id": "todo",
   "name": "待办",
   "icon": "✅",
+  "iconGlyph": "E762",
   "description": "待办清单，可直接勾选",
   "version": "1.0.0",
   "apiVersion": 1,

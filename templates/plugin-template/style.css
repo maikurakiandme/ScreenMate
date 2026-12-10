@@ -1,6 +1,9 @@
+/* 插件模板样式：一律走宿主 token（docs/design/40）—— 不写颜色与尺寸字面量。
+   可用变量见 src/frontend/css/tokens.css（由 tools/theme-gen 生成）。 */
 .my-plugin {
-  font-size: 22px;
-  line-height: 1.4;
+  font-size: var(--font-size-subtitle);
+  line-height: var(--line-height-subtitle);
+  color: var(--text-primary);
   text-align: center;
-  padding: 8px 0;
+  padding: var(--space-8) 0;
 }

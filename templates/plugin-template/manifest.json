@@ -2,14 +2,23 @@
   "id": "my-plugin",
   "name": "我的插件",
   "icon": "🧩",
+  "iconGlyph": "E71D",
   "description": "一句话说明这个插件是干什么的（显示在设置菜单里）",
   "version": "0.1.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
-  "size": { "w": 2, "h": 1 },
+  "size": {
+    "w": 2,
+    "h": 1
+  },
   "settings": [
-    { "key": "text", "type": "string", "label": "要显示的文字", "default": "你好，ScreenMate" }
+    {
+      "key": "text",
+      "type": "string",
+      "label": "要显示的文字",
+      "default": "你好，ScreenMate"
+    }
   ],
   "permissions": []
 }

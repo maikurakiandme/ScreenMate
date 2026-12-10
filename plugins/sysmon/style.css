@@ -7,8 +7,8 @@
 .sysmon {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  font-size: var(--font-size-body-2);
+  gap: var(--space-12);
+  font-size: var(--font-size-caption);
   color: var(--text-primary);
 }
 
@@ -16,27 +16,26 @@
 .sm-sys {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-8);
 }
 
 .sm-row {
   display: grid;
-  grid-template-columns: 42px minmax(60px, 1fr) 52px auto auto;
+  grid-template-columns: var(--space-40) minmax(var(--space-48), 1fr) var(--space-48) auto auto;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-12);
 }
 
 .sm-name {
-  font-size: var(--font-size-body-2);
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
-  letter-spacing: 1px;
   white-space: nowrap;
 }
 
 .sm-bar {
   display: block;
-  height: 6px;
-  border-radius: 3px;
+  height: var(--progress-bar-height);
+  border-radius: var(--radius-small);
   background: var(--surface-tertiary);
   overflow: hidden;
 }
@@ -45,30 +44,30 @@
   display: block;
   height: 100%;
   width: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
   transition: width var(--duration-slow) var(--easing-standard);
 }
 
 .sm-cpu-fill {
-  background: #78aaff;
+  background: var(--data-cpu);
 }
 
 .sm-mem-fill {
-  background: #ffc857;
+  background: var(--data-mem);
 }
 
 .sm-gpu-fill {
-  background: #6ee7a8;
+  background: var(--data-gpu);
 }
 
 .sm-pct {
-  font-size: var(--font-size-body-2);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
 .sm-note {
-  font-size: var(--font-size-body-2);
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -76,56 +75,55 @@
 
 /* 温度：<70 正常，70~85 偏热，>=85 过热（数据色） */
 .sm-temp.sm-warm {
-  color: #ffc857;
+  color: var(--data-mem);
 }
 
 .sm-temp.sm-hot {
-  color: #ff7a7a;
+  color: var(--data-hot);
 }
 
 /* 温度来源标签（ACPI = 机身温度，不是 CPU 封装温度） */
 .sm-src {
-  font-size: var(--font-size-caption-2);
+  font-size: var(--font-size-caption);
   color: var(--text-tertiary);
-  letter-spacing: 0.5px;
 }
 
 .sm-fan-row {
-  grid-template-columns: 42px 1fr;
+  grid-template-columns: var(--space-40) 1fr;
 }
 
 /* ---- 下半：每块 GPU 一段 ---- */
 .sm-gpus {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--stroke-divider);
+  gap: var(--space-12);
+  padding-top: var(--space-12);
+  border-top: var(--stroke-width-thin) solid var(--stroke-divider);
 }
 
 .sm-gpu {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-4);
 }
 
 .sm-gpu-head {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-8);
   min-width: 0;
 }
 
 .sm-gpu-dot {
   flex: 0 0 auto;
-  width: 3px;
-  height: 13px;
-  border-radius: 2px;
+  width: var(--stroke-width-thicker);
+  height: var(--space-12);
+  border-radius: var(--radius-small);
   background: var(--text-secondary);
 }
 
 .sm-gpu-name {
-  font-size: var(--font-size-body-2);
+  font-size: var(--font-size-caption);
   font-weight: var(--font-weight-semi-bold);
   color: var(--text-primary);
   white-space: nowrap;
@@ -135,19 +133,19 @@
 
 .sm-gpu-vendor {
   flex: 0 0 auto;
-  font-size: var(--font-size-caption-2);
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
-  border: 1px solid var(--stroke-control);
-  border-radius: var(--radius-sm);
-  padding: 0 6px;
-  line-height: 15px;
+  border: var(--stroke-width-thin) solid var(--stroke-default);
+  border-radius: var(--radius-small);
+  padding: 0 var(--space-6);
+  line-height: var(--line-height-caption);
 }
 
 .sm-gpu-metrics {
   display: grid;
-  grid-template-columns: 42px minmax(60px, 1fr) 52px auto;
+  grid-template-columns: var(--space-40) minmax(var(--space-48), 1fr) var(--space-48) auto;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-12);
 }
 
 /* 占位：让 GPU 的进度条与百分比列跟上面 CPU / 内存行对齐 */
@@ -156,13 +154,13 @@
 }
 
 .sm-gpu-meta {
-  font-size: var(--font-size-caption-1);
+  font-size: var(--font-size-caption);
   color: var(--text-tertiary);
-  padding-left: var(--space-3);
+  padding-left: var(--space-12);
   font-variant-numeric: tabular-nums;
 }
 
 .sm-empty {
-  font-size: var(--font-size-body-2);
+  font-size: var(--font-size-caption);
   color: var(--text-tertiary);
 }

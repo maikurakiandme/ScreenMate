@@ -102,24 +102,10 @@ public partial class PluginPage : UserControl, ISettingsPage
         var plugin = _state.Descriptor;
 
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var badge = new Border
-        {
-            Width = 44,
-            Height = 44,
-            CornerRadius = new CornerRadius(10),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock
-            {
-                Text = plugin.Badge,
-                FontSize = 22,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
-        };
-        badge.SetResourceReference(Border.BackgroundProperty, "SubtleSelectedBrush");
+        var badge = PluginBadge.Create(plugin, "Space48Value", "IconSizeXLargeValue");
         Grid.SetColumn(badge, 0);
         grid.Children.Add(badge);
 
@@ -128,14 +114,14 @@ public partial class PluginPage : UserControl, ISettingsPage
         info.Children.Add(new TextBlock
         {
             Text = plugin.Name,
-            FontSize = 16,
+            FontSize = (double)FindResource("FontSizeSubtitleValue"),
             FontWeight = FontWeights.SemiBold,
         });
 
         var meta = new TextBlock
         {
             Text = $"{plugin.Id} · v{plugin.Version}{(plugin.IsBuiltIn ? " · 内置" : " · 用户安装")}",
-            FontSize = 11,
+            FontSize = (double)FindResource("FontSizeCaptionValue"),
             Margin = new Thickness(0, 2, 0, 0),
         };
         meta.SetResourceReference(TextBlock.ForegroundProperty, "TextTertiaryBrush");

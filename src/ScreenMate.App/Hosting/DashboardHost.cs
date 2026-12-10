@@ -207,6 +207,11 @@ public sealed class DashboardHost
             size = new { w = d.Width, h = d.Height },
             settings = d.Settings,
 
+            // 卡片头由宿主渲染（图标 + 标题），插件只填内容（docs/design/40 §7）。
+            description = d.Description,
+            icon = d.Icon,
+            iconGlyph = d.IconGlyph,
+
             // 品牌主题（颜色单一来源）：插件从 ctx.theme 读它，副屏与托盘用同一份颜色。
             theme = d.Theme is null
                 ? null

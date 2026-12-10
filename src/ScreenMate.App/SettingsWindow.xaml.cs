@@ -164,8 +164,16 @@ public partial class SettingsWindow : Window
         {
             var plugin = state.Descriptor;
             var key = "plugin:" + plugin.Id;
-            // 插件子项不配图标字形（Header 里已经有插件自己的 emoji 标识）。
-            AddNavItem(key, $"{plugin.Badge}  {plugin.Name}", () => new PluginPage(_context, state), group, glyph: null);
+            // 宿主 chrome 一律用单色图标字形（manifest 的 iconGlyph）；
+            // 只有老插件没有字形时才回退到 emoji 标识（docs/design/40 §4）。
+            if (plugin.HasGlyph)
+            {
+                AddNavItem(key, plugin.Name, () => new PluginPage(_context, state), group, glyph: plugin.IconGlyph);
+            }
+            else
+            {
+                AddNavItem(key, $"{plugin.Badge}  {plugin.Name}", () => new PluginPage(_context, state), group, glyph: null);
+            }
         }
 
         AddNavItem("scenes", "场景", () => new ScenesPage(_context), glyph: "\uE8F1");
@@ -248,6 +256,10 @@ public partial class SettingsWindow : Window
         {
             shown.OnShown();
         }
+
+        // 页面切换：300ms 淡入（官方 durationSlow）；顶层导航只做淡入、不做位移（docs/design/40 §八）。
+        // 系统关闭「动态效果」时 FadeIn 内部直接跳过。
+        Motion.FadeIn(page, Motion.Page);
 
         if (_navItems.TryGetValue(key, out var navItem))
         {

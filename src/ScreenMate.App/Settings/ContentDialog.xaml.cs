@@ -51,6 +51,9 @@ public partial class ContentDialog : Window
 
         // Win11 材质 + 圆角；不支持的系统自动降级为实心表面（docs/design/38 §七）。
         WindowBackdrop.Apply(this, () => ThemeServiceIsDark());
+
+        // 对话框进场：250ms 淡入（官方 durationGentle；系统关闭动画时不做，docs/design/40 §八）。
+        Loaded += (_, _) => Motion.FadeIn(RootGrid, Motion.Dialog);
     }
 
     /// <summary>打开对话框（模态）。</summary>

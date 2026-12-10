@@ -61,8 +61,9 @@
 | 26 | [渲染目标死掉：自愈与异常提醒节流](design/26-render-failure-recovery.md) | 现行 | 异常节流、换窗口自愈、旧 WebView2 消息丢弃 |
 | 28 | [GDI 对象泄漏](design/28-gdi-object-leak.md) | 现行 | `GetIconInfo` 泄漏 → 17 分钟打满 10000；修法与看门狗 |
 | 15 | [对抗式代码审查与加固](design/15-adversarial-review-2026-11.md) | 现行 | SSRF、插件身份不可信、并发写入、CI 与规范落地 |
-| 38 | [Fluent 视觉语言](design/38-fluent-visual-language.md) | 现行 | **已实施**：只做「设计语言统一」（token 表 / 深浅色策略 / 品牌色与强调色分工 / Win11 材质与 Win10 降级），不做 WinUI 3 迁移、不碰托盘层；含实施记录与三处实锤知识 |
-| 39 | [界面视觉审查与整改方案](design/39-visual-audit-and-refresh.md) | 现行 | **M1–M6 已实施**（真机目检与冒烟待跑）：38 只落地了 token 源头与少量控件模板 → 缺陷清单（PasswordBox / ComboBox / 材质 / 导航）+ 官方 SettingsCard 指南对照 + 实施记录与五条实锤知识（含被实测证伪的滚动条判断） |
+| 38 | [Fluent 视觉语言](design/38-fluent-visual-language.md) | 部分现行 | 第一轮 token 化的**过程记录**；「现在必须怎么做」以 [40](design/40-fluent-design-standard.md) 为准。实锤知识（`SPI_GETACCENTCOLOR` 不存在、画刷冻结、`FontWeight` 资源类型、TextBlock 默认前景）仍有效 |
+| 39 | [界面视觉审查与整改方案](design/39-visual-audit-and-refresh.md) | 部分现行 | 设置窗口结构重做的**过程记录**（SettingsCard / 行基元 / 控件模板的坑）；规范以 [40](design/40-fluent-design-standard.md) 为准 |
+| 40 | [Fluent 设计规范](design/40-fluent-design-standard.md) | 现行 | **设计系统的唯一权威**：官方 ramp / alias 对齐、产物生成、配色 / 排版 / 图标 / 间距 / 材质 / 动效 / 可访问性、组件清单、三道门禁、扩展登记流程 |
 
 ### 副屏内容
 

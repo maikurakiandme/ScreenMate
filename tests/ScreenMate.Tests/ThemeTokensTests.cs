@@ -3,15 +3,37 @@ using ScreenMate.Core.Themes;
 namespace ScreenMate.Tests;
 
 /// <summary>
-/// 设计 token 表的完备性与可读性约束（docs/design/38）。
+/// 设计 token 表的完备性与可读性约束（规范：docs/design/40-fluent-design-standard.md）。
 ///
 /// <para>这些断言的价值：**肉眼查不出来的错**在这里会红 ——
-/// 深浅两套配错、玻璃层太透导致壁纸上的字看不清、圆角/间距跑到体系外。</para>
+/// 取值跑到官方 ramp 之外、深浅两套配错、玻璃层太透导致壁纸上的字看不清、
+/// 圆角 / 间距 / 时长跑到体系外。</para>
 /// </summary>
 public sealed class ThemeTokensTests
 {
     /// <summary>正文对比度下限（WCAG AA）。</summary>
     private const double TextContrastFloor = 4.5;
+
+    /// <summary>图形 / 非文本对比度下限（WCAG 1.4.11）。</summary>
+    private const double GraphicContrastFloor = 3.0;
+
+    /// <summary>官方圆角档位（borderRadius*）。</summary>
+    private static readonly double[] AllowedRadii = [0, 2, 4, 6, 8, 12, 16, 24, 32, 40, 10000];
+
+    /// <summary>官方间距档位（size20…size560）。</summary>
+    private static readonly double[] AllowedSpaces = [2, 4, 6, 8, 10, 12, 16, 20, 24, 28, 32, 36, 40, 48, 52, 56];
+
+    /// <summary>官方 Windows 字阶字号。</summary>
+    private static readonly double[] AllowedFontSizes = [12, 14, 18, 20, 28, 40, 68];
+
+    /// <summary>官方 Windows 字阶行高。</summary>
+    private static readonly double[] AllowedLineHeights = [16, 20, 24, 28, 36, 52, 92];
+
+    /// <summary>官方动效时长档位。</summary>
+    private static readonly double[] AllowedDurations = [50, 100, 150, 200, 250, 300, 400, 500];
+
+    /// <summary>可用字重。</summary>
+    private static readonly double[] AllowedWeights = [400, 600, 700];
 
     [Fact]
     public void TokenNamesAreUnique()
@@ -36,12 +58,12 @@ public sealed class ThemeTokensTests
     public void NamingConventionsAreStable()
     {
         Assert.Equal("--surface-base", ThemeNaming.ToCssVariable("SurfaceBase"));
-        Assert.Equal("--radius-md", ThemeNaming.ToCssVariable("RadiusMd"));
-        Assert.Equal("--font-size-body-1", ThemeNaming.ToCssVariable("FontSizeBody1"));
-        Assert.Equal("--space-4", ThemeNaming.ToCssVariable("Space4"));
+        Assert.Equal("--radius-medium", ThemeNaming.ToCssVariable("RadiusMedium"));
+        Assert.Equal("--font-size-body", ThemeNaming.ToCssVariable("FontSizeBody"));
+        Assert.Equal("--space-16", ThemeNaming.ToCssVariable("Space16"));
         Assert.Equal("--font-weight-semi-bold", ThemeNaming.ToCssVariable("FontWeightSemiBold"));
         Assert.Equal("SurfaceBaseBrush", ThemeNaming.ToBrushKey("SurfaceBase"));
-        Assert.Equal("RadiusMdValue", ThemeNaming.ToNumberKey("RadiusMd"));
+        Assert.Equal("RadiusMediumValue", ThemeNaming.ToNumberKey("RadiusMedium"));
     }
 
     [Theory]
@@ -55,8 +77,8 @@ public sealed class ThemeTokensTests
             var foreground = ThemeTokens.ColorOf(textToken, variant)!.Value;
             foreach (var surfaceToken in new[]
                      {
-                         "SurfaceBase", "SurfaceWindow", "SurfaceSecondary", "SurfaceTertiary",
-                         "SurfaceCard", "SubtleHover", "SubtleSelected",
+                         "SurfaceBase", "SurfaceWindow", "SurfaceSecondary", "SurfaceTertiary", "SurfaceCard",
+                         "SurfaceRaised", "SubtleHover", "SubtlePressed", "SubtleSelected",
                      })
             {
                 var background = ThemeTokens.ColorOf(surfaceToken, variant)!.Value;
@@ -94,37 +116,57 @@ public sealed class ThemeTokensTests
     }
 
     [Fact]
-    public void DashboardGlassKeepsTextReadableOnAnyWallpaper()
+    public void DashboardGlassKeepsEveryTextTokenReadableOnAnyWallpaper()
     {
-        // 副屏卡片是半透明玻璃层压在**任意壁纸**上 → 必须对最亮（纯白）和最暗（纯黑）
-        // 壁纸都保持正文可读。这一条是「副屏可读性」的自动化闸门。
-        var glass = ThemeTokens.ColorOf("GlassFill", ThemeVariant.Dark)!.Value;
-        var text = ThemeTokens.ColorOf("TextPrimary", ThemeVariant.Dark)!.Value;
-
-        foreach (var wallpaper in new[] { ThemeColor.White, ThemeColor.Black })
+        // 副屏卡片是半透明玻璃层压在**任意壁纸**上 → 必须对最亮（纯白）和最暗（纯黑）壁纸都保持正文可读。
+        // 回归：以前只断言主文本，**次要 / 弱提示文字在纯白壁纸上只有 3.07:1** 就是这么漏出去的。
+        foreach (var wallpaper in new[] { ThemeTokens.GlassOverWhite, ThemeTokens.GlassOverBlack })
         {
-            var effective = ThemeColor.CompositeOver(glass, wallpaper);
-            var ratio = ThemeColor.ContrastRatio(text, effective);
-            Assert.True(
-                ratio >= TextContrastFloor,
-                $"玻璃层压在 {(wallpaper == ThemeColor.White ? "纯白" : "纯黑")} 壁纸上对比度只有 {ratio:F2}");
+            foreach (var textToken in new[] { "TextPrimary", "TextSecondary", "TextTertiary" })
+            {
+                var text = ThemeTokens.ColorOf(textToken, ThemeVariant.Dark)!.Value;
+                var ratio = ThemeColor.ContrastRatio(text, wallpaper);
+                Assert.True(ratio >= TextContrastFloor, $"{textToken} 在玻璃层上对比度只有 {ratio:F2}");
+            }
         }
     }
 
     [Fact]
-    public void RadiiAndSpacingStayInTheSystem()
+    public void DashboardGlassKeepsDataAndStatusColorsDistinguishable()
     {
-        var allowedRadii = new[] { 2d, 4d, 8d, 12d };
+        // 数据色是「图形」（进度条 / 圆点）→ 3:1；过热红与警告橙还被当**文字**用 → 4.5:1。
+        var cases = new (string Token, double Floor)[]
+        {
+            ("DataCpu", GraphicContrastFloor),
+            ("DataMem", GraphicContrastFloor),
+            ("DataGpu", GraphicContrastFloor),
+            ("DataHot", TextContrastFloor),
+            ("Warning", TextContrastFloor),
+        };
+
+        foreach (var wallpaper in new[] { ThemeTokens.GlassOverWhite, ThemeTokens.GlassOverBlack })
+        {
+            foreach (var (token, floor) in cases)
+            {
+                var color = ThemeTokens.ColorOf(token, ThemeVariant.Dark)!.Value;
+                var ratio = ThemeColor.ContrastRatio(color, wallpaper);
+                Assert.True(ratio >= floor, $"{token} 在玻璃层上对比度只有 {ratio:F2}（需要 {floor}）");
+            }
+        }
+    }
+
+    [Fact]
+    public void RadiiAndSpacingComeFromTheOfficialRamp()
+    {
         foreach (var token in ThemeTokens.Numbers.Where(n => n.Name.StartsWith("Radius", StringComparison.Ordinal)))
         {
-            Assert.Contains(token.Value, allowedRadii);
+            Assert.Contains(token.Value, AllowedRadii);
         }
 
         var spaces = ThemeTokens.Numbers.Where(n => n.Name.StartsWith("Space", StringComparison.Ordinal)).ToList();
-        Assert.Equal(7, spaces.Count);
         foreach (var token in spaces)
         {
-            Assert.Equal(0, token.Value % 4);
+            Assert.Contains(token.Value, AllowedSpaces);
         }
 
         // 间距必须严格递增（档位乱了说明有人插过值）。
@@ -133,32 +175,97 @@ public sealed class ThemeTokensTests
     }
 
     [Fact]
-    public void FontSizesAndDurationsStayInTheSystem()
+    public void TypeAndMotionComeFromTheOfficialRamp()
     {
-        var allowedSizes = new[] { 10d, 12d, 14d, 16d, 20d, 24d };
         foreach (var token in ThemeTokens.Numbers.Where(n => n.Name.StartsWith("FontSize", StringComparison.Ordinal)))
         {
-            Assert.Contains(token.Value, allowedSizes);
+            Assert.Contains(token.Value, AllowedFontSizes);
         }
 
-        var allowedDurations = new[] { 100d, 200d, 300d };
+        foreach (var token in ThemeTokens.Numbers.Where(n => n.Name.StartsWith("LineHeight", StringComparison.Ordinal)))
+        {
+            Assert.Contains(token.Value, AllowedLineHeights);
+        }
+
+        foreach (var token in ThemeTokens.Numbers.Where(n => n.Name.StartsWith("FontWeight", StringComparison.Ordinal)))
+        {
+            Assert.Contains(token.Value, AllowedWeights);
+        }
+
         foreach (var token in ThemeTokens.Numbers.Where(n => n.Name.StartsWith("Duration", StringComparison.Ordinal)))
         {
-            Assert.Contains(token.Value, allowedDurations);
+            Assert.Contains(token.Value, AllowedDurations);
         }
     }
 
     [Fact]
-    public void EveryTokenHasUsageText()
+    public void EveryColorValueComesFromOfficialRampsOrRegisteredExtensions()
+    {
+        // 这是「取值不再拍脑袋」的硬门禁：十六进制只允许出现在 ThemeRamps（官方 global token）里，
+        // 唯一的例外是登记在 ThemeTokens.Extensions 的扩展 token。
+        var registered = ThemeTokens.Extensions.Select(e => e.Token).ToHashSet(StringComparer.Ordinal);
+
+        foreach (var token in ThemeTokens.Colors)
+        {
+            if (registered.Contains(token.Name))
+            {
+                continue;
+            }
+
+            Assert.True(
+                ThemeRamps.All.Contains(token.Light),
+                $"{token.Name} 的浅色取值 {token.Light.ToHexArgb()} 不在官方 ramp 上（要么改用 ThemeRamps，要么登记为扩展）");
+            Assert.True(
+                ThemeRamps.All.Contains(token.Dark),
+                $"{token.Name} 的深色取值 {token.Dark.ToHexArgb()} 不在官方 ramp 上（要么改用 ThemeRamps，要么登记为扩展）");
+        }
+    }
+
+    [Fact]
+    public void ExtensionsAreRegisteredAndUsed()
+    {
+        var names = ThemeTokens.Colors.Select(c => c.Name)
+            .Concat(ThemeTokens.Numbers.Select(n => n.Name))
+            .ToHashSet(StringComparer.Ordinal);
+
+        // 登记过的扩展必须真的存在（登记簿不许有僵尸条目）。
+        foreach (var (token, reason) in ThemeTokens.Extensions)
+        {
+            Assert.True(names.Contains(token), $"扩展登记簿里的 {token} 在 token 表里不存在");
+            Assert.False(string.IsNullOrWhiteSpace(reason), $"扩展 {token} 没写理由");
+        }
+
+        // 标了「扩展」的 token 必须登记（否则就是偷偷绕过门禁）。
+        foreach (var token in ThemeTokens.Colors.Where(c => c.Alias.StartsWith("扩展", StringComparison.Ordinal)))
+        {
+            Assert.Contains(token.Name, ThemeTokens.Extensions.Select(e => e.Token));
+        }
+
+        foreach (var token in ThemeTokens.Numbers.Where(n => n.Alias.StartsWith("扩展", StringComparison.Ordinal)))
+        {
+            Assert.Contains(token.Name, ThemeTokens.Extensions.Select(e => e.Token));
+        }
+    }
+
+    [Fact]
+    public void EveryTokenHasUsageAndAlias()
     {
         foreach (var token in ThemeTokens.Colors)
         {
-            Assert.False(string.IsNullOrWhiteSpace(token.Usage));
+            Assert.False(string.IsNullOrWhiteSpace(token.Usage), $"{token.Name} 没有用途说明");
+            Assert.False(string.IsNullOrWhiteSpace(token.Alias), $"{token.Name} 没有标注官方 alias");
         }
 
         foreach (var token in ThemeTokens.Numbers)
         {
-            Assert.False(string.IsNullOrWhiteSpace(token.Usage));
+            Assert.False(string.IsNullOrWhiteSpace(token.Usage), $"{token.Name} 没有用途说明");
+            Assert.False(string.IsNullOrWhiteSpace(token.Alias), $"{token.Name} 没有标注官方 alias");
+        }
+
+        foreach (var token in ThemeTokens.Texts)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(token.Usage), $"{token.Name} 没有用途说明");
+            Assert.False(string.IsNullOrWhiteSpace(token.Alias), $"{token.Name} 没有标注官方 alias");
         }
     }
 

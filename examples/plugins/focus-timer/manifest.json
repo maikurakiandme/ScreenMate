@@ -2,6 +2,7 @@
   "id": "focus-timer",
   "name": "番茄钟",
   "icon": "🍅",
+  "iconGlyph": "E916",
   "description": "专注计时：开始 / 暂停 / 重置，状态自动保存",
   "version": "1.0.0",
   "apiVersion": 1,

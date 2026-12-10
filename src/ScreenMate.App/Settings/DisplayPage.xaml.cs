@@ -74,7 +74,7 @@ public partial class DisplayPage : UserControl, ISettingsPage
             var item = _pendingLayout.FirstOrDefault(l => string.Equals(l.PluginId, plugin.Id, StringComparison.OrdinalIgnoreCase));
             rows.Add(new LayoutRow
             {
-                Name = $"{plugin.Badge}  {plugin.Name}",
+                Name = plugin.HasGlyph ? plugin.Name : $"{plugin.Badge}  {plugin.Name}",
                 Detail = item is null
                     ? "（网格默认位置）"
                     : $"左 {item.X:P0} · 上 {item.Y:P0} · 宽 {item.W:P0} · 高 {item.H:P0}",

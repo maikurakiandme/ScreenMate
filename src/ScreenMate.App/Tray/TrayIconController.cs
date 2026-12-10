@@ -4,6 +4,8 @@ using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Tray;
 
+using ScreenMate.Core.Themes;
+
 namespace ScreenMate.App.Tray;
 
 /// <summary>
@@ -27,6 +29,15 @@ public sealed class TrayIconController : IDisposable
     private readonly NotifyIcon _notifyIcon;
     private readonly Icon? _idleIcon;
     private readonly Icon? _activeIcon;
+
+    /// <summary>运行时渲染的图标（跟随主题 / 强调色）；为 null 时回退到静态 .ico。</summary>
+    private Icon? _renderedIdle;
+
+    /// <summary>运行时渲染的接管态图标。</summary>
+    private Icon? _renderedActive;
+
+    /// <summary>当前是不是接管态（渲染图标与静态图标共用）。</summary>
+    private bool _isActive;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _takeoverItem;
     private readonly ToolStripMenuItem _reloadItem;
@@ -239,14 +250,59 @@ public sealed class TrayIconController : IDisposable
     /// <summary>更新托盘菜单的勾选状态与提示文字。</summary>
     public void SetTakeoverState(bool active)
     {
+        _isActive = active;
         _takeoverItem.Text = active ? "接管模式（已启用）" : "接管模式（副屏专用）";
         _takeoverItem.Checked = active;
         UpdateTooltip();
 
-        // 切换托盘图标（接管态一眼可辨）。
+        ApplyIcon();
+    }
+
+    /// <summary>
+    /// 按当前主题 / 强调色重画托盘图标（两态同形，只靠颜色区分：空闲 = 中性色，接管 = 强调色）。
+    /// </summary>
+    /// <param name="idle">空闲态字形颜色。</param>
+    /// <param name="active">接管态字形颜色。</param>
+    public void ApplyThemeIcons(ThemeColor idle, ThemeColor active)
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(new Action(() => ApplyThemeIcons(idle, active)));
+            return;
+        }
+
+        var idleIcon = TrayIconRenderer.Render(idle);
+        var activeIcon = TrayIconRenderer.Render(active);
+        if (idleIcon is null || activeIcon is null)
+        {
+            idleIcon?.Dispose();
+            activeIcon?.Dispose();
+            _log?.Invoke("托盘图标渲染失败，继续用静态图标。");
+            return;
+        }
+
+        var oldIdle = _renderedIdle;
+        var oldActive = _renderedActive;
+        _renderedIdle = idleIcon;
+        _renderedActive = activeIcon;
+
+        ApplyIcon();
+
+        oldIdle?.Dispose();
+        oldActive?.Dispose();
+    }
+
+    private void ApplyIcon()
+    {
+        if (_renderedIdle is not null && _renderedActive is not null)
+        {
+            _notifyIcon.Icon = _isActive ? _renderedActive : _renderedIdle;
+            return;
+        }
+
         if (_activeIcon is not null)
         {
-            _notifyIcon.Icon = active ? _activeIcon : _idleIcon;
+            _notifyIcon.Icon = _isActive ? _activeIcon : _idleIcon;
         }
     }
 
@@ -439,10 +495,10 @@ public sealed class TrayIconController : IDisposable
         }
         catch (Exception)
         {
-            // 系统图标也拿不到 → 造一个空白图标（托盘位置会是个默认图标）。
-            // 这里的位图故意不释放：句柄要留给图标用（只在“绝不可能发生”的路径上走到）。
-            var bitmap = new Bitmap(16, 16);
-            return Icon.FromHandle(bitmap.GetHicon());
+            // 系统图标也拿不到 → 渲染一个中性色字形图标。
+            // **不要用 Icon.FromHandle(bitmap.GetHicon())**：那条路会留下没人销毁的图标句柄
+            // （docs/design/28 的 GDI 泄漏就是这类写法攒出来的）。
+            return TrayIconRenderer.Render(ThemeRamps.Grey(84)) ?? SystemIcons.WinLogo;
         }
     }
 
@@ -451,5 +507,9 @@ public sealed class TrayIconController : IDisposable
         _trayInfo.Changed -= OnTrayInfoChanged;
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
+        _renderedIdle?.Dispose();
+        _renderedActive?.Dispose();
+        _idleIcon?.Dispose();
+        _activeIcon?.Dispose();
     }
 }

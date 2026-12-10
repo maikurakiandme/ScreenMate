@@ -1,12 +1,14 @@
 <!--
-  宿主 chrome 的控件样式（docs/design/38 的「Fluent 2 视觉语言」在 WPF 侧的落法；整改见 docs/design/39）。
+  宿主 chrome 的控件样式（Fluent 2 视觉语言在 WPF 侧的落法；规范见 docs/design/40-fluent-design-standard.md）。
 
   原则：
-  ① 颜色 / 圆角 / 间距 / 字阶一律来自 token（DynamicResource），页面里不写字面量；
-  ② 模板结构简单、交互风险低的控件直接自绘（按钮 / 复选框 / 开关 / 文本框 / 密码框 / 下拉 / 列表项 / 导航项）；
-     TreeView、ListBox、ScrollViewer 只换「项」与「滚动条」，不换容器模板（默认模板里的键盘 / 选中 / 滚动逻辑都是现成的）；
-  ③ **滚动条模板不要给 PART_Track 加 Maximum/Value/ViewportSize 的 TemplateBinding**——
-     WPF 的 ScrollBar 在 OnApplyTemplate 里用代码接线，加了绑定反而让拖动失效（2026-12 实测，见 docs/design/39 A1）。
+  ① 颜色 / 圆角 / 间距 / 字阶 / 描边宽度一律来自 token（DynamicResource），本文件里不写字面量；
+  ② 图标一律用 Segoe Fluent Icons 字形（**不画 Path**）—— 码位见 docs/design/40 §4，且必须渲染验证过；
+  ③ **焦点环是双层**：外圈 2px 强调色 + 内圈 1px 对比色（官方 colorStrokeFocus1/2），
+     这样在深色 / 强调色背景上都看得见；**所有可聚焦控件都要有**（键盘可达性是硬线）；
+  ④ 状态分层：rest / hover / pressed / selected / disabled 各自的 token 不同（官方 alias 有状态档）；
+  ⑤ **滚动条模板不要给 PART_Track 加 Maximum/Value/ViewportSize 的 TemplateBinding**——
+     WPF 的 ScrollBar 在 OnApplyTemplate 里用代码接线，加了绑定反而让拖动失效（2026-12 实测，docs/design/39 A1）。
 
   资源键约定：所有 x:Key 都定义在**本文件的根级**（tests/…/ThemeArtifactTests 会断言
   「XAML 引用的资源键都存在、类型也对得上」——FontWeight 必须是 FontWeight 类型、不能给 Double）。
@@ -20,39 +22,39 @@
   <!-- ================= 文本基线 ================= -->
 
   <!--
-    全局 TextBlock 基线：14。页面里不写 FontSize 的标签也落在 Body1 上
-    （以前是 WPF 默认 12，比控件里的字还小 → 层级倒挂）。
-    **不设 LineHeight**：隐式样式管不到「单独放大字号」的文本块（徽标 22px、标题 20px），
-    强行 20px 行高会把大字裁掉；需要精确行高的样式（SectionHeader / 说明）自己成对设。
+    全局 TextBlock 基线：Body（14/20）。页面里不写 FontSize 的标签也落在 Body 上。
+    **不设 LineHeight**：隐式样式管不到「单独放大字号」的文本块，强行行高会把大字裁掉；
+    需要精确行高的样式（分组标题 / 说明 / 标题）自己成对设 FontSize + LineHeight。
   -->
   <Style TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
   </Style>
 
-  <!-- 分组标题（官方指南：分组用 BodyStrong） -->
+  <!-- 分组标题：官方「分组用 BodyStrong」= Body 字号 + Semibold（层级靠字重，不靠颜色） -->
   <Style x:Key="SectionHeaderStyle" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeSubtitle2Value}" />
-    <Setter Property="LineHeight" Value="{DynamicResource LineHeightSubtitle2Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
+    <Setter Property="LineHeight" Value="{DynamicResource LineHeightBodyValue}" />
     <Setter Property="FontWeight" Value="{DynamicResource FontWeightSemiBold}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    <Setter Property="Margin" Value="{DynamicResource Space2Margin}" />
+    <Setter Property="Margin" Value="{DynamicResource Space8Margin}" />
   </Style>
 
-  <!-- 设置行标题 / 说明 -->
+  <!-- 设置行标题 -->
   <Style x:Key="SettingTitleStyle" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
 
+  <!-- 设置行说明：Caption（12/16） -->
   <Style x:Key="SettingDescriptionStyle" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody2Value}" />
-    <Setter Property="LineHeight" Value="{DynamicResource LineHeightBody2Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeCaptionValue}" />
+    <Setter Property="LineHeight" Value="{DynamicResource LineHeightCaptionValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     <Setter Property="TextWrapping" Value="Wrap" />
-    <Setter Property="Margin" Value="0,2,0,0" />
+    <Setter Property="Margin" Value="{DynamicResource DescriptionMarginThickness}" />
   </Style>
 
   <!-- 弱提示（状态行、页脚说明） -->
@@ -64,9 +66,9 @@
 
   <Style x:Key="SettingCardStyle" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource SurfaceCardBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource StrokeDividerBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="{DynamicResource RadiusLgCorner}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource StrokeDefaultBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource StrokeWidthThinThickness}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RadiusXLargeCorner}" />
     <Setter Property="Padding" Value="{DynamicResource CardPaddingThickness}" />
     <Setter Property="Margin" Value="{DynamicResource CardMarginThickness}" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
@@ -78,7 +80,7 @@
   -->
   <Style x:Key="SettingRowStyle" TargetType="{x:Type settings:SettingRow}">
     <Setter Property="MinHeight" Value="{DynamicResource ControlHeightValue}" />
-    <Setter Property="Margin" Value="0,6" />
+    <Setter Property="Margin" Value="{DynamicResource SettingRowMarginThickness}" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
     <Setter Property="Template">
       <Setter.Value>
@@ -88,7 +90,7 @@
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="{DynamicResource SettingRowGapThickness}">
               <TextBlock Text="{TemplateBinding Header}" Style="{DynamicResource SettingTitleStyle}" />
               <TextBlock x:Name="Description"
                          Text="{TemplateBinding Description}"
@@ -117,15 +119,15 @@
 
   <!-- ================= 按钮 ================= -->
 
-  <!-- 默认按钮：Fluent 的「描边 + 抬起底」按钮 -->
+  <!-- 默认按钮：官方「描边 + 中性悬停底」按钮 -->
   <Style TargetType="Button">
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource StrokeControlBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="BorderBrush" Value="{DynamicResource StrokeDefaultBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource StrokeWidthThinThickness}" />
+    <Setter Property="Padding" Value="{DynamicResource ControlPaddingThickness}" />
     <Setter Property="MinHeight" Value="{DynamicResource ControlHeightValue}" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
@@ -137,13 +139,43 @@
                     Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{DynamicResource RadiusMdCorner}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
                     SnapsToDevicePixels="True" />
-            <Border x:Name="Focus"
-                    BorderBrush="{DynamicResource AccentBaseBrush}"
-                    BorderThickness="2"
-                    CornerRadius="{DynamicResource RadiusMdCorner}"
+            <!--
+              悬停 / 按下用**叠加层 + Opacity 动画**，不对 Background 做颜色动画：
+              XAML 里的画刷是冻结的共享实例，颜色动画要么不生效、要么要每个控件各建一张画刷。
+              叠加层只动 Opacity，干净且所有控件一个写法（docs/design/40 §八）。
+            -->
+            <Border x:Name="HoverLayer"
+                    Background="{DynamicResource SubtleHoverBrush}"
+                    BorderBrush="{DynamicResource StrokeHoverBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
                     Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="PressedLayer"
+                    Background="{DynamicResource SubtlePressedBrush}"
+                    BorderBrush="{DynamicResource StrokePressedBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusOuter"
+                    BorderBrush="{DynamicResource AccentForegroundBrush}"
+                    BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusInner"
+                    BorderBrush="{DynamicResource FocusInnerBrush}"
+                    BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource FocusInnerMarginThickness}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
                     SnapsToDevicePixels="True" />
             <ContentPresenter HorizontalAlignment="Center"
                               VerticalAlignment="Center"
@@ -151,18 +183,93 @@
                               RecognizesAccessKey="True" />
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleSelectedBrush}" />
-            </Trigger>
+            <!-- 悬停 / 按下：都要求 IsEnabled=True，否则禁用按钮也会亮起来 -->
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                     Storyboard.TargetProperty="Opacity"
+                                     To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                     Storyboard.TargetProperty="Opacity"
+                                     To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsPressed" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="PressedLayer"
+                                     Storyboard.TargetProperty="Opacity"
+                                     To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="PressedLayer"
+                                     Storyboard.TargetProperty="Opacity"
+                                     To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Focus" Property="Opacity" Value="1" />
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
-              <Setter TargetName="Root" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource SurfaceDisabledBrush}" />
+              <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource StrokeDisabledBrush}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -170,22 +277,146 @@
     </Setter>
   </Style>
 
-  <!-- 主按钮：强调色填充（保存 / 确认） -->
+  <!--
+    主按钮：强调色填充（保存 / 确认）。
+    自带模板（不共用默认按钮那套）：叠加层要的是**强调色的悬停 / 按下档**，
+    而默认模板的叠加层是中性色 —— 共用模板就只能靠 Style.Trigger 硬切 Background（没动画）。
+  -->
   <Style x:Key="AccentButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
     <Setter Property="Background" Value="{DynamicResource AccentBaseBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource AccentBaseBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     <Setter Property="FontWeight" Value="{DynamicResource FontWeightSemiBold}" />
-    <Style.Triggers>
-      <Trigger Property="IsMouseOver" Value="True">
-        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
-      </Trigger>
-      <Trigger Property="IsPressed" Value="True">
-        <Setter Property="Background" Value="{DynamicResource AccentPressedBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource AccentPressedBrush}" />
-      </Trigger>
-    </Style.Triggers>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border x:Name="Root"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="HoverLayer"
+                    Background="{DynamicResource AccentHoverBrush}"
+                    BorderBrush="{DynamicResource AccentHoverBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="PressedLayer"
+                    Background="{DynamicResource AccentPressedBrush}"
+                    BorderBrush="{DynamicResource AccentPressedBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusOuter"
+                    BorderBrush="{DynamicResource AccentForegroundBrush}"
+                    BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusInner"
+                    BorderBrush="{DynamicResource FocusInnerBrush}"
+                    BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource FocusInnerMarginThickness}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <ContentPresenter HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Margin="{TemplateBinding Padding}"
+                              RecognizesAccessKey="True" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsPressed" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="PressedLayer" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="PressedLayer" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource SurfaceDisabledBrush}" />
+              <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource StrokeDisabledBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 
   <!-- 危险按钮（卸载 / 清除）：只改文字色，形状与默认按钮一致 -->
@@ -197,7 +428,7 @@
 
   <Style TargetType="CheckBox">
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -206,27 +437,47 @@
       <Setter.Value>
         <ControlTemplate TargetType="CheckBox">
           <StackPanel Orientation="Horizontal" Background="Transparent" VerticalAlignment="Center">
-            <Border x:Name="Box"
-                    Width="18"
-                    Height="18"
-                    VerticalAlignment="Center"
-                    Background="{DynamicResource SurfaceRaisedBrush}"
-                    BorderBrush="{DynamicResource StrokeControlBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{DynamicResource RadiusMdCorner}"
-                    SnapsToDevicePixels="True">
-              <Path x:Name="CheckMark"
-                    Width="10"
-                    Height="8"
-                    Stretch="Uniform"
-                    Opacity="0"
-                    Data="M 0,4 L 3.5,7.5 L 10,0"
-                    Stroke="{DynamicResource OnAccentBrush}"
-                    StrokeThickness="1.6"
-                    StrokeStartLineCap="Round"
-                    StrokeEndLineCap="Round" />
-            </Border>
-            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            <Grid Width="{DynamicResource ControlCheckSizeValue}" Height="{DynamicResource ControlCheckSizeValue}" VerticalAlignment="Center">
+              <Border x:Name="Box"
+                      Background="{DynamicResource SurfaceRaisedBrush}"
+                      BorderBrush="{DynamicResource StrokeAccessibleBrush}"
+                      BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                      CornerRadius="{DynamicResource RadiusMediumCorner}"
+                      SnapsToDevicePixels="True" />
+              <!-- 悬停描边叠加层（只动 Opacity）；选中态的填色仍是离散 Setter（状态不能靠动画表达） -->
+              <Border x:Name="HoverStroke"
+                      BorderBrush="{DynamicResource AccentForegroundBrush}"
+                      BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                      CornerRadius="{DynamicResource RadiusMediumCorner}"
+                      Opacity="0"
+                      IsHitTestVisible="False"
+                      SnapsToDevicePixels="True" />
+              <!-- 勾：Segoe Fluent Icons 的 Checkmark（E73E），不画 Path -->
+              <TextBlock x:Name="CheckMark"
+                         Text="&#xE73E;"
+                         FontFamily="{DynamicResource FontFamilyIcon}"
+                         FontSize="{DynamicResource IconSizeSmallValue}"
+                         Foreground="{DynamicResource OnAccentBrush}"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         Opacity="0" />
+              <Border x:Name="FocusOuter"
+                      BorderBrush="{DynamicResource AccentForegroundBrush}"
+                      BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                      CornerRadius="{DynamicResource RadiusMediumCorner}"
+                      Opacity="0"
+                      IsHitTestVisible="False"
+                      SnapsToDevicePixels="True" />
+              <Border x:Name="FocusInner"
+                      BorderBrush="{DynamicResource FocusInnerBrush}"
+                      BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                      CornerRadius="{DynamicResource RadiusMediumCorner}"
+                      Margin="{DynamicResource FocusInnerMarginThickness}"
+                      Opacity="0"
+                      IsHitTestVisible="False"
+                      SnapsToDevicePixels="True" />
+            </Grid>
+            <ContentPresenter Margin="{DynamicResource InlineGapThickness}" VerticalAlignment="Center" RecognizesAccessKey="True" />
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
@@ -234,12 +485,60 @@
               <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBaseBrush}" />
               <Setter TargetName="CheckMark" Property="Opacity" Value="1" />
             </Trigger>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBaseBrush}" />
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverStroke" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverStroke" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
-              <Setter TargetName="Box" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource SurfaceDisabledBrush}" />
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource StrokeDisabledBrush}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -250,12 +549,13 @@
   <!--
     开关（二元设置用）：官方指南明确「开 / 关用 ToggleSwitch」。
     实现为 CheckBox + 轨道模板（保持 IsChecked 语义，页面代码不用改）。
-    滑块位置用 Setter 离散切换（不用 Storyboard）——触发器在模板首次应用时也会求值，
-    离散切换不会「初始状态没跑动画」这种坑。
+    滑块位置用 Setter **离散切换**（不用 Storyboard）：位置是**状态**，而 EnterActions 在模板首次应用时
+    不保证会跑 —— 一个「创建时就是开的」开关靠动画到位，会停在关的位置上（实打实的错状态）。
+    悬停 / 焦点这类**瞬时反馈**才用动画（见下面的 HoverStroke / FocusOuter）。
   -->
   <Style x:Key="ToggleSwitchStyle" TargetType="CheckBox">
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="MinHeight" Value="{DynamicResource ControlHeightValue}" />
@@ -263,24 +563,49 @@
       <Setter.Value>
         <ControlTemplate TargetType="CheckBox">
           <StackPanel Orientation="Horizontal" Background="Transparent" VerticalAlignment="Center">
-            <Border x:Name="Track"
-                    Width="40"
-                    Height="20"
-                    VerticalAlignment="Center"
-                    Background="{DynamicResource SurfaceRaisedBrush}"
-                    BorderBrush="{DynamicResource StrokeControlBrush}"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    SnapsToDevicePixels="True">
+            <Grid Width="{DynamicResource ToggleTrackWidthValue}" Height="{DynamicResource ToggleTrackHeightValue}" VerticalAlignment="Center">
+              <!--
+                药丸 / 正圆用「半高」圆角资源（ToggleTrackCorner / ToggleThumbCorner），
+                **不能用 RadiusCircular（10000）**：WPF 的 Border 不会把超大圆角夹到半高，会画成椭圆
+                （2026-12-10 真机目检：开关轨道变成奇怪的椭圆）。
+              -->
+              <Border x:Name="Track"
+                      Background="{DynamicResource SurfaceRaisedBrush}"
+                      BorderBrush="{DynamicResource StrokeAccessibleBrush}"
+                      BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                      CornerRadius="{DynamicResource ToggleTrackCorner}"
+                      SnapsToDevicePixels="True" />
+              <!-- 悬停描边叠加层（只动 Opacity） -->
+              <Border x:Name="HoverStroke"
+                      BorderBrush="{DynamicResource AccentForegroundBrush}"
+                      BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                      CornerRadius="{DynamicResource ToggleTrackCorner}"
+                      Opacity="0"
+                      IsHitTestVisible="False"
+                      SnapsToDevicePixels="True" />
               <Border x:Name="Thumb"
-                      Width="12"
-                      Height="12"
-                      CornerRadius="6"
+                      Width="{DynamicResource ToggleThumbSizeValue}"
+                      Height="{DynamicResource ToggleThumbSizeValue}"
+                      CornerRadius="{DynamicResource ToggleThumbCorner}"
                       HorizontalAlignment="Left"
-                      Margin="3,0,0,0"
-                      Background="{DynamicResource TextSecondaryBrush}" />
-            </Border>
-            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                      Margin="{DynamicResource ToggleThumbOffMarginThickness}"
+                      Background="{DynamicResource TextTertiaryBrush}" />
+              <Border x:Name="FocusOuter"
+                      BorderBrush="{DynamicResource AccentForegroundBrush}"
+                      BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                      CornerRadius="{DynamicResource ToggleTrackCorner}"
+                      Opacity="0"
+                      SnapsToDevicePixels="True" />
+              <!-- 内圈向内收 2 → 圆角也收 2（10 - 2 = 8 = RadiusXLarge） -->
+              <Border x:Name="FocusInner"
+                      BorderBrush="{DynamicResource FocusInnerBrush}"
+                      BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                      CornerRadius="{DynamicResource RadiusXLargeCorner}"
+                      Margin="{DynamicResource FocusInnerMarginThickness}"
+                      Opacity="0"
+                      SnapsToDevicePixels="True" />
+            </Grid>
+            <ContentPresenter Margin="{DynamicResource InlineGapThickness}" VerticalAlignment="Center" RecognizesAccessKey="True" />
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
@@ -288,14 +613,62 @@
               <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentBaseBrush}" />
               <Setter TargetName="Thumb" Property="Background" Value="{DynamicResource OnAccentBrush}" />
               <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
-              <Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0" />
+              <Setter TargetName="Thumb" Property="Margin" Value="{DynamicResource ToggleThumbOnMarginThickness}" />
             </Trigger>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentBaseBrush}" />
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverStroke" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverStroke" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
-              <Setter TargetName="Track" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Track" Property="Background" Value="{DynamicResource SurfaceDisabledBrush}" />
+              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource StrokeDisabledBrush}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -307,12 +680,12 @@
 
   <Style TargetType="TextBox">
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource StrokeControlBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="BorderBrush" Value="{DynamicResource StrokeDefaultBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource StrokeWidthThinThickness}" />
+    <Setter Property="Padding" Value="{DynamicResource InputPaddingThickness}" />
     <Setter Property="MinHeight" Value="{DynamicResource ControlHeightValue}" />
     <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="SelectionBrush" Value="{DynamicResource AccentBaseBrush}" />
@@ -325,13 +698,30 @@
                     Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{DynamicResource RadiusMdCorner}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
                     SnapsToDevicePixels="True" />
-            <Border x:Name="Focus"
-                    BorderBrush="{DynamicResource AccentBaseBrush}"
-                    BorderThickness="2"
-                    CornerRadius="{DynamicResource RadiusMdCorner}"
+            <!-- 悬停描边叠加层（只动 Opacity） -->
+            <Border x:Name="HoverStroke"
+                    BorderBrush="{DynamicResource StrokeHoverBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
                     Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusOuter"
+                    BorderBrush="{DynamicResource AccentForegroundBrush}"
+                    BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusInner"
+                    BorderBrush="{DynamicResource FocusInnerBrush}"
+                    BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource FocusInnerMarginThickness}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
                     SnapsToDevicePixels="True" />
             <ScrollViewer x:Name="PART_ContentHost"
                           Margin="{TemplateBinding Padding}"
@@ -341,15 +731,60 @@
                           VerticalScrollBarVisibility="Hidden" />
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource TextTertiaryBrush}" />
-            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverStroke" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverStroke" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-              <Setter TargetName="Focus" Property="Opacity" Value="1" />
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
-              <Setter TargetName="Root" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource SurfaceDisabledBrush}" />
+              <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource StrokeDisabledBrush}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -360,12 +795,12 @@
   <!-- 密码框：以前没有样式 → 深色主题下是白底黑字（docs/design/39 A2） -->
   <Style TargetType="PasswordBox">
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource StrokeControlBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="BorderBrush" Value="{DynamicResource StrokeDefaultBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource StrokeWidthThinThickness}" />
+    <Setter Property="Padding" Value="{DynamicResource InputPaddingThickness}" />
     <Setter Property="MinHeight" Value="{DynamicResource ControlHeightValue}" />
     <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="SelectionBrush" Value="{DynamicResource AccentBaseBrush}" />
@@ -378,13 +813,30 @@
                     Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{DynamicResource RadiusMdCorner}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
                     SnapsToDevicePixels="True" />
-            <Border x:Name="Focus"
-                    BorderBrush="{DynamicResource AccentBaseBrush}"
-                    BorderThickness="2"
-                    CornerRadius="{DynamicResource RadiusMdCorner}"
+            <!-- 悬停描边叠加层（只动 Opacity） -->
+            <Border x:Name="HoverStroke"
+                    BorderBrush="{DynamicResource StrokeHoverBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
                     Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusOuter"
+                    BorderBrush="{DynamicResource AccentForegroundBrush}"
+                    BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusInner"
+                    BorderBrush="{DynamicResource FocusInnerBrush}"
+                    BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource FocusInnerMarginThickness}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
                     SnapsToDevicePixels="True" />
             <ScrollViewer x:Name="PART_ContentHost"
                           Margin="{TemplateBinding Padding}"
@@ -394,15 +846,60 @@
                           VerticalScrollBarVisibility="Hidden" />
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource TextTertiaryBrush}" />
-            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverStroke" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverStroke" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-              <Setter TargetName="Focus" Property="Opacity" Value="1" />
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
-              <Setter TargetName="Root" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource SurfaceDisabledBrush}" />
+              <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource StrokeDisabledBrush}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -419,12 +916,12 @@
   -->
   <Style TargetType="ComboBox">
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource StrokeControlBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="BorderBrush" Value="{DynamicResource StrokeDefaultBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource StrokeWidthThinThickness}" />
+    <Setter Property="Padding" Value="{DynamicResource InputPaddingThickness}" />
     <Setter Property="MinHeight" Value="{DynamicResource ControlHeightValue}" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
     <Setter Property="Template">
@@ -443,31 +940,87 @@
                     <Border x:Name="Root"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="{DynamicResource RadiusMdCorner}"
+                            BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                            CornerRadius="{DynamicResource RadiusMediumCorner}"
                             SnapsToDevicePixels="True" />
-                    <Border x:Name="Focus"
-                            BorderBrush="{DynamicResource AccentBaseBrush}"
-                            BorderThickness="2"
-                            CornerRadius="{DynamicResource RadiusMdCorner}"
+                    <!-- 悬停叠加层（只动 Opacity）；展开态的底色仍是离散 Setter（它是状态） -->
+                    <Border x:Name="HoverLayer"
+                            Background="{DynamicResource SubtleHoverBrush}"
+                            BorderBrush="{DynamicResource StrokeHoverBrush}"
+                            BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                            CornerRadius="{DynamicResource RadiusMediumCorner}"
                             Opacity="0"
+                            IsHitTestVisible="False"
+                            SnapsToDevicePixels="True" />
+                    <Border x:Name="FocusOuter"
+                            BorderBrush="{DynamicResource AccentForegroundBrush}"
+                            BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                            CornerRadius="{DynamicResource RadiusMediumCorner}"
+                            Opacity="0"
+                            IsHitTestVisible="False"
+                            SnapsToDevicePixels="True" />
+                    <Border x:Name="FocusInner"
+                            BorderBrush="{DynamicResource FocusInnerBrush}"
+                            BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                            CornerRadius="{DynamicResource RadiusMediumCorner}"
+                            Margin="{DynamicResource FocusInnerMarginThickness}"
+                            Opacity="0"
+                            IsHitTestVisible="False"
                             SnapsToDevicePixels="True" />
                   </Grid>
                   <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                      <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
-                    </Trigger>
+                    <MultiTrigger>
+                      <MultiTrigger.Conditions>
+                        <Condition Property="IsMouseOver" Value="True" />
+                        <Condition Property="IsEnabled" Value="True" />
+                      </MultiTrigger.Conditions>
+                      <MultiTrigger.EnterActions>
+                        <BeginStoryboard>
+                          <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="1"
+                                             Duration="{themes:MotionDuration Token=DurationFaster}"
+                                             EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                          </Storyboard>
+                        </BeginStoryboard>
+                      </MultiTrigger.EnterActions>
+                      <MultiTrigger.ExitActions>
+                        <BeginStoryboard>
+                          <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="0"
+                                             Duration="{themes:MotionDuration Token=DurationFaster}"
+                                             EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                          </Storyboard>
+                        </BeginStoryboard>
+                      </MultiTrigger.ExitActions>
+                    </MultiTrigger>
                     <Trigger Property="IsChecked" Value="True">
-                      <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleSelectedBrush}" />
-                      <Setter TargetName="Focus" Property="Opacity" Value="1" />
+                      <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
                     </Trigger>
                     <Trigger Property="IsEnabled" Value="False">
-                      <Setter TargetName="Root" Property="Opacity" Value="0.6" />
+                      <Setter TargetName="Root" Property="Background" Value="{DynamicResource SurfaceDisabledBrush}" />
+                      <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource StrokeDisabledBrush}" />
                     </Trigger>
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
               </ToggleButton.Template>
             </ToggleButton>
+
+            <!-- 键盘焦点环：挂在 ComboBox 自己身上（ToggleButton 是 Focusable=False） -->
+            <Border x:Name="KeyboardFocusOuter"
+                    BorderBrush="{DynamicResource AccentForegroundBrush}"
+                    BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="KeyboardFocusInner"
+                    BorderBrush="{DynamicResource FocusInnerBrush}"
+                    BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource FocusInnerMarginThickness}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
 
             <!-- 选中文本过长时用省略号收尾（不裁一半）：隐式 TextBlock 样式只作用于这里生成的文本块 -->
             <ContentPresenter Margin="{TemplateBinding Padding}"
@@ -484,33 +1037,35 @@
               </ContentPresenter.Resources>
             </ContentPresenter>
 
-            <Path Width="10"
-                  Height="6"
-                  Margin="0,0,10,0"
-                  HorizontalAlignment="Right"
-                  VerticalAlignment="Center"
-                  IsHitTestVisible="False"
-                  Data="M 0,0 L 5,5 L 10,0"
-                  Stroke="{DynamicResource TextSecondaryBrush}"
-                  StrokeThickness="1.4"
-                  StrokeStartLineCap="Round"
-                  StrokeEndLineCap="Round" />
+            <!-- 箭头：Segoe Fluent Icons 的 ChevronDown（E70D），不画 Path -->
+            <TextBlock Text="&#xE70D;"
+                       FontFamily="{DynamicResource FontFamilyIcon}"
+                       FontSize="{DynamicResource IconSizeSmallValue}"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="{DynamicResource ComboArrowMarginThickness}"
+                       HorizontalAlignment="Right"
+                       VerticalAlignment="Center"
+                       IsHitTestVisible="False" />
 
             <Popup x:Name="PART_Popup"
                    AllowsTransparency="True"
                    Placement="Bottom"
-                   VerticalOffset="4"
+                   VerticalOffset="{DynamicResource Space4Value}"
                    PopupAnimation="Fade"
                    Focusable="False"
                    StaysOpen="False"
                    IsOpen="{TemplateBinding IsDropDownOpen}">
               <Border Background="{DynamicResource SurfaceRaisedBrush}"
                       BorderBrush="{DynamicResource StrokeDefaultBrush}"
-                      BorderThickness="1"
-                      CornerRadius="{DynamicResource RadiusMdCorner}"
-                      Padding="0,4"
+                      BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                      CornerRadius="{DynamicResource RadiusXLargeCorner}"
+                      Padding="{DynamicResource PopupPaddingThickness}"
                       MinWidth="{TemplateBinding ActualWidth}"
                       SnapsToDevicePixels="True">
+                <!-- 浮层阴影（官方 shadow16 的近似：WPF 只有单层 DropShadowEffect） -->
+                <Border.Effect>
+                  <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.2" Color="Black" />
+                </Border.Effect>
                 <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
@@ -520,6 +1075,32 @@
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="KeyboardFocusOuter" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="KeyboardFocusInner" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="KeyboardFocusOuter" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="KeyboardFocusInner" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
+            </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
             </Trigger>
@@ -531,25 +1112,55 @@
 
   <Style TargetType="ComboBoxItem">
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="Padding" Value="{DynamicResource ItemPaddingThickness}" />
     <Setter Property="MinHeight" Value="{DynamicResource ControlHeightValue}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ComboBoxItem">
-          <Border x:Name="Root"
-                  Background="Transparent"
-                  CornerRadius="{DynamicResource RadiusMdCorner}"
-                  Margin="4,1"
-                  Padding="{TemplateBinding Padding}"
-                  SnapsToDevicePixels="True">
-            <ContentPresenter VerticalAlignment="Center" />
-          </Border>
+          <Grid Margin="{DynamicResource ItemMarginThickness}">
+            <!--
+              悬停叠加层放在 Root **下面**：选中态的底色是离散 Setter（状态不能靠动画），
+              两者同时成立时仍然是「选中盖住悬停」——与旧的触发器顺序一致。
+            -->
+            <Border x:Name="HoverLayer"
+                    Background="{DynamicResource SubtleHoverBrush}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="Root"
+                    Background="Transparent"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    SnapsToDevicePixels="True" />
+            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
+          </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsHighlighted" Value="True">
-              <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
-            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsHighlighted" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleSelectedBrush}" />
             </Trigger>
@@ -566,7 +1177,7 @@
 
   <Style TargetType="ListBox">
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -574,25 +1185,97 @@
   </Style>
 
   <Style TargetType="ListBoxItem">
-    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="Padding" Value="{DynamicResource ItemPaddingThickness}" />
     <Setter Property="MinHeight" Value="{DynamicResource ControlHeightValue}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ListBoxItem">
-          <Border x:Name="Root"
-                  Background="Transparent"
-                  CornerRadius="{DynamicResource RadiusMdCorner}"
-                  Margin="0,1"
-                  Padding="{TemplateBinding Padding}"
-                  SnapsToDevicePixels="True">
-            <ContentPresenter VerticalAlignment="Center" />
-          </Border>
+          <Grid>
+            <!-- 悬停叠加层在 Root 下面：选中底色仍然盖住悬停 -->
+            <Border x:Name="HoverLayer"
+                    Background="{DynamicResource SubtleHoverBrush}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource ListItemMarginThickness}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="Root"
+                    Background="Transparent"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource ListItemMarginThickness}"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusOuter"
+                    BorderBrush="{DynamicResource AccentForegroundBrush}"
+                    BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource ListItemMarginThickness}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusInner"
+                    BorderBrush="{DynamicResource FocusInnerBrush}"
+                    BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource FocusInnerMarginThickness}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
+            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
+          </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
-            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleSelectedBrush}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
@@ -607,7 +1290,7 @@
 
   <Style TargetType="TreeView">
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -615,7 +1298,7 @@
   </Style>
 
   <!--
-    导航项：36 高、圆角 4、悬停 subtle、选中 subtle + 左侧强调色竖条。
+    导航项：36 高、圆角 4、悬停 subtle、选中 subtle + 左侧强调色竖条、键盘焦点环。
     图标字形走附加属性 themes:NavChrome.Glyph（Header 保持字符串 → UIA 可访问名不变，冒烟脚本依赖它）。
   -->
   <Style x:Key="NavItemStyle" TargetType="TreeViewItem">
@@ -623,42 +1306,109 @@
     <Setter Property="Height" Value="{DynamicResource NavItemHeightValue}" />
     <Setter Property="Margin" Value="{DynamicResource NavItemMarginThickness}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TreeViewItem">
           <Grid>
+            <!-- 悬停叠加层在 Root 下面：选中底色仍然盖住悬停 -->
+            <Border x:Name="HoverLayer"
+                    Background="{DynamicResource SubtleHoverBrush}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True" />
             <Border x:Name="Root"
                     Background="Transparent"
-                    CornerRadius="{DynamicResource RadiusMdCorner}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
                     SnapsToDevicePixels="True" />
             <Border x:Name="Indicator"
-                    Width="3"
-                    Height="16"
-                    Margin="2,0,0,0"
+                    Width="{DynamicResource StrokeWidthThickerValue}"
+                    Height="{DynamicResource NavIndicatorHeightValue}"
+                    Margin="{DynamicResource NavIndicatorMarginThickness}"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Center"
-                    CornerRadius="1.5"
-                    Background="{DynamicResource AccentBaseBrush}"
+                    CornerRadius="{DynamicResource RadiusSmallCorner}"
+                    Background="{DynamicResource AccentForegroundBrush}"
                     Opacity="0" />
-            <StackPanel Orientation="Horizontal" Margin="14,0,10,0" VerticalAlignment="Center">
+            <Border x:Name="FocusOuter"
+                    BorderBrush="{DynamicResource AccentForegroundBrush}"
+                    BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    SnapsToDevicePixels="True" />
+            <Border x:Name="FocusInner"
+                    BorderBrush="{DynamicResource FocusInnerBrush}"
+                    BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource FocusInnerMarginThickness}"
+                    Opacity="0"
+                    SnapsToDevicePixels="True" />
+            <StackPanel Orientation="Horizontal" Margin="{DynamicResource NavContentMarginThickness}" VerticalAlignment="Center">
               <TextBlock Text="{Binding Path=(themes:NavChrome.Glyph), RelativeSource={RelativeSource TemplatedParent}}"
                          FontFamily="{DynamicResource FontFamilyIcon}"
                          FontSize="{DynamicResource IconSizeValue}"
-                         Width="20"
+                         Width="{DynamicResource IconColumnWidthValue}"
                          VerticalAlignment="Center"
                          Foreground="{DynamicResource TextSecondaryBrush}" />
               <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
             </StackPanel>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
-            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleSelectedBrush}" />
               <Setter TargetName="Indicator" Property="Opacity" Value="1" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
@@ -674,22 +1424,41 @@
     <Setter Property="IsExpanded" Value="True" />
     <Setter Property="Margin" Value="{DynamicResource NavItemMarginThickness}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody1Value}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBodyValue}" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TreeViewItem">
           <StackPanel>
             <Grid Height="{DynamicResource NavItemHeightValue}">
+              <Border x:Name="HoverLayer"
+                      Background="{DynamicResource SubtleHoverBrush}"
+                      CornerRadius="{DynamicResource RadiusMediumCorner}"
+                      Opacity="0"
+                      IsHitTestVisible="False"
+                      SnapsToDevicePixels="True" />
               <Border x:Name="Root"
                       Background="Transparent"
-                      CornerRadius="{DynamicResource RadiusMdCorner}"
+                      CornerRadius="{DynamicResource RadiusMediumCorner}"
+                      SnapsToDevicePixels="True" />
+              <Border x:Name="FocusOuter"
+                      BorderBrush="{DynamicResource AccentForegroundBrush}"
+                      BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                      CornerRadius="{DynamicResource RadiusMediumCorner}"
+                      Opacity="0"
+                      SnapsToDevicePixels="True" />
+              <Border x:Name="FocusInner"
+                      BorderBrush="{DynamicResource FocusInnerBrush}"
+                      BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                      CornerRadius="{DynamicResource RadiusMediumCorner}"
+                      Margin="{DynamicResource FocusInnerMarginThickness}"
+                      Opacity="0"
                       SnapsToDevicePixels="True" />
               <ToggleButton x:Name="Expander"
                             Focusable="False"
-                            Width="24"
-                            Height="24"
-                            Margin="4,0,0,0"
+                            Width="{DynamicResource IconSizeXLargeValue}"
+                            Height="{DynamicResource IconSizeXLargeValue}"
+                            Margin="{DynamicResource ExpanderMarginThickness}"
                             HorizontalAlignment="Left"
                             VerticalAlignment="Center"
                             Background="Transparent"
@@ -698,23 +1467,25 @@
                 <ToggleButton.Template>
                   <ControlTemplate TargetType="ToggleButton">
                     <Border Background="Transparent">
-                      <Path x:Name="Chevron"
-                            Width="8"
-                            Height="8"
-                            Stretch="Uniform"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Data="M 0,0 L 6,4 L 0,8"
-                            Stroke="{DynamicResource TextTertiaryBrush}"
-                            StrokeThickness="1.4"
-                            StrokeStartLineCap="Round"
-                            StrokeEndLineCap="Round" />
+                      <!-- 展开箭头：Segoe Fluent Icons 的 ChevronRight（E76C），旋转 90° 表示展开 -->
+                      <TextBlock x:Name="Chevron"
+                                 Text="&#xE76C;"
+                                 FontFamily="{DynamicResource FontFamilyIcon}"
+                                 FontSize="{DynamicResource IconSizeSmallValue}"
+                                 Foreground="{DynamicResource TextTertiaryBrush}"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 RenderTransformOrigin="0.5,0.5">
+                        <TextBlock.RenderTransform>
+                          <RotateTransform Angle="0" />
+                        </TextBlock.RenderTransform>
+                      </TextBlock>
                     </Border>
                     <ControlTemplate.Triggers>
                       <Trigger Property="IsChecked" Value="True">
                         <Setter TargetName="Chevron" Property="RenderTransform">
                           <Setter.Value>
-                            <RotateTransform Angle="90" CenterX="4" CenterY="4" />
+                            <RotateTransform Angle="90" />
                           </Setter.Value>
                         </Setter>
                       </Trigger>
@@ -722,21 +1493,73 @@
                   </ControlTemplate>
                 </ToggleButton.Template>
               </ToggleButton>
-              <StackPanel Orientation="Horizontal" Margin="32,0,10,0" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Margin="{DynamicResource NavGroupContentMarginThickness}" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Path=(themes:NavChrome.Glyph), RelativeSource={RelativeSource TemplatedParent}}"
                            FontFamily="{DynamicResource FontFamilyIcon}"
                            FontSize="{DynamicResource IconSizeValue}"
-                           Width="20"
+                           Width="{DynamicResource IconColumnWidthValue}"
                            VerticalAlignment="Center"
                            Foreground="{DynamicResource TextSecondaryBrush}" />
                 <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
               </StackPanel>
             </Grid>
-            <ItemsPresenter x:Name="ItemsHost" Margin="12,0,0,0" />
+            <ItemsPresenter x:Name="ItemsHost" Margin="{DynamicResource NavItemsHostMarginThickness}" />
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsExpanded" Value="False">
               <Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <!-- 分组头用 IsMouseDirectlyOver：IsMouseOver 在鼠标移到**子项**上时也为真，
+                     会让分组头跟着子项一起亮（分组的 IsMouseOver 包含后代） -->
+                <Condition Property="IsMouseDirectlyOver" Value="True" />
+                <Condition Property="IsEnabled" Value="True" />
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="HoverLayer" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="FocusOuter" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                    <DoubleAnimation Storyboard.TargetName="FocusInner" Storyboard.TargetProperty="Opacity" To="0"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -748,11 +1571,11 @@
 
   <Style TargetType="Separator">
     <Setter Property="Background" Value="{DynamicResource StrokeDividerBrush}" />
-    <Setter Property="Margin" Value="0,8" />
+    <Setter Property="Margin" Value="{DynamicResource ButtonRowMarginThickness}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Separator">
-          <Border Height="1" Background="{TemplateBinding Background}" SnapsToDevicePixels="True" />
+          <Border Height="{DynamicResource StrokeWidthThinValue}" Background="{TemplateBinding Background}" SnapsToDevicePixels="True" />
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -761,7 +1584,7 @@
   <!-- 只调色，不换模板：默认模板的「不确定进度」是带动画的，
        自绘模板会画成一条空槽（看起来像卡住）。 -->
   <Style TargetType="ProgressBar">
-    <Setter Property="Height" Value="6" />
+    <Setter Property="Height" Value="{DynamicResource ProgressBarHeightValue}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceTertiaryBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource AccentBaseBrush}" />
     <Setter Property="BorderThickness" Value="0" />
@@ -770,13 +1593,22 @@
   <!-- ================= 滚动条 ================= -->
 
   <!--
+    细滚动条（Win11 观感）：静止时滑块只有 **4px**（定宽居中），悬停展开到 8px ——
+    旧的 10px 宽 + 6px 实心滑块在深色下太重（2026-12-10 目检）。
+    颜色三档：静止 ScrollThumbRest（**半透明**：窗口底色是 Mica，会采样到壁纸，
+    不透明灰会和底色撞成同色 → 实测整条看不见）/ 悬停 TextTertiary / 拖动 TextSecondary。
+
+    **滑块定宽而不是靠 Margin**：ScrollViewer 的默认模板给竖直滚动条写了
+    `Width = SystemParameters.VerticalScrollBarWidth`（17）—— 那是**本地值**，压过样式里的 Width；
+    实测轨道就是 17，靠 Margin 算出来的滑块比预期粗一倍。Style.Triggers 里的 MaxWidth 是兜底。
+
     **不要给 PART_Track 加 Maximum / Value / ViewportSize 的 TemplateBinding**：
     ScrollBar 在 OnApplyTemplate 里用代码接线，主题模板本来就不写绑定；
     实测加了 Value 绑定后拖动失效（ScrollBar.Value 恒为 0）——见 docs/design/39 A1。
   -->
   <Style TargetType="ScrollBar">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Width" Value="10" />
+    <Setter Property="Width" Value="{DynamicResource ScrollBarWidthValue}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ScrollBar">
@@ -786,7 +1618,15 @@
                 <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" />
               </Track.DecreaseRepeatButton>
               <Track.Thumb>
-                <Thumb Background="{DynamicResource StrokeDefaultBrush}" Margin="2" />
+                <!--
+                  滑块**自己定宽 + 居中**，不靠轨道宽度 + Margin：
+                  ScrollViewer 的默认模板给竖直滚动条写死了 Width = 系统滚动条宽（17，本地值压过样式），
+                  实测轨道就是 17 → 靠 Margin 算出来的滑块比预期粗一倍。
+                -->
+                <Thumb x:Name="ScrollThumb"
+                       Background="{DynamicResource ScrollThumbRestBrush}"
+                       Width="{DynamicResource ScrollThumbWidthValue}"
+                       HorizontalAlignment="Center" />
               </Track.Thumb>
               <Track.IncreaseRepeatButton>
                 <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" />
@@ -794,14 +1634,39 @@
             </Track>
           </Grid>
           <ControlTemplate.Triggers>
-            <!-- 水平滚动条方向相反 -->
+            <!-- 水平滚动条：方向相反 + 滑块的细边换成高度 -->
             <Trigger Property="Orientation" Value="Horizontal">
               <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
+              <Setter TargetName="ScrollThumb" Property="Width" Value="Auto" />
+              <Setter TargetName="ScrollThumb" Property="HorizontalAlignment" Value="Stretch" />
+              <Setter TargetName="ScrollThumb" Property="Height" Value="{DynamicResource ScrollThumbWidthValue}" />
+              <Setter TargetName="ScrollThumb" Property="VerticalAlignment" Value="Center" />
             </Trigger>
+            <!-- 悬停展开（竖直）。**必须写在上面那条之后**：多个触发器同时成立时，声明靠后的赢 -->
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="ScrollThumb" Property="Width" Value="{DynamicResource ScrollThumbHoverWidthValue}" />
+            </Trigger>
+            <!-- 悬停展开（水平）= 上面两条同时成立 -->
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="Orientation" Value="Horizontal" />
+                <Condition Property="IsMouseOver" Value="True" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="ScrollThumb" Property="Height" Value="{DynamicResource ScrollThumbHoverWidthValue}" />
+            </MultiTrigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+    <Style.Triggers>
+      <!-- 轨道宽度的硬约束（理由见上面注释：宿主模板的 Width 是本地值，只能用 MaxWidth 夹） -->
+      <Trigger Property="Orientation" Value="Vertical">
+        <Setter Property="MaxWidth" Value="{DynamicResource ScrollBarWidthValue}" />
+      </Trigger>
+      <Trigger Property="Orientation" Value="Horizontal">
+        <Setter Property="MaxHeight" Value="{DynamicResource ScrollBarWidthValue}" />
+      </Trigger>
+    </Style.Triggers>
   </Style>
 
   <Style TargetType="Thumb">
@@ -810,7 +1675,7 @@
         <ControlTemplate TargetType="Thumb">
           <Border x:Name="Root"
                   Background="{TemplateBinding Background}"
-                  CornerRadius="3"
+                  CornerRadius="{DynamicResource RadiusSmallCorner}"
                   SnapsToDevicePixels="True" />
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
@@ -831,19 +1696,22 @@
     <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource StrokeDefaultBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderThickness" Value="{DynamicResource StrokeWidthThinThickness}" />
     <Setter Property="FontFamily" Value="{DynamicResource FontFamilyText}" />
-    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody2Value}" />
-    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeCaptionValue}" />
+    <Setter Property="Padding" Value="{DynamicResource InputPaddingThickness}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ToolTip">
           <Border Background="{TemplateBinding Background}"
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{DynamicResource RadiusMdCorner}"
+                  CornerRadius="{DynamicResource RadiusMediumCorner}"
                   Padding="{TemplateBinding Padding}"
                   SnapsToDevicePixels="True">
+            <Border.Effect>
+              <DropShadowEffect BlurRadius="8" ShadowDepth="2" Direction="270" Opacity="0.16" Color="Black" />
+            </Border.Effect>
             <ContentPresenter />
           </Border>
         </ControlTemplate>

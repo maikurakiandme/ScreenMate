@@ -1,16 +1,14 @@
 <!--
-  ScreenMate 设计 token —— **产物，不是源头**（与主题无关的度量：圆角 / 间距 / 字阶 / 动效）。
-
-  源头：src/ScreenMate.Core/Themes/ThemeTokens.cs（docs/design/38-fluent-visual-language.md）。
-  tests/ScreenMate.Tests/ThemeArtifactTests.cs 断言本文件与源头一致。
-
+  ScreenMate 设计 token —— 产物，不是源头（由 tools/theme-gen 生成，请勿手改）。
+  源头：src/ScreenMate.Core/Themes/ThemeTokens.cs；规范：docs/design/40-fluent-design-standard.md。
+  改了源头之后：用 tools/theme-gen 重新生成（参数 write）。
+-->
+<!--
   用法：
-    圆角     <Border CornerRadius="{DynamicResource RadiusCardCorner}" …>
-    间距     <StackPanel Margin="{DynamicResource Space4Margin}" …>  ← 见下（Margin 用 Thickness）
-    字号     <TextBlock FontSize="{DynamicResource FontSizeBody1Value}" …>
-
-  间距的 Margin/Thickness：直接用 DynamicResource 引用 Double 不行（WPF 的 Margin 是 Thickness），
-  所以下面额外给了每个间距对应的 Thickness 资源（键 = 间距名 + "Margin"）。
+    圆角   <Border CornerRadius="{DynamicResource RadiusMediumCorner}" …>
+    间距   <StackPanel Margin="{DynamicResource Space16Margin}" …>   （Margin 是 Thickness，所以额外给了 *Margin）
+    字号   <TextBlock FontSize="{DynamicResource FontSizeBodyValue}" …>
+  字重必须用 **FontWeight 类型**的资源（把 Double 丢给 FontWeight → XamlParseException，2026-12-09 真机事故）。
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -18,86 +16,177 @@
     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
   <!-- 圆角 -->
-  <CornerRadius x:Key="RadiusSmCorner">2</CornerRadius>
-  <CornerRadius x:Key="RadiusMdCorner">4</CornerRadius>
-  <CornerRadius x:Key="RadiusLgCorner">8</CornerRadius>
-  <CornerRadius x:Key="RadiusCardCorner">12</CornerRadius>
-
-  <sys:Double x:Key="RadiusSmValue">2</sys:Double>
-  <sys:Double x:Key="RadiusMdValue">4</sys:Double>
-  <sys:Double x:Key="RadiusLgValue">8</sys:Double>
+  <sys:Double x:Key="RadiusSmallValue">2</sys:Double>
+  <CornerRadius x:Key="RadiusSmallCorner">2</CornerRadius>
+  <sys:Double x:Key="RadiusMediumValue">4</sys:Double>
+  <CornerRadius x:Key="RadiusMediumCorner">4</CornerRadius>
+  <sys:Double x:Key="RadiusLargeValue">6</sys:Double>
+  <CornerRadius x:Key="RadiusLargeCorner">6</CornerRadius>
+  <sys:Double x:Key="RadiusXLargeValue">8</sys:Double>
+  <CornerRadius x:Key="RadiusXLargeCorner">8</CornerRadius>
   <sys:Double x:Key="RadiusCardValue">12</sys:Double>
-
+  <CornerRadius x:Key="RadiusCardCorner">12</CornerRadius>
+  <sys:Double x:Key="RadiusCircularValue">10000</sys:Double>
+  <CornerRadius x:Key="RadiusCircularCorner">10000</CornerRadius>
   <!-- 间距 -->
-  <sys:Double x:Key="Space1Value">4</sys:Double>
-  <sys:Double x:Key="Space2Value">8</sys:Double>
-  <sys:Double x:Key="Space3Value">12</sys:Double>
-  <sys:Double x:Key="Space4Value">16</sys:Double>
-  <sys:Double x:Key="Space5Value">20</sys:Double>
-  <sys:Double x:Key="Space6Value">24</sys:Double>
-  <sys:Double x:Key="Space7Value">32</sys:Double>
-
-  <Thickness x:Key="Space1Margin">4</Thickness>
-  <Thickness x:Key="Space2Margin">8</Thickness>
-  <Thickness x:Key="Space3Margin">12</Thickness>
-  <Thickness x:Key="Space4Margin">16</Thickness>
-  <Thickness x:Key="Space5Margin">20</Thickness>
-  <Thickness x:Key="Space6Margin">24</Thickness>
-  <Thickness x:Key="Space7Margin">32</Thickness>
-
-  <!-- 尺寸：控件 / 导航 / 内容列 -->
+  <sys:Double x:Key="Space2Value">2</sys:Double>
+  <Thickness x:Key="Space2Margin">2</Thickness>
+  <sys:Double x:Key="Space4Value">4</sys:Double>
+  <Thickness x:Key="Space4Margin">4</Thickness>
+  <sys:Double x:Key="Space6Value">6</sys:Double>
+  <Thickness x:Key="Space6Margin">6</Thickness>
+  <sys:Double x:Key="Space8Value">8</sys:Double>
+  <Thickness x:Key="Space8Margin">8</Thickness>
+  <sys:Double x:Key="Space10Value">10</sys:Double>
+  <Thickness x:Key="Space10Margin">10</Thickness>
+  <sys:Double x:Key="Space12Value">12</sys:Double>
+  <Thickness x:Key="Space12Margin">12</Thickness>
+  <sys:Double x:Key="Space16Value">16</sys:Double>
+  <Thickness x:Key="Space16Margin">16</Thickness>
+  <sys:Double x:Key="Space20Value">20</sys:Double>
+  <Thickness x:Key="Space20Margin">20</Thickness>
+  <sys:Double x:Key="Space24Value">24</sys:Double>
+  <Thickness x:Key="Space24Margin">24</Thickness>
+  <sys:Double x:Key="Space28Value">28</sys:Double>
+  <Thickness x:Key="Space28Margin">28</Thickness>
+  <sys:Double x:Key="Space32Value">32</sys:Double>
+  <Thickness x:Key="Space32Margin">32</Thickness>
+  <sys:Double x:Key="Space36Value">36</sys:Double>
+  <Thickness x:Key="Space36Margin">36</Thickness>
+  <sys:Double x:Key="Space40Value">40</sys:Double>
+  <Thickness x:Key="Space40Margin">40</Thickness>
+  <sys:Double x:Key="Space48Value">48</sys:Double>
+  <Thickness x:Key="Space48Margin">48</Thickness>
+  <!-- 字阶 -->
+  <sys:Double x:Key="FontSizeCaptionValue">12</sys:Double>
+  <sys:Double x:Key="FontSizeBodyValue">14</sys:Double>
+  <sys:Double x:Key="FontSizeBodyLargeValue">18</sys:Double>
+  <sys:Double x:Key="FontSizeSubtitleValue">20</sys:Double>
+  <sys:Double x:Key="FontSizeTitleValue">28</sys:Double>
+  <sys:Double x:Key="FontSizeLargeTitleValue">40</sys:Double>
+  <sys:Double x:Key="FontSizeDisplayValue">68</sys:Double>
+  <sys:Double x:Key="LineHeightCaptionValue">16</sys:Double>
+  <sys:Double x:Key="LineHeightBodyValue">20</sys:Double>
+  <sys:Double x:Key="LineHeightBodyLargeValue">24</sys:Double>
+  <sys:Double x:Key="LineHeightSubtitleValue">28</sys:Double>
+  <sys:Double x:Key="LineHeightTitleValue">36</sys:Double>
+  <sys:Double x:Key="LineHeightLargeTitleValue">52</sys:Double>
+  <sys:Double x:Key="LineHeightDisplayValue">92</sys:Double>
+  <!-- 字重 -->
+  <sys:Double x:Key="FontWeightRegularValue">400</sys:Double>
+  <FontWeight x:Key="FontWeightRegular">Regular</FontWeight>
+  <sys:Double x:Key="FontWeightSemiBoldValue">600</sys:Double>
+  <FontWeight x:Key="FontWeightSemiBold">SemiBold</FontWeight>
+  <sys:Double x:Key="FontWeightBoldValue">700</sys:Double>
+  <FontWeight x:Key="FontWeightBold">Bold</FontWeight>
+  <!-- 控件 / 导航 / 图标度量 -->
   <sys:Double x:Key="ControlHeightValue">32</sys:Double>
   <sys:Double x:Key="NavItemHeightValue">36</sys:Double>
   <sys:Double x:Key="NavPaneWidthValue">248</sys:Double>
   <sys:Double x:Key="ContentMaxWidthValue">1000</sys:Double>
+  <sys:Double x:Key="IconSizeSmallValue">12</sys:Double>
   <sys:Double x:Key="IconSizeValue">16</sys:Double>
+  <sys:Double x:Key="IconSizeLargeValue">20</sys:Double>
+  <sys:Double x:Key="IconSizeXLargeValue">24</sys:Double>
   <sys:Double x:Key="InputWidthValue">260</sys:Double>
   <sys:Double x:Key="InputWidthNarrowValue">160</sys:Double>
-
-  <!-- 字阶：字号 -->
-  <sys:Double x:Key="FontSizeCaption2Value">10</sys:Double>
-  <sys:Double x:Key="FontSizeCaption1Value">12</sys:Double>
-  <sys:Double x:Key="FontSizeBody2Value">12</sys:Double>
-  <sys:Double x:Key="FontSizeBody1Value">14</sys:Double>
-  <sys:Double x:Key="FontSizeSubtitle2Value">16</sys:Double>
-  <sys:Double x:Key="FontSizeSubtitle1Value">20</sys:Double>
-  <sys:Double x:Key="FontSizeTitle3Value">20</sys:Double>
-  <sys:Double x:Key="FontSizeTitle2Value">24</sys:Double>
-
-  <!-- 字阶：行高（WPF 文本块用 LineHeight + LineStackingStrategy=BlockLineHeight） -->
-  <sys:Double x:Key="LineHeightCaption2Value">14</sys:Double>
-  <sys:Double x:Key="LineHeightCaption1Value">16</sys:Double>
-  <sys:Double x:Key="LineHeightBody2Value">16</sys:Double>
-  <sys:Double x:Key="LineHeightBody1Value">20</sys:Double>
-  <sys:Double x:Key="LineHeightSubtitle2Value">22</sys:Double>
-  <sys:Double x:Key="LineHeightSubtitle1Value">28</sys:Double>
-  <sys:Double x:Key="LineHeightTitle3Value">28</sys:Double>
-  <sys:Double x:Key="LineHeightTitle2Value">32</sys:Double>
-
-  <sys:Double x:Key="FontWeightSemiBoldValue">600</sys:Double>
-
-  <!-- 字重要用 **FontWeight 类型**的资源，不能把 Double 丢给 FontWeight 属性：
-       DynamicResource 给过去的是装箱的 Double，TypeConverter 只对字符串生效
-       → “600 不是属性 FontWeight 的有效值”（2026-12-09 真机事故：设置窗口直接打不开）。 -->
-  <FontWeight x:Key="FontWeightSemiBold">SemiBold</FontWeight>
-
-  <!-- 动效 -->
-  <sys:Double x:Key="DurationFastValue">100</sys:Double>
+  <sys:Double x:Key="IconColumnWidthValue">20</sys:Double>
+  <sys:Double x:Key="ControlCheckSizeValue">18</sys:Double>
+  <sys:Double x:Key="ToggleTrackWidthValue">40</sys:Double>
+  <sys:Double x:Key="ToggleTrackHeightValue">20</sys:Double>
+  <sys:Double x:Key="ToggleThumbSizeValue">12</sys:Double>
+  <sys:Double x:Key="NavIndicatorHeightValue">16</sys:Double>
+  <sys:Double x:Key="ScrollBarWidthValue">12</sys:Double>
+  <sys:Double x:Key="ScrollThumbWidthValue">4</sys:Double>
+  <sys:Double x:Key="ScrollThumbHoverWidthValue">8</sys:Double>
+  <sys:Double x:Key="ProgressBarHeightValue">6</sys:Double>
+  <!-- 颜色：副屏玻璃层 -->
+  <sys:Double x:Key="GlassBlurValue">30</sys:Double>
+  <sys:Double x:Key="GlassSaturationValue">1.4</sys:Double>
+  <!-- 控件 / 导航 / 图标度量 -->
+  <sys:Double x:Key="StrokeWidthThinValue">1</sys:Double>
+  <Thickness x:Key="StrokeWidthThinThickness">1</Thickness>
+  <sys:Double x:Key="StrokeWidthThickValue">2</sys:Double>
+  <Thickness x:Key="StrokeWidthThickThickness">2</Thickness>
+  <sys:Double x:Key="StrokeWidthThickerValue">3</sys:Double>
+  <Thickness x:Key="StrokeWidthThickerThickness">3</Thickness>
+  <sys:Double x:Key="FocusStrokeWidthValue">2</sys:Double>
+  <Thickness x:Key="FocusStrokeWidthThickness">2</Thickness>
+  <!-- 动效时长 -->
+  <sys:Double x:Key="DurationUltraFastValue">50</sys:Double>
+  <sys:Double x:Key="DurationFasterValue">100</sys:Double>
+  <sys:Double x:Key="DurationFastValue">150</sys:Double>
   <sys:Double x:Key="DurationNormalValue">200</sys:Double>
+  <sys:Double x:Key="DurationGentleValue">250</sys:Double>
   <sys:Double x:Key="DurationSlowValue">300</sys:Double>
-
-  <!-- 焦点环 -->
-  <sys:Double x:Key="FocusStrokeWidthValue">1</sys:Double>
-
+  <sys:Double x:Key="DurationSlowerValue">400</sys:Double>
+  <sys:Double x:Key="DurationUltraSlowValue">500</sys:Double>
   <!-- 字体 -->
   <FontFamily x:Key="FontFamilyText">Segoe UI Variable Text, Segoe UI, Microsoft YaHei</FontFamily>
   <FontFamily x:Key="FontFamilyDisplay">Segoe UI Variable Display, Segoe UI, Microsoft YaHei</FontFamily>
   <FontFamily x:Key="FontFamilyIcon">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
-
-  <!-- 组合用 Thickness（不是 token，是几个 token 的组合；页面里直接引用，省得每处重写） -->
+  <!-- 组合用 CornerRadius（药丸 / 圆形） -->
+  <!-- 开关轨道圆角 = 轨道高的一半（药丸）（= ToggleTrackHeight 20 / 2；WPF 不能用 RadiusCircular） -->
+  <CornerRadius x:Key="ToggleTrackCorner">10</CornerRadius>
+  <!-- 开关滑块圆角 = 滑块直径的一半（正圆）（= ToggleThumbSize 12 / 2；WPF 不能用 RadiusCircular） -->
+  <CornerRadius x:Key="ToggleThumbCorner">6</CornerRadius>
+  <!-- 组合用 Thickness -->
+  <!-- 卡片内边距：左右 16 / 上下 12 -->
   <Thickness x:Key="CardPaddingThickness">16,12</Thickness>
+  <!-- 卡片外边距：下方 12 -->
   <Thickness x:Key="CardMarginThickness">0,0,0,12</Thickness>
+  <!-- 导航项外边距：左右 4 / 上下 2 -->
   <Thickness x:Key="NavItemMarginThickness">4,2</Thickness>
+  <!-- 页面外边距：左右 28 / 上 20 -->
   <Thickness x:Key="PageMarginThickness">28,20,28,0</Thickness>
+  <!-- 按钮行上边距 8 -->
   <Thickness x:Key="ButtonRowMarginThickness">0,8,0,0</Thickness>
+  <!-- 按钮内边距：左右 12 / 上下 5 -->
+  <Thickness x:Key="ControlPaddingThickness">12,5</Thickness>
+  <!-- 输入框 / 下拉内边距：左右 10 / 上下 4 -->
+  <Thickness x:Key="InputPaddingThickness">10,4</Thickness>
+  <!-- 列表项 / 下拉项内边距：左右 10 / 上下 6 -->
+  <Thickness x:Key="ItemPaddingThickness">10,6</Thickness>
+  <!-- 控件与文字的间距 8 -->
+  <Thickness x:Key="InlineGapThickness">8,0,0,0</Thickness>
+  <!-- 导航项内容左边距 14 / 右边距 10 -->
+  <Thickness x:Key="NavContentMarginThickness">14,0,10,0</Thickness>
+  <!-- 导航分组内容左边距 32 / 右边距 10 -->
+  <Thickness x:Key="NavGroupContentMarginThickness">32,0,10,0</Thickness>
+  <!-- 导航选中竖条左边距 2 -->
+  <Thickness x:Key="NavIndicatorMarginThickness">2,0,0,0</Thickness>
+  <!-- 导航分组子项缩进 12 -->
+  <Thickness x:Key="NavItemsHostMarginThickness">12,0,0,0</Thickness>
+  <!-- 导航分组展开按钮左边距 4 -->
+  <Thickness x:Key="ExpanderMarginThickness">4,0,0,0</Thickness>
+  <!-- 下拉弹层上下内边距 4 -->
+  <Thickness x:Key="PopupPaddingThickness">0,4</Thickness>
+  <!-- 下拉项外边距：左右 4 / 上下 1 -->
+  <Thickness x:Key="ItemMarginThickness">4,1</Thickness>
+  <!-- 列表项上下外边距 1 -->
+  <Thickness x:Key="ListItemMarginThickness">0,1</Thickness>
+  <!-- 设置行：文字区与控件区的间距 16 -->
+  <Thickness x:Key="SettingRowGapThickness">0,0,16,0</Thickness>
+  <!-- 设置行上下外边距 6 -->
+  <Thickness x:Key="SettingRowMarginThickness">0,6</Thickness>
+  <!-- 说明文字上边距 2 -->
+  <Thickness x:Key="DescriptionMarginThickness">0,2,0,0</Thickness>
+  <!-- 页头说明上边距 4 -->
+  <Thickness x:Key="PageDescriptionMarginThickness">0,4,0,0</Thickness>
+  <!-- 页头与内容区的间距 16 -->
+  <Thickness x:Key="ContentGapMarginThickness">0,16,0,0</Thickness>
+  <!-- 分组之间的间距 12 -->
+  <Thickness x:Key="SectionGapMarginThickness">0,12,0,0</Thickness>
+  <!-- 面板下方外边距 8 -->
+  <Thickness x:Key="PanelMarginThickness">0,0,0,8</Thickness>
+  <!-- 工具条按钮右边距 8 -->
+  <Thickness x:Key="ToolbarButtonMarginThickness">0,0,8,0</Thickness>
+  <!-- 下拉箭头右边距 10 -->
+  <Thickness x:Key="ComboArrowMarginThickness">0,0,10,0</Thickness>
+  <!-- 开关滑块（关）左边距 3 -->
+  <Thickness x:Key="ToggleThumbOffMarginThickness">3,0,0,0</Thickness>
+  <!-- 开关滑块（开）右边距 3 -->
+  <Thickness x:Key="ToggleThumbOnMarginThickness">0,0,3,0</Thickness>
+  <!-- 焦点环内圈向内收 2（外圈粗细） -->
+  <Thickness x:Key="FocusInnerMarginThickness">2</Thickness>
 </ResourceDictionary>

@@ -2,6 +2,7 @@
   "id": "daily-quote",
   "name": "每日一句",
   "icon": "💬",
+  "iconGlyph": "E8BD",
   "description": "每天一句随机句子（联网获取，失败时显示上次缓存）",
   "version": "1.0.0",
   "apiVersion": 1,

@@ -2,7 +2,7 @@
 .calendar {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-8);
   height: 100%;
 }
 
@@ -13,12 +13,12 @@
 }
 
 .cal-title {
-  font-size: var(--font-size-subtitle-1);
+  font-size: var(--font-size-subtitle);
   font-weight: var(--font-weight-semi-bold);
 }
 
 .cal-today {
-  font-size: var(--font-size-body-2);
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
 }
 
@@ -26,20 +26,20 @@
 .cal-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: var(--space-1);
+  gap: var(--space-4);
 }
 
 .cal-week span {
   text-align: center;
-  font-size: var(--font-size-body-2);
+  font-size: var(--font-size-caption);
   color: var(--text-tertiary);
 }
 
 .cal-grid .cell {
   text-align: center;
-  font-size: var(--font-size-body-1);
-  padding: var(--space-1) 0;
-  border-radius: var(--radius-md);
+  font-size: var(--font-size-body);
+  padding: var(--space-4) 0;
+  border-radius: var(--radius-medium);
 }
 
 .cal-grid .cell.blank {

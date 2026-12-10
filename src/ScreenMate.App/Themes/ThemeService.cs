@@ -37,12 +37,14 @@ public sealed class ThemeService : IDisposable
     private readonly AppPaths _paths;
     private readonly Func<DashboardHost?> _dashboard;
     private readonly Action<string>? _log;
+    private readonly Func<bool> _glassBlur;
     private readonly HwndSource _watcher;
 
     private ThemeMode _mode = ThemeMode.Auto;
     private ThemeVariant _variant = ThemeVariant.Dark;
     private ThemeAccentSet _accent;
     private bool _highContrast;
+    private bool _animationsEnabled = SystemParameters.ClientAreaAnimation;
 
     /// <summary>主题变了（用户改了系统主题或设置保存了）。</summary>
     public event EventHandler? Changed;
@@ -50,11 +52,13 @@ public sealed class ThemeService : IDisposable
     /// <param name="paths">路径（写 web-data/theme.json 用）。</param>
     /// <param name="dashboard">仪表盘宿主（推强调色给页面用；启动早期可能还没有）。</param>
     /// <param name="log">日志。</param>
-    public ThemeService(AppPaths paths, Func<DashboardHost?> dashboard, Action<string>? log = null)
+    /// <param name="glassBlur">副屏卡片背景模糊开关（设置项「副屏卡片背景模糊」）。</param>
+    public ThemeService(AppPaths paths, Func<DashboardHost?> dashboard, Action<string>? log = null, Func<bool>? glassBlur = null)
     {
         _paths = paths;
         _dashboard = dashboard;
         _log = log;
+        _glassBlur = glassBlur ?? (() => true);
 
         var surface = ThemeTokens.ColorOf("SurfaceBase", ThemeVariant.Dark)!.Value;
         _accent = ThemeAccent.Derive(ThemeTokens.AccentDarkDefault, surface);
@@ -83,7 +87,7 @@ public sealed class ThemeService : IDisposable
     /// <summary>当前强调色组。</summary>
     public ThemeAccentSet Accent => _accent;
 
-    /// <summary>系统是不是高对比度（高对比度下不注入自己的强调色）。</summary>
+    /// <summary>系统是不是高对比度（高对比度下颜色全部跟随系统配色，见 <see cref="HighContrastResources" />）。</summary>
     public bool IsHighContrast => _highContrast;
 
     /// <summary>按设置里的模式初始化（启动时调用）。</summary>
@@ -113,7 +117,8 @@ public sealed class ThemeService : IDisposable
     /// <param name="force">为 true 时即使没变化也重新应用（初始化用）。</param>
     public void Refresh(bool force = false)
     {
-        var highContrast = ThemeSystemProbe.IsHighContrast();
+        var highContrast = ThemeSystemProbe.IsHighContrast() || ForceHighContrast;
+        var animationsEnabled = SystemParameters.ClientAreaAnimation;
         var systemLight = ThemeSystemProbe.IsSystemLight();
         var variant = ThemeModes.Resolve(_mode, systemLight);
 
@@ -123,20 +128,43 @@ public sealed class ThemeService : IDisposable
         var accent = ThemeAccent.Derive(baseAccent, surface);
 
         // 没变化就别动资源字典（换字典会让界面闪一下）。
-        if (!force && variant == _variant && accent == _accent && highContrast == _highContrast)
+        if (!force && variant == _variant && accent == _accent && highContrast == _highContrast
+            && animationsEnabled == _animationsEnabled)
         {
             return;
         }
 
+        var animationsChanged = animationsEnabled != _animationsEnabled;
         _variant = variant;
         _accent = accent;
         _highContrast = highContrast;
+        _animationsEnabled = animationsEnabled;
 
         ApplyResources();
+
+        if (animationsChanged)
+        {
+            ReloadControlStyles();
+        }
         PushToPage();
 
-        _log?.Invoke($"主题：{_variant}（系统{(systemLight ? "浅色" : "深色")}），强调色 {_accent.Base.ToHexRgb()}。");
+        _log?.Invoke($"主题：{_variant}（系统{(systemLight ? "浅色" : "深色")}），"
+            + (highContrast ? "高对比度（颜色跟随系统配色）" : $"强调色 {_accent.Base.ToHexRgb()}") + "。");
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 诊断开关：强制走高对比度分支（<c>SCREENMATE_FORCE_HIGH_CONTRAST=1</c>）。
+    /// 只用于在**没开系统高对比度**的机器上验证映射（截图目检）；正常运行时不存在这个变量。
+    /// </summary>
+    private static bool ForceHighContrast
+    {
+        get
+        {
+            var value = Environment.GetEnvironmentVariable("SCREENMATE_FORCE_HIGH_CONTRAST");
+            return string.Equals(value, "1", StringComparison.Ordinal)
+                || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     /// <summary>把强调色换进 WPF 资源（并刷新引用它的控件）。</summary>
@@ -148,15 +176,27 @@ public sealed class ThemeService : IDisposable
             return;
         }
 
-        var file = Variant == ThemeVariant.Light ? "Tokens.Light.xaml" : "Tokens.Dark.xaml";
-        var dictionary = new ResourceDictionary { Source = new Uri($"pack://application:,,,/Themes/{file}", UriKind.Absolute) };
-
         var merged = resources.MergedDictionaries;
 
         // 约定：索引 0 = 度量（Metrics.xaml，与主题无关），索引 1 = 当前颜色字典。
         if (merged.Count == 0)
         {
             merged.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Themes/Metrics.xaml", UriKind.Absolute) });
+        }
+
+        // 高对比度：颜色字典换成「跟随系统色」的那份产物（映射在 Core，docs/design/40 §九）。
+        ResourceDictionary dictionary;
+        if (_highContrast)
+        {
+            dictionary = new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/Themes/Tokens.HighContrast.xaml", UriKind.Absolute),
+            };
+        }
+        else
+        {
+            var file = Variant == ThemeVariant.Light ? "Tokens.Light.xaml" : "Tokens.Dark.xaml";
+            dictionary = new ResourceDictionary { Source = new Uri($"pack://application:,,,/Themes/{file}", UriKind.Absolute) };
         }
 
         if (merged.Count == 1)
@@ -168,6 +208,18 @@ public sealed class ThemeService : IDisposable
             merged[1] = dictionary;
         }
 
+        if (_highContrast)
+        {
+            // 高对比度下**不注入自己的颜色**：顶层资源会盖住合并字典，必须把它们删掉
+            // （非高对比度会话里已经写进去过；不删的话切到高对比度后强调色还是旧的）。
+            foreach (var key in InjectedKeys)
+            {
+                resources.Remove(key);
+            }
+
+            return;
+        }
+
         // 强调色覆盖：XAML 里的画刷是**冻结的共享实例**，不能改它的 Color ——
         // 只能换成新画刷放进顶层资源（顶层优先于合并字典）。
         SetBrush(resources, "AccentBaseBrush", Accent.Base);
@@ -175,6 +227,10 @@ public sealed class ThemeService : IDisposable
         SetBrush(resources, "AccentPressedBrush", Accent.Pressed);
         SetBrush(resources, "AccentSubtleBrush", Accent.Subtle);
         SetBrush(resources, "OnAccentBrush", Accent.OnAccent);
+
+        // 强调色**文字 / 图标 / 焦点环**：与填充分开（官方 colorBrandForeground1 vs colorBrandBackground），
+        // 并保证在当前表面上 ≥4.5:1（系统强调色可能和表面几乎同色）。
+        SetBrush(resources, "AccentForegroundBrush", Accent.Foreground);
 
         // 窗口表面：材质可用时半透明（Mica 透出来），否则实心。
         // 窗口根容器用 DynamicResource 引用它 → 主题切换后仍然跟随（docs/design/39 A4）。
@@ -187,6 +243,40 @@ public sealed class ThemeService : IDisposable
 
     /// <summary>材质生效时窗口表面的不透明度（0xD1 ≈ 0.82：透得出材质，又不影响文字对比度）。</summary>
     private const byte TranslucentSurfaceAlpha = 0xD1;
+
+    /// <summary>
+    /// 「减少动态效果」变了 → 重新加载控件样式字典。
+    ///
+    /// <para>为什么必须重载：动效时长是**标记扩展在 XAML 解析时**求的值
+    /// （Storyboard 不是 DependencyObject，用不了 DynamicResource），
+    /// 不重新解析的话模板里已经写死的时长不会跟着系统开关变。</para>
+    /// </summary>
+    private void ReloadControlStyles()
+    {
+        var merged = Application.Current?.Resources.MergedDictionaries;
+        if (merged is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < merged.Count; i++)
+        {
+            var source = merged[i].Source;
+            if (source?.OriginalString.EndsWith("Controls.xaml", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                merged[i] = new ResourceDictionary { Source = source };
+                _log?.Invoke($"动效开关变了（当前 {(_animationsEnabled ? "开" : "关")}）→ 已重新加载控件样式。");
+                return;
+            }
+        }
+    }
+
+    /// <summary>运行时注入顶层资源的键（强调色 + 窗口表面）；高对比度下要全部删掉。</summary>
+    private static readonly string[] InjectedKeys =
+    [
+        "AccentBaseBrush", "AccentHoverBrush", "AccentPressedBrush", "AccentSubtleBrush",
+        "OnAccentBrush", "AccentForegroundBrush", "SurfaceWindowBrush",
+    ];
 
     private static void SetBrush(ResourceDictionary resources, string key, ThemeColor color)
         => resources[key] = new SolidColorBrush(Color.FromArgb(color.A, color.R, color.G, color.B));
@@ -210,11 +300,19 @@ public sealed class ThemeService : IDisposable
         _dashboard()?.SendEvent("theme", payload);
     }
 
-    /// <summary>给页面的载荷（强调色 + 变体名）。</summary>
+    /// <summary>设置保存后切换副屏模糊开关（只影响页面，不动 WPF 资源）。</summary>
+    public void SetGlassBlur()
+    {
+        PushToPage();
+        _log?.Invoke($"副屏卡片背景模糊：{(_glassBlur() ? "开" : "关")}。");
+    }
+
+    /// <summary>给页面的载荷（强调色 + 变体名 + 玻璃模糊开关）。</summary>
     /// <returns>可序列化的对象。</returns>
     public object PagePayload() => new
     {
         variant = Variant == ThemeVariant.Light ? "light" : "dark",
+        glassBlur = _glassBlur(),
         accent = new
         {
             @base = Accent.Base.ToHexRgb(),
@@ -222,6 +320,11 @@ public sealed class ThemeService : IDisposable
             pressed = Accent.Pressed.ToHexRgb(),
             subtle = Accent.Subtle.ToHexRgb(),
             onAccent = Accent.OnAccent.ToHexRgb(),
+
+            // 文字 / 参考线用的强调色：foreground = 设置窗口表面上的；
+            // foregroundOnGlass = 副屏玻璃层上的（对「玻璃压纯白壁纸」这个最坏情况 ≥4.5:1）。
+            foreground = Accent.Foreground.ToHexRgb(),
+            foregroundOnGlass = Accent.ForegroundOnGlass.ToHexRgb(),
         },
     };
 

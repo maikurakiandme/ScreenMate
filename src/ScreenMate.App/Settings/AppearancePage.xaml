@@ -30,8 +30,14 @@
             <TextBlock Text="副屏仪表盘" Style="{DynamicResource SectionHeaderStyle}" />
 
             <Border Style="{DynamicResource SettingCardStyle}">
-                <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
-                           Text="副屏是「压在壁纸上的深色玻璃层」，不随上面的深浅色变化 —— 只有这样才能保证在任意壁纸上文字都看得清。" />
+                <StackPanel>
+                    <settings:SettingRow Header="卡片背景模糊"
+                                         Description="副屏卡片模糊其下的壁纸（Acrylic 观感）。关掉可省 GPU；系统开启「减少透明度」时会自动关闭。">
+                        <CheckBox x:Name="BlurBox" Style="{DynamicResource ToggleSwitchStyle}" />
+                    </settings:SettingRow>
+                    <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
+                               Text="副屏是「压在壁纸上的深色玻璃层」，不随上面的深浅色变化 —— 只有这样才能保证在任意壁纸上文字都看得清。" />
+                </StackPanel>
             </Border>
         </StackPanel>
     </ScrollViewer>

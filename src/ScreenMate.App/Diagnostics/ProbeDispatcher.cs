@@ -1,0 +1,70 @@
+namespace ScreenMate.App.Diagnostics;
+
+/// <summary>
+/// 诊断探针的命令行分流：命中某个 <c>--xxx</c> 就自己跑完并返回 true
+/// （调用方直接 <c>return</c>，不进 WPF 主程序、不抢单实例互斥体）。
+///
+/// <para><b>为什么抽出来</b>：这些探针与「组合根」无关，只是入口处的一串早退分支；
+/// 每加一个探针就往 <c>App.xaml.cs</c> 里塞一段，组合根行数预算（1600）就是这么被吃掉的。
+/// 探针本身各自一个类（<see cref="GdiProbe" /> / <see cref="DisplayProbe" /> / …），这里只管「认参数」。</para>
+/// </summary>
+internal static class ProbeDispatcher
+{
+    /// <summary>认参数并跑探针。</summary>
+    /// <param name="args">命令行。</param>
+    /// <param name="log">日志回调（可空）。</param>
+    /// <returns>命中并跑完了某个探针（调用方应直接退出进程）。</returns>
+    public static bool TryRun(string[] args, Action<string>? log)
+    {
+        if (Has(args, "--gdi-probe"))
+        {
+            GdiProbe.Run(log);
+            return true;
+        }
+
+        if (Has(args, "--sys-stats-probe"))
+        {
+            SysStatsProbe.Run(log);
+            return true;
+        }
+
+        // 接缝几何探针：只读，不改任何显示配置。
+        if (Has(args, "--display-probe"))
+        {
+            DisplayProbe.Run(args, log);
+            return true;
+        }
+
+        // 无接缝布局探针：用 SDC_VALIDATE **只校验不生效**（docs/design/37）。
+        // `--seam-apply <秒>` 会临时改显示配置（红线，需用户授权）；`--seam-restore` 还原。
+        if (Has(args, "--seam-probe") || Has(args, "--seam-apply") || Has(args, "--seam-restore") || Has(args, "--seam-shift"))
+        {
+            SeamProbe.Run(args, log);
+            return true;
+        }
+
+        if (Has(args, "--cursor-edge-probe"))
+        {
+            CursorEdgeProbe.Run(log);
+            return true;
+        }
+
+        if (Has(args, "--cursor-hide-test"))
+        {
+            CursorHideTest.Run(log);
+            return true;
+        }
+
+        // 托盘图标渲染预览：把两态各尺寸导成 PNG + 对照图，不依赖任务栏就能目检。
+        if (Has(args, "--tray-icon-preview"))
+        {
+            TrayIconPreview.Run(args, log);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool Has(string[] args, string name)
+        => args.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
+}

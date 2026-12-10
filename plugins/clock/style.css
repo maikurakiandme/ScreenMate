@@ -1,8 +1,13 @@
-/* 时钟插件样式：显示型元素，字号是「仪表盘读数」不参与 UI 字阶。 */
+/* 时钟插件样式：读数用官方 Display 字阶（68/92），字重 Regular —— 层级靠字号，不靠颜色。 */
 .clock {
-  font-size: 64px;
-  font-weight: 300;
-  letter-spacing: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: var(--font-size-display);
+  line-height: var(--line-height-display);
+  font-weight: var(--font-weight-regular);
+  letter-spacing: var(--space-2);
   text-align: center;
   color: var(--text-primary);
 }

@@ -143,6 +143,15 @@ public sealed class AppSettings
     /// </summary>
     public ThemeMode AppTheme { get; set; } = ThemeMode.Auto;
 
+    /// <summary>
+    /// 副屏卡片的**背景模糊**（Acrylic 观感）。
+    ///
+    /// <para>开着 = 卡片模糊其下的壁纸（观感最好，代价是一点 GPU）；
+    /// 关掉 = 退化成半透明纯色（低配机器 / 视频壁纸下更省）。
+    /// 系统开启「减少透明度」时页面自己也会关掉模糊，不受这一项影响。</para>
+    /// </summary>
+    public bool DashboardBlur { get; set; } = true;
+
     /// <summary>宿主应用（被托管到副屏的第三方窗口）。</summary>
     public HostedAppSettings HostedApp { get; set; } = new();
 }

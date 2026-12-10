@@ -14,7 +14,7 @@
       主题化对话框（docs/design/39 M6）：替代 Win32 MessageBox。
       形状 / 颜色全走 token；按钮由 code-behind 按「确定 / 是 / 否」生成（冒烟脚本按可访问名找按钮）。
     -->
-    <Grid Background="{DynamicResource SurfaceWindowBrush}">
+    <Grid x:Name="RootGrid" Background="{DynamicResource SurfaceWindowBrush}">
         <StackPanel Margin="24,20,24,20">
             <StackPanel Orientation="Horizontal">
                 <TextBlock x:Name="IconText"
@@ -23,8 +23,8 @@
                            VerticalAlignment="Center"
                            Margin="0,0,10,0" />
                 <TextBlock x:Name="TitleText"
-                           FontSize="{DynamicResource FontSizeSubtitle2Value}"
-                           LineHeight="{DynamicResource LineHeightSubtitle2Value}"
+                           FontSize="{DynamicResource FontSizeBodyValue}"
+                           LineHeight="{DynamicResource LineHeightBodyValue}"
                            FontWeight="{DynamicResource FontWeightSemiBold}"
                            VerticalAlignment="Center"
                            TextWrapping="Wrap" />
@@ -33,8 +33,8 @@
             <TextBlock x:Name="MessageText"
                        Style="{DynamicResource SettingDescriptionStyle}"
                        Margin="0,12,0,0"
-                       FontSize="{DynamicResource FontSizeBody1Value}"
-                       LineHeight="{DynamicResource LineHeightBody1Value}" />
+                       FontSize="{DynamicResource FontSizeBodyValue}"
+                       LineHeight="{DynamicResource LineHeightBodyValue}" />
 
             <StackPanel x:Name="ButtonRow"
                         Orientation="Horizontal"

@@ -45,6 +45,7 @@ public partial class App : Application
     private AppPaths? _paths;
     private FileAppLog? _log;
     private TrayIconController? _tray;
+    private Coordinators.TrayThemeCoordinator? _trayTheme; // 托盘图标跟随主题（docs/design/40 §4.3）
     private TokenUsageTrayService? _tokenTray;
 
     /// <summary>托盘信息区（宿主能力；插件往里发布内容，docs/archive/25）。</summary>
@@ -157,51 +158,10 @@ public partial class App : Application
             return;
         }
 
-        // GDI 泄漏探针（诊断工具）：在单实例互斥体之前分流，不影响正在运行的实例。
-        if (args.Any(a => a.Equals("--gdi-probe", StringComparison.OrdinalIgnoreCase)))
+        // 诊断探针（--gdi-probe / --display-probe / --tray-icon-preview …）：
+        // 在单实例互斥体之前分流，不影响正在运行的实例。认哪些参数见 ProbeDispatcher。
+        if (Diagnostics.ProbeDispatcher.TryRun(args, message => _bootstrapLog?.Info(message)))
         {
-            Diagnostics.GdiProbe.Run(message => _bootstrapLog?.Info(message));
-            return;
-        }
-
-        // 系统状态探针（诊断工具）：打印 CPU / 内存 / 温度 / 风扇 / 显卡的原始快照。
-        if (args.Any(a => a.Equals("--sys-stats-probe", StringComparison.OrdinalIgnoreCase)))
-        {
-            Diagnostics.SysStatsProbe.Run(message => _bootstrapLog?.Info(message));
-            return;
-        }
-
-        // 接缝几何探针（诊断工具）：打印显示器几何 / 接缝 / 光标可见性 / 碎片落点。
-        // 只读，不改任何显示配置。
-        if (args.Any(a => a.Equals("--display-probe", StringComparison.OrdinalIgnoreCase)))
-        {
-            Diagnostics.DisplayProbe.Run(args, message => _bootstrapLog?.Info(message));
-            return;
-        }
-
-        // 无接缝布局探针（诊断工具）：用 SDC_VALIDATE **只校验不生效** 地问 Windows
-        // 「把副屏挪到主屏净空之外」这套布局认不认（docs/design/37）。只读，不改任何显示配置。
-        // `--seam-apply <秒>` 会临时改显示配置（红线，需用户授权）；`--seam-restore` 还原。
-        if (args.Any(a => a.Equals("--seam-probe", StringComparison.OrdinalIgnoreCase)
-                || a.Equals("--seam-apply", StringComparison.OrdinalIgnoreCase)
-                || a.Equals("--seam-restore", StringComparison.OrdinalIgnoreCase)
-                || a.Equals("--seam-shift", StringComparison.OrdinalIgnoreCase)))
-        {
-            Diagnostics.SeamProbe.Run(args, message => _bootstrapLog?.Info(message));
-            return;
-        }
-
-        // 接缝死区实测探针（诊断工具）：把鼠标顶到接缝，量出死区宽度。
-        if (args.Any(a => a.Equals("--cursor-edge-probe", StringComparison.OrdinalIgnoreCase)))
-        {
-            Diagnostics.CursorEdgeProbe.Run(message => _bootstrapLog?.Info(message));
-            return;
-        }
-
-        // 全局隐藏光标抗不抗得住应用 SetCursor（决定性实验）。
-        if (args.Any(a => a.Equals("--cursor-hide-test", StringComparison.OrdinalIgnoreCase)))
-        {
-            Diagnostics.CursorHideTest.Run(message => _bootstrapLog?.Info(message));
             return;
         }
 
@@ -558,7 +518,7 @@ public partial class App : Application
 
         // 界面主题：跟随系统深浅色 + 系统强调色（docs/design/38）。
         // 必须早于任何窗口创建 —— 设置窗口与欢迎窗口一开就要是对的颜色。
-        _theme = new Themes.ThemeService(_paths, () => _dashboard, msg => _log?.Info(msg));
+        _theme = new Themes.ThemeService(_paths, () => _dashboard, msg => _log?.Info(msg), () => _appSettings.DashboardBlur);
         _theme.Initialize(_appSettings.AppTheme);
 
         _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
@@ -813,6 +773,9 @@ public partial class App : Application
             log: message => _log?.Warn(message));
 
         RegisterHotkey(_appSettings.EmergencyHotkey);
+
+        // 托盘图标跟随主题 / 强调色（两态同形，只靠颜色区分；docs/design/40 §4.3）。
+        _trayTheme = _theme is null ? null : new Coordinators.TrayThemeCoordinator(_theme, () => _tray);
 
         UpdateTrayState(_controller.State);
 
@@ -1381,6 +1344,9 @@ public partial class App : Application
 
         // 界面主题（深浅色）：保存后立即生效（docs/design/38）。
         _theme?.SetMode(settings.AppTheme);
+
+        // 副屏卡片背景模糊：只影响页面（推事件给仪表盘）。
+        _theme?.SetGlassBlur();
 
         // 插件设置（托盘显示开关 / 刷新间隔）刚变过：让托盘用量立即重取，不等刷新间隔。
         _tokenTray?.Kick();

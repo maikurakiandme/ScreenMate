@@ -41,9 +41,9 @@ function render(ctx, el) {
   items.forEach(function (item, index) {
     rows += [
       '<div class="todo-row' + (item.done ? " done" : "") + '" data-index="' + index + '">',
-      '<span class="todo-box">' + (item.done ? "✓" : "") + "</span>",
+      '<span class="todo-box"></span>',
       '<span class="todo-text">' + escapeHtml(item.text) + "</span>",
-      '<button class="todo-del" data-index="' + index + '">×</button>',
+      '<button class="todo-del" data-index="' + index + '" aria-label="删除"></button>',
       "</div>",
     ].join("");
   });
@@ -53,11 +53,11 @@ function render(ctx, el) {
   }
 
   el.innerHTML = [
-    '<div class="todo-head"><span class="todo-title">待办</span><span class="todo-count">' + done + " / " + items.length + "</span></div>",
+    '<div class="todo-head"><span class="todo-count">已完成 ' + done + " / " + items.length + "</span></div>",
     '<div class="todo-list">' + rows + "</div>",
     adding
       ? '<div class="todo-add"><input class="todo-input" type="text" placeholder="要做什么？"><button class="todo-save">确定</button><button class="todo-cancel">取消</button></div>'
-      : '<button class="todo-new">＋ 添加</button>',
+      : '<button class="todo-new">添加</button>',
   ].join("");
 
   bind(ctx, el);

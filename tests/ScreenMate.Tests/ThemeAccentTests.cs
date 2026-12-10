@@ -5,25 +5,41 @@ namespace ScreenMate.Tests;
 /// <summary>强调色派生与系统调色板解析（纯逻辑）。</summary>
 public sealed class ThemeAccentTests
 {
-    [Fact]
-    public void HoverAndPressedGetLighter()
-    {
-        var baseColor = ThemeColor.Parse("#0F6CBD");
-        var accent = ThemeAccent.Derive(baseColor, ThemeColor.Parse("#FFFFFF"));
+    /// <summary>深色表面（页面底）。</summary>
+    private static readonly ThemeColor DarkSurface = ThemeTokens.ColorOf("SurfaceBase", ThemeVariant.Dark)!.Value;
 
-        Assert.True(accent.Hover.RelativeLuminance() > baseColor.RelativeLuminance());
+    /// <summary>浅色表面（页面底）。</summary>
+    private static readonly ThemeColor LightSurface = ThemeTokens.ColorOf("SurfaceBase", ThemeVariant.Light)!.Value;
+
+    [Fact]
+    public void HoverAndPressedMoveAwayFromTheSurface()
+    {
+        // 深色表面上变亮、浅色表面上变暗（官方方向），且按下比悬停走得更远。
+        var accent = ThemeAccent.Derive(ThemeColor.Parse("#0F6CBD"), DarkSurface);
+        Assert.True(accent.Hover.RelativeLuminance() > accent.Base.RelativeLuminance());
         Assert.True(accent.Pressed.RelativeLuminance() > accent.Hover.RelativeLuminance());
+
+        var onLight = ThemeAccent.Derive(ThemeColor.Parse("#0F6CBD"), LightSurface);
+        Assert.True(onLight.Hover.RelativeLuminance() < onLight.Base.RelativeLuminance());
+        Assert.True(onLight.Pressed.RelativeLuminance() < onLight.Hover.RelativeLuminance());
     }
 
     [Fact]
-    public void DarkAccentGetsLighterToo()
+    public void LightenStaysInGamut()
     {
-        // 深色强调色往上加亮度不能溢出（HSL 的 L 会被钳到 1）。
-        var baseColor = ThemeColor.Parse("#0A0A0A");
-        var accent = ThemeAccent.Derive(baseColor, ThemeColor.Parse("#FFFFFF"));
-
-        Assert.True(accent.Pressed.R <= 255);
-        Assert.True(accent.Pressed.RelativeLuminance() >= accent.Hover.RelativeLuminance());
+        // 回归：以前用 HSL 提亮高饱和色会算出超出 0..255 的通道，强转 byte 回绕 → 颜色被改坏。
+        foreach (var hex in new[] { "#0F6CBD", "#0078D4", "#FF6452", "#00CC6A", "#FDE300", "#000000", "#FFFFFF" })
+        {
+            var color = ThemeColor.Parse(hex);
+            for (var delta = -0.5; delta <= 0.5; delta += 0.02)
+            {
+                var shifted = ThemeAccent.Lighten(color, delta);
+                Assert.InRange(shifted.R, (byte)0, (byte)255);
+                Assert.InRange(shifted.G, (byte)0, (byte)255);
+                Assert.InRange(shifted.B, (byte)0, (byte)255);
+                Assert.Equal(color.A, shifted.A);
+            }
+        }
     }
 
     [Theory]
@@ -33,11 +49,47 @@ public sealed class ThemeAccentTests
     [InlineData("#FFC857")]
     public void OnAccentIsReadableOnTheAccent(string accentHex)
     {
-        var baseColor = ThemeColor.Parse(accentHex);
-        var accent = ThemeAccent.Derive(baseColor, ThemeColor.Parse("#FFFFFF"));
+        var accent = ThemeAccent.Derive(ThemeColor.Parse(accentHex), LightSurface);
 
         var ratio = ThemeColor.ContrastRatio(accent.OnAccent, accent.Base);
         Assert.True(ratio >= 4.5, $"{accentHex} 上的文字对比度只有 {ratio:F2}");
+    }
+
+    [Theory]
+    [InlineData("#0F6CBD")]
+    [InlineData("#0078D4")]
+    [InlineData("#2899F5")]
+    [InlineData("#C50F1F")]
+    [InlineData("#107C10")]
+    [InlineData("#F7630C")]
+    [InlineData("#1A1A1A")]
+    [InlineData("#F5F5F5")]
+    public void AccentForegroundIsReadableOnEverySurface(string accentHex)
+    {
+        var color = ThemeColor.Parse(accentHex);
+
+        foreach (var surface in new[] { LightSurface, DarkSurface })
+        {
+            var accent = ThemeAccent.Derive(color, surface);
+            var ratio = ThemeColor.ContrastRatio(accent.Foreground, surface);
+            Assert.True(ratio >= ThemeAccent.TextContrastFloor, $"{accentHex} 在表面上文字对比度只有 {ratio:F2}");
+        }
+    }
+
+    [Theory]
+    [InlineData("#0F6CBD")]
+    [InlineData("#0078D4")]
+    [InlineData("#106EBE")]
+    [InlineData("#C50F1F")]
+    [InlineData("#107C10")]
+    [InlineData("#F7630C")]
+    [InlineData("#1A1A1A")]
+    public void AccentForegroundIsReadableOnTheGlassOverAWhiteWallpaper(string accentHex)
+    {
+        // 副屏玻璃层压在**纯白**壁纸上是最坏情况；强调色文字（参考线、「今天」高亮）必须仍然可读。
+        var accent = ThemeAccent.Derive(ThemeColor.Parse(accentHex), DarkSurface);
+        var ratio = ThemeColor.ContrastRatio(accent.ForegroundOnGlass, ThemeTokens.GlassOverWhite);
+        Assert.True(ratio >= ThemeAccent.TextContrastFloor, $"{accentHex} 在玻璃层上文字对比度只有 {ratio:F2}");
     }
 
     [Fact]
@@ -48,13 +100,12 @@ public sealed class ThemeAccentTests
     }
 
     [Fact]
-    public void SubtleSitsCloseToTheSurface()
+    public void SubtleSitsBetweenSurfaceAndAccent()
     {
-        var surface = ThemeColor.Parse("#FFFFFF");
-        var accent = ThemeAccent.Derive(ThemeColor.Parse("#0F6CBD"), surface);
+        var accent = ThemeAccent.Derive(ThemeColor.Parse("#0F6CBD"), LightSurface);
 
-        // 弱背景是「强调色淡抹在表面上」→ 亮度介于表面色与强调色之间（白色表面上是一层淡蓝）。
-        Assert.True(accent.Subtle.RelativeLuminance() < surface.RelativeLuminance());
+        // 弱背景是「强调色淡抹在表面上」→ 亮度介于表面色与强调色之间。
+        Assert.True(accent.Subtle.RelativeLuminance() < LightSurface.RelativeLuminance());
         Assert.True(accent.Subtle.RelativeLuminance() > ThemeColor.Parse("#0F6CBD").RelativeLuminance());
     }
 

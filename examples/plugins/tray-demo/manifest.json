@@ -2,6 +2,7 @@
   "id": "tray-demo",
   "name": "托盘提示演示",
   "icon": "🪟",
+  "iconGlyph": "E7F4",
   "description": "演示插件如何往托盘提示发布内容（悬停托盘图标可见）",
   "version": "1.0.0",
   "apiVersion": 1,

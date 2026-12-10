@@ -51,6 +51,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
             }
 
             ThemeBox.SelectedIndex = index;
+            BlurBox.IsChecked = settings.DashboardBlur;
         }
         finally
         {
@@ -67,6 +68,8 @@ public partial class AppearancePage : UserControl, ISettingsPage
         {
             settings.AppTheme = choice.Mode;
         }
+
+        settings.DashboardBlur = BlurBox.IsChecked == true;
     }
 
     /// <inheritdoc />
@@ -105,7 +108,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
 
         var accent = theme.Accent.Base.ToHexRgb();
         AccentHint.Text = theme.IsHighContrast
-            ? $"系统开启了高对比度，当前用内置强调色 {accent}（不覆盖系统配色）。"
+            ? "系统开启了高对比度：界面颜色跟随系统配色（不再使用内置强调色）。"
             : $"当前强调色 {accent}（跟随系统「个性化 → 颜色」）。";
     }
 

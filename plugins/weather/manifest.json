@@ -2,6 +2,7 @@
   "id": "weather",
   "name": "天气",
   "icon": "🌤",
+  "iconGlyph": "E706",
   "description": "天气与温度",
   "version": "1.0.0",
   "apiVersion": 1,

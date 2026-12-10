@@ -44,8 +44,8 @@
 
             <StackPanel Grid.Row="0">
                 <TextBlock x:Name="PageTitle"
-                           FontSize="{DynamicResource FontSizeTitle3Value}"
-                           LineHeight="{DynamicResource LineHeightTitle3Value}"
+                           FontSize="{DynamicResource FontSizeSubtitleValue}"
+                           LineHeight="{DynamicResource LineHeightSubtitleValue}"
                            FontWeight="{DynamicResource FontWeightSemiBold}" />
                 <TextBlock x:Name="PageDescription"
                            Style="{DynamicResource SettingDescriptionStyle}"
@@ -73,8 +73,8 @@
                 BorderBrush="{DynamicResource StrokeDividerBrush}"
                 BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,24,12">
-                <Button Content="取消" MinWidth="88" Margin="0,0,8,0" Click="OnCancel" IsCancel="True" />
-                <Button Content="保存" MinWidth="88" Click="OnSave" IsDefault="True"
+                <Button Content="取消" Margin="{DynamicResource ToolbarButtonMarginThickness}" Click="OnCancel" IsCancel="True" />
+                <Button Content="保存" Click="OnSave" IsDefault="True"
                         Style="{StaticResource AccentButtonStyle}" />
             </StackPanel>
         </Border>

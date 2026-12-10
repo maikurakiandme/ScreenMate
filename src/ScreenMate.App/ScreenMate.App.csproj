@@ -33,6 +33,7 @@
     <Content Include="..\..\plugins\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="web\plugins" />
     <Content Include="..\..\templates\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="templates" />
     <Content Include="..\..\examples\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="examples" />
+    <!-- 托盘静态图标只是**回退**：正常路径由 App/Tray/TrayIconRenderer.cs 按主题 / 强调色实时渲染。 -->
     <Content Include="..\..\assets\tray.ico" CopyToOutputDirectory="PreserveNewest" Link="tray.ico" />
     <Content Include="..\..\assets\tray-active.ico" CopyToOutputDirectory="PreserveNewest" Link="tray-active.ico" />
   </ItemGroup>
@@ -46,6 +47,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- 应用图标（assets/app.ico，由 tools/make-icons.ps1 生成）：窗口标题栏与任务栏都用它。 -->
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
