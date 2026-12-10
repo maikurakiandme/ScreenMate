@@ -192,13 +192,55 @@
     return window.innerHeight || 1;
   }
 
+  /// 卡片内容的最小高度（渲染后量一次）：头 + 内容自然高度 + 内边距 + 描边。
+  ///
+  /// 拖拽缩放 / 数值输入 / 等高都不允许小于它 —— 否则内容被裁掉或只剩滚动条
+  /// （2026-12-10 真机目检：现有自由布局里卡片普遍比内容矮）。
+  /// 量法：内容不溢出时用**子元素自然高度之和**（scrollHeight 此时等于被拉伸的高度，不能用）；
+  /// 溢出时 scrollHeight 才是真实内容高度。
+  function contentMinHeight(el) {
+    if (!el || !el.classList || !el.classList.contains("plugin")) {
+      return MIN_CARD_HEIGHT;
+    }
+
+    const body = el.querySelector(".plugin-body");
+    if (!body) {
+      return MIN_CARD_HEIGHT;
+    }
+
+    const cardStyle = getComputedStyle(el);
+    const chrome = parseFloat(cardStyle.paddingTop) + parseFloat(cardStyle.paddingBottom)
+      + parseFloat(cardStyle.borderTopWidth) + parseFloat(cardStyle.borderBottomWidth);
+
+    const head = el.querySelector(".plugin-head");
+    let headHeight = 0;
+    if (head) {
+      const headStyle = getComputedStyle(head);
+      headHeight = head.offsetHeight
+        + parseFloat(headStyle.marginTop || 0) + parseFloat(headStyle.marginBottom || 0);
+    }
+
+    let natural = 0;
+    for (const child of body.children) {
+      const childStyle = getComputedStyle(child);
+      natural += child.offsetHeight
+        + parseFloat(childStyle.marginTop || 0) + parseFloat(childStyle.marginBottom || 0);
+    }
+
+    const overflowing = body.scrollHeight > body.clientHeight + 1;
+    const needed = Math.max(natural, overflowing ? body.scrollHeight : 0);
+
+    return Math.max(MIN_CARD_HEIGHT, Math.ceil(headHeight + needed + chrome));
+  }
+
   /// 吸附求解的画布参数（密度档位决定网格线；网格隐藏时网格线不参与吸附）。
-  function snapOptions(noSnap) {
+  /// 传入 el 时，最小高度按**该元素的内容**算（缩放不允许把内容压没）。
+  function snapOptions(noSnap, el) {
     return {
       width: surfaceWidth(),
       height: surfaceHeight(),
       minWidth: MIN_CARD_WIDTH,
-      minHeight: MIN_CARD_HEIGHT,
+      minHeight: el ? contentMinHeight(el) : MIN_CARD_HEIGHT,
       snapEnabled: prefs.snapEnabled && !noSnap,
     };
   }
@@ -509,7 +551,7 @@
       dragging = true;
       // Shift 按住 = 临时禁用吸附（拖动过程中实时判定，松开就恢复）。
       const noSnap = ev.shiftKey;
-      const options = snapOptions(noSnap);
+      const options = snapOptions(noSnap, mode === "resize" ? el : null);
       const candidates = engine.collectCandidates(otherRects, {
         width: options.width,
         height: options.height,
@@ -525,8 +567,11 @@
           candidates,
           options
         );
-        applyRect(el, res.rect);
-        updateSizeBadge(badge, res.rect.w, res.rect.h, snapNote(res));
+        // 被「内容最小高度」撑高后可能顶出屏幕底边 → 再夹一次位置（左上不动是常态，
+        // 只有装不下时才整体上移）。
+        const fitted = engine.constrainMove(res.rect, options);
+        applyRect(el, fitted);
+        updateSizeBadge(badge, fitted.w, fitted.h, snapNote(res));
       } else {
         res = engine.placeMove(
           { x: startBox.x + dx, y: startBox.y + dy, w: startBox.w, h: startBox.h },
@@ -824,8 +869,8 @@
       w: values.w,
       h: values.h,
     };
-    const options = snapOptions();
-    // 先按最小尺寸/画布夹尺寸（左上不动），再夹位置。
+    const options = snapOptions(false, els[0]);
+    // 先按最小尺寸（= 内容高度）/ 画布夹尺寸（左上不动），再夹位置。
     const sized = engine.constrainResize(raw, options);
     const placed = engine.constrainMove(sized, options);
     if (Math.abs(placed.x - before.x) < 0.5 && Math.abs(placed.y - before.y) < 0.5 &&
@@ -856,8 +901,9 @@
     const rects = els.map(rectOf);
     // key object = 最后选中的那张（Set 保序）。
     const next = engine.matchSize(rects, rects.length - 1, axis);
-    const options = snapOptions();
     els.forEach(function (el, i) {
+      // 每张卡片按**自己的内容高度**夹（等高不能把别的卡片压到装不下）。
+      const options = snapOptions(false, el);
       applyRect(el, engine.constrainMove(engine.constrainResize(next[i], options), options));
     });
     commitUndo(null);
