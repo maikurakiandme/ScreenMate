@@ -78,7 +78,7 @@ internal static class TrayIconPreview
     }
 
     /// <summary>每个尺寸各渲染一张位图（渲染失败的那一格返回 null）。</summary>
-    /// <param name="color">字形颜色。</param>
+    /// <param name="color">图标颜色。</param>
     /// <returns>与 <see cref="Sizes" /> 等长的位图数组。</returns>
     private static Bitmap?[] RenderAll(ThemeColor color)
     {
@@ -87,7 +87,7 @@ internal static class TrayIconPreview
         for (var i = 0; i < Sizes.Length; i++)
         {
             var size = Sizes[i];
-            using var icon = TrayIconRenderer.Render(color, TrayIconRenderer.MonitorGlyph, [size]);
+            using var icon = TrayIconRenderer.Render(color, [size]);
             result[i] = icon?.ToBitmap();
         }
 

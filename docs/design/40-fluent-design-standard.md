@@ -139,10 +139,26 @@ whiteAlpha / blackAlpha    …                                …               
 3. **插件图标**：manifest 的 `iconGlyph`（四位十六进制码位）是宿主 chrome 的首选；
    `icon`（emoji）只作为老插件的兼容回退。**宿主 chrome 里不混排 emoji**。
    插件**内容区**可以用 emoji（如天气状况），但那属于插件自己的表达。
-4. **托盘图标**：`App/Tray/TrayIconRenderer.cs` 运行时按主题 / 强调色渲染（空闲 = 中性文本色，
-   接管 = 强调色，**两态同形**）；静态 `tray*.ico` 只是渲染失败时的回退。
+4. **托盘图标**：形状 = 应用图标同一套轮廓的**单色版**（两块屏 + 副屏笑脸，无底板；
+   小尺寸同样降档：16px 只留笑弧 + 1 条横条）。几何在 Core 的 `Core/Tray/TrayIconShape.cs`（纯逻辑，有单测），
+   `App/Tray/TrayIconRenderer.cs` 把它栅格化成**跟随主题 / 强调色**的图标（空闲 = 中性文本色，
+   接管 = 强调色，**两态同形**）；静态 `tray*.ico` 只是渲染失败时的回退，由
+   `tools/gen-tray-icon.ps1`（→ `ScreenMate.App.exe --tray-icon-ico`）从**同一个渲染器**导出（回退图标必须同形）。
    **不许用 `Icon.FromHandle(bitmap.GetHicon())`**（句柄泄漏，见 28）。
-5. **应用图标**：`assets/app.ico` 由 `tools/make-icons.ps1` 生成（强调色圆角方块 + 白色 Monitor 字形，多尺寸帧）。
+   预览目检用 `--tray-icon-preview`（16/20/24/32 两态 + 浅/深底对照图）。
+5. **应用图标**：`assets/app.ico` 由 `tools/make-icons.ps1` 生成（2026-12-10 定稿换新）。
+   造型 = **两块屏叠放**：主屏在左下（白底 + 三条横条），副屏在右上、向外倾斜 10°、露出大半，
+   里面是一个线条笑脸（屏幕助手）；**无底板**。三条硬规矩：
+   ① **小尺寸必须用专用简化版**（16 / 24 / 32）：完整版直接缩小会糊成一团，这三档去掉阴影 / 渐变 / 高光、
+      横条减量、笑脸放大加粗（16px 只留一条笑弧）—— 改图标时别只改完整版；
+   ② **颜色只从 `Core/Themes/ThemeRamps.cs` 读**（脚本运行时解析 brand / grey 色阶，脚本里不写十六进制）；
+   ③ **笑脸位置是算出来的**（副屏露出区域里的最大内切圆，圆心到上缘 / 右缘 / 主屏圆角等距）——
+      改了几何就重新求解，别手摆。
+   生成链路：无头 Edge / Chrome 把 SVG 栅格化成带 alpha 的 PNG → 内存里拼 DIB 帧
+   （BGRA + **按 alpha 生成的 1 位 AND 掩码**，兼容不认 alpha 的老渲染器）→ 写 `assets/app.ico`。
+   `-Preview <目录>` 额外输出各帧 PNG 与浅 / 深底对照图，**改完必须目检**（16/24/32 看像素级）。
+   ⚠️ **这套几何有两处实现**（应用图标的 SVG 在 `tools/make-icons.ps1`、托盘形状在 `Core/Tray/TrayIconShape.cs`）——
+   **改几何两处一起改**，改完跑 `--tray-icon-preview` 对着看一致性；单测（`TrayIconShapeTests`）只兜托盘那半边的结构不变式。
 6. 图标颜色：默认 `TextSecondary`；选中 / 强调用 `AccentForeground`；**不给 system icon 上彩色**。
 
 ---
@@ -287,8 +303,8 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
 | 产物生成器 / 命令行 | `Core/Themes/ThemeArtifactWriter.cs`、`tools/theme-gen` |
 | 控件模板（焦点环、图标字形、去字面量） | `App/Themes/Controls.xaml` |
 | 插件标识块 | `App/Settings/PluginBadge.cs` |
-| 托盘图标渲染 | `App/Tray/TrayIconRenderer.cs` |
-| 应用图标生成 | `tools/make-icons.ps1` → `assets/app.ico` |
+| 托盘图标渲染 | `Core/Tray/TrayIconShape.cs`（几何）+ `App/Tray/TrayIconRenderer.cs`（栅格化） |
+| 应用图标生成 | `tools/make-icons.ps1`（无头 Edge 栅格化 SVG → DIB 帧）→ `assets/app.ico` |
 | 副屏卡片头 / 玻璃层 / 工具条 | `src/frontend/js/dashboard.js`、`src/frontend/css/dashboard.css` |
 | 内置 / 示例 / 模板插件的 token 化与 `iconGlyph` | `plugins/*`、`examples/plugins/*`、`templates/plugin-template` |
 | 设计门禁 | `tools/check-design.py`、`tools/design/icon-glyphs.json` |
@@ -296,7 +312,7 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
 | 动效取值 | `App/Themes/Motion.cs`（标记扩展）+ `Core/Themes/ThemeEasing.cs`（曲线解析） |
 | 细滚动条 | `ScrollThumbWidth` / `ScrollThumbHoverWidth` / `ScrollThumbRest` token + `Controls.xaml` 的 ScrollBar 模板 |
 | 托盘图标预览 | `App/Diagnostics/TrayIconPreview.cs`（`--tray-icon-preview [目录]`） |
-| 静态托盘图标 | `tools/gen-tray-icon.ps1`（与运行时渲染器同形：Monitor 字形） |
+| 静态托盘图标 | `tools/gen-tray-icon.ps1` → `ScreenMate.App.exe --tray-icon-ico`（与运行时同一个渲染器导出） |
 
 ---
 

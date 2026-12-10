@@ -227,9 +227,13 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     ① 宿主 chrome 一律 Segoe Fluent Icons 单色字形（尺寸 12/16/20/24），**不画 Path、不用 `✓`/`×`/`＋` 字符当图标**；
     ② **码位必须先渲染验证**（豆腐块只有肉眼能发现）再登记到 `tools/design/icon-glyphs.json`；
     ③ 插件图标走 manifest 的 `iconGlyph`（`icon` emoji 只作老插件回退，**宿主 chrome 不混排 emoji**）；
-    ④ 托盘图标由 `App/Tray/TrayIconRenderer.cs` 运行时按主题 / 强调色渲染（两态同形、只靠颜色区分），
+    ④ 托盘图标形状在 `Core/Tray/TrayIconShape.cs`（与应用图标同一套轮廓的单色版，有单测），
+       `App/Tray/TrayIconRenderer.cs` 运行时按主题 / 强调色栅格化（两态同形、只靠颜色区分）；
+       静态回退 `tray*.ico` 由 `tools/gen-tray-icon.ps1` 从同一个渲染器导出；
        **禁止 `Icon.FromHandle(bitmap.GetHicon())`**（句柄泄漏，docs/design/28）；
-    ⑤ 应用图标 `assets/app.ico` 由 `tools/make-icons.ps1` 生成。
+    ⑤ 应用图标 `assets/app.ico` 由 `tools/make-icons.ps1` 生成（两块屏叠放 + 副屏笑脸，无底板；
+       **16/24/32 必须用专用简化版**、颜色只从 `ThemeRamps.cs` 读、笑脸位置按最大内切圆求解 —— 见 docs/design/40 §4.5）。
+       ⚠️ 图标几何有两处实现（`make-icons.ps1` 的 SVG 与 `Core/Tray/TrayIconShape.cs`）——**改几何两处一起改**。
   - **WPF 的 Border 不许用 `RadiusCircular`（10000）**（2026-12-10 真机目检）：
     WPF 不会把超大圆角夹到半高 → 开关轨道画成**椭圆**；药丸 / 正圆用半高圆角资源
     （`ToggleTrackCorner` / `ToggleThumbCorner`，由度量 token 派生）。`RadiusCircular` 只给 Web/CSS。
@@ -565,7 +569,8 @@ ScreenMate/
     ├── check.ps1              # **单一验证入口**（编译/单测/格式/前端单测/JS 语法/架构预算/主题产物/设计门禁/链接/覆盖率）
     ├── check-design.py        # 设计门禁（颜色字面量 / 尺寸越界 / 图标码位未验证）
     ├── theme-gen/             # 设计 token 产物生成器（--write 写产物 / --verify 校验）
-    ├── make-icons.ps1         # 生成应用图标 assets/app.ico
+    ├── make-icons.ps1         # 生成应用图标 assets/app.ico（无头 Edge 栅格化 SVG；带小尺寸专用简化版）
+    ├── gen-tray-icon.ps1      # 生成静态托盘图标 tray*.ico（调 `--tray-icon-ico`，与运行时同一渲染器）
     ├── design/icon-glyphs.json  # 已渲染验证过的 Segoe Fluent Icons 码位清单
     ├── check-links.py         # Markdown 内部链接检查
     ├── pack.ps1               # 打包（自包含发布目录 + Velopack 更新产物）

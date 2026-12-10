@@ -321,8 +321,8 @@ public sealed class TrayIconController : IDisposable
     /// <summary>
     /// 按当前主题 / 强调色重画托盘图标（两态同形，只靠颜色区分：空闲 = 中性色，接管 = 强调色）。
     /// </summary>
-    /// <param name="idle">空闲态字形颜色。</param>
-    /// <param name="active">接管态字形颜色。</param>
+    /// <param name="idle">空闲态图标颜色。</param>
+    /// <param name="active">接管态图标颜色。</param>
     public void ApplyThemeIcons(ThemeColor idle, ThemeColor active)
     {
         if (!_dispatcher.CheckAccess())

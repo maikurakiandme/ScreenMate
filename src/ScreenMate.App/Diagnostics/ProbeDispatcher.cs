@@ -65,6 +65,13 @@ internal static class ProbeDispatcher
             return true;
         }
 
+        // 静态托盘图标导出（生成工具）：回退用的 tray*.ico，与运行时同一条渲染路径。
+        if (Has(args, "--tray-icon-ico"))
+        {
+            TrayIconIcoExport.Run(args, sink);
+            return true;
+        }
+
         return false;
     }
 
