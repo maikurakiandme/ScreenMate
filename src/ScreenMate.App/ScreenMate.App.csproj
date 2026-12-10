@@ -19,7 +19,21 @@
        降级为 Page，避免 WPF 再生成一份带 Main 的 App.g.cs。 -->
   <PropertyGroup>
     <StartupObject>ScreenMate.App.App</StartupObject>
+
+    <!-- 体积减法（2026-12-10）：自包含发布默认带整个 WindowsDesktop 运行时包，其中
+         卫星语言资源（17 种界面语言 × ~2MB）运行时从没被加载过 → 只保留中英文。
+         边界：非中英文系统上 .NET 内置消息回退英文（本应用自己的文案是中文硬编码，不受影响）。 -->
+    <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <!-- 同类减法：System.Windows.Forms.Design（~6MB）是设计期程序集（WinForms 设计器），
+         运行时用不到（NotifyIcon / ToolStrip / 回退菜单都在 System.Windows.Forms 本体里）。
+         从发布输出里拿掉；打包冒烟会完整跑一遍托盘与设置路径，缺程序集会当场炸出来。 -->
+  <Target Name="RemoveDesignTimeAssemblies" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'System.Windows.Forms.Design'" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <ApplicationDefinition Remove="App.xaml" />
