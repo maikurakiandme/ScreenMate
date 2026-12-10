@@ -6,6 +6,33 @@
 > **版本号规则**（2026-11-28 用户确认）：修 bug 只加第三位（补丁号），不加第二位；
 > 只有明确的大功能才动第二位。
 
+## v1.14.0 — 2026-12-10
+
+**界面补完：Fluent 托盘菜单（+ WinForms 回退）、高对比度真正跟随系统、动效与空状态、副屏卡片内容不再被裁。**
+
+- **托盘右键菜单**：WPF 圆角菜单（描边 / 阴影 / 图标字体 / 悬停与进场动效 / 键盘导航与子菜单），
+  内容单一来源 `Core/Tray/TrayMenuBuilder`（纯逻辑 + 单测）；设置项可关、失败自动回退到 WinForms。
+- **高对比度**：`Core/Themes/ThemeHighContrastMap` + 生成的 `Tokens.HighContrast.xaml`（只引用 `SystemColors`）；
+  **真机才验出来的两个 bug**：`Flags` 是位掩码（本机 127）且可能是**字符串**（旧实现只认 `== 1` 的 int →
+  真实高对比度下根本不生效）；中性交互态映射成 `Control` 时悬停看不见 → 改成系统高亮色 + 高亮文字色
+  （新增 token `SubtleHoverForeground`；徽标另给 `BadgeFill` 避免满屏高亮色）。
+- **动效**：悬停 / 按下 / 焦点环 100ms、对话框 250ms、页面切换 300ms、滚动条展开；
+  尊重 `SystemParameters.ClientAreaAnimation`（开关变化时重载 `Controls.xaml`）。
+  **状态类视觉（选中 / 勾选 / 开关位置）保持离散 Setter** —— `EnterActions` 不保证模板首次应用时跑，
+  靠动画到位会让「创建时就是开的」开关停在关的位置。
+- **细滚动条**：滑块定宽居中（静止 4 / 悬停 8）；ScrollViewer 默认模板写死 `Width=17`（本地值压过样式），
+  靠 Margin 算会粗一倍；静止色改半透明（Mica 底色会与不透明灰撞色）。
+- **空状态组件** `EmptyState`（图标 + 标题 + 说明 + 动作）与「无选中时禁用」。
+- **副屏**：内容区滚动不裁切（自绘 4px 滚动条；**不能写 `scrollbar-width`**，Chromium 见到就忽略
+  `::-webkit-scrollbar` 自绘）；布局编辑器按内容高度设最小尺寸（实测 93px 卡片一拖就撑到 430px 并自动上移）；
+  aria（卡片 `role=group`、状态 `role=status`、工具条 `role=toolbar`、`aria-pressed`）；`forced-colors` / `prefers-contrast`。
+- **修掉的违规**：宿主 chrome 混排 emoji（含布局工具条的符号字符）、C# 里 `FontSize = 11`、
+  阴影 `Color="Black"`（门禁补了「XAML 不许出现颜色名」）、code-behind 手拼 Grid → `SettingRow` / `PluginHeader`。
+- **真机回归**：`real-screen-regression.ps1 -Phase basic` 全绿（17 项 + 2 条信息）；
+  顺手修掉脚本两处：按镜像名杀进程会连看门狗一起杀（没人还原显示布局）、期望值没考虑无接缝布局。
+- **不改**：接管 / 光标 / 无接缝布局 / 插件功能 / 保存语义。
+- 单测 754 → **834**；设计文档：docs/design/40（§五 滚动条、§七 组件清单、§八 动效落地、§九 高对比度）。
+
 ## v1.13.0 — 2026-12-10
 
 **设置窗口按 Windows 官方《应用设置设计指南》重做结构：导航带图标、设置项是「卡片 + 行」、开关取代复选框、弹窗主题化。**
