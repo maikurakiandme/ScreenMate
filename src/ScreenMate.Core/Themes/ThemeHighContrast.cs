@@ -87,6 +87,9 @@ public static class ThemeHighContrastMap
         // ---- 滚动条滑块：高对比度下不透明（半透明叠在系统色上会糊）----
         ["ScrollThumbRest"] = HighContrastRole.WindowText,
 
+        // ---- 浮层阴影：高对比度下不画自己的黑（系统色）----
+        ["Shadow"] = HighContrastRole.WindowText,
+
         // ---- 强调：填充 = 系统选中色，填充之上 = 选中文字色 ----
         ["AccentBase"] = HighContrastRole.Highlight,
         ["AccentHover"] = HighContrastRole.Highlight,

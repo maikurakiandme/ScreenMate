@@ -167,6 +167,16 @@
   <Thickness x:Key="ListItemMarginThickness">0,1</Thickness>
   <!-- 设置行：文字区与控件区的间距 16 -->
   <Thickness x:Key="SettingRowGapThickness">0,0,16,0</Thickness>
+  <!-- 设置行：前置图标 / 徽标与文字区的间距 12 -->
+  <Thickness x:Key="SettingRowLeadingMarginThickness">0,0,12,0</Thickness>
+  <!-- 设置行：标题与右侧弱信息（meta）的间距 8 -->
+  <Thickness x:Key="SettingRowMetaMarginThickness">8,0,0,0</Thickness>
+  <!-- 空状态：上下留白 24 -->
+  <Thickness x:Key="EmptyStateMarginThickness">0,24</Thickness>
+  <!-- 空状态：图标与标题的间距 8 -->
+  <Thickness x:Key="EmptyStateTitleMarginThickness">0,8,0,0</Thickness>
+  <!-- 空状态：标题与说明的间距 4 -->
+  <Thickness x:Key="EmptyStateDescriptionMarginThickness">0,4,0,0</Thickness>
   <!-- 设置行上下外边距 6 -->
   <Thickness x:Key="SettingRowMarginThickness">0,6</Thickness>
   <!-- 说明文字上边距 2 -->
@@ -189,4 +199,6 @@
   <Thickness x:Key="ToggleThumbOnMarginThickness">0,0,3,0</Thickness>
   <!-- 焦点环内圈向内收 2（外圈粗细） -->
   <Thickness x:Key="FocusInnerMarginThickness">2</Thickness>
+  <!-- 浮层阴影色（Color：DropShadowEffect 用） -->
+  <Color x:Key="ShadowColor">#FF000000</Color>
 </ResourceDictionary>

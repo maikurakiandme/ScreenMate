@@ -105,6 +105,9 @@
     const card = document.createElement("section");
     card.className = "plugin";
     card.id = "plugin-" + meta.id;
+    // 无障碍：卡片是一个有名字的分组；卡片头的图标是装饰性的，名字由标题承担（docs/design/40 §9）。
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", meta.name || meta.id);
     card.style.gridColumn = "span " + Math.min((meta.size && meta.size.w) || 2, 4);
     grid.appendChild(card);
     cards.set(meta.id, card);
@@ -116,6 +119,7 @@
     const icon = document.createElement("span");
     icon.className = "plugin-icon";
     icon.textContent = meta.iconGlyph || meta.icon || (meta.name || meta.id || "?").slice(0, 1);
+    icon.setAttribute("aria-hidden", "true");
     const title = document.createElement("span");
     title.className = "plugin-title";
     title.textContent = meta.name || meta.id;
@@ -161,6 +165,7 @@
       loadedPlugins++;
       const state = document.createElement("div");
       state.className = "plugin-state error";
+      state.setAttribute("role", "status");
       state.textContent = "插件加载失败：" + meta.id;
       body.appendChild(state);
       maybeFinishMeasure();
@@ -609,6 +614,7 @@
   function createSizeBadge(el) {
     const badge = document.createElement("div");
     badge.className = "sm-size-badge";
+    badge.setAttribute("aria-hidden", "true");
     el.appendChild(badge);
     return badge;
   }
@@ -767,6 +773,7 @@
       input.type = "number";
       input.step = "1";
       input.dataset.axis = pair[0];
+      input.setAttribute("aria-label", ({ x: "X 位置", y: "Y 位置", w: "宽度", h: "高度" })[pair[0]] + "（像素）");
       input.addEventListener("keydown", function (e) {
         if (e.key === "Enter") {
           applyNumeric();
@@ -869,10 +876,23 @@
 
   // ---- 工具条 ----------------------------------------------------------------
 
-  function makeButton(text, title, onClick) {
+  function makeButton(text, title, onClick, glyph) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = text;
+
+    if (glyph) {
+      // 图标按钮：字形 + 可访问名（aria-label）；字形本身对读屏隐藏（docs/design/40 §4 / §9）。
+      const icon = document.createElement("span");
+      icon.className = "sm-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = glyph;
+      button.appendChild(icon);
+      button.classList.add("sm-icon-button");
+      button.setAttribute("aria-label", title || text);
+    } else {
+      button.textContent = text;
+    }
+
     if (title) button.title = title;
     button.addEventListener("click", onClick);
     return button;
@@ -881,10 +901,14 @@
   function makeToggleButton(text, title, getOn, toggle) {
     const button = makeButton(text, title, function () {
       toggle();
-      button.classList.toggle("sm-on", getOn());
+      const on = getOn();
+      button.classList.toggle("sm-on", on);
+      button.setAttribute("aria-pressed", String(on));
       pushPrefs();
     });
-    button.classList.toggle("sm-on", getOn());
+    const on = getOn();
+    button.classList.toggle("sm-on", on);
+    button.setAttribute("aria-pressed", String(on));
     return button;
   }
 
@@ -893,34 +917,41 @@
 
     layoutBar = document.createElement("div");
     layoutBar.className = "sm-layout-bar";
+    layoutBar.setAttribute("role", "toolbar");
+    layoutBar.setAttribute("aria-label", "布局编辑工具条");
 
     // 行 1：网格 / 吸附 / 密度 | 对齐分布（多选时出现） | 撤销重做 | 保存取消重置
     const row = document.createElement("div");
     row.className = "sm-bar-row";
 
-    row.appendChild(makeToggleButton("▦ 网格", "显示/隐藏网格底纹（网格线吸附随显隐一起开关）",
+    row.appendChild(makeToggleButton("网格", "显示/隐藏网格底纹（网格线吸附随显隐一起开关）",
       function () { return prefs.gridVisible; },
       function () {
         prefs.gridVisible = !prefs.gridVisible;
         ensureGridOverlay();
       }));
 
-    row.appendChild(makeToggleButton("🧲 吸附", "开启/关闭全部吸附（拖动时按住 Shift 临时关闭）",
+    row.appendChild(makeToggleButton("吸附", "开启/关闭全部吸附（拖动时按住 Shift 临时关闭）",
       function () { return prefs.snapEnabled; },
       function () { prefs.snapEnabled = !prefs.snapEnabled; }));
 
     const densityBox = document.createElement("div");
     densityBox.className = "sm-density";
+    densityBox.setAttribute("role", "group");
+    densityBox.setAttribute("aria-label", "网格密度");
     [["coarse", "稀"], ["normal", "标"], ["fine", "密"]].forEach(function (pair) {
       const button = makeButton(pair[1], "网格密度：" + pair[0], function () {
         prefs.density = pair[0];
         ensureGridOverlay();
         densityBox.querySelectorAll("button").forEach(function (b) {
-          b.classList.toggle("sm-on", b === button);
+          const isOn = b === button;
+          b.classList.toggle("sm-on", isOn);
+          b.setAttribute("aria-pressed", String(isOn));
         });
         pushPrefs();
       });
       button.classList.toggle("sm-on", prefs.density === pair[0]);
+      button.setAttribute("aria-pressed", String(prefs.density === pair[0]));
       densityBox.appendChild(button);
     });
     row.appendChild(densityBox);
@@ -929,17 +960,20 @@
 
     alignGroup = document.createElement("div");
     alignGroup.className = "sm-align-group";
+    alignGroup.setAttribute("role", "group");
+    alignGroup.setAttribute("aria-label", "对齐与分布");
+    // 文字按钮（不用符号字符当图标 —— 宿主 chrome 只用 Segoe Fluent Icons 字形或文字）。
     [
-      ["⇤", "左对齐", function () { runAlign("left"); }],
-      ["⇔", "水平居中对齐", function () { runAlign("centerX"); }],
-      ["⇥", "右对齐", function () { runAlign("right"); }],
-      ["宽", "等宽（同最后选中者）", function () { runMatchSize("x"); }],
-      ["⤒", "上对齐", function () { runAlign("top"); }],
-      ["⇕", "垂直居中对齐", function () { runAlign("centerY"); }],
-      ["⤓", "下对齐", function () { runAlign("bottom"); }],
-      ["高", "等高（同最后选中者）", function () { runMatchSize("y"); }],
-      ["↔", "水平等距分布（≥3 张）", function () { runDistribute("x"); }],
-      ["↕", "垂直等距分布（≥3 张）", function () { runDistribute("y"); }],
+      ["左对齐", "左对齐", function () { runAlign("left"); }],
+      ["水平居中", "水平居中对齐", function () { runAlign("centerX"); }],
+      ["右对齐", "右对齐", function () { runAlign("right"); }],
+      ["等宽", "等宽（同最后选中者）", function () { runMatchSize("x"); }],
+      ["顶对齐", "上对齐", function () { runAlign("top"); }],
+      ["垂直居中", "垂直居中对齐", function () { runAlign("centerY"); }],
+      ["底对齐", "下对齐", function () { runAlign("bottom"); }],
+      ["等高", "等高（同最后选中者）", function () { runMatchSize("y"); }],
+      ["水平等距", "水平等距分布（≥3 张）", function () { runDistribute("x"); }],
+      ["垂直等距", "垂直等距分布（≥3 张）", function () { runDistribute("y"); }],
     ].forEach(function (item) {
       alignGroup.appendChild(makeButton(item[0], item[1], item[2]));
     });
@@ -948,8 +982,9 @@
 
     row.appendChild(document.createElement("span")).className = "sm-bar-sep";
 
-    undoButton = makeButton("↩", "撤销（Ctrl+Z）", undo);
-    redoButton = makeButton("↪", "重做（Ctrl+Shift+Z）", redo);
+    // 撤销 / 重做用已渲染验证的 Segoe Fluent Icons 字形（E7A7 / E7A6）+ aria-label。
+    undoButton = makeButton("撤销", "撤销（Ctrl+Z）", undo, "\uE7A7");
+    redoButton = makeButton("重做", "重做（Ctrl+Shift+Z）", redo, "\uE7A6");
     row.appendChild(undoButton);
     row.appendChild(redoButton);
 

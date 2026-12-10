@@ -110,6 +110,9 @@ public static class ThemeTokens
         // （2026-12-10 实测：静止态整条与背景同色，hover 才显形）。Win11 自己的滑块也是半透明黑 / 白。
         new("ScrollThumbRest", ThemeRamps.BlackAlpha(40), ThemeRamps.WhiteAlpha(40), "滚动条滑块静止态（半透明：压在任何底色上都可见）", "扩展"),
 
+        // ---- 浮层阴影色（扩展：官方 shadow 是 key + ambient 双层黑，WPF 只有单层 DropShadowEffect）----
+        new("Shadow", ThemeRamps.Black, ThemeRamps.Black, "浮层阴影色（DropShadowEffect 用；透明度由效果自己的 Opacity 控制）", "扩展"),
+
         // ---- 强调（运行时被系统强调色覆盖，见 ThemeService / ThemeAccent）----
         new("AccentBase", AccentLightDefault, AccentDarkDefault, "强调色填充（主按钮 / 选中勾选 / 开关轨道）", "colorBrandBackground"),
         new("AccentHover", ThemeRamps.Brand(70), ThemeRamps.Brand(80), "强调色填充悬停", "colorBrandBackgroundHover"),
@@ -289,6 +292,8 @@ public static class ThemeTokens
         ("ScrollThumbWidth", "滚动条滑块静止宽 4：旧的 6px 实心滑块在深色下太重（2026-12-10 目检）；"
             + "官方没有滚动条 token。"),
         ("ScrollThumbHoverWidth", "滚动条滑块悬停 / 拖动宽 8：悬停展开是 Win11 的手感。"),
+        ("Shadow", "浮层阴影色：官方 shadow 的 key / ambient 都是黑；WPF 只有单层 DropShadowEffect，"
+            + "所以颜色走 token、透明度由效果的 Opacity 给（参数是官方 shadow16 / shadow8 的单层近似）。"),
         ("ProgressBarHeight", "进度条 / 用量条高 6。"),
         ("GlassBlur", "副屏玻璃层模糊半径 30px：参照 WinUI Acrylic 的模糊强度；v9 没有材质 token。"),
         ("GlassSaturation", "副屏玻璃层饱和度 ×1.4：Acrylic 会把背景提饱和，否则模糊后发灰。"),

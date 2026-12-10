@@ -63,7 +63,7 @@ public partial class DisplayPage : UserControl, ISettingsPage
             string.Equals(l.PluginId, "wallpaper", StringComparison.OrdinalIgnoreCase));
         rows.Add(new LayoutRow
         {
-            Name = "🖼  壁纸",
+            Name = "壁纸",
             Detail = wallpaperItem is null
                 ? "（铺满副屏）"
                 : $"左 {wallpaperItem.X:P0} · 上 {wallpaperItem.Y:P0} · 宽 {wallpaperItem.W:P0} · 高 {wallpaperItem.H:P0}",

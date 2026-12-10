@@ -11,11 +11,8 @@
         <Border Grid.Row="0" Style="{DynamicResource SettingCardStyle}">
             <Grid>
                 <ListBox x:Name="SchedulesList" SelectionChanged="OnScheduleSelectionChanged" />
-                <TextBlock x:Name="SchedulesEmptyHint"
-                           Text="还没有定时规则。填好时间与场景后点「添加」。"
-                           Style="{DynamicResource SettingDescriptionStyle}"
-                           Margin="10,0" VerticalAlignment="Center"
-                           IsHitTestVisible="False" Visibility="Collapsed" />
+                <!-- 空状态由 code-behind 用 EmptyState 组件填 -->
+                <ContentControl x:Name="SchedulesEmptyHost" Visibility="Collapsed" />
             </Grid>
         </Border>
 
@@ -52,8 +49,8 @@
                 <WrapPanel Margin="{DynamicResource ButtonRowMarginThickness}">
                     <Button Content="添加" Margin="0,0,8,6" Click="OnAddSchedule"
                             Style="{DynamicResource AccentButtonStyle}" />
-                    <Button Content="更新选中" Margin="0,0,8,6" Click="OnUpdateSchedule" />
-                    <Button Content="删除" Margin="0,0,0,6" Click="OnDeleteSchedule"
+                    <Button x:Name="UpdateScheduleButton" Content="更新选中" Margin="0,0,8,6" Click="OnUpdateSchedule" />
+                    <Button x:Name="DeleteScheduleButton" Content="删除" Margin="0,0,0,6" Click="OnDeleteSchedule"
                             Style="{DynamicResource DangerButtonStyle}" />
                 </WrapPanel>
 

@@ -38,6 +38,20 @@ public class SettingRow : Control
         typeof(SettingRow),
         new PropertyMetadata(null));
 
+    /// <summary>左侧的前置内容（插件徽标 / 图标；可选，为空时不占列宽）。</summary>
+    public static readonly DependencyProperty LeadingContentProperty = DependencyProperty.Register(
+        nameof(LeadingContent),
+        typeof(object),
+        typeof(SettingRow),
+        new PropertyMetadata(null));
+
+    /// <summary>标题右侧的弱信息（id · 版本这类 meta；可选，为空时不占位）。</summary>
+    public static readonly DependencyProperty MetaProperty = DependencyProperty.Register(
+        nameof(Meta),
+        typeof(string),
+        typeof(SettingRow),
+        new PropertyMetadata(null));
+
     public SettingRow()
     {
         // 样式在 Themes/Controls.xaml（SettingRowStyle）。不用 DefaultStyleKey：
@@ -67,5 +81,19 @@ public class SettingRow : Control
     {
         get => GetValue(RowContentProperty);
         set => SetValue(RowContentProperty, value);
+    }
+
+    /// <summary>左侧前置内容（插件徽标 / 图标）。</summary>
+    public object? LeadingContent
+    {
+        get => GetValue(LeadingContentProperty);
+        set => SetValue(LeadingContentProperty, value);
+    }
+
+    /// <summary>标题右侧的弱信息。</summary>
+    public string? Meta
+    {
+        get => (string?)GetValue(MetaProperty);
+        set => SetValue(MetaProperty, value);
     }
 }

@@ -17,6 +17,19 @@ public partial class ScenesPage : UserControl, ISettingsPage
 
         SceneHint.Text = "场景 = 一组内容预设（显示哪些插件 + 顺序 + 壁纸 + 列数）。"
             + "把当前设置存成场景后，托盘右键「场景」一键切换；「应用此场景」会保存并关闭设置窗口。";
+
+        // 空状态：图标 + 标题 + 说明 + 动作（docs/design/40 §七）。
+        var createAction = new Button
+        {
+            Content = "从当前设置创建",
+            Style = (Style)FindResource("AccentButtonStyle"),
+        };
+        createAction.Click += OnCreateScene;
+        ScenesEmptyHost.Content = EmptyState.Create(
+            "\uE8F1",
+            "还没有场景",
+            "场景 = 一组内容预设（显示哪些插件 + 顺序 + 壁纸 + 列数）。填一个名称，把当前设置存成第一个场景。",
+            createAction);
     }
 
     public string Title => "场景";
@@ -45,8 +58,19 @@ public partial class ScenesPage : UserControl, ISettingsPage
         ScenesList.ItemsSource = _context.Settings.Scenes;
         // 空列表时卡片不要撑满整页（不然是一大块空白卡片）。
         var empty = _context.Settings.Scenes.Count == 0;
-        ScenesEmptyHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ScenesEmptyHost.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         ListRow.Height = empty ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        UpdateActionStates();
+    }
+
+    /// <summary>没选中场景时，「更新 / 重命名 / 删除 / 应用」都不可点（点了也不会有结果）。</summary>
+    private void UpdateActionStates()
+    {
+        var hasSelection = SelectedScene is not null;
+        UpdateSceneButton.IsEnabled = hasSelection;
+        RenameSceneButton.IsEnabled = hasSelection;
+        DeleteSceneButton.IsEnabled = hasSelection;
+        ApplySceneButton.IsEnabled = hasSelection;
     }
 
     private Scene? SelectedScene => ScenesList.SelectedItem as Scene;
@@ -57,6 +81,8 @@ public partial class ScenesPage : UserControl, ISettingsPage
         {
             SceneNameBox.Text = scene.Name;
         }
+
+        UpdateActionStates();
     }
 
     private void OnCreateScene(object sender, RoutedEventArgs e)

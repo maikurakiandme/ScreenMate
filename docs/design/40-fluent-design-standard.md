@@ -179,7 +179,8 @@ whiteAlpha / blackAlpha    …                                …               
 | 副屏卡片 | 深色玻璃层：模糊 + 饱和度 + 描边 + 顶部高光；设置项「卡片背景模糊」可关；`prefers-reduced-transparency` 自动关 |
 
 **阴影只留给浮层**；卡片靠描边。官方阴影是 key + ambient 双层（`Shadow2/4/8/16/28/64`），
-WPF 侧没有对应能力时用单层近似并在注释里说明。
+WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色走 token `Shadow`**（产物额外给一份
+`ShadowColor` 的 `Color` 资源 —— `DropShadowEffect.Color` 要的是 `Color`，给画刷它不收）。
 
 ---
 
@@ -188,11 +189,15 @@ WPF 侧没有对应能力时用单层近似并在注释里说明。
 宿主 chrome（`App/Themes/Controls.xaml`）：
 
 - 文本：`SectionHeaderStyle`（Body Strong）、`SettingTitleStyle`、`SettingDescriptionStyle`（Caption）、`HintTextStyle`
-- 容器：`SettingCardStyle`（卡片）、`SettingRow`（标题 + 说明在左、控件在右）
+- 容器：`SettingCardStyle`（卡片）、`SettingRow`（标题 + 说明在左、控件在右；
+  可选 `LeadingContent` 前置图标 / 徽标、可选 `Meta` 标题右侧弱信息）、`PluginHeader`（插件页头：徽标 + 名称 + 元信息）
 - 按钮：默认（描边 + 中性悬停）、`AccentButtonStyle`（强调色填充）、`DangerButtonStyle`（只改文字色）
 - 表单：`TextBox` / `PasswordBox` / `ComboBox`（自绘模板）/ `CheckBox` / `ToggleSwitchStyle`（二元设置用开关）
 - 列表：`ListBox` / `ComboBoxItem` / 导航项 `NavItemStyle` + `NavGroupStyle`（36 高、圆角 4、选中竖条）
 - 其它：`Separator` / `ProgressBar` / `ScrollBar` / `ToolTip` / `ContentDialog`（主题化对话框）
+- 空状态：`EmptyState`（图标 + 标题 + 说明 + 可选动作；整体居中；
+  图标 = `IconSizeXLarge` 24 + `TextTertiary`，标题 = Body Strong，说明 = Caption + `TextSecondary`）。
+  **不许只放一句话**（场景 / 定时 / 插件列表为空时都要用它）。
 - 插件标识：`PluginBadge`（**唯一**的插件图标渲染方式）
 
 副屏（`src/frontend/css/dashboard.css`）：
@@ -200,8 +205,12 @@ WPF 侧没有对应能力时用单层近似并在注释里说明。
 - 卡片外壳：`.plugin`（玻璃层）+ `.plugin-head`（**宿主渲染**的图标 + 标题）+ `.plugin-body`（插件内容）
 - 状态：`.plugin-state` / `.plugin-state.error`（宿主统一提供空 / 加载 / 错误态）
 - 编辑器：`.sm-layout-bar`（工具条，按钮与 WPF 侧同源）、`.sm-resize`（透明 + 握把纹）、`.sm-guide-*`（参考线用玻璃上的强调色）
+- 徽标 chip：`.sm-size-badge`（拖拽时的尺寸提示，**`aria-hidden`**——读屏走数值面板）、
+  插件内的 `.tu-tag`（厂商 / 地区标签）。形态：圆角 4、内边距 2/6、三级文字 + 1px 描边。
+- 编辑器工具条：按钮只允许**文字**或**已渲染验证的字形**（撤销 `E7A7` / 重做 `E7A6`），
+  **不许用 `▦` `🧲` `⇤` 这类字符当图标**；开关按钮带 `aria-pressed`，工具条 `role="toolbar"`。
 
-**所有可聚焦控件必须有键盘焦点环**（双层：外圈 2px `AccentForeground` + 内圈 1px `FocusInner`）。
+**所有可聚焦控件必须有键盘焦点环**（双层：外圈 2px `AccentForeground` + 内圈 1px `FocusInner`；Web 侧 = `outline` + `box-shadow`）。
 
 ---
 
@@ -241,6 +250,10 @@ WPF 侧没有对应能力时用单层近似并在注释里说明。
    未验：用户在系统里选的具体高对比度主题配色（只验了 `SCREENMATE_FORCE_HIGH_CONTRAST=1` 强制分支）。
 4. 文本缩放（Win11 文字大小）不支持 → 已知边界。
 5. 图标必须有文本等价（导航项 `Header` 是字符串；图标按钮有 `aria-label` / `ToolTip`）。
+   副屏侧：卡片 `role="group"` + `aria-label`（插件名），卡片头图标 `aria-hidden`，
+   状态块 `role="status"`，尺寸徽标 `aria-hidden`（读屏走数值面板），数值输入有可访问名。
+6. 副屏高对比度（2026-12-10）：`@media (forced-colors: active)` 下玻璃层退成系统色
+   （`Canvas` / `CanvasText` / `Highlight`）并关掉模糊与阴影；`prefers-contrast: more` 下描边与次要文字提到主文字档。
 
 ---
 
@@ -251,7 +264,7 @@ WPF 侧没有对应能力时用单层近似并在注释里说明。
 | `ThemeTokensTests` | 取值不在官方 ramp 上 / 扩展没登记 / 对比度不达标 / 圆角间距时长跑到体系外 |
 | `ThemeArtifactTests` | 产物与源头不一致（**手改产物**）/ XAML 引用了不存在的资源键 / 资源类型与属性不匹配 |
 | `theme-gen --verify` | 同上（CI 侧再查一次，防本地漏跑生成器） |
-| `tools/check-design.py` | 页面 / 样式里的颜色字面量；尺寸不在 ramp 上；manifest 的 `iconGlyph` 不在已验证清单里 |
+| `tools/check-design.py` | 页面 / 样式里的颜色字面量（**含颜色名**，如 `Color="Black"`；`Transparent` 不算）；尺寸不在 ramp 上；manifest 的 `iconGlyph` 不在已验证清单里 |
 
 ---
 

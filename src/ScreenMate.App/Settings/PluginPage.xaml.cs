@@ -99,36 +99,8 @@ public partial class PluginPage : UserControl, ISettingsPage
 
     private void BuildHeader()
     {
-        var plugin = _state.Descriptor;
-
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        var badge = PluginBadge.Create(plugin, "Space48Value", "IconSizeXLargeValue");
-        Grid.SetColumn(badge, 0);
-        grid.Children.Add(badge);
-
-        var info = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(info, 1);
-        info.Children.Add(new TextBlock
-        {
-            Text = plugin.Name,
-            FontSize = (double)FindResource("FontSizeSubtitleValue"),
-            FontWeight = FontWeights.SemiBold,
-        });
-
-        var meta = new TextBlock
-        {
-            Text = $"{plugin.Id} · v{plugin.Version}{(plugin.IsBuiltIn ? " · 内置" : " · 用户安装")}",
-            FontSize = (double)FindResource("FontSizeCaptionValue"),
-            Margin = new Thickness(0, 2, 0, 0),
-        };
-        meta.SetResourceReference(TextBlock.ForegroundProperty, "TextTertiaryBrush");
-        info.Children.Add(meta);
-
-        grid.Children.Add(info);
-        Root.Children.Add(NewCard(grid));
+        // 页头是组件（徽标 + 名称 + 元信息），页面只留一行胶水 —— 不手拼 Grid（docs/design/40 §七）。
+        Root.Children.Add(NewCard(PluginHeader.Create(_state.Descriptor)));
 
         // 启用开关单独一张卡：它是这个插件最重要的一项。
         _enabledBox = new CheckBox

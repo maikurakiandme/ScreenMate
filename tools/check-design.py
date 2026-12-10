@@ -4,6 +4,7 @@
 检查三件事：
 1. **颜色不许写字面量**：XAML / CSS 里不许出现 #RRGGBB / rgb() / rgba() / hsl()
    （颜色只能来自 token；数据色与品牌色也已经是 token / manifest 里的数据）。
+   XAML 里也不许写**颜色名**（`Color="Black"` 这种 —— 旧门禁只抓十六进制，抓不到它）。
 2. **尺寸不许跑到官方 ramp 之外**：XAML 的尺寸属性与 CSS 的 px 值，
    要么引用 token（`{DynamicResource …}` / `var(--…)`），要么是官方 ramp 里的值
    （0/2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56）。
@@ -52,6 +53,19 @@ XAML_SIZE_ATTRS = (
 )
 
 COLOR_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(")
+
+# XAML 里的颜色名（`Color="Black"`）：旧门禁只抓十六进制与 rgb()，颜色名是漏网的。
+# 不抓 `Transparent`——它在 WPF 里是「不画背景」的惯用写法，不是主题颜色。
+NAMED_COLOR_RE = re.compile(
+    r'\b(?:Color|Background|Foreground|BorderBrush|Fill|Stroke)="'
+    r'(Black|White|Red|Green|Blue|Gray|Grey|Yellow|Orange|Purple|Pink|Brown|Cyan|Magenta)"'
+)
+
+# 允许的颜色名（逐条写明理由；新增要慎重）。
+NAMED_COLOR_ALLOW = {
+    # 副屏容器窗口是**宿主表面**（内容加载前把整块副屏遮黑，避免白闪），不属于主题 chrome。
+    ("src/ScreenMate.App/Windows/ScreenContainerWindow.xaml", "Black"),
+}
 CSS_PX_RE = re.compile(r"(?<![A-Za-z0-9_.#-])(-?\d+(?:\.\d+)?)px\b")
 XAML_ATTR_RE = re.compile(
     r"\b(" + "|".join(XAML_SIZE_ATTRS) + r')="([^"{]*)"'
@@ -82,6 +96,16 @@ def check_colors(path: pathlib.Path, text: str, problems: list[str]) -> None:
     for i, line in enumerate(text.splitlines(), start=1):
         for match in COLOR_RE.finditer(line):
             problems.append(f"{path.relative_to(ROOT)}:{i} 颜色字面量 `{match.group(0)}`（颜色只能来自 token）")
+
+        if path.suffix == ".xaml":
+            for match in NAMED_COLOR_RE.finditer(line):
+                if (path.relative_to(ROOT).as_posix(), match.group(1)) in NAMED_COLOR_ALLOW:
+                    continue
+
+                problems.append(
+                    f"{path.relative_to(ROOT)}:{i} 颜色名 `{match.group(0)}`（颜色只能来自 token；"
+                    "阴影色用 ShadowColor；确需例外就登记到 NAMED_COLOR_ALLOW 并写理由）"
+                )
 
 
 def check_css_numbers(path: pathlib.Path, text: str, problems: list[str]) -> None:
@@ -239,7 +263,7 @@ def main() -> int:
             print(f"  - {problem}")
         return 1
 
-    print("设计门禁：通过（颜色 / 尺寸 / CSS 变量 / 图标码位）。")
+    print("设计门禁：通过（颜色 / 颜色名 / 尺寸 / CSS 变量 / 图标码位）。")
     return 0
 
 

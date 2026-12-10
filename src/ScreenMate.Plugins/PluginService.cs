@@ -8,16 +8,18 @@ namespace ScreenMate.Plugins;
 /// <param name="Id">插件 id。</param>
 /// <param name="Name">显示名。</param>
 /// <param name="Version">版本。</param>
-/// <param name="Icon">图标文字（可选）。</param>
+/// <param name="Icon">图标文字（可选，老插件的 emoji 回退）。</param>
 /// <param name="Description">一句话说明（可选）。</param>
 /// <param name="Installed">是否已经装到用户插件目录。</param>
+/// <param name="IconGlyph">manifest 的 <c>iconGlyph</c>（宿主 chrome 首选的单色字形；没有则回退到 <paramref name="Icon" />）。</param>
 public sealed record PluginExampleInfo(
     string Id,
     string Name,
     string Version,
     string? Icon,
     string? Description,
-    bool Installed);
+    bool Installed,
+    string? IconGlyph = null);
 
 /// <summary>
 /// 插件管理服务：安装 / 卸载 / 排序 + 持久化设置 + 重写插件清单 + 通知宿主重载仪表盘。
@@ -118,7 +120,8 @@ public sealed class PluginService
                 manifest.Version,
                 manifest.Icon,
                 manifest.Description,
-                IsInstalled(manifest.Id)));
+                IsInstalled(manifest.Id),
+                manifest.IconGlyph));
         }
 
         return result;

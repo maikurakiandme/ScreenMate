@@ -56,6 +56,11 @@ public static class ThemeArtifactWriter
         ("ItemMarginThickness", "4,1", "下拉项外边距：左右 4 / 上下 1"),
         ("ListItemMarginThickness", "0,1", "列表项上下外边距 1"),
         ("SettingRowGapThickness", "0,0,16,0", "设置行：文字区与控件区的间距 16"),
+        ("SettingRowLeadingMarginThickness", "0,0,12,0", "设置行：前置图标 / 徽标与文字区的间距 12"),
+        ("SettingRowMetaMarginThickness", "8,0,0,0", "设置行：标题与右侧弱信息（meta）的间距 8"),
+        ("EmptyStateMarginThickness", "0,24", "空状态：上下留白 24"),
+        ("EmptyStateTitleMarginThickness", "0,8,0,0", "空状态：图标与标题的间距 8"),
+        ("EmptyStateDescriptionMarginThickness", "0,4,0,0", "空状态：标题与说明的间距 4"),
         ("SettingRowMarginThickness", "0,6", "设置行上下外边距 6"),
         ("DescriptionMarginThickness", "0,2,0,0", "说明文字上边距 2"),
         ("PageDescriptionMarginThickness", "0,4,0,0", "页头说明上边距 4"),
@@ -263,6 +268,14 @@ public static class ThemeArtifactWriter
         {
             sb.Append("  <!-- ").Append(comment).AppendLine(" -->");
             sb.Append("  <Thickness x:Key=\"").Append(key).Append("\">").Append(value).AppendLine("</Thickness>");
+        }
+
+        // 阴影色：DropShadowEffect.Color 要的是 **Color**（给画刷它不收），所以额外产一份 Color 资源。
+        var shadow = ThemeTokens.FindColor("Shadow");
+        if (shadow is not null)
+        {
+            AppendGroupComment(sb, ref group, "浮层阴影色（Color：DropShadowEffect 用）", "  ", xml: true);
+            sb.Append("  <Color x:Key=\"ShadowColor\">").Append(shadow.Dark.ToHexArgb()).AppendLine("</Color>");
         }
 
         sb.AppendLine("</ResourceDictionary>");

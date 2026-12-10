@@ -16,22 +16,25 @@ internal static class ProbeDispatcher
     /// <returns>命中并跑完了某个探针（调用方应直接退出进程）。</returns>
     public static bool TryRun(string[] args, Action<string>? log)
     {
+        // 有几个探针的日志回调是**不可空**的形参 → 统一给一个空实现兜底。
+        var sink = log ?? (_ => { });
+
         if (Has(args, "--gdi-probe"))
         {
-            GdiProbe.Run(log);
+            GdiProbe.Run(sink);
             return true;
         }
 
         if (Has(args, "--sys-stats-probe"))
         {
-            SysStatsProbe.Run(log);
+            SysStatsProbe.Run(sink);
             return true;
         }
 
         // 接缝几何探针：只读，不改任何显示配置。
         if (Has(args, "--display-probe"))
         {
-            DisplayProbe.Run(args, log);
+            DisplayProbe.Run(args, sink);
             return true;
         }
 
@@ -39,26 +42,26 @@ internal static class ProbeDispatcher
         // `--seam-apply <秒>` 会临时改显示配置（红线，需用户授权）；`--seam-restore` 还原。
         if (Has(args, "--seam-probe") || Has(args, "--seam-apply") || Has(args, "--seam-restore") || Has(args, "--seam-shift"))
         {
-            SeamProbe.Run(args, log);
+            SeamProbe.Run(args, sink);
             return true;
         }
 
         if (Has(args, "--cursor-edge-probe"))
         {
-            CursorEdgeProbe.Run(log);
+            CursorEdgeProbe.Run(sink);
             return true;
         }
 
         if (Has(args, "--cursor-hide-test"))
         {
-            CursorHideTest.Run(log);
+            CursorHideTest.Run(sink);
             return true;
         }
 
         // 托盘图标渲染预览：把两态各尺寸导成 PNG + 对照图，不依赖任务栏就能目检。
         if (Has(args, "--tray-icon-preview"))
         {
-            TrayIconPreview.Run(args, log);
+            TrayIconPreview.Run(args, sink);
             return true;
         }
 

@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using ScreenMate.Core.Settings;
 using ScreenMate.Plugins;
 using CheckBox = System.Windows.Controls.CheckBox;
@@ -66,9 +65,14 @@ public partial class PluginsPage : UserControl, ISettingsPage
 
         if (_states.Count == 0)
         {
-            var empty = new TextBlock { Text = "没有找到插件。" };
-            empty.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-            PluginsPanel.Children.Add(empty);
+            // 空状态：图标 + 标题 + 说明 + 动作（docs/design/40 §七）。
+            var importAction = new Button { Content = "导入插件（zip）…" };
+            importAction.Click += OnImportPluginZip;
+            PluginsPanel.Children.Add(EmptyState.Create(
+                "\uE71D",
+                "还没有插件",
+                "插件是跑在副屏上的小卡片（时钟、监控、待办…）。导入一个 zip 或从目录安装试试。",
+                importAction));
             PluginHint.Text = "点「导入插件（zip）…」装一个插件试试。";
         }
         else
@@ -107,39 +111,9 @@ public partial class PluginsPage : UserControl, ISettingsPage
 
     private UIElement BuildExampleRow(PluginExampleInfo example)
     {
-        var border = new Border { Style = (Style)FindResource("SettingCardStyle") };
-
-        var row = new Grid();
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var title = new TextBlock();
-        title.Inlines.Add(new Run { Text = $"{example.Icon ?? "🧩"}  {example.Name}" });
-        var version = new Run { Text = $"   v{example.Version}", FontSize = 11 };
-        version.SetResourceReference(TextElement.ForegroundProperty, "TextTertiaryBrush");
-        title.Inlines.Add(version);
-        info.Children.Add(title);
-
-        if (!string.IsNullOrWhiteSpace(example.Description))
-        {
-            var description = new TextBlock
-            {
-                Text = example.Description,
-                TextWrapping = TextWrapping.Wrap,
-                Style = (Style)FindResource("SettingDescriptionStyle"),
-            };
-            info.Children.Add(description);
-        }
-
-        Grid.SetColumn(info, 0);
-        row.Children.Add(info);
-
         var button = new Button
         {
             Content = example.Installed ? "已安装" : "安装",
-            Margin = new Thickness(12, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
             IsEnabled = !example.Installed,
         };
 
@@ -148,10 +122,24 @@ public partial class PluginsPage : UserControl, ISettingsPage
             button.Click += (_, _) => InstallExample(example);
         }
 
-        Grid.SetColumn(button, 1);
-        row.Children.Add(button);
+        // 行形态统一走 SettingRow（标题 / 说明在左、控件在右）；图标走 PluginBadge（宿主 chrome 唯一的插件图标渲染方式）。
+        return NewCard(new SettingRow
+        {
+            LeadingContent = PluginBadge.Create(example.IconGlyph, example.Icon, "Space32Value", "IconSizeValue"),
+            Header = example.Name,
+            Meta = $"v{example.Version}",
+            Description = example.Description,
+            RowContent = button,
+        });
+    }
 
-        border.Child = row;
+    /// <summary>一张卡片（容器样式走 token）。</summary>
+    /// <param name="child">卡片内容。</param>
+    /// <returns>卡片。</returns>
+    private static Border NewCard(UIElement child)
+    {
+        var border = new Border { Style = (Style)Application.Current.FindResource("SettingCardStyle") };
+        border.Child = child;
         return border;
     }
 
@@ -171,53 +159,7 @@ public partial class PluginsPage : UserControl, ISettingsPage
     {
         var plugin = state.Descriptor;
 
-        var border = new Border { Style = (Style)FindResource("SettingCardStyle") };
-
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var badge = PluginBadge.Create(plugin, "Space32Value", "IconSizeValue");
-        Grid.SetColumn(badge, 0);
-        grid.Children.Add(badge);
-
-        var info = new StackPanel { Margin = new Thickness(10, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(info, 1);
-
-        var title = new StackPanel { Orientation = Orientation.Horizontal };
-        title.Children.Add(new TextBlock
-        {
-            Text = plugin.Name,
-            FontWeight = FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-
-        var meta = new TextBlock
-        {
-            Text = $"{plugin.Id} · v{plugin.Version}{(plugin.IsBuiltIn ? " · 内置" : string.Empty)}",
-            FontSize = (double)FindResource("FontSizeCaptionValue"),
-            Margin = new Thickness(8, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        meta.SetResourceReference(TextBlock.ForegroundProperty, "TextTertiaryBrush");
-        title.Children.Add(meta);
-        info.Children.Add(title);
-
-        if (!string.IsNullOrWhiteSpace(plugin.Description))
-        {
-            info.Children.Add(new TextBlock
-            {
-                Text = plugin.Description,
-                TextWrapping = TextWrapping.Wrap,
-                Style = (Style)FindResource("SettingDescriptionStyle"),
-            });
-        }
-
-        grid.Children.Add(info);
-
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(actions, 2);
 
         var enabled = new CheckBox
         {
@@ -261,9 +203,15 @@ public partial class PluginsPage : UserControl, ISettingsPage
 
         actions.Children.Add(uninstallButton);
 
-        grid.Children.Add(actions);
-        border.Child = grid;
-        return border;
+        // 行形态统一走 SettingRow（硬线：页面不许手拼 Grid 排标签）；图标走 PluginBadge。
+        return NewCard(new SettingRow
+        {
+            LeadingContent = PluginBadge.Create(plugin, "Space32Value", "IconSizeValue"),
+            Header = plugin.Name,
+            Meta = $"{plugin.Id} · v{plugin.Version}{(plugin.IsBuiltIn ? " · 内置" : string.Empty)}",
+            Description = plugin.Description,
+            RowContent = actions,
+        });
     }
 
     /// <summary>上移/下移：交换相邻插件的位置（保留各插件已填好的设置）。</summary>

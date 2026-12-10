@@ -43,6 +43,8 @@
   <SolidColorBrush x:Key="StrokeAlphaBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <!-- 控件 / 导航 / 图标度量 -->
   <SolidColorBrush x:Key="ScrollThumbRestBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+  <!-- 阴影（key + ambient 双层） -->
+  <SolidColorBrush x:Key="ShadowBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <!-- 颜色：强调（运行时被系统强调色覆盖） -->
   <SolidColorBrush x:Key="AccentBaseBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
   <SolidColorBrush x:Key="AccentHoverBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />

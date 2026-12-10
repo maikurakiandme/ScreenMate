@@ -40,6 +40,8 @@
   --stroke-alpha: rgba(255, 255, 255, 0.102);
 /* ---- 控件 / 导航 / 图标度量 ---- */
   --scroll-thumb-rest: rgba(255, 255, 255, 0.4);
+/* ---- 阴影（key + ambient 双层） ---- */
+  --shadow: #000000;
 /* ---- 颜色：强调（运行时被系统强调色覆盖） ---- */
   --accent-base: #106EBE;
   --accent-hover: #0078D4;

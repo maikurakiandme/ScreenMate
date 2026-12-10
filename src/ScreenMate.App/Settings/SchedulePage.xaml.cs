@@ -76,8 +76,17 @@ public partial class SchedulePage : UserControl, ISettingsPage
 
         // 空列表时卡片不要撑满整页（不然是一大块空白卡片）。
         var empty = _context.Settings.SceneSchedules.Count == 0;
-        SchedulesEmptyHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        SchedulesEmptyHost.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         ListRow.Height = empty ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        UpdateActionStates();
+    }
+
+    /// <summary>没选中规则时，「更新选中 / 删除」不可点。</summary>
+    private void UpdateActionStates()
+    {
+        var hasSelection = SchedulesList.SelectedItem is ListBoxItem { Tag: SceneSchedule };
+        UpdateScheduleButton.IsEnabled = hasSelection;
+        DeleteScheduleButton.IsEnabled = hasSelection;
     }
 
     private string DescribeSchedule(SceneSchedule schedule)
@@ -91,6 +100,8 @@ public partial class SchedulePage : UserControl, ISettingsPage
 
     private void OnScheduleSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        UpdateActionStates();
+
         if (SchedulesList.SelectedItem is not ListBoxItem { Tag: SceneSchedule schedule })
         {
             return;

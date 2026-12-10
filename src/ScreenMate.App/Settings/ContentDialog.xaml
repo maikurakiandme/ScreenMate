@@ -19,7 +19,7 @@
             <StackPanel Orientation="Horizontal">
                 <TextBlock x:Name="IconText"
                            FontFamily="{DynamicResource FontFamilyIcon}"
-                           FontSize="20"
+                           FontSize="{DynamicResource IconSizeLargeValue}"
                            VerticalAlignment="Center"
                            Margin="0,0,10,0" />
                 <TextBlock x:Name="TitleText"

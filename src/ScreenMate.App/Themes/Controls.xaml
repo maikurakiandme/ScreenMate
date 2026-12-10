@@ -62,6 +62,15 @@
     <Setter Property="Margin" Value="{DynamicResource ButtonRowMarginThickness}" />
   </Style>
 
+  <!-- 设置行标题右侧的弱信息（id · 版本这类 meta）：Caption + 三级文字色 -->
+  <Style x:Key="SettingMetaStyle" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeCaptionValue}" />
+    <Setter Property="LineHeight" Value="{DynamicResource LineHeightCaptionValue}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="{DynamicResource SettingRowMetaMarginThickness}" />
+  </Style>
+
   <!-- ================= 设置卡片（SettingsCard 的 WPF 版） ================= -->
 
   <Style x:Key="SettingCardStyle" TargetType="Border">
@@ -87,21 +96,40 @@
         <ControlTemplate TargetType="{x:Type settings:SettingRow}">
           <Grid>
             <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="{DynamicResource SettingRowGapThickness}">
-              <TextBlock Text="{TemplateBinding Header}" Style="{DynamicResource SettingTitleStyle}" />
+            <!-- 前置内容（插件徽标 / 图标）；为空时整列不占宽 -->
+            <ContentPresenter x:Name="Leading"
+                              Grid.Column="0"
+                              Content="{TemplateBinding LeadingContent}"
+                              VerticalAlignment="Center"
+                              Margin="{DynamicResource SettingRowLeadingMarginThickness}" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="{DynamicResource SettingRowGapThickness}">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{TemplateBinding Header}" Style="{DynamicResource SettingTitleStyle}" />
+                <TextBlock x:Name="Meta" Text="{TemplateBinding Meta}" Style="{DynamicResource SettingMetaStyle}" />
+              </StackPanel>
               <TextBlock x:Name="Description"
                          Text="{TemplateBinding Description}"
                          Style="{DynamicResource SettingDescriptionStyle}" />
             </StackPanel>
-            <ContentPresenter Grid.Column="1"
+            <ContentPresenter Grid.Column="2"
                               Content="{TemplateBinding RowContent}"
                               VerticalAlignment="Center"
                               HorizontalAlignment="Right" />
           </Grid>
           <ControlTemplate.Triggers>
+            <Trigger Property="LeadingContent" Value="{x:Null}">
+              <Setter TargetName="Leading" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Meta" Value="{x:Null}">
+              <Setter TargetName="Meta" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Meta" Value="">
+              <Setter TargetName="Meta" Property="Visibility" Value="Collapsed" />
+            </Trigger>
             <Trigger Property="Description" Value="{x:Null}">
               <Setter TargetName="Description" Property="Visibility" Value="Collapsed" />
             </Trigger>
@@ -1051,11 +1079,11 @@
                    AllowsTransparency="True"
                    Placement="Bottom"
                    VerticalOffset="{DynamicResource Space4Value}"
-                   PopupAnimation="Fade"
                    Focusable="False"
                    StaysOpen="False"
                    IsOpen="{TemplateBinding IsDropDownOpen}">
-              <Border Background="{DynamicResource SurfaceRaisedBrush}"
+              <Border x:Name="PopupRoot"
+                      Background="{DynamicResource SurfaceRaisedBrush}"
                       BorderBrush="{DynamicResource StrokeDefaultBrush}"
                       BorderThickness="{DynamicResource StrokeWidthThinThickness}"
                       CornerRadius="{DynamicResource RadiusXLargeCorner}"
@@ -1064,7 +1092,7 @@
                       SnapsToDevicePixels="True">
                 <!-- 浮层阴影（官方 shadow16 的近似：WPF 只有单层 DropShadowEffect） -->
                 <Border.Effect>
-                  <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.2" Color="Black" />
+                  <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.2" Color="{DynamicResource ShadowColor}" />
                 </Border.Effect>
                 <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"
                               VerticalScrollBarVisibility="Auto"
@@ -1075,6 +1103,18 @@
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
+            <!-- 弹层进场：官方 durationFast（150ms）淡入；不用系统的 PopupAnimation（时长不可控） -->
+            <Trigger Property="IsDropDownOpen" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="PopupRoot" Storyboard.TargetProperty="Opacity" From="0" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFast}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+            </Trigger>
             <Trigger Property="IsKeyboardFocusWithin" Value="True">
               <Trigger.EnterActions>
                 <BeginStoryboard>
@@ -1642,9 +1682,28 @@
               <Setter TargetName="ScrollThumb" Property="Height" Value="{DynamicResource ScrollThumbWidthValue}" />
               <Setter TargetName="ScrollThumb" Property="VerticalAlignment" Value="Center" />
             </Trigger>
-            <!-- 悬停展开（竖直）。**必须写在上面那条之后**：多个触发器同时成立时，声明靠后的赢 -->
+            <!-- 悬停展开（竖直）：动画而不是离散 Setter（瞬时反馈可以动，状态不行） -->
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="ScrollThumb" Property="Width" Value="{DynamicResource ScrollThumbHoverWidthValue}" />
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="ScrollThumb" Storyboard.TargetProperty="Width"
+                                     To="{StaticResource ScrollThumbHoverWidthValue}"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="ScrollThumb" Storyboard.TargetProperty="Width"
+                                     To="{StaticResource ScrollThumbWidthValue}"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
             </Trigger>
             <!-- 悬停展开（水平）= 上面两条同时成立 -->
             <MultiTrigger>
@@ -1652,7 +1711,26 @@
                 <Condition Property="Orientation" Value="Horizontal" />
                 <Condition Property="IsMouseOver" Value="True" />
               </MultiTrigger.Conditions>
-              <Setter TargetName="ScrollThumb" Property="Height" Value="{DynamicResource ScrollThumbHoverWidthValue}" />
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="ScrollThumb" Storyboard.TargetProperty="Height"
+                                     To="{StaticResource ScrollThumbHoverWidthValue}"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="ScrollThumb" Storyboard.TargetProperty="Height"
+                                     To="{StaticResource ScrollThumbWidthValue}"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </MultiTrigger.ExitActions>
             </MultiTrigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -1703,17 +1781,32 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ToolTip">
-          <Border Background="{TemplateBinding Background}"
+          <Border x:Name="Root"
+                  Background="{TemplateBinding Background}"
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
                   CornerRadius="{DynamicResource RadiusMediumCorner}"
                   Padding="{TemplateBinding Padding}"
                   SnapsToDevicePixels="True">
             <Border.Effect>
-              <DropShadowEffect BlurRadius="8" ShadowDepth="2" Direction="270" Opacity="0.16" Color="Black" />
+              <DropShadowEffect BlurRadius="8" ShadowDepth="2" Direction="270" Opacity="0.16" Color="{DynamicResource ShadowColor}" />
             </Border.Effect>
             <ContentPresenter />
           </Border>
+          <ControlTemplate.Triggers>
+            <!-- 进场淡入（基础 Opacity 是 1：触发器没跑也照样看得见） -->
+            <Trigger Property="IsOpen" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="Opacity" From="0" To="1"
+                                     Duration="{themes:MotionDuration Token=DurationFaster}"
+                                     EasingFunction="{themes:MotionEasing Token=EasingStandard}" />
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+            </Trigger>
+          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>

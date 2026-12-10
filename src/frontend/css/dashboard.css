@@ -344,6 +344,9 @@ body.sm-editing #wallpaper-layer img {
   left: 50%;
   bottom: var(--space-24);
   transform: translateX(-50%);
+  /* 居中定位下可用宽度只有视口的一半 → 不写 max-content 的话按钮会被迫折行（2026-12-10 真机目检） */
+  width: max-content;
+  max-width: calc(100% - var(--space-48));
   z-index: 50;
   display: flex;
   flex-direction: column;
@@ -359,6 +362,7 @@ body.sm-editing #wallpaper-layer img {
   display: flex;
   align-items: center;
   gap: var(--space-8);
+  flex-wrap: wrap;
 }
 
 .sm-bar-sep {
@@ -381,6 +385,9 @@ body.sm-editing #wallpaper-layer img {
   min-height: var(--control-height);
   padding: var(--space-4) var(--space-12);
   cursor: pointer;
+  /* 文字按钮不许被挤成竖排（2026-12-10 真机目检：换成文字标签后按钮被 flex 压窄，「保存布局」竖成四行） */
+  white-space: nowrap;
+  flex: 0 0 auto;
   transition: background var(--duration-faster) var(--easing-standard),
     border-color var(--duration-faster) var(--easing-standard);
 }
@@ -419,12 +426,28 @@ body.sm-editing #wallpaper-layer img {
 .sm-align-group {
   display: flex;
   gap: var(--space-4);
+  flex-wrap: wrap;
 }
 
 .sm-density button,
 .sm-align-group button {
   padding: var(--space-4) var(--space-8);
   min-width: var(--space-32);
+}
+
+/* 图标按钮（撤销 / 重做）：Segoe Fluent Icons 字形 + aria-label（docs/design/40 §4） */
+.sm-icon {
+  font-family: var(--font-family-icon);
+  font-size: var(--icon-size);
+  line-height: 1;
+}
+
+.sm-layout-bar button.sm-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--control-height);
+  padding: var(--space-4);
 }
 
 /* 数值面板：单选时显示 X/Y/宽/高，回车或失焦生效 */
@@ -467,8 +490,10 @@ body.sm-editing #wallpaper-layer img {
 
 .sm-layout-bar button:focus-visible,
 .sm-numeric input:focus-visible {
-  outline: var(--stroke-width-thick) solid var(--accent-foreground-on-glass, var(--accent-foreground));
-  outline-offset: var(--stroke-width-thick);
+  /* 双层焦点环（docs/design/40 §七）：外圈 2px 强调色 + 内圈 1px 对比色 */
+  outline: var(--focus-stroke-width) solid var(--accent-foreground-on-glass, var(--accent-foreground));
+  outline-offset: var(--stroke-width-thin);
+  box-shadow: 0 0 0 var(--stroke-width-thin) var(--focus-inner);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -491,4 +516,56 @@ body.sm-editing #wallpaper-layer img {
 body.sm-no-blur .plugin {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+
+/* ---- 高对比度（docs/design/40 §9）---- */
+
+/* 系统强制颜色（Windows 高对比度）：玻璃层退成系统色，去掉模糊与阴影 */
+@media (forced-colors: active) {
+  .plugin,
+  .sm-layout-bar,
+  .sm-layout-bar button,
+  .sm-numeric input {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .plugin-title,
+  .plugin-body,
+  .plugin-state,
+  .plugin-state.error,
+  .sm-layout-hint,
+  .sm-numeric label {
+    color: CanvasText;
+  }
+
+  .sm-layout-bar button.sm-on {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+
+  .sm-fill,
+  .tu-fill,
+  .sm-guide-line,
+  .sm-spacing-band {
+    background: Highlight;
+  }
+}
+
+/* 「更多对比度」：描边与次要文字提到主文字档 */
+@media (prefers-contrast: more) {
+  .plugin {
+    border-color: var(--text-primary);
+  }
+
+  .plugin-state,
+  .sm-layout-hint,
+  .sm-numeric label {
+    color: var(--text-primary);
+  }
 }

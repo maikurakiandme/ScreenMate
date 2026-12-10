@@ -12,11 +12,8 @@
             <Grid>
                 <ListBox x:Name="ScenesList" DisplayMemberPath="Name"
                          SelectionChanged="OnSceneSelectionChanged" />
-                <TextBlock x:Name="ScenesEmptyHint"
-                           Text="还没有场景。在下面填一个名称，点「从当前设置创建」。"
-                           Style="{DynamicResource SettingDescriptionStyle}"
-                           Margin="10,0" VerticalAlignment="Center"
-                           IsHitTestVisible="False" Visibility="Collapsed" />
+                <!-- 空状态（图标 + 标题 + 说明 + 动作）由 code-behind 用 EmptyState 组件填 -->
+                <ContentControl x:Name="ScenesEmptyHost" Visibility="Collapsed" />
             </Grid>
         </Border>
 
@@ -29,11 +26,11 @@
 
                 <WrapPanel Margin="{DynamicResource ButtonRowMarginThickness}">
                     <Button Content="从当前设置创建" Margin="0,0,8,6" Click="OnCreateScene" />
-                    <Button Content="更新为当前设置" Margin="0,0,8,6" Click="OnUpdateScene" />
-                    <Button Content="重命名" Margin="0,0,8,6" Click="OnRenameScene" />
-                    <Button Content="删除" Margin="0,0,8,6" Click="OnDeleteScene"
+                    <Button x:Name="UpdateSceneButton" Content="更新为当前设置" Margin="0,0,8,6" Click="OnUpdateScene" />
+                    <Button x:Name="RenameSceneButton" Content="重命名" Margin="0,0,8,6" Click="OnRenameScene" />
+                    <Button x:Name="DeleteSceneButton" Content="删除" Margin="0,0,8,6" Click="OnDeleteScene"
                             Style="{DynamicResource DangerButtonStyle}" />
-                    <Button Content="应用此场景" Margin="0,0,0,6" Click="OnApplyScene"
+                    <Button x:Name="ApplySceneButton" Content="应用此场景" Margin="0,0,0,6" Click="OnApplyScene"
                             Style="{DynamicResource AccentButtonStyle}" />
                 </WrapPanel>
 

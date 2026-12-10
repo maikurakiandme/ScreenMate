@@ -39,6 +39,8 @@
   <SolidColorBrush x:Key="StrokeAlphaBrush" Color="#1AFFFFFF" />
   <!-- 控件 / 导航 / 图标度量 -->
   <SolidColorBrush x:Key="ScrollThumbRestBrush" Color="#66FFFFFF" />
+  <!-- 阴影（key + ambient 双层） -->
+  <SolidColorBrush x:Key="ShadowBrush" Color="#FF000000" />
   <!-- 颜色：强调（运行时被系统强调色覆盖） -->
   <SolidColorBrush x:Key="AccentBaseBrush" Color="#FF106EBE" />
   <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF0078D4" />
