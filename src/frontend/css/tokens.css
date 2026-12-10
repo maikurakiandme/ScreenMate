@@ -22,6 +22,9 @@
   --subtle-hover: #383838;
   --subtle-pressed: #2E2E2E;
   --subtle-selected: #333333;
+  --subtle-hover-foreground: #FFFFFF;
+/* ---- 控件 / 导航 / 图标度量 ---- */
+  --badge-fill: #333333;
 /* ---- 颜色：文本 ---- */
   --text-primary: #FFFFFF;
   --text-secondary: #D6D6D6;

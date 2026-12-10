@@ -22,9 +22,12 @@
   <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
   <SolidColorBrush x:Key="SurfaceDisabledBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
   <SolidColorBrush x:Key="SurfaceOverlayBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
-  <SolidColorBrush x:Key="SubtleHoverBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
-  <SolidColorBrush x:Key="SubtlePressedBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
-  <SolidColorBrush x:Key="SubtleSelectedBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
+  <SolidColorBrush x:Key="SubtleHoverBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
+  <SolidColorBrush x:Key="SubtlePressedBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
+  <SolidColorBrush x:Key="SubtleSelectedBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
+  <SolidColorBrush x:Key="SubtleHoverForegroundBrush" Color="{DynamicResource {x:Static SystemColors.HighlightTextColorKey}}" />
+  <!-- 控件 / 导航 / 图标度量 -->
+  <SolidColorBrush x:Key="BadgeFillBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
   <!-- 颜色：文本 -->
   <SolidColorBrush x:Key="TextPrimaryBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <SolidColorBrush x:Key="TextSecondaryBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />

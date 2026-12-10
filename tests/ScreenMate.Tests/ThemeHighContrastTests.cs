@@ -72,11 +72,15 @@ public sealed class ThemeHighContrastTests
     [InlineData("SubtleHover")]
     [InlineData("SubtlePressed")]
     [InlineData("SubtleSelected")]
-    public void NeutralInteractionStatesDoNotUseHighlight(string token)
+    public void NeutralInteractionStatesUseHighlight(string token)
+        => Assert.Equal(HighContrastRole.Highlight, ThemeHighContrastMap.RoleOf(token));
+
+    [Fact]
+    public void TextOnInteractionStatesUsesHighlightText()
     {
-        // 模板只换底色、不换文字色：底色落到 Highlight 而文字还是 WindowText 可能直接看不清，
-        // 所以中性交互态一律用控件面（见 ThemeHighContrastMap 的映射原则 ②）。
-        Assert.Equal(HighContrastRole.Control, ThemeHighContrastMap.RoleOf(token));
+        // 底色是 Highlight 时文字必须换成 HighlightText（模板的悬停 / 选中触发器会换前景色），
+        // 否则白字压浅蓝底看不清。回归：2026-12-10 真机踩过（当时映射成 Control，悬停直接看不见）。
+        Assert.Equal(HighContrastRole.HighlightText, ThemeHighContrastMap.RoleOf("SubtleHoverForeground"));
     }
 
     [Theory]

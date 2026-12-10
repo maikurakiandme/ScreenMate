@@ -90,6 +90,11 @@
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsHighlighted" Value="True">
+              <!-- 高亮底之上的文字 / 图标换色（高对比度下 = 系统高亮文字色） -->
+              <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
+              <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
+              <Setter TargetName="Check" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
+              <Setter TargetName="Arrow" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
               <Trigger.EnterActions>
                 <BeginStoryboard>
                   <Storyboard>

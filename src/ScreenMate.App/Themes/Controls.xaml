@@ -367,6 +367,7 @@
                 <Condition Property="IsMouseOver" Value="True" />
                 <Condition Property="IsEnabled" Value="True" />
               </MultiTrigger.Conditions>
+              <Setter Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
               <MultiTrigger.EnterActions>
                 <BeginStoryboard>
                   <Storyboard>
@@ -1103,6 +1104,10 @@
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
+            <!-- 悬停：文字换成「悬停底之上的文字色」（高对比度下 = 系统高亮文字色） -->
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
+            </Trigger>
             <!-- 弹层进场：官方 durationFast（150ms）淡入；不用系统的 PopupAnimation（时长不可控） -->
             <Trigger Property="IsDropDownOpen" Value="True">
               <Trigger.EnterActions>
@@ -1182,6 +1187,7 @@
                 <Condition Property="IsHighlighted" Value="True" />
                 <Condition Property="IsEnabled" Value="True" />
               </MultiTrigger.Conditions>
+              <Setter Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
               <MultiTrigger.EnterActions>
                 <BeginStoryboard>
                   <Storyboard>
@@ -1203,6 +1209,7 @@
             </MultiTrigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleSelectedBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
@@ -1269,6 +1276,7 @@
                 <Condition Property="IsMouseOver" Value="True" />
                 <Condition Property="IsEnabled" Value="True" />
               </MultiTrigger.Conditions>
+              <Setter Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
               <MultiTrigger.EnterActions>
                 <BeginStoryboard>
                   <Storyboard>
@@ -1290,6 +1298,7 @@
             </MultiTrigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleSelectedBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
               <Trigger.EnterActions>
@@ -1386,7 +1395,8 @@
                     Opacity="0"
                     SnapsToDevicePixels="True" />
             <StackPanel Orientation="Horizontal" Margin="{DynamicResource NavContentMarginThickness}" VerticalAlignment="Center">
-              <TextBlock Text="{Binding Path=(themes:NavChrome.Glyph), RelativeSource={RelativeSource TemplatedParent}}"
+              <TextBlock x:Name="Icon"
+                         Text="{Binding Path=(themes:NavChrome.Glyph), RelativeSource={RelativeSource TemplatedParent}}"
                          FontFamily="{DynamicResource FontFamilyIcon}"
                          FontSize="{DynamicResource IconSizeValue}"
                          Width="{DynamicResource IconColumnWidthValue}"
@@ -1401,6 +1411,8 @@
                 <Condition Property="IsMouseOver" Value="True" />
                 <Condition Property="IsEnabled" Value="True" />
               </MultiTrigger.Conditions>
+              <Setter Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
+              <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
               <MultiTrigger.EnterActions>
                 <BeginStoryboard>
                   <Storyboard>
@@ -1423,6 +1435,8 @@
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleSelectedBrush}" />
               <Setter TargetName="Indicator" Property="Opacity" Value="1" />
+              <Setter Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
+              <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource SubtleHoverForegroundBrush}" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
               <Trigger.EnterActions>
@@ -1534,7 +1548,8 @@
                 </ToggleButton.Template>
               </ToggleButton>
               <StackPanel Orientation="Horizontal" Margin="{DynamicResource NavGroupContentMarginThickness}" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Path=(themes:NavChrome.Glyph), RelativeSource={RelativeSource TemplatedParent}}"
+                <TextBlock x:Name="Icon"
+                           Text="{Binding Path=(themes:NavChrome.Glyph), RelativeSource={RelativeSource TemplatedParent}}"
                            FontFamily="{DynamicResource FontFamilyIcon}"
                            FontSize="{DynamicResource IconSizeValue}"
                            Width="{DynamicResource IconColumnWidthValue}"

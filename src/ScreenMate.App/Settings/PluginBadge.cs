@@ -37,7 +37,7 @@ internal static class PluginBadge
         border.SetResourceReference(FrameworkElement.WidthProperty, tileSizeKey);
         border.SetResourceReference(FrameworkElement.HeightProperty, tileSizeKey);
         border.SetResourceReference(Border.CornerRadiusProperty, "RadiusXLargeCorner");
-        border.SetResourceReference(Border.BackgroundProperty, "SubtleSelectedBrush");
+        border.SetResourceReference(Border.BackgroundProperty, "BadgeFillBrush");
 
         var hasGlyph = !string.IsNullOrEmpty(glyph);
         var text = new TextBlock

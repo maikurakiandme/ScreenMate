@@ -38,8 +38,9 @@ public enum HighContrastRole
 ///
 /// <para><b>映射原则</b>（保守，宁可少用颜色）：
 /// ① 所有表面都落到 <see cref="HighContrastRole.Window" /> —— 高对比度下靠**描边**分层，不靠明度差；
-/// ② 悬停 / 按下 / 选中落到 <see cref="HighContrastRole.Control" />（不落到 Highlight：
-///    我们的模板只换底色、不换文字色，底色变 Highlight 而文字还是 WindowText 可能直接看不清）；
+/// ② 悬停 / 按下 / 选中落到 <see cref="HighContrastRole.Highlight" />，**同时**把文字换成
+///    <see cref="HighContrastRole.HighlightText" />（模板的悬停 / 选中触发器会一并换前景色）——
+///    与 Windows 自己的菜单 / 列表一致；映射成 Control 时很多主题里 Control ≈ 背景，悬停会完全看不见（真机踩过）；
 /// ③ 选中态另有「强调色竖条 / 勾选 / 开关轨道」这些**填充**落到 Highlight 来表达；
 /// ④ 状态色（危险 / 成功 / 警告 / 信息）全部退成文字色 —— 高对比度下颜色不承载语义，语义靠文字；
 /// ⑤ 副屏玻璃层与数据色同样退成系统色（副屏是 WebView，这一层只是让宿主 chrome 不冲突）。</para>
@@ -61,10 +62,16 @@ public static class ThemeHighContrastMap
         ["SurfaceDisabled"] = HighContrastRole.Window,
         ["SurfaceOverlay"] = HighContrastRole.Window,
 
-        // ---- 中性交互态：控件面（模板只换底色，不换文字色）----
-        ["SubtleHover"] = HighContrastRole.Control,
-        ["SubtlePressed"] = HighContrastRole.Control,
-        ["SubtleSelected"] = HighContrastRole.Control,
+        // ---- 中性交互态：系统高亮色 + 高亮文字色（与 Windows 自己的菜单 / 列表一致）----
+        // 真机踩过（2026-12-10）：映射成 Control 时，那个高对比度主题里 Control ≈ 背景 → 悬停完全看不见。
+        // 文字色必须跟着换成 HighlightText（模板里悬停 / 选中触发器会一并换前景色）。
+        ["SubtleHover"] = HighContrastRole.Highlight,
+        ["SubtlePressed"] = HighContrastRole.Highlight,
+        ["SubtleSelected"] = HighContrastRole.Highlight,
+        ["SubtleHoverForeground"] = HighContrastRole.HighlightText,
+
+        // ---- 插件徽标底板：静态元素，不该用高亮色（真机目检：满屏浅蓝）----
+        ["BadgeFill"] = HighContrastRole.Control,
 
         // ---- 文本 ----
         ["TextPrimary"] = HighContrastRole.WindowText,

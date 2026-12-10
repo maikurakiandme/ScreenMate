@@ -21,6 +21,9 @@
   <SolidColorBrush x:Key="SubtleHoverBrush" Color="#FFF5F5F5" />
   <SolidColorBrush x:Key="SubtlePressedBrush" Color="#FFE0E0E0" />
   <SolidColorBrush x:Key="SubtleSelectedBrush" Color="#FFEBEBEB" />
+  <SolidColorBrush x:Key="SubtleHoverForegroundBrush" Color="#FF242424" />
+  <!-- 控件 / 导航 / 图标度量 -->
+  <SolidColorBrush x:Key="BadgeFillBrush" Color="#FFEBEBEB" />
   <!-- 颜色：文本 -->
   <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FF242424" />
   <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF424242" />

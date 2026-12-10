@@ -86,6 +86,13 @@ public static class ThemeTokens
         new("SubtleHover", ThemeRamps.Grey(96), ThemeRamps.Grey(22), "中性悬停底（列表项 / 导航项 / 菜单项 / 按钮）", "colorSubtleBackgroundHover"),
         new("SubtlePressed", ThemeRamps.Grey(88), ThemeRamps.Grey(18), "中性按下底", "colorSubtleBackgroundPressed"),
         new("SubtleSelected", ThemeRamps.Grey(92), ThemeRamps.Grey(20), "中性选中底（列表项 / 导航项 / 分段控件）", "colorSubtleBackgroundSelected"),
+        // 悬停 / 选中底之上的文字色：常规主题下与主文本相同；**高对比度下变成系统高亮文字色**
+        // （2026-12-10 真机：把交互态映射成 Control 时，那个主题里 Control ≈ 背景 → 悬停完全看不见；
+        //   Windows 自己的做法是「高亮底 + 高亮文字」）。
+        new("SubtleHoverForeground", ThemeRamps.Grey(14), ThemeRamps.White, "悬停 / 选中底之上的文字与图标", "扩展"),
+        // 插件徽标底板：常规主题下与选中底同色；高对比度下不能跟着变成系统高亮色
+        // （2026-12-10 真机：所有徽标都变成浅蓝一片，太抢眼）→ 高对比度映射到控件面。
+        new("BadgeFill", ThemeRamps.Grey(92), ThemeRamps.Grey(20), "插件徽标底板", "扩展"),
 
         // ---- 文本 ----
         new("TextPrimary", ThemeRamps.Grey(14), ThemeRamps.White, "主文本", "colorNeutralForeground1"),
@@ -273,6 +280,10 @@ public static class ThemeTokens
         ("GlassFill", "副屏玻璃层：v9 没有材质叠层 token（web 无 Mica/Acrylic）。参照 WinUI AcrylicInAppFill 的 0.85 不透明度，"
             + "底色取更暗的 grey10 并把不透明度提到 0.9 —— 实测 0.72 时次要文字压在纯白壁纸上只有 3.07:1（不达 4.5）。"),
         ("GlassStrokeHover", "玻璃层描边悬停态：官方没有玻璃层 token，取 whiteAlpha40（比静态描边的 whiteAlpha20 亮一档）。"),
+        ("BadgeFill", "插件徽标底板：常规主题下与 SubtleSelected 同色；高对比度下映射到控件面"
+            + "（跟着选中底变成系统高亮色会让满屏徽标都很抢眼）。"),
+        ("SubtleHoverForeground", "悬停 / 选中底之上的文字色：常规主题下等同主文本；高对比度下映射到系统高亮文字色"
+            + "（交互态底色映射到系统高亮色，文字必须跟着换成高亮文字色，否则白字压浅蓝底看不清）。"),
         ("ScrollThumbRest", "滚动条滑块静止态：官方没有滚动条 token。取 blackAlpha40 / whiteAlpha40 —— "
             + "窗口底色是 Mica（采样壁纸），不透明灰会和底色撞色而看不见（2026-12-10 实测）。"),
         ("DataCpu", "副屏数据色板：CPU。值取官方 blue 色阶 tint30，语义是「哪一路指标」，不随主题变。"),
