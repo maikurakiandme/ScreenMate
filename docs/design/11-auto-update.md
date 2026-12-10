@@ -186,7 +186,7 @@ pack.ps1 -Version 1.0.0
 |---|---|---|
 | 未安装版（开发态运行） | `UpdateManager` 抛异常 | 捕获 → 提示「当前不是安装版，无法检查更新」 |
 | 无网络 / 超时 | 抛 `HttpRequestException` | 提示「检查失败：网络异常」+ 保留手动重试 |
-| **GitHub 连接挂住（不报错也不返回）** | **实测 2026-12-05：卡在 `Retrieving latest release feed` 12 分钟**（本机到 github.com 的 CDN 有时 21s 才超时，curl 3 次里挂 1 次）。Velopack 的 HTTP **没有超时**，`CheckAsync` 也没设 → 「关于」页一直显示「正在检查更新…」，无法取消 | **待办（已记入 backlog）**：给检查更新加 30s 超时 + 允许取消；发版实测遇到卡住就重试（见 docs/design/30 坑⑧） |
+| **GitHub 连接挂住（不报错也不返回）** | **实测 2026-12-05：卡在 `Retrieving latest release feed` 12 分钟**（本机到 github.com 的 CDN 有时 21s 才超时，curl 3 次里挂 1 次）。Velopack 的 HTTP **没有超时**，`CheckAsync` 也没设 → 「关于」页一直显示「正在检查更新…」，无法取消 | **已做（2026-12-10）**：检查更新加 30s 超时（`UpdateConfiguration.CheckTimeout` + `Task.WaitAsync`）+「关于」页取消按钮（检查 / 下载可取消）；发版实测遇到卡住就重试（见 docs/design/30 坑⑧） |
 | GitHub 限流 403 | 抛异常 | 提示「检查过于频繁，请稍后再试」 |
 | 刚检查过（<10 分钟） | 不发请求 | 提示「刚检查过（时间戳）」 |
 | 下载中断 | 进度回调 | 进度条 + 取消按钮；失败后可重新下载 |

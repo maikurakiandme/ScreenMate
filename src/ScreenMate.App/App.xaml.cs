@@ -422,6 +422,10 @@ public partial class App : Application
 
         // WebView2 不释放的话，浏览器子进程可能残留（退出时白占内存）。
         _dashboard?.Dispose();
+
+        // 退出路径兜底：解除我们装上的光标裁剪（ClipCursor 不会随进程退出自动解除；
+        // 强杀 / 崩溃走光标看门狗兜底，两者合起来覆盖全部退出方式）。
+        Win32CursorClipper.ReleaseIfHeld();
     }
 
     /// <summary>启动「显示请求」监听：第二个实例发信号时，让已在运行的实例给用户一个反应。</summary>
@@ -719,6 +723,14 @@ public partial class App : Application
         _controller = new TakeoverController(_topology, engine, watchdogTimer, guardRunner, _log, _secondaryProvider, containmentTimer, autoPolicy, _displayArrangement);
         _controller.StateChanged += (_, state) =>
         {
+            if (state == TakeoverState.TakeoverActive)
+            {
+                // 强杀 / 崩溃会把 ClipCursor 留在会话里（鼠标卡在主屏边缘，backlog R9）→
+                // 进接管就拉起光标看门狗兜底（Start 幂等，一个进程守到主进程退出）。
+                // 以前只有「换系统光标」「挪显示布局」才拉看门狗，保守模式 + 副屏竖放时没人兜底。
+                CursorGuard.Start(Environment.ProcessId, message => _log?.Info(message));
+            }
+
             UpdateTrayState(state);
             _inputWatcher?.Resync();
             ApplyHostedApp(state);

@@ -18,10 +18,12 @@
                     </settings:SettingRow>
 
                     <StackPanel Orientation="Horizontal" Margin="{DynamicResource ButtonRowMarginThickness}">
-                        <Button Content="检查更新" Margin="0,0,8,0" Click="OnCheckUpdate" />
+                        <Button Content="检查更新" x:Name="CheckUpdateButton" Margin="0,0,8,0" Click="OnCheckUpdate" />
                         <Button Content="下载并重启" x:Name="InstallUpdateButton"
-                                IsEnabled="False" Click="OnInstallUpdate"
+                                IsEnabled="False" Margin="0,0,8,0" Click="OnInstallUpdate"
                                 Style="{DynamicResource AccentButtonStyle}" />
+                        <Button Content="取消" x:Name="CancelUpdateButton"
+                                Visibility="Collapsed" Click="OnCancelUpdate" />
                     </StackPanel>
 
                     <ProgressBar x:Name="UpdateProgressBar"

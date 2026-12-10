@@ -100,9 +100,12 @@
 
 1. **「检查更新」没有超时** —— Velopack 的 HTTP 不设超时，我们的 `CheckAsync` 也没设
    → GitHub 连接挂住时（「关于」页永远转圈，用户无法取消）。
-   **要做**：给检查更新加 30s 超时 + 可取消按钮；提示语说清是网络问题。
+   **已做（2026-12-10）**：检查更新 30s 超时（`UpdateConfiguration.CheckTimeout` + `Task.WaitAsync`）
+   +「关于」页取消按钮（检查 / 下载共用 `CancellationTokenSource`），提示语说明是网络问题。
 2. **杀进程会残留光标裁剪** —— 非优雅退出会把 `ClipCursor` 留在会话里，鼠标被卡在主屏边缘。
-   **要做**：退出路径（以及看门狗）兜底释放裁剪；应急手段是 `tools/emergency/release-cursor.ps1`。
+   **已做（2026-12-10）**：双兜底释放裁剪 —— 退出路径（`Win32CursorClipper.ReleaseIfHeld`）
+   + 光标看门狗（主进程死后 `ClipCursor(NULL)`）；看门狗改为进接管就拉起（`CursorGuard.Start` 幂等），
+   不再只有「换系统光标 / 挪显示布局」才拉；应急手段仍是 `tools/emergency/release-cursor.ps1`。
 
 
 ---

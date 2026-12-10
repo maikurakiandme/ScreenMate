@@ -332,6 +332,22 @@ body {
   pointer-events: none;
 }
 
+/* 编辑模式：内容装不下时的角标（只有滚动条时用户看不出是卡片太小） */
+.sm-overflow-hint {
+  position: absolute;
+  top: var(--space-8);
+  right: var(--space-8);
+  z-index: 4;
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-medium);
+  background: var(--warning-bg);
+  border: var(--stroke-width-thin) solid var(--warning-border);
+  color: var(--warning);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* 拖拽遮罩：接管整个副屏的指针事件（卡片里有 iframe 时也不会断） */
 .sm-drag-overlay {
   position: fixed;

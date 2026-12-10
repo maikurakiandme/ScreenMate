@@ -233,6 +233,28 @@
     return Math.max(MIN_CARD_HEIGHT, Math.ceil(headHeight + needed + chrome));
   }
 
+  /// 「内容装不下」角标（编辑模式）：卡片比内容矮时唯一的信号本来只有滚动条，
+  /// 用户看不出是「卡片太小」—— 加个角标点明原因与解法（拖大卡片 /「重置为网格」）。
+  /// 调用点在所有改几何的路径上（applyLayout / applySnapshot / refreshNumeric / resize）。
+  function updateOverflowHints() {
+    cards.forEach(function (el) {
+      const body = el.querySelector(".plugin-body");
+      const overflowing = !!editMode && !!body && body.scrollHeight > body.clientHeight + 1;
+      const hint = el.querySelector(".sm-overflow-hint");
+      if (!overflowing) {
+        if (hint) hint.remove();
+        return;
+      }
+      if (!hint) {
+        const created = document.createElement("div");
+        created.className = "sm-overflow-hint";
+        created.textContent = "内容装不下";
+        created.title = "卡片比内容矮：拖大这张卡片，或点工具条「重置为网格」按插件声明尺寸重排";
+        el.appendChild(created);
+      }
+    });
+  }
+
   /// 吸附求解的画布参数（密度档位决定网格线；网格隐藏时网格线不参与吸附）。
   /// 传入 el 时，最小高度按**该元素的内容**算（缩放不允许把内容压没）。
   function snapOptions(noSnap, el) {
@@ -316,6 +338,7 @@
     layoutElements().forEach(function (_el, id) {
       applyCardLayout(id);
     });
+    updateOverflowHints();
   }
 
   /// 量出当前网格里每张卡片（与壁纸）的实际矩形，转成比例（进编辑模式时的初始布局）。
@@ -731,6 +754,8 @@
     el.classList.remove("sm-selected");
     const handle = el.querySelector(".sm-resize");
     if (handle) handle.remove();
+    const hint = el.querySelector(".sm-overflow-hint");
+    if (hint) hint.remove();
   }
 
   // ---- 撤销 / 重做 ------------------------------------------------------------
@@ -750,6 +775,7 @@
       const el = item.id === WALLPAPER_ID ? wallpaperEl : cards.get(item.id);
       if (el) applyRect(el, item);
     });
+    updateOverflowHints();
   }
 
   function resetUndo() {
@@ -835,6 +861,7 @@
   }
 
   function refreshNumeric() {
+    updateOverflowHints();
     if (!numericPanel) return;
     const els = selectedEls();
     const wallpaperSelected = selection.size === 1 && selection.has(WALLPAPER_ID);
@@ -1251,6 +1278,7 @@
   // 副屏分辨率/缩放变化后按比例重新落位。
   window.addEventListener("resize", function () {
     if (!editMode) applyLayout();
+    else updateOverflowHints();
   });
 
   // 输入模式变化（过界手势）转发给插件

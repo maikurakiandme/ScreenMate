@@ -93,7 +93,9 @@ public sealed class VelopackUpdateService : IUpdateService
         {
             var manager = _createManager();
             _log.Info($"检查更新：{_sourceDescription}");
-            var info = await manager.CheckForUpdatesAsync().ConfigureAwait(false);
+            // Velopack 的 HTTP 不设超时（实测挂过 12 分钟）→ 自己给 30s 上限，token 让 UI 可取消。
+            var info = await manager.CheckForUpdatesAsync()
+                .WaitAsync(UpdateConfiguration.CheckTimeout, cancellationToken).ConfigureAwait(false);
             _lastCheckUtc = DateTime.UtcNow;
 
             if (info is null)
@@ -108,12 +110,18 @@ public sealed class VelopackUpdateService : IUpdateService
             _log.Info($"发现新版本 {version}。");
             return new UpdateResult(UpdateStage.UpdateAvailable, $"发现新版本 {version}。", version, notes);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return new UpdateResult(UpdateStage.Failed, "检查已取消。");
         }
+        catch (TimeoutException)
+        {
+            _log.Warn($"检查更新超时（{UpdateConfiguration.CheckTimeout.TotalSeconds:0} 秒未响应）。");
+            return new UpdateResult(UpdateStage.Failed, "检查更新超时（30 秒未响应）——多半是网络问题，请稍后重试。");
+        }
         catch (Exception ex)
         {
+            // 底层自己的超时会抛 TaskCanceledException（不是我们取消的）→ 归入网络异常。
             _log.Error("检查更新失败", ex);
             return new UpdateResult(UpdateStage.Failed, Describe(ex));
         }
@@ -130,12 +138,14 @@ public sealed class VelopackUpdateService : IUpdateService
         {
             var manager = _createManager();
             _log.Info("开始下载更新包…");
-            await manager.DownloadUpdatesAsync(_pending, p => progress?.Report(p), cancellationToken).ConfigureAwait(false);
+            // 取消要立刻生效：即使底层不观察 token，WaitAsync 也会先停止等待（在途下载会被丢弃）。
+            await manager.DownloadUpdatesAsync(_pending, p => progress?.Report(p), cancellationToken)
+                .WaitAsync(cancellationToken).ConfigureAwait(false);
             var version = _pending.TargetFullRelease.Version?.ToString() ?? "新版本";
             _log.Info($"更新包下载完成：{version}。");
             return new UpdateResult(UpdateStage.ReadyToInstall, "下载完成，重启后生效。", version, _pending.TargetFullRelease.NotesMarkdown);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return new UpdateResult(UpdateStage.Failed, "下载已取消。");
         }

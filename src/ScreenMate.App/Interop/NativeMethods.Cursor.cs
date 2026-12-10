@@ -107,6 +107,14 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ClipCursor(ref RECT rect);
 
+    /// <summary>
+    /// 解除裁剪的重载：必须传 NULL（IntPtr.Zero）——传全零矩形是错的，
+    /// 传「整个虚拟桌面」也只是等价（tools/emergency/release-cursor.ps1 的实测记录）。
+    /// </summary>
+    [DllImport("user32.dll", SetLastError = true, EntryPoint = "ClipCursor")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ClipCursor(IntPtr rect);
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetClipCursor(out RECT rect);

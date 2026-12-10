@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using ScreenMate.Core.Takeover;
 
 namespace ScreenMate.App.Interop;
@@ -10,8 +11,9 @@ namespace ScreenMate.App.Interop;
 ///
 /// <para><b>为什么需要它</b>：接管期间我们会**全局隐藏系统光标**
 /// （放大 API <c>MagShowSystemCursor</c>，状态是系统级的、不按进程计数）。
-/// 万一主进程崩了 / 被强杀，系统光标就会一直消失 —— 用户会以为鼠标坏了。
-/// 所以在第一次隐藏之前拉起一个子进程：它等主进程退出，然后负责把光标恢复回来。
+/// 万一主进程崩了 / 被强杀，系统光标会一直消失、鼠标会卡在主屏边缘 —— 用户会以为鼠标坏了。
+/// 所以在接管开始前拉起一个子进程：它等主进程退出，然后把光标显隐、裁剪矩形、
+/// 显示布局全部恢复回来（ClipCursor 不会随进程退出自动解除，backlog R9）。
 ///
 /// <para><b>为什么必须独立进程</b>：主进程都没了，同进程里没人能恢复光标。
 /// </para>
@@ -43,6 +45,7 @@ public static class CursorGuard
         {
             // 主进程已经不在了 → 直接恢复光标（可能正是它崩了）。
             log?.Invoke("[光标看门狗] 打不开主进程句柄，直接恢复系统光标。");
+            RestoreCursorClip(log);
             RestoreSystemCursor(log);
             RestoreDisplayArrangement(log);
             return true;
@@ -62,9 +65,30 @@ public static class CursorGuard
         }
 
         log?.Invoke("[光标看门狗] 主进程已退出，恢复系统光标。");
+        RestoreCursorClip(log);
         RestoreSystemCursor(log);
         RestoreDisplayArrangement(log);
         return true;
+    }
+
+    /// <summary>
+    /// 解除光标裁剪（ClipCursor 是会话级状态，主进程死了不会自动解除，
+    /// 会把鼠标卡在主屏边缘 —— 2026-12-05 真机，backlog R9）。看门狗无条件解除：
+    /// 能拉起看门狗就意味着主进程动过会话级状态，宁可顺手解除也别让用户拔不出来。
+    /// </summary>
+    private static void RestoreCursorClip(Action<string>? log)
+    {
+        try
+        {
+            if (NativeMethods.ClipCursor(IntPtr.Zero))
+            {
+                log?.Invoke("[光标看门狗] 光标裁剪已解除。");
+            }
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"[光标看门狗] 解除光标裁剪失败：{ex.Message}");
+        }
     }
 
     /// <summary>
@@ -95,12 +119,21 @@ public static class CursorGuard
     /// <summary>
     /// 拉起看门狗子进程。返回 false 表示拉不起来
     /// → 调用方**不允许隐藏系统光标**（否则崩溃时光标就回不来了）。
+    ///
+    /// <para><b>幂等</b>：一个进程就够（它等的是「主进程退出」，多拉只是浪费）。
+    /// 接管入口 / 光标槽位替换 / 无接缝布局都会调到这里，靠同一个标志去重。</para>
     /// </summary>
     public static bool Start(int parentPid, Action<string>? log = null)
     {
+        if (Interlocked.Exchange(ref _started, 1) == 1)
+        {
+            return true;
+        }
+
         var exe = Environment.ProcessPath;
         if (string.IsNullOrEmpty(exe))
         {
+            Interlocked.Exchange(ref _started, 0);
             log?.Invoke("[光标看门狗] 找不到主程序路径，无法拉起看门狗。");
             return false;
         }
@@ -118,6 +151,7 @@ public static class CursorGuard
             var process = Process.Start(info);
             if (process is null)
             {
+                Interlocked.Exchange(ref _started, 0);
                 log?.Invoke("[光标看门狗] 子进程启动失败。");
                 return false;
             }
@@ -127,10 +161,14 @@ public static class CursorGuard
         }
         catch (Exception ex)
         {
+            Interlocked.Exchange(ref _started, 0);
             log?.Invoke($"[光标看门狗] 子进程启动异常：{ex.Message}");
             return false;
         }
     }
+
+    /// <summary>看门狗是否已拉起（0 = 未拉起；拉起后一个进程守到主进程退出）。</summary>
+    private static int _started;
 
     /// <summary>
     /// 恢复系统光标（三道保险全上，各自兜异常）：

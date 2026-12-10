@@ -3,9 +3,20 @@ using ScreenMate.Core.Takeover;
 
 namespace ScreenMate.App.Interop;
 
-/// <summary>光标裁剪的 Win32 实现（ClipCursor；进程退出时系统自动解除，无需驱动级兜底）。</summary>
+/// <summary>
+/// 光标裁剪的 Win32 实现（ClipCursor）。
+///
+/// <para><b>ClipCursor 是会话级状态，进程被强杀时不会自动解除</b>
+/// （2026-12-05 真机：杀进程后鼠标卡在主屏边缘）→ 退出路径兜底见 <see cref="ReleaseIfHeld"/>，
+/// 强杀 / 崩溃兜底见 <c>CursorGuard</c>（看门狗在主进程死后解除裁剪）。</para>
+///
+/// <para>解除裁剪必须传 NULL（IntPtr.Zero），不要传全零矩形。</para>
+/// </summary>
 public sealed class Win32CursorClipper : ICursorClipper
 {
+    /// <summary>本进程是否正装着裁剪矩形（任意实例；退出兜底时只在我们动过手时才解除，不碰别人的裁剪）。</summary>
+    private static bool _clipHeld;
+
     public bool ClipTo(ScreenRect rect)
     {
         var r = new NativeMethods.RECT
@@ -16,23 +27,32 @@ public sealed class Win32CursorClipper : ICursorClipper
             Bottom = rect.Bottom,
         };
 
-        return NativeMethods.ClipCursor(ref r);
+        var ok = NativeMethods.ClipCursor(ref r);
+        if (ok)
+        {
+            _clipHeld = true;
+        }
+
+        return ok;
     }
 
     public void Release()
     {
-        // 还原为整个虚拟桌面 = 解除裁剪。
-        var r = new NativeMethods.RECT
-        {
-            Left = NativeMethods.GetSystemMetrics(NativeMethods.SM_XVIRTUALSCREEN),
-            Top = NativeMethods.GetSystemMetrics(NativeMethods.SM_YVIRTUALSCREEN),
-            Right = NativeMethods.GetSystemMetrics(NativeMethods.SM_XVIRTUALSCREEN)
-                + NativeMethods.GetSystemMetrics(NativeMethods.SM_CXVIRTUALSCREEN),
-            Bottom = NativeMethods.GetSystemMetrics(NativeMethods.SM_YVIRTUALSCREEN)
-                + NativeMethods.GetSystemMetrics(NativeMethods.SM_CYVIRTUALSCREEN),
-        };
+        // 解除裁剪 = 传 NULL（系统不会在进程退出时替我们解除，自己动手）。
+        NativeMethods.ClipCursor(IntPtr.Zero);
+        _clipHeld = false;
+    }
 
-        NativeMethods.ClipCursor(ref r);
+    /// <summary>退出路径兜底：只在本进程装着裁剪矩形时才解除（别的程序设置的裁剪不碰）。</summary>
+    public static void ReleaseIfHeld()
+    {
+        if (!_clipHeld)
+        {
+            return;
+        }
+
+        NativeMethods.ClipCursor(IntPtr.Zero);
+        _clipHeld = false;
     }
 
     /// <summary>
