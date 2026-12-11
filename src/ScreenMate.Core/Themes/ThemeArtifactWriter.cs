@@ -63,6 +63,15 @@ public static class ThemeArtifactWriter
         ("EmptyStateDescriptionMarginThickness", "0,4,0,0", "空状态：标题与说明的间距 4"),
         ("TrayMenuSeparatorMarginThickness", "8,4", "托盘菜单分隔线：左右 8 / 上下 4"),
         ("TrayMenuArrowMarginThickness", "8,0,0,0", "托盘菜单子菜单箭头左边距 8"),
+        ("TrayMenuIconOpticalMarginThickness", "0,1.5,0,0", "托盘菜单图标列字形的光学对齐补偿：上边距 1.5"
+            + "（居中的块被顶下来一半 = 下移 0.75 DIP → 图标墨迹中心与 14px 正文重合；"
+            + "实测 96 / 192dpi 一致，残差 ≤ 0.06 DIP）"),
+        ("TrayMenuCheckOpticalMarginThickness", "0,1,0,0", "托盘菜单 12px 对勾的光学对齐补偿：上边距 1"
+            + "（对勾比 16px 图标矮，墨迹中心天然低 0.25 DIP → 补偿量也小一半）"),
+        ("TrayMenuArrowOpticalMarginThickness", "8,1.5,0,0", "托盘菜单子菜单箭头：左边距 8 + 光学对齐上边距 1.5"),
+        ("IconOpticalMarginThickness", "0,2.5,0,0", "横向排布里 16px 图标与 14px 文字的光学对齐补偿：上边距 2.5"
+            + "（实测：图标墨迹中心原本比文字高 1~2 DIP → 补偿后残差 ≤ 0.5 DIP；"
+            + "用于设置窗口导航项与「返回插件列表」按钮）"),
         ("SettingRowMarginThickness", "0,6", "设置行上下外边距 6"),
         ("DescriptionMarginThickness", "0,2,0,0", "说明文字上边距 2"),
         ("PageDescriptionMarginThickness", "0,4,0,0", "页头说明上边距 4"),

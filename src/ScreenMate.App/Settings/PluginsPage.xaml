@@ -15,17 +15,7 @@
         </WrapPanel>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel>
-                <StackPanel x:Name="PluginsPanel" />
-
-                <!-- 示例插件（随包）：一键装到副屏上 -->
-                <StackPanel x:Name="ExamplesSection" Margin="0,8,0,0" Visibility="Collapsed">
-                    <TextBlock Text="示例插件" Style="{DynamicResource SectionHeaderStyle}" />
-                    <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
-                               Text="随程序附带的示例，点「安装」装到副屏上（装完可以卸载）。" />
-                    <StackPanel x:Name="ExamplesPanel" />
-                </StackPanel>
-            </StackPanel>
+            <StackPanel x:Name="PluginsPanel" />
         </ScrollViewer>
 
         <TextBlock Grid.Row="2" x:Name="PluginHint" Style="{DynamicResource HintTextStyle}" />

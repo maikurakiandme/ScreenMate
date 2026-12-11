@@ -119,12 +119,10 @@ try {
         @{ Nav = '常规'; File = '01-general.png' },
         @{ Nav = '外观'; File = '02-appearance.png' },
         @{ Nav = '副屏'; File = '03-secondary.png' },
-        @{ Nav = '显示与布局'; File = '04-display.png' },
+        @{ Nav = '显示'; File = '04-display.png' },
         @{ Nav = '壁纸'; File = '05-wallpaper.png' },
         @{ Nav = '插件'; File = '06-plugins.png' },
-        @{ Nav = '场景'; File = '07-scenes.png' },
-        @{ Nav = '定时'; File = '08-schedule.png' },
-        @{ Nav = '关于'; File = '09-about.png' }
+        @{ Nav = '关于'; File = '07-about.png' }
     )
 
     foreach ($page in $pages) {
@@ -165,10 +163,10 @@ try {
         }
     }
 
-    # ---- 主题化对话框（ContentDialog）目检：场景页名称留空 → 点「从当前设置创建」→ 应弹提示 ----
+    # ---- 主题化对话框（ContentDialog）目检：「显示」页的内容预设名称留空 → 点「从当前设置创建」→ 应弹提示 ----
     # 这一步**不写任何设置**（空名只走校验并弹窗）。
     Assert-SettingsWindowAlive -Window $win -Stage '对话框'
-    if (Select-Nav '场景') {
+    if (Select-Nav '显示') {
         if (Invoke-Button '从当前设置创建') {
             Save-Shot '20-dialog.png'
         }

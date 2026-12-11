@@ -32,7 +32,7 @@ $itemCond = New-Object System.Windows.Automation.PropertyCondition(
     [System.Windows.Automation.ControlType]::TreeItem)
 
 # 导航是扁平的（Windows 11 式层级）：插件的独立设置页从「插件」列表页下钻进，不再挂在导航树下。
-$targets = @('外观', '壁纸', '场景', '定时', '插件')
+$targets = @('外观', '壁纸', '显示', '插件')
 $visited = @()
 $failed = @()
 

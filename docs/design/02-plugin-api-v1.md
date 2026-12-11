@@ -103,8 +103,8 @@ v1 方法表（宿主实现）：
 ### 托盘提示（v1.8 新增，v1.9 回退为系统 tooltip）
 
 托盘是**宿主的能力**：宿主负责排版、预算、显示顺序；插件只提供**内容**（结构化分区）。
-完整规则与例子见 `docs/archive/25-tray-info-panel.md`、`docs/design/29-tray-tooltip-fallback.md`
-与 `examples/plugins/tray-demo`。
+完整规则与例子见 `docs/archive/25-tray-info-panel.md` 与
+`docs/design/29-tray-tooltip-fallback.md`。
 
 ```js
 await ctx.bridge.call("tray.publish", {

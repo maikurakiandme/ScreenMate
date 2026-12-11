@@ -310,7 +310,6 @@ public sealed class DashboardHost
         "weatherCity: (document.querySelector('.wx-city') || {}).textContent || '', " +
         "countdown: (document.querySelector('.cd-days') || {}).textContent || '', " +
         "calendarCells: document.querySelectorAll('.cal-grid .cell:not(.blank)').length, " +
-        "todoRows: document.querySelectorAll('.todo-row').length, " +
         "tokenUsage: (document.querySelector('.tu') || {}).textContent || '', " +
         "wallpaper: (function(){var l=document.getElementById('wallpaper-layer');var f=l.querySelector('iframe');" +
         "if(f){return 'web:'+f.src.slice(0, 120);}var v=l.querySelector('video');" +
@@ -365,7 +364,7 @@ public sealed class DashboardHost
     private const string BridgeSelfCheckStart =
         "window.__smBridge = { state: 'pending' };" +
         "try {" +
-        "  window.ScreenMate.bridge.call('settings.get', { pluginId: 'todo' }).then(function (r) {" +
+        "  window.ScreenMate.bridge.call('settings.get', { pluginId: 'clock' }).then(function (r) {" +
         "    window.__smBridge = { state: 'ok', keys: Object.keys(r || {}) };" +
         "  }, function (e) {" +
         "    window.__smBridge = { state: 'error', message: String(e) };" +

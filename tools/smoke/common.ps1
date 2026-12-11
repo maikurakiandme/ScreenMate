@@ -1,6 +1,6 @@
 ﻿# 界面冒烟脚本的共用片段（2026-12-04 抽出来）。
 #
-# 三个脚本（settings-pages / settings-actions / plugin-examples）原来各自复制了一份
+# 三个脚本（settings-pages / settings-actions / settings-shots）原来各自复制了一份
 # 「等实例退出 → 启动 → 找窗口 → 查日志 → 收尾」，其中三处是真问题：
 #
 #  ① **找窗口用 FindFirst**：接管模式下进程的第一个顶层窗口是副屏容器（WebView2），

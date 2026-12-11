@@ -41,12 +41,11 @@
   </ItemGroup>
 
   <!-- 随包资源：仪表盘前端 → web\，内置插件 → web\plugins\，插件模板 → templates\，
-       示例插件 → examples\plugins\（设置页一键安装用），托盘图标 → tray.ico -->
+       托盘图标 → tray.ico -->
   <ItemGroup>
     <Content Include="..\frontend\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="web" />
     <Content Include="..\..\plugins\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="web\plugins" />
     <Content Include="..\..\templates\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="templates" />
-    <Content Include="..\..\examples\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="examples" />
     <!-- 托盘静态图标只是**回退**：正常路径由 App/Tray/TrayIconRenderer.cs 按主题 / 强调色实时渲染。 -->
     <Content Include="..\..\assets\tray.ico" CopyToOutputDirectory="PreserveNewest" Link="tray.ico" />
     <Content Include="..\..\assets\tray-active.ico" CopyToOutputDirectory="PreserveNewest" Link="tray-active.ico" />
@@ -55,7 +54,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <Version>1.14.4-dev</Version>
+    <Version>1.15.0-dev</Version>
     <Product>ScreenMate</Product>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

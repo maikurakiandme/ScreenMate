@@ -2,8 +2,8 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录> [-OutDir <输出目录>]
 #
-# 例：把 examples\plugins\focus-timer 打成 zip，交给别人导入：
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path examples\plugins\focus-timer
+# 例：把自己写的插件目录打成 zip，交给别人导入：
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录>
 param(
     [Parameter(Mandatory = $true, HelpMessage = '插件目录（里面要有 manifest.json）')]
     [string]$Path,

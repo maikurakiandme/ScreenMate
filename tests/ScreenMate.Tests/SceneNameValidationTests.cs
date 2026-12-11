@@ -74,36 +74,3 @@ public class SceneNameValidationTests
         Assert.Equal(Scene.SceneNameValidation.Duplicate, result);
     }
 }
-
-/// <summary>定时规则的时间解析。</summary>
-public class SceneScheduleTimeTests
-{
-    [Theory]
-    [InlineData("09:00", 9, 0)]
-    [InlineData(" 18:30 ", 18, 30)]
-    [InlineData("00:00", 0, 0)]
-    [InlineData("23:59", 23, 59)]
-    public void TryParseTime_合法时间_解析成功(string text, int hours, int minutes)
-    {
-        Assert.True(SceneSchedule.TryParseTime(text, out var time));
-        Assert.Equal(new TimeSpan(hours, minutes, 0), time);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("abc")]
-    [InlineData("25:00")]
-    [InlineData("-01:00")]
-    [InlineData("24:00")]
-    public void TryParseTime_非法输入_解析失败(string text)
-    {
-        Assert.False(SceneSchedule.TryParseTime(text, out _));
-    }
-
-    [Fact]
-    public void TryParseTime_null_解析失败()
-    {
-        Assert.False(SceneSchedule.TryParseTime(null, out _));
-    }
-}

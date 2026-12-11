@@ -1,7 +1,7 @@
 # 界面冒烟脚本
 
 > **这些脚本不入 CI**（需要真实桌面会话，UIA 行为在 runner 上不稳定），需要**本机手动跑**。
-> 它们验证的是「自动化测不到的那一面」：WPF 设置窗口能否正常打开、页面能否构造、示例插件能不能一键安装。
+> 它们验证的是「自动化测不到的那一面」：WPF 设置窗口能否正常打开、页面能否构造、校验弹窗能不能弹出。
 
 ## 前提
 
@@ -29,18 +29,17 @@
 
 ## 已知缺口
 
-- `settings-actions.ps1` 的**用例 1（场景空名校验）**有时找不到提示框（对话框是挂在设置窗口子树里的
-  嵌套 Window，按钮暴露不稳定）。用例 2（定时时间校验）正常。
+- `settings-actions.ps1` 的**用例 1（内容预设空名校验）**有时找不到提示框（对话框是挂在设置窗口子树里的
+  嵌套 Window，按钮暴露不稳定）。
   该缺口在 v1.9.4 装机版上**同样存在**（2026-12-04 用 `-Exe` 跑基线对照过），不是新引入的。
 
 ## 脚本
 
 | 脚本 | 验什么 | 会不会改用户数据 |
 |---|---|---|
-| `settings-pages.ps1` | 设置窗口左侧菜单逐个点开（壁纸 / 场景 / 定时 / 插件 / Token 用量）不崩，日志无 ERROR | 否（不点保存） |
-| `settings-actions.ps1` | 场景创建（空名校验）、定时添加（时间格式校验）两条弹窗路径 | 否（只触发校验，不保存） |
+| `settings-pages.ps1` | 设置窗口左侧菜单逐个点开（壁纸 / 显示 / 插件 / Token 用量）不崩，日志无 ERROR | 否（不点保存） |
+| `settings-actions.ps1` | 内容预设创建（空名校验）弹窗路径 | 否（只触发校验，不保存） |
 | `settings-shots.ps1` | 逐页截图（每个插件页 + 滚到底的第二张）→ `.pi/generated-shots/`，视觉整改后的人工目检用（docs/design/39） | 否 |
-| `plugin-examples.ps1` | 设置页「插件」页的示例插件区 + 一键安装链路 | **会**（往 `%APPDATA%\ScreenMate\user-plugins\` 装示例插件） |
 
 ## 跑法
 
@@ -48,7 +47,6 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke\settings-pages.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke\settings-actions.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke\settings-shots.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke\plugin-examples.ps1
 ```
 
 `settings-actions.ps1` 会截图存到 `.pi/generated-smoke/`（截图是产物，不进 git）。

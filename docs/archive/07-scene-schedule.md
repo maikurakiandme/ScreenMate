@@ -1,7 +1,11 @@
 # 07 场景定时自动切换
 
-> 状态：**已确认并实现**（2026-11-18，M8；实测见文末）。M6 的场景是手动切换，本篇把它变成时间驱动：到点自动切（9:00 工作、18:00 休息）。
-> 前置：M6 副屏场景（docs/design/05-dashboard-scenes.md）。
+> 状态：**已退役（2026-12-11）** —— 用户决定「定时切换场景没有必要」，功能整体删除：
+> 设置页的「定时」页、`SceneSchedule` / `SceneScheduler`（Core）、`SceneScheduleCoordinator`（App）
+> 与 `settings.json` 里的 `sceneSchedules` / `lastScheduleTrigger` 字段全部移除。
+> 旧 `settings.json` 里的这两个字段被**忽略**（System.Text.Json 默认忽略未知字段），不影响启动。
+> 场景本身（手动切换）仍在，入口并进设置页的「显示」页（见 [05 副屏场景](../design/05-dashboard-scenes.md)）。
+> 本篇留作决策历史：**为什么当初做了定时切换**（到点自动切 = 场景的天然延伸），以及它的触发语义与轮询实现。
 
 ## 结论
 

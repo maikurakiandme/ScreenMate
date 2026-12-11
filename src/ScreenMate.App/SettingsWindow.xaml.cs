@@ -77,9 +77,6 @@ public sealed class SettingsContext
 
     /// <summary>把当前界面上的值写回设置（场景快照等需要「此刻看到的东西」时用）。</summary>
     public Action? CaptureAll { get; set; }
-
-    /// <summary>关闭设置窗口（「应用此场景」后要关窗）。</summary>
-    public Action? CloseWindow { get; init; }
 }
 
 /// <summary>
@@ -154,11 +151,9 @@ public partial class SettingsWindow : Window
         AddNavItem("general", "常规", () => new GeneralPage(_context), glyph: "\uE80F");
         AddNavItem("appearance", "外观", () => new AppearancePage(_context), glyph: "\uE790");
         AddNavItem("secondary", "副屏", () => new SecondaryPage(_context), glyph: "\uE7F4");
-        AddNavItem("display", "显示与布局", () => new DisplayPage(_context), glyph: "\uE8A9");
+        AddNavItem("display", "显示", () => new DisplayPage(_context), glyph: "\uE8A9");
         AddNavItem("wallpaper", "壁纸", () => new WallpaperPage(_context), glyph: "\uE8B9");
         AddNavItem("plugins", "插件", () => new PluginsPage(_context, _pluginStates, NavigateToPlugin, ReloadPlugins), glyph: "\uE71D");
-        AddNavItem("scenes", "场景", () => new ScenesPage(_context), glyph: "\uE8F1");
-        AddNavItem("schedule", "定时", () => new SchedulePage(_context), glyph: "\uE917");
         AddNavItem("about", "关于", () => new AboutPage(_context), glyph: "\uE946");
     }
 
@@ -400,7 +395,9 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        CloseWindow();
+        // 保存**不关窗**：设置窗口是常驻的非模态窗口，改一项保存一项，
+        // 不用每次保存都把窗口关掉重新打开（2026-12-11 用户决定）。
+        // 改动已经写盘并提交为生效值，界面上的值就是当前生效的值。
     }
 
     private void OnCancel(object sender, RoutedEventArgs e)

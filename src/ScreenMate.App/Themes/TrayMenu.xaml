@@ -33,6 +33,14 @@
     <Setter Property="MinHeight" Value="{DynamicResource ControlHeightValue}" />
     <Setter Property="Padding" Value="{DynamicResource ItemPaddingThickness}" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
+    <!--
+      图标与文字的**光学对齐**（2026-12-11 离屏渲染实测）：
+      图标字形（Segoe Fluent Icons 16px）坐在自己的行盒里，墨迹中心比正文（14px）**高 0.75 DIP**
+      （96dpi 实测 0.74 / 192dpi 0.81）→ 各自 VerticalAlignment=Center 就让图标看起来「浮」在文字上方。
+      补偿：图标列的字形加一个上边距 —— 居中的块会被顶下来一半 → 上边距 1.5 = 下移 0.75 DIP，
+      补偿后两者墨迹中心重合（残差 ≤ 0.06 DIP）。12px 的对勾天然低 0.25 DIP → 补偿量减半（上边距 1）。
+      数值是**实测值**不是设计值：换字形 / 换字号要重量（离屏渲染量墨迹中心，别靠肉眼估）。
+    -->
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type tray:TrayMenuItem}">
@@ -59,6 +67,7 @@
                          FontFamily="{DynamicResource FontFamilyIcon}"
                          FontSize="{DynamicResource IconSizeValue}"
                          Foreground="{DynamicResource TextSecondaryBrush}"
+                         Margin="{DynamicResource TrayMenuIconOpticalMarginThickness}"
                          VerticalAlignment="Center" />
               <!-- 对勾：Segoe Fluent Icons 的 Checkmark（E73E），不画 Path -->
               <TextBlock x:Name="Check"
@@ -67,6 +76,7 @@
                          FontFamily="{DynamicResource FontFamilyIcon}"
                          FontSize="{DynamicResource IconSizeSmallValue}"
                          Foreground="{DynamicResource AccentForegroundBrush}"
+                         Margin="{DynamicResource TrayMenuCheckOpticalMarginThickness}"
                          VerticalAlignment="Center"
                          Opacity="0" />
               <!-- 复选框样式（CheckboxStyle 项）：未勾 = 空框（E739），勾选 = 打勾框（E73A） -->
@@ -76,6 +86,7 @@
                          FontFamily="{DynamicResource FontFamilyIcon}"
                          FontSize="{DynamicResource IconSizeValue}"
                          Foreground="{DynamicResource TextSecondaryBrush}"
+                         Margin="{DynamicResource TrayMenuIconOpticalMarginThickness}"
                          VerticalAlignment="Center"
                          Opacity="0" />
               <TextBlock x:Name="BoxChecked"
@@ -84,6 +95,7 @@
                          FontFamily="{DynamicResource FontFamilyIcon}"
                          FontSize="{DynamicResource IconSizeValue}"
                          Foreground="{DynamicResource AccentForegroundBrush}"
+                         Margin="{DynamicResource TrayMenuIconOpticalMarginThickness}"
                          VerticalAlignment="Center"
                          Opacity="0" />
 
@@ -100,7 +112,7 @@
                          FontFamily="{DynamicResource FontFamilyIcon}"
                          FontSize="{DynamicResource IconSizeSmallValue}"
                          Foreground="{DynamicResource TextTertiaryBrush}"
-                         Margin="{DynamicResource TrayMenuArrowMarginThickness}"
+                         Margin="{DynamicResource TrayMenuArrowOpticalMarginThickness}"
                          VerticalAlignment="Center"
                          Opacity="0" />
             </Grid>

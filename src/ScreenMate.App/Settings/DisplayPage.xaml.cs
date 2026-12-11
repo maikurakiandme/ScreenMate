@@ -5,7 +5,7 @@ using UserControl = System.Windows.Controls.UserControl;
 
 namespace ScreenMate.App.Settings;
 
-/// <summary>显示与布局：网格列数、自由布局开关与各卡片的位置摘要。</summary>
+/// <summary>显示：副屏上显示什么 —— 网格列数、自由布局、各卡片位置与内容预设。</summary>
 public partial class DisplayPage : UserControl, ISettingsPage
 {
     private readonly SettingsContext _context;
@@ -20,15 +20,18 @@ public partial class DisplayPage : UserControl, ISettingsPage
         InitializeComponent();
         _context = context;
 
+        // 内容预设（场景）：控件要 SettingsContext，只能代码里构造（XAML 里的控件没有无参构造）。
+        ScenesHost.Content = new SceneSection(context);
+
         ColumnsBox.Items.Add(2);
         ColumnsBox.Items.Add(3);
         ColumnsBox.Items.Add(4);
     }
 
-    public string Title => "显示与布局";
+    public string Title => "显示";
 
     /// <inheritdoc />
-    public string? Description => "副屏卡片的排布方式：固定网格，或自己拖出来的自由布局。";
+    public string? Description => "副屏上显示什么：卡片怎么排（固定网格 / 自由布局），以及一组内容预设（场景）。";
 
     public void Load(AppSettings settings)
     {
@@ -48,6 +51,7 @@ public partial class DisplayPage : UserControl, ISettingsPage
     public void OnShown()
     {
         RefreshLayoutSummary();
+        (ScenesHost.Content as SceneSection)?.Refresh();
     }
 
     private void RefreshLayoutSummary()

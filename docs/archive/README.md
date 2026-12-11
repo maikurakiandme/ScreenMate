@@ -18,6 +18,8 @@
 | [24 托盘用量浮窗（自绘）](24-tray-usage-popup.md) | 已被 25 → 29 取代 | [29 托盘信息区回退到系统 tooltip](../design/29-tray-tooltip-fallback.md) |
 | [25 托盘信息区（宿主所有 · 双通道）](25-tray-info-panel.md) | **内容层仍现行**，自绘渲染层已被 29 取代 | [29](../design/29-tray-tooltip-fallback.md) + [02 插件 API](../design/02-plugin-api-v1.md) |
 | [27 托盘悬停：浮窗不出现 / 系统卡顿 / 崩溃](27-tray-hover-freeze-and-crash.md) | 自绘部分已被 29 取代；**WinForms 异常逃逸的坑仍现行** | [29](../design/29-tray-tooltip-fallback.md)、AGENTS.md「托盘信息区」一节 |
+| [07 场景定时自动切换](07-scene-schedule.md) | **已退役（2026-12-11）** | 功能整体删除（用户决定没必要） |
+| [16 插件供给侧闭环](16-plugin-supply.md) | **部分退役（2026-12-11）** | 随包示例插件删除；打包工具 / 模板 / 插件目录仍现行 |
 
 ## 归档规则
 

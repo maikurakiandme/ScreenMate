@@ -431,7 +431,7 @@
 
 插件供给侧闭环——示例插件随包一键安装 + `tools/package-plugin.ps1` 打包工具 + 插件目录文档。
 
-方案见 [docs/design/16](docs/design/16-plugin-supply.md)。
+方案见 [docs/design/16](docs/archive/16-plugin-supply.md)（该文档已归档：随包示例插件于 2026-12-11 退役）。
 
 ## v1.3.3 — 2026-11-29
 

@@ -35,7 +35,6 @@
 | 03 | [插件管理](design/03-plugin-management.md) | 现行 | 导入 / 排序 / 卸载 |
 | 04 | [插件生态](design/04-plugin-ecosystem.md) | 现行 | `net.fetch` 补齐、内置插件扩充、模板 |
 | 12 | [Token Plan 用量插件](design/12-token-usage-plugin.md) | 现行 | 宿主代持密钥 + 多 provider 分块 |
-| 16 | [插件供给侧闭环](design/16-plugin-supply.md) | 现行 | 示例插件随包一键安装 + `tools/package-plugin.ps1` + 插件目录 |
 | 29 | [托盘信息区回退到系统 tooltip](design/29-tray-tooltip-fallback.md) | 现行 | 托盘展示层的**当前实现**；内容模型与插件通道沿用 25 的设计 |
 | 33 | [系统监控插件（GPU / 温度 / 风扇）](design/33-system-monitor-plugin.md) | 现行 | 各指标的数据源分工（DXGI / PDH / nvidia-smi / WMI）、LUID 关联键、采样不卡 UI 的约束、已知边界 |
 
@@ -69,9 +68,8 @@
 
 | 编号 | 文档 | 状态 | 一句话 |
 |---|---|---|---|
-| 05 | [副屏场景](design/05-dashboard-scenes.md) | 现行 | 场景 = 内容预设快照 |
+| 05 | [副屏场景](design/05-dashboard-scenes.md) | 现行 | 场景 = 内容预设快照；**设置入口并进「显示」页**（2026-12-11） |
 | 06 | [网页壁纸](design/06-web-wallpaper.md) | 现行 | 壁纸层挂 `<iframe>` |
-| 07 | [场景定时自动切换](design/07-scene-schedule.md) | 现行 | 时间点 + 星期 + 目标场景 |
 
 ## 调研记录（`docs/research/`）
 
@@ -91,6 +89,13 @@
 
 已被取代的方案与决策历史。**保留是为了不重复踩坑，不要照着实现。**
 清单见 [archive/README.md](archive/README.md)。
+
+2026-12-11 新增归档：
+
+| 文档 | 状态 | 说明 |
+|---|---|---|
+| [07 场景定时自动切换](archive/07-scene-schedule.md) | **已退役** | 「定时切换场景」功能整体删除（用户决定没必要） |
+| [16 插件供给侧闭环](archive/16-plugin-supply.md) | **部分退役** | 随包示例插件删除；打包工具 / 模板 / 插件目录仍然有效 |
 
 ## 给使用者与插件作者的文档
 

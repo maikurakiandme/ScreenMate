@@ -160,6 +160,14 @@ whiteAlpha / blackAlpha    …                                …               
    ⚠️ **这套几何有两处实现**（应用图标的 SVG 在 `tools/make-icons.ps1`、托盘形状在 `Core/Tray/TrayIconShape.cs`）——
    **改几何两处一起改**，改完跑 `--tray-icon-preview` 对着看一致性；单测（`TrayIconShapeTests`）只兜托盘那半边的结构不变式。
 6. 图标颜色：默认 `TextSecondary`；选中 / 强调用 `AccentForeground`；**不给 system icon 上彩色**。
+7. **图标与文字并排时必须光学对齐**（2026-12-11 实测后新增）：Segoe Fluent Icons 的字形坐在自己的行盒里，
+   **墨迹中心比同排的 14px 正文高约 0.75 DIP**（96 / 192dpi 实测一致）→ 各自 `VerticalAlignment=Center`
+   会让图标看起来「浮」在文字上方。
+   做法：给图标列的字形加**光学对齐补偿外边距**（上边距 → 居中的块被顶下来一半），
+   补偿后两者的墨迹中心重合（残差 ≤ 0.06 DIP）。
+   补偿值是**实测值**，不是设计值：托盘菜单用 `TrayMenuIconOpticalMarginThickness`（16px 字形）/ 
+   `TrayMenuCheckOpticalMarginThickness`（12px 对勾）/ `TrayMenuArrowOpticalMarginThickness`（12px 子菜单箭头）。
+   **换字形、换字号、换字体都要重量**（离屏渲染量墨迹中心，别靠肉眼估）。
 
 ---
 
@@ -312,7 +320,7 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
 | 托盘图标渲染 | `Core/Tray/TrayIconShape.cs`（几何）+ `App/Tray/TrayIconRenderer.cs`（栅格化） |
 | 应用图标生成 | `tools/make-icons.ps1`（无头 Edge 栅格化 SVG → DIB 帧）→ `assets/app.ico` |
 | 副屏卡片头 / 玻璃层 / 工具条 | `src/frontend/js/dashboard.js`、`src/frontend/css/dashboard.css` |
-| 内置 / 示例 / 模板插件的 token 化与 `iconGlyph` | `plugins/*`、`examples/plugins/*`、`templates/plugin-template` |
+| 内置 / 模板插件的 token 化与 `iconGlyph` | `plugins/*`、`templates/plugin-template` |
 | 设计门禁 | `tools/check-design.py`、`tools/design/icon-glyphs.json` |
 | 高对比度映射 | `Core/Themes/ThemeHighContrast.cs`（+ `ThemeHighContrastTests`）→ 产物 `Tokens.HighContrast.xaml` |
 | 动效取值 | `App/Themes/Motion.cs`（标记扩展）+ `Core/Themes/ThemeEasing.cs`（曲线解析） |

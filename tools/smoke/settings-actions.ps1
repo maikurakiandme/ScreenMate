@@ -1,4 +1,4 @@
-﻿# 界面冒烟：设置页「场景创建」「定时添加」的校验路径（鼠标点击按钮 → 截图 → 回车关弹窗）
+﻿# 界面冒烟：设置页「内容预设创建」的校验路径（鼠标点击按钮 → 截图 → 回车关弹窗）
 param(
     # 被测程序（默认 Debug 构建）；指向发布产物可验「装出来的版本」：
     #   -Exe dist\ScreenMate\ScreenMate.App.exe
@@ -68,23 +68,13 @@ function Save-Shot([string]$file) {
     Write-Host "截图：$file（窗口区域 $([int]$r.Left),$([int]$r.Top) ${w}x${h}）"
 }
 
-# 用例 1：场景页 → 名称留空 → 点「从当前设置创建」→ 应弹「请先在「名称」里填场景名。」
-Write-Host '--- 用例 1：场景创建（空名校验）---'
+# 用例 1：「显示」页的内容预设 → 名称留空 → 点「从当前设置创建」→ 应弹「请先在「名称」里填场景名。」
+Write-Host '--- 用例 1：内容预设创建（空名校验）---'
 Assert-SettingsWindowAlive -Window $win -Stage '用例 1 开始'
-[void](Select-Nav '场景')
-[void](Save-Shot '1-scenes-page.png')
+[void](Select-Nav '显示')
+[void](Save-Shot '1-display-page.png')
 [void](Click-Button '从当前设置创建')
 [void](Save-Shot '2-scene-empty-name-dialog.png')
-if (-not (Close-ModalDialog -Process $proc -SettingsWindow $win)) { Write-Host '（没找到对话框：校验提示可能没弹出）' -ForegroundColor Yellow }
-Start-Sleep -Milliseconds 700
-
-# 用例 2：定时页 → 时间留空 → 点「添加」→ 应弹「时间格式不对…」
-Write-Host '--- 用例 2：定时添加（时间校验）---'
-Assert-SettingsWindowAlive -Window $win -Stage '用例 2 开始'
-[void](Select-Nav '定时')
-[void](Save-Shot '3-schedule-page.png')
-[void](Click-Button '添加')
-[void](Save-Shot '4-schedule-invalid-time-dialog.png')
 if (-not (Close-ModalDialog -Process $proc -SettingsWindow $win)) { Write-Host '（没找到对话框：校验提示可能没弹出）' -ForegroundColor Yellow }
 Start-Sleep -Milliseconds 700
 

@@ -1400,6 +1400,7 @@
                          FontFamily="{DynamicResource FontFamilyIcon}"
                          FontSize="{DynamicResource IconSizeValue}"
                          Width="{DynamicResource IconColumnWidthValue}"
+                         Margin="{DynamicResource IconOpticalMarginThickness}"
                          VerticalAlignment="Center"
                          Foreground="{DynamicResource TextSecondaryBrush}" />
               <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />

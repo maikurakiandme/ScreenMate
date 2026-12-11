@@ -83,7 +83,6 @@ def iter_files():
         "src/ScreenMate.App/**/*.xaml",
         "src/frontend/css/*.css",
         "plugins/*/style.css",
-        "examples/plugins/*/style.css",
         "templates/**/*.css",
     ):
         for path in ROOT.glob(pattern):
@@ -211,7 +210,6 @@ def check_glyphs(problems: list[str]) -> None:
         verified = {g.upper() for g in json.loads(allow_path.read_text(encoding="utf-8")).get("verified", [])}
 
     manifests = list(ROOT.glob("plugins/*/manifest.json")) \
-        + list(ROOT.glob("examples/plugins/*/manifest.json")) \
         + list(ROOT.glob("templates/**/manifest.json"))
 
     for path in manifests:

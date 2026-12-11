@@ -182,6 +182,14 @@
   <Thickness x:Key="TrayMenuSeparatorMarginThickness">8,4</Thickness>
   <!-- 托盘菜单子菜单箭头左边距 8 -->
   <Thickness x:Key="TrayMenuArrowMarginThickness">8,0,0,0</Thickness>
+  <!-- 托盘菜单图标列字形的光学对齐补偿：上边距 1.5（居中的块被顶下来一半 = 下移 0.75 DIP → 图标墨迹中心与 14px 正文重合；实测 96 / 192dpi 一致，残差 ≤ 0.06 DIP） -->
+  <Thickness x:Key="TrayMenuIconOpticalMarginThickness">0,1.5,0,0</Thickness>
+  <!-- 托盘菜单 12px 对勾的光学对齐补偿：上边距 1（对勾比 16px 图标矮，墨迹中心天然低 0.25 DIP → 补偿量也小一半） -->
+  <Thickness x:Key="TrayMenuCheckOpticalMarginThickness">0,1,0,0</Thickness>
+  <!-- 托盘菜单子菜单箭头：左边距 8 + 光学对齐上边距 1.5 -->
+  <Thickness x:Key="TrayMenuArrowOpticalMarginThickness">8,1.5,0,0</Thickness>
+  <!-- 横向排布里 16px 图标与 14px 文字的光学对齐补偿：上边距 2.5（实测：图标墨迹中心原本比文字高 1~2 DIP → 补偿后残差 ≤ 0.5 DIP；用于设置窗口导航项与「返回插件列表」按钮） -->
+  <Thickness x:Key="IconOpticalMarginThickness">0,2.5,0,0</Thickness>
   <!-- 设置行上下外边距 6 -->
   <Thickness x:Key="SettingRowMarginThickness">0,6</Thickness>
   <!-- 说明文字上边距 2 -->

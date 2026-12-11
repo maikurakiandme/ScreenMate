@@ -16,7 +16,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 - **阶段**：v1 功能已完成，进入维护期；**当前已发布版本 v1.14.3**（2026-12-10 发布：
   界面细节优化 —— 托盘菜单复选框图标 + 文案精简、设置窗口插件导航改「列表 → 下钻」层级；
   见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.14.3.md`），
-  **开发中的版本号 `1.14.4-dev`**（csproj 里的 `<Version>`）。
+  **开发中的版本号 `1.15.0-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统现状（v1.14.0 已发版，2026-12-10）**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）。
@@ -33,8 +33,8 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   动手调那张卡片或「重置为网格」即可）；发版当天本机 HTTPS 拉 GitHub 更新源失败（网络），
   增量链路是用 `--update-source <dist\vp>` 本地源验的。
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
-  插件机制（导入/排序/卸载/示例插件/打包工具/插件目录）、壁纸层（图片/视频/网页）、
-  场景与定时切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
+  插件机制（导入/排序/卸载/打包工具/插件目录）、壁纸层（图片/视频/网页）、
+  内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
   系统监控（CPU/内存/GPU/温度/风扇，docs/design/33）。
 - **架构里程碑**：M1–M16 已落地并实测通过（里程碑索引见 docs/design/01「实现进度（里程碑索引）」）。
@@ -205,7 +205,12 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     ② **定位用弹层窗口的真实矩形 + 物理像素 `SetWindowPos`**（自己按 DesiredSize × DPI 算会偏小 →
        翻转判断失效 → 菜单被屏幕底边切掉；真机踩过）；先量窗口、再落位；
     ③ **不碰 GDI**（历史事故：GDI 泄漏打满 10000 → 菜单画不出来）；阴影用 WPF 的 `DropShadowEffect`；
-    ④ 菜单图标码位必须先渲染验证再登记（`TrayMenuGlyphs` + 单测核对 `tools/design/icon-glyphs.json`）。
+    ④ 菜单图标码位必须先渲染验证再登记（`TrayMenuGlyphs` + 单测核对 `tools/design/icon-glyphs.json`）；
+    ⑤ **图标与文字必须光学对齐**（2026-12-11 离屏渲染实测）：Segoe Fluent Icons 的墨迹中心比同排 14px 正文
+       高约 0.75 DIP → 图标列的字形要加光学对齐补偿外边距
+       （托盘菜单：`TrayMenuIconOpticalMarginThickness` 1.5 / `TrayMenuCheckOpticalMarginThickness` 1 /
+       `TrayMenuArrowOpticalMarginThickness`；横向排布：`IconOpticalMarginThickness` 2.5），
+       补偿后残差 ≤ 0.06 DIP；**换字形 / 换字号要重量**（离屏渲染量墨迹中心，别靠肉眼估；docs/design/40 §四.7）。
   - **WPF 动效三条硬线**（2026-12-10 实装，docs/design/40 §八）：
     ① **状态类视觉必须用离散 Setter**（选中底色 / 勾选 / 开关滑块位置）—— 只有**瞬时反馈**
        （悬停 / 按下 / 焦点环）才用动画。`Trigger.EnterActions` 不保证在模板首次应用时跑，
@@ -439,6 +444,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **设置窗口是左侧菜单 + 右侧内容**（docs/design/13-cursor-boundary-and-layout.md）：
     每个插件一个独立设置页（图标/名称/id/版本/说明区分）；页面自己 `Load`/`Capture`，
     窗口只管导航与保存；设置窗口是**非模态**的 → **不能赋 `DialogResult`**
+  - **「保存」只保存，不关窗**（2026-12-11 用户决定）：设置窗口是常驻的非模态窗口，
+    点「保存」写盘 + 提交生效值后**留在原地**（可以接着改下一项再保存）；
+    「取消」= 关闭且不保存。场景「应用此预设」同理**不关窗**。
+    导航项（2026-12-11）：常规 / 外观 / 副屏 / **显示** / 壁纸 / 插件 / 关于
+    （「场景」并进「显示」页的「内容预设」区；「定时」功能已整体删除）
   - **插件 manifest 可选字段**：`icon`（emoji/图标文字）与 `description`（一句话说明），
     用来在设置菜单里区分插件；缺省也能正常加载（插件 API 版本不变）
   - **托盘应用不能在任务栏留空白窗口条目**：后台用的 `HwndSource`（热键接收窗口等）默认是普通顶层窗口，
@@ -564,7 +574,6 @@ ScreenMate/
 │   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、安装器（导入/卸载/排序）、JS 桥
 │   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
 ├── plugins/                   # 内置插件（clock、sysmon、calendar、countdown、todo、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
-├── examples/                 # 示例插件（focus-timer、quick-note、daily-quote、tray-demo），随包输出到程序目录 examples\plugins\，设置页可一键安装
 ├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
 ├── tests/                     # 单元测试（ScreenMate.Tests，覆盖 Core / Content / Plugins 三层；App/WPF 层无自动化测试）
 │   └── fixtures/              # 共享契约 fixture（如 token-usage 孪生解析器：C# 与 node 读同一份）
@@ -633,7 +642,7 @@ ScreenMate/
   超了要么拆、要么在 PR 里明说为什么不动 —— **不要默默调大上限**。现状与下一批拆分候选见 docs/design/32。
 - **诊断探针的分流只写在 `App/Diagnostics/ProbeDispatcher.cs`**：新增探针往那里加一条，
   **不要**再往 `App.xaml.cs` 里塞早退分支（组合根有 1600 行预算，探针与组合根无关）
-- **界面冒烟（需本机真实桌面，不入 CI）**：`tools\smoke\*.ps1` —— 设置窗口页面构造 / 场景与定时的校验弹窗 / 示例插件一键安装；
+- **界面冒烟（需本机真实桌面，不入 CI）**：`tools\smoke\*.ps1` —— 设置窗口页面构造 / 内容预设的校验弹窗 / 逐页截图；
   说明见 `tools/smoke/README.md`。**前提：没有 ScreenMate 实例在跑**（单实例互斥体）
 - 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
 - 打包：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version x.y.z` → `dist\ScreenMate\`（发布目录）+ `dist\vp\`（Setup.exe / nupkg / releases.win-x64.json）；需全局工具 `vpk`（`dotnet tool install -g vpk --version 1.2.161`，版本须与 Velopack 包一致）。

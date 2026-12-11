@@ -47,6 +47,14 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </Border>
+
+            <!-- 内容预设（场景）：2026-12-11 从独立的「场景」页并入本页。 -->
+            <TextBlock Text="内容预设" Style="{DynamicResource SectionHeaderStyle}" />
+
+            <Border Style="{DynamicResource SettingCardStyle}">
+                <!-- 内容预设的控件需要 SettingsContext（只能代码里构造），故用宿主占位。 -->
+                <ContentControl x:Name="ScenesHost" />
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

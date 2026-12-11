@@ -203,7 +203,7 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 | M5 插件生态 | `net.fetch` 受控代理、内置插件扩到 6 个（+calendar/countdown/todo/weather）、插件模板、数据桥下沉 Core 支持异步 | [04](04-plugin-ecosystem.md) | v1.0.0 |
 | M6 副屏场景 | 场景 = 内容预设快照（白名单）、一键切换、托盘子菜单、设置页管理、`--scene` | [05](05-dashboard-scenes.md) | v1.0.0 |
 | M7 网页壁纸 | 素材判定扩展到 http(s)/本地 html、页内 `<iframe>` 背景层、锁定态 pointer-events:none | [06](06-web-wallpaper.md) | v1.0.0 |
-| M8 场景定时自动切换 | 规则模型 + 调度纯逻辑、手动优先语义、触发键持久化 | [07](07-scene-schedule.md) | v1.0.0 |
+| M8 场景定时自动切换 | 规则模型 + 调度纯逻辑、手动优先语义、触发键持久化（**2026-12-11 整体退役**） | [07](../archive/07-scene-schedule.md) | v1.0.0 |
 | M9 产品化收尾 | 首次运行欢迎窗、错误提示人话、日志目录入口、设置保存容错、本地打包 | [08](08-productization.md) | v1.0.0 |
 | M10/M11 副屏选择器 + 宿主应用窗口搬运 | 显示器身份（设备名 id）、按 id 记忆选择、拔屏回退、第三方窗口托管与还原（含 topmost 层还原）、守卫豁免 | [09](09-multi-display-and-hosted-app.md) | v1.0.0 |
 | M12 真机回归 + 接管健壮性 | 真机回归脚本（预言机式断言）、跨 DPI 搬运两段式、裁剪自检与恢复、看门狗 1s→250ms、容器 z 序守护 | [10](10-takeover-robustness.md) | v1.0.0 |

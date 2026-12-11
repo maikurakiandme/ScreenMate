@@ -4,23 +4,6 @@ using System.Text.Json;
 
 namespace ScreenMate.Plugins;
 
-/// <summary>示例插件（随包，用户可一键安装到用户插件目录）。</summary>
-/// <param name="Id">插件 id。</param>
-/// <param name="Name">显示名。</param>
-/// <param name="Version">版本。</param>
-/// <param name="Icon">图标文字（可选，老插件的 emoji 回退）。</param>
-/// <param name="Description">一句话说明（可选）。</param>
-/// <param name="Installed">是否已经装到用户插件目录。</param>
-/// <param name="IconGlyph">manifest 的 <c>iconGlyph</c>（宿主 chrome 首选的单色字形；没有则回退到 <paramref name="Icon" />）。</param>
-public sealed record PluginExampleInfo(
-    string Id,
-    string Name,
-    string Version,
-    string? Icon,
-    string? Description,
-    bool Installed,
-    string? IconGlyph = null);
-
 /// <summary>
 /// 插件管理服务：安装 / 卸载 / 排序 + 持久化设置 + 重写插件清单 + 通知宿主重载仪表盘。
 /// 只依赖 Core 与 Plugins（无 UI 依赖），可在单测里覆盖整条链路。
@@ -35,7 +18,6 @@ public sealed class PluginService
     private readonly Action<string> _log;
     private readonly Action _refresh;
     private readonly Core.Secrets.SecretStore? _secrets;
-    private readonly string _examplesRoot;
     private readonly string _userPluginsRoot;
 
     public PluginService(
@@ -48,8 +30,7 @@ public sealed class PluginService
         Action<string> log,
         Action refresh,
         Core.Secrets.SecretStore? secrets = null,
-        IEnumerable<string>? reservedPluginIds = null,
-        string? examplesRoot = null)
+        IEnumerable<string>? reservedPluginIds = null)
     {
         _settingsStore = settingsStore;
         _settings = settings;
@@ -59,7 +40,6 @@ public sealed class PluginService
         _refresh = refresh;
         _secrets = secrets;
         _userPluginsRoot = userPluginsRoot;
-        _examplesRoot = examplesRoot ?? string.Empty;
         _installer = new PluginInstaller(userPluginsRoot, tempRoot, log, reservedPluginIds);
     }
 
@@ -82,73 +62,6 @@ public sealed class PluginService
         AfterInstall(result);
         return result;
     }
-
-    /// <summary>
-    /// 随包示例插件清单（设置页「示例插件」区用）。
-    /// 读示例目录下的 manifest.json；解析失败的跳过（不因为一个坏示例就整个列表空掉）。
-    /// </summary>
-    public IReadOnlyList<PluginExampleInfo> ListExamples()
-    {
-        var result = new List<PluginExampleInfo>();
-        if (_examplesRoot.Length == 0 || !Directory.Exists(_examplesRoot))
-        {
-            return result;
-        }
-
-        foreach (var dir in Directory.EnumerateDirectories(_examplesRoot))
-        {
-            var manifestPath = Path.Combine(dir, "manifest.json");
-            if (!File.Exists(manifestPath))
-            {
-                continue;
-            }
-
-            PluginManifest manifest;
-            try
-            {
-                manifest = PluginManifestParser.Parse(File.ReadAllText(manifestPath));
-            }
-            catch (Exception ex) when (ex is PluginManifestException or JsonException)
-            {
-                _log?.Invoke($"跳过示例插件 {Path.GetFileName(dir)}：{ex.Message}");
-                continue;
-            }
-
-            result.Add(new PluginExampleInfo(
-                manifest.Id,
-                manifest.Name,
-                manifest.Version,
-                manifest.Icon,
-                manifest.Description,
-                IsInstalled(manifest.Id),
-                manifest.IconGlyph));
-        }
-
-        return result;
-    }
-
-    /// <summary>安装一个随包示例插件（装到用户插件目录，可卸载）。</summary>
-    public PluginInstallResult InstallExample(string exampleId)
-    {
-        if (!PluginInstaller.IsValidPluginId(exampleId))
-        {
-            return new PluginInstallResult(false, exampleId, $"示例插件 id 非法：{exampleId}");
-        }
-
-        var directory = Path.Combine(_examplesRoot, exampleId);
-        if (!Directory.Exists(directory))
-        {
-            return new PluginInstallResult(false, exampleId, $"找不到示例插件：{exampleId}");
-        }
-
-        var result = _installer.InstallFromDirectory(directory);
-        AfterInstall(result);
-        return result;
-    }
-
-    /// <summary>插件是否已经装在用户插件目录里。</summary>
-    private bool IsInstalled(string pluginId)
-        => Directory.Exists(Path.Combine(_userPluginsRoot, pluginId));
 
     /// <summary>卸载用户插件（内置插件不在用户插件目录内，不会被误删）。</summary>
     public bool Uninstall(string pluginId, out string message)

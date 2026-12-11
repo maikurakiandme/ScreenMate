@@ -56,6 +56,7 @@
                         <TextBlock Text="&#xE76B;"
                                    FontFamily="{DynamicResource FontFamilyIcon}"
                                    FontSize="{DynamicResource IconSizeValue}"
+                                   Margin="{DynamicResource IconOpticalMarginThickness}"
                                    VerticalAlignment="Center" />
                         <TextBlock Text="插件" Margin="6,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>

@@ -99,9 +99,6 @@ public partial class App : Application
     /// <summary>拓扑变化的接线层（去抖 / 托盘提示 / 电源恢复 / 预览窗补偿）。</summary>
     private Coordinators.TopologyCoordinator? _topologyCoordinator;
 
-    /// <summary>场景定时切换的接线层。</summary>
-    private Coordinators.SceneScheduleCoordinator? _scheduleCoordinator;
-
     /// <summary>副屏布局编辑的接线层（桥回传 / 编辑模式 / layout.json）。</summary>
     private Coordinators.LayoutCoordinator? _layoutCoordinator;
 
@@ -407,7 +404,6 @@ public partial class App : Application
         _systemStats?.Dispose();
         _seamClipper?.Dispose();
         _mouseTracker?.Dispose();
-        _scheduleCoordinator?.Dispose();
         _zOrderTimer?.Dispose();
         _inputWatcher?.Dispose();
         _emergencyWatcher?.Dispose();
@@ -593,11 +589,6 @@ public partial class App : Application
             _log,
             options.Diagnostics);
 
-        _scheduleCoordinator = new Coordinators.SceneScheduleCoordinator(
-            _settingsMutator!,
-            sceneId => _ = Dispatcher.InvokeAsync(() => ApplyScene(sceneId)),
-            _log);
-
         _pluginSettings = new PluginSettingsStore(_paths.PluginSettingsRoot);
         _secrets = new SecretStore(_paths.SecretsRoot);
         _startup = new StartupService();
@@ -612,8 +603,7 @@ public partial class App : Application
             message => _log?.Info(message),
             RefreshPlugins,
             _secrets,
-            BuiltInPluginIds(),
-            _paths.ExamplesPluginsRoot);
+            BuiltInPluginIds());
 
         // 插件目录缓存：桥调用不再每次扫盘（docs/design/15 §P1-1）。
         _pluginCatalog = new PluginCatalog(PluginSources, CreatePluginLoader);
@@ -829,9 +819,6 @@ public partial class App : Application
         {
             ApplyScene(options.Scene);
         }
-
-        // 场景定时切换：启动先补一次（错过的时间点触发），之后 20s 一次轻量比对。
-        _scheduleCoordinator?.Start();
 
         // z 序守护：容器被别的窗口盖住时重新置顶（3s 一次，只在真被盖住时才动作）。
         _zOrderTimer = new System.Threading.Timer(
@@ -1299,7 +1286,6 @@ public partial class App : Application
                 SettingsSaver = new SettingsSaveService(_settingsStore!),
                 EditLayout = () => _layoutCoordinator?.SetEditMode(true),
                 EnabledPluginIds = () => EnabledPluginIdsInUiOrder(),
-                CloseWindow = () => _settingsWindow?.Close(),
             };
 
             _settingsWindow = new SettingsWindow(context);
@@ -1384,9 +1370,6 @@ public partial class App : Application
         {
             RestartTakeoverForScreenChange();
         }
-
-        // 任何生效动作 = 用户意图：快照当前调度触发键，定时规则在下个规则时间点前不抢回。
-        _scheduleCoordinator?.SyncTrigger();
     }
 
     /// <summary>换副屏时重新接管（退出 → 进入），让容器落到新副屏上。</summary>
