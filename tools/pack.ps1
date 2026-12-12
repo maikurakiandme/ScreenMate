@@ -182,6 +182,21 @@ if (Test-Path $indexPath) {
 }
 
 $icon = Join-Path $root 'assets\tray.ico'
+
+# 发版说明默认取 docs/releases/release-notes-<版本>.md（发版说明的唯一来源，入库）。
+# 嵌进更新包后，客户端「关于 → 更新说明」才能显示「新版本改了什么」
+# （2026-12-12：以前要显式传 -ReleaseNotes，漏传就嵌不进去 → 客户端更新说明是空的）。
+if (-not $ReleaseNotes) {
+    $defaultNotes = Join-Path $root "docs\releases\release-notes-$Version.md"
+    if (Test-Path $defaultNotes) {
+        $ReleaseNotes = $defaultNotes
+        Write-Host "用默认发版说明：$ReleaseNotes"
+    }
+    else {
+        Write-Warning "没找到 docs\releases\release-notes-$Version.md → 更新包里不嵌说明，客户端会显示「没有随包的更新说明」。"
+    }
+}
+
 $vpkArgs = @(
     'pack',
     '--packId', $packId,

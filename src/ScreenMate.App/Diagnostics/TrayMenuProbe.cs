@@ -56,10 +56,8 @@ internal static class TrayMenuProbe
             ActiveSceneId: string.Empty,
             Displays: Array.Empty<DisplayInfo>(),
             SelectedDisplayId: string.Empty,
-            SimulationEnabled: false,
             HasLayoutEdit: true,
             HasImportPlugin: true,
-            HasOpenLogDirectory: true,
             LayoutEditing: false);
 
         var items = TrayMenuBuilder.Build(state);

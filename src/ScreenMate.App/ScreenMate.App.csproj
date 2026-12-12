@@ -49,6 +49,8 @@
     <!-- 托盘静态图标只是**回退**：正常路径由 App/Tray/TrayIconRenderer.cs 按主题 / 强调色实时渲染。 -->
     <Content Include="..\..\assets\tray.ico" CopyToOutputDirectory="PreserveNewest" Link="tray.ico" />
     <Content Include="..\..\assets\tray-active.ico" CopyToOutputDirectory="PreserveNewest" Link="tray-active.ico" />
+    <!-- 随包的更新说明（「关于」页常驻显示；2026-12-12）：每次发版的说明都在 CHANGELOG.md 里。 -->
+    <Content Include="..\..\CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" Link="CHANGELOG.md" />
   </ItemGroup>
 
   <PropertyGroup>

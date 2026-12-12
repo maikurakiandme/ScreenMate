@@ -23,9 +23,10 @@ public partial class DisplayPage : UserControl, ISettingsPage
         // 内容预设（场景）：控件要 SettingsContext，只能代码里构造（XAML 里的控件没有无参构造）。
         ScenesHost.Content = new SceneSection(context);
 
-        ColumnsBox.Items.Add(2);
-        ColumnsBox.Items.Add(3);
-        ColumnsBox.Items.Add(4);
+        ColumnsBox.Items.Add(new ColumnsChoice("自动（推荐）", 0));
+        ColumnsBox.Items.Add(new ColumnsChoice("2 列", 2));
+        ColumnsBox.Items.Add(new ColumnsChoice("3 列", 3));
+        ColumnsBox.Items.Add(new ColumnsChoice("4 列", 4));
     }
 
     public string Title => "显示";
@@ -37,13 +38,13 @@ public partial class DisplayPage : UserControl, ISettingsPage
     {
         _pendingMode = string.IsNullOrWhiteSpace(settings.LayoutMode) ? LayoutModes.Grid : settings.LayoutMode;
         _pendingLayout = settings.Layout.ToList();
-        ColumnsBox.SelectedItem = settings.DashboardColumns;
+        SelectColumns(settings.DashboardColumns);
         RefreshLayoutSummary();
     }
 
     public void Capture(AppSettings settings)
     {
-        settings.DashboardColumns = ColumnsBox.SelectedItem is int columns ? columns : 4;
+        settings.DashboardColumns = ColumnsBox.SelectedItem is ColumnsChoice choice ? choice.Value : 0;
         settings.LayoutMode = _pendingMode;
         settings.Layout = _pendingLayout.ToList();
     }
@@ -62,30 +63,105 @@ public partial class DisplayPage : UserControl, ISettingsPage
             ? $"当前是自由布局（{_pendingLayout.Count} 张卡片自定义了位置）。"
             : "当前是固定网格布局。";
 
-        var rows = new List<LayoutRow>();
+        // 一行 = 缩略图 + 名字；精确的上下左右数据收进「位置数据」折叠区（2026-12-12）。
+        LayoutRowsPanel.Children.Clear();
+        var details = new List<string>();
+
         var wallpaperItem = _pendingLayout.FirstOrDefault(l =>
             string.Equals(l.PluginId, "wallpaper", StringComparison.OrdinalIgnoreCase));
-        rows.Add(new LayoutRow
-        {
-            Name = "壁纸",
-            Detail = wallpaperItem is null
-                ? "（铺满副屏）"
-                : $"左 {wallpaperItem.X:P0} · 上 {wallpaperItem.Y:P0} · 宽 {wallpaperItem.W:P0} · 高 {wallpaperItem.H:P0}",
-        });
+        AddLayoutRow("壁纸", wallpaperItem, "（铺满副屏）", details);
 
         foreach (var plugin in _context.PluginService.ListAll())
         {
             var item = _pendingLayout.FirstOrDefault(l => string.Equals(l.PluginId, plugin.Id, StringComparison.OrdinalIgnoreCase));
-            rows.Add(new LayoutRow
-            {
-                Name = plugin.HasGlyph ? plugin.Name : $"{plugin.Badge}  {plugin.Name}",
-                Detail = item is null
-                    ? "（网格默认位置）"
-                    : $"左 {item.X:P0} · 上 {item.Y:P0} · 宽 {item.W:P0} · 高 {item.H:P0}",
-            });
+            AddLayoutRow(plugin.HasGlyph ? plugin.Name : $"{plugin.Badge}  {plugin.Name}", item, "（网格默认位置）", details);
         }
 
-        LayoutItems.ItemsSource = rows;
+        LayoutDetailsText.Text = string.Join("\n", details);
+    }
+
+    /// <summary>一行 = 缩略图 + 名字（精确数据进折叠区）。</summary>
+    private void AddLayoutRow(string name, LayoutItem? item, string emptyText, List<string> details)
+    {
+        var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var thumb = MakeThumbnail(item);
+        Grid.SetColumn(thumb, 0);
+        row.Children.Add(thumb);
+
+        var label = new TextBlock
+        {
+            Text = name,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        Grid.SetColumn(label, 1);
+        row.Children.Add(label);
+        LayoutRowsPanel.Children.Add(row);
+
+        details.Add(item is null
+            ? $"{name}：{emptyText}"
+            : $"{name}：左 {item.X:P0} · 上 {item.Y:P0} · 宽 {item.W:P0} · 高 {item.H:P0}");
+    }
+
+    /// <summary>
+    /// 卡片缩略图：小「屏幕」里按比例画出卡片矩形。布局存的是比例（0..1），缩略图天然适配。
+    /// 纯展示，不参与保存。
+    /// </summary>
+    private static FrameworkElement MakeThumbnail(LayoutItem? item)
+    {
+        // 56×32（官方间距 ramp 上的值），比例接近 16:9。
+        const double thumbWidth = 56;
+        const double thumbHeight = 32;
+
+        var screen = new Border
+        {
+            Width = thumbWidth,
+            Height = thumbHeight,
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        screen.SetResourceReference(Border.BackgroundProperty, "SurfaceSecondaryBrush");
+        screen.SetResourceReference(Border.BorderBrushProperty, "StrokeDefaultBrush");
+        screen.SetResourceReference(Border.CornerRadiusProperty, "RadiusSmallCorner");
+
+        var x = item is null ? 0 : Math.Clamp(item.X, 0, 1);
+        var y = item is null ? 0 : Math.Clamp(item.Y, 0, 1);
+        var w = item is null ? 1 : Math.Clamp(item.W, 0, 1 - x);
+        var h = item is null ? 1 : Math.Clamp(item.H, 0, 1 - y);
+
+        var card = new System.Windows.Shapes.Rectangle
+        {
+            Margin = new Thickness(
+                x * thumbWidth,
+                y * thumbHeight,
+                (1 - x - w) * thumbWidth,
+                (1 - y - h) * thumbHeight),
+            StrokeThickness = 1,
+        };
+        card.SetResourceReference(System.Windows.Shapes.Rectangle.FillProperty, "AccentSubtleBrush");
+        card.SetResourceReference(System.Windows.Shapes.Rectangle.StrokeProperty, "AccentForegroundBrush");
+        screen.Child = card;
+        return screen;
+    }
+
+    /// <summary>列数下拉：自动（0）或固定列数；历史设置里的其它列数也补一项，不静默丢。</summary>
+    private void SelectColumns(int value)
+    {
+        var match = ColumnsBox.Items
+            .OfType<ColumnsChoice>()
+            .FirstOrDefault(c => c.Value == value);
+
+        if (match is null && value > 0)
+        {
+            match = new ColumnsChoice($"{value} 列", value);
+            ColumnsBox.Items.Add(match);
+        }
+
+        ColumnsBox.SelectedItem = match ?? ColumnsBox.Items[0];
     }
 
     private void OnEditLayout(object sender, RoutedEventArgs e)
@@ -107,11 +183,20 @@ public partial class DisplayPage : UserControl, ISettingsPage
         RefreshLayoutSummary();
     }
 
-    /// <summary>位置摘要的一行。</summary>
-    private sealed class LayoutRow
+    /// <summary>列数下拉项（0 = 自动）。</summary>
+    private sealed class ColumnsChoice
     {
-        public string Name { get; init; } = string.Empty;
+        public ColumnsChoice(string label, int value)
+        {
+            Label = label;
+            Value = value;
+        }
 
-        public string Detail { get; init; } = string.Empty;
+        public string Label { get; }
+
+        public int Value { get; }
+
+        /// <inheritdoc />
+        public override string ToString() => Label;
     }
 }

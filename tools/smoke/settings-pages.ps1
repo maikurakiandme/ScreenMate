@@ -32,7 +32,8 @@ $itemCond = New-Object System.Windows.Automation.PropertyCondition(
     [System.Windows.Automation.ControlType]::TreeItem)
 
 # 导航是扁平的（Windows 11 式层级）：插件的独立设置页从「插件」列表页下钻进，不再挂在导航树下。
-$targets = @('外观', '壁纸', '显示', '插件')
+# 2026-12-12 补齐：原来只点四个页，「常规 / 副屏 / 关于」没被覆盖（副屏的选窗弹窗、关于的开发者区都在这三页）。
+$targets = @('常规', '外观', '副屏', '显示', '壁纸', '插件', '关于')
 $visited = @()
 $failed = @()
 
@@ -58,6 +59,16 @@ foreach ($name in $targets) {
 }
 
 # 插件的独立设置页：从「插件」列表点第一个「设置」按钮下钻（构造 PluginPage）。
+# 先选回「插件」页：上面的列表不保证以它结尾（按钮在插件列表页上才有）。
+$items = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCond)
+foreach ($it in $items) {
+    if ($it.Current.Name -like '*插件*') {
+        $it.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Milliseconds 700
+        break
+    }
+}
+
 $btnCond = New-Object System.Windows.Automation.PropertyCondition(
     [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
     [System.Windows.Automation.ControlType]::Button)

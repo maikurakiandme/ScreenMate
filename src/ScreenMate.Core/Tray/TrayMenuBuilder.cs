@@ -11,10 +11,8 @@ namespace ScreenMate.Core.Tray;
 /// <param name="ActiveSceneId">当前场景 id。</param>
 /// <param name="Displays">可用副屏列表。</param>
 /// <param name="SelectedDisplayId">当前接管的副屏 id。</param>
-/// <param name="SimulationEnabled">「开发模式」（模拟副屏）是否打开。</param>
 /// <param name="HasLayoutEdit">是否提供「编辑布局」。</param>
 /// <param name="HasImportPlugin">是否提供「导入插件」。</param>
-/// <param name="HasOpenLogDirectory">是否提供「打开日志」。</param>
 /// <param name="LayoutEditing">是否正在编辑副屏布局（「编辑布局」变成「退出编辑」）。</param>
 public sealed record TrayMenuState(
     bool TakeoverActive,
@@ -22,10 +20,8 @@ public sealed record TrayMenuState(
     string ActiveSceneId,
     IReadOnlyList<DisplayInfo> Displays,
     string SelectedDisplayId,
-    bool SimulationEnabled,
     bool HasLayoutEdit,
     bool HasImportPlugin,
-    bool HasOpenLogDirectory,
     bool LayoutEditing = false);
 
 /// <summary>
@@ -73,11 +69,6 @@ public static class TrayMenuBuilder
 
         items.Add(new("settings", "设置", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Settings));
 
-        if (state.HasOpenLogDirectory)
-        {
-            items.Add(new("open-log", "打开日志", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Folder));
-        }
-
         if (state.Scenes.Count > 0)
         {
             var children = state.Scenes
@@ -108,13 +99,8 @@ public static class TrayMenuBuilder
 
         items.Add(TrayMenuItem.Separator);
 
-        items.Add(new(
-            "simulation",
-            "开发模式",
-            TrayMenuItemKind.Toggle,
-            IsChecked: state.SimulationEnabled,
-            CheckboxStyle: true));
-
+        // 「日志」与「开发模式」不放菜单里（2026-12-12 用户要求）：普通用户用不到，
+        // 在设置 → 关于 → 开发者。菜单只留日常动作。
         items.Add(new("exit", "退出", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Power));
 
         return items;

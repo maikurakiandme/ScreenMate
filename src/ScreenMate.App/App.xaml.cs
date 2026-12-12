@@ -519,7 +519,7 @@ public partial class App : Application
         // 界面主题：跟随系统深浅色 + 系统强调色（docs/design/38）。
         // 必须早于任何窗口创建 —— 设置窗口与欢迎窗口一开就要是对的颜色。
         _theme = new Themes.ThemeService(_paths, () => _dashboard, msg => _log?.Info(msg), () => _appSettings.DashboardBlur);
-        _theme.Initialize(_appSettings.AppTheme);
+        _theme.Initialize(_appSettings.AppTheme, _appSettings.AccentMode, _appSettings.AccentColor);
 
         _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
         _log.Info($"主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens.Select(s => $"{s.DisplayName} {s.Rect}"))}。");
@@ -652,14 +652,12 @@ public partial class App : Application
         // 「自动」模式：系统关着 MPO（光标由 DWM 合成，会被正确裁剪）→ 用精确模式（完美）；
         // 开着 MPO（硬件光标平面，跨屏会溢出）→ 用智能（接缝裁剪位图）。
         // 2026-11-29 真机验证通过（主体 + 角落可达两轮，docs/design/21 §七/§十）。
-        if (CursorBoundaryModes.IsAuto(_appSettings.CursorBoundaryMode))
-        {
-            _appSettings.CursorBoundaryMode = MultiPlaneOverlayProbe.IsDisabled()
-                ? CursorBoundaryModes.Exact
-                : CursorBoundaryModes.Smart;
-
-            _log.Info($"光标边界模式（自动）：{MultiPlaneOverlayProbe.Describe()} → 采用「{_appSettings.CursorBoundaryMode}」。");
-        }
+        // **只解算不回写设置**：以前把解算结果写回 _appSettings，第一次保存后「自动」
+        // 就被固化成「智能」，设置页再也看不到自动（2026-12-12 修）。
+        var boundaryMode = CursorBoundaryModes.ResolveEffective(
+            _appSettings.CursorBoundaryMode,
+            MultiPlaneOverlayProbe.IsDisabled());
+        _log.Info($"光标边界模式：{_appSettings.CursorBoundaryMode}（{MultiPlaneOverlayProbe.Describe()}）→ 生效「{boundaryMode}」。");
 
         // 接缝裁剪光标：智能模式下把系统光标位图在接缝侧裁透明（副屏边缘无碎片）。
         // 鼠标追踪器：钩子记未钳制的原始坐标，让裁剪对准用户真实意图。
@@ -673,9 +671,9 @@ public partial class App : Application
             message => _log.Warn(message),
             message => NotifyClipTampered(message),
             cursorMetrics,
-            CursorBoundaryModes.IsConservative(_appSettings.CursorBoundaryMode),
+            CursorBoundaryModes.IsConservative(boundaryMode),
             _seamClipper,
-            CursorBoundaryModes.IsSmart(_appSettings.CursorBoundaryMode),
+            CursorBoundaryModes.IsSmart(boundaryMode),
             _mouseTracker,
             new CursorVisibilityProbe());
         _engine = engine;
@@ -761,12 +759,10 @@ public partial class App : Application
             () => _container!.ReloadDashboard(),
             ShowSettingsWindow,
             Shutdown,
-            enabled => ApplySimulation(enabled),
             ImportPluginFromDialog,
             () => _appSettings.Scenes,
             () => _appSettings.ActiveSceneId,
             ApplyScene,
-            OpenLogDirectory,
             () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
             () => _appSettings.SecondaryScreenId,
             SelectSecondaryScreen,
@@ -995,7 +991,6 @@ public partial class App : Application
             topology.SetSimulation(false, screenCount, side);
         }
 
-        _tray?.SetSimulationState(enabled);
         _log?.Info(enabled
             ? $"开发模拟副屏已开启（{screenCount} 块）：{topology.SimulatedSecondary}（容器切窗口化预览）。"
             : "开发模拟副屏已关闭。");
@@ -1177,22 +1172,31 @@ public partial class App : Application
             return;
         }
 
-        var dialog = new Microsoft.Win32.OpenFileDialog
+        try
         {
-            Title = "导入插件（zip 包）",
-            Filter = "插件包|*.zip|所有文件|*.*",
-            CheckFileExists = true,
-        };
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "导入插件（zip 包）",
+                Filter = "插件包|*.zip|所有文件|*.*",
+                CheckFileExists = true,
+            };
 
-        if (dialog.ShowDialog() != true)
-        {
-            return;
+            if (dialog.ShowDialog() != true)
+            {
+                return;
+            }
+
+            var result = service.ImportZip(dialog.FileName);
+            _tray?.Notify(
+                "ScreenMate",
+                result.Success ? result.Message : $"导入失败：{result.Message}");
         }
-
-        var result = service.ImportZip(dialog.FileName);
-        _tray?.Notify(
-            "ScreenMate",
-            result.Success ? result.Message : $"导入失败：{result.Message}");
+        catch (Exception ex)
+        {
+            // 文件对话框本身也可能失败（磁盘 / 权限）—— 不能让异常从托盘回调里逃出去。
+            _log?.Error("导入插件失败。", ex);
+            _tray?.Notify("ScreenMate", $"导入失败：{ex.Message}");
+        }
     }
 
     /// <summary>内置插件 id 清单（用户插件不得同名覆盖）。</summary>
@@ -1279,7 +1283,14 @@ public partial class App : Application
                 ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,
                 SecondaryScreens = () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
                 PrimaryScreen = () => _topology?.Primary ?? default,
-                CaptureForegroundWindow = () => ScreenMate.App.Windows.WindowCapture.Foreground(msg => _log?.Warn(msg)),
+                ListHostedWindows = () => HostedAppManager.PickableWindows(
+                        new Win32HostedWindowService().Enumerate(),
+                        Path.GetFileName(Environment.ProcessPath))
+                    .Select(w => (w.ProcessName, w.Title))
+                    .ToList(),
+                OpenLogDirectory = OpenLogDirectory,
+                SimulationEnabled = () => _topology?.SimulationEnabled == true,
+                SetSimulation = enabled => ApplySimulation(enabled),
                 Update = _updateService ?? VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, new Core.Diagnostics.ConsoleAppLog()),
                 Theme = _theme,
                 OnSaved = (before, after) => ApplySettings(before, after),
@@ -1349,12 +1360,16 @@ public partial class App : Application
 
         RegisterHotkey(settings.EmergencyHotkey);
         _wallpaper?.Apply(ToWallpaperOptions(settings));
-        _engine?.SetConservativeBoundary(CursorBoundaryModes.IsConservative(settings.CursorBoundaryMode));
-        _engine?.SetSmartBoundary(CursorBoundaryModes.IsSmart(settings.CursorBoundaryMode));
+        var boundary = CursorBoundaryModes.ResolveEffective(
+            settings.CursorBoundaryMode,
+            MultiPlaneOverlayProbe.IsDisabled());
+        _engine?.SetConservativeBoundary(CursorBoundaryModes.IsConservative(boundary));
+        _engine?.SetSmartBoundary(CursorBoundaryModes.IsSmart(boundary));
         _pluginCatalog?.Invalidate();
 
-        // 界面主题（深浅色）：保存后立即生效（docs/design/38）。
+        // 界面主题（深浅色）与强调色：保存后立即生效（docs/design/38）。
         _theme?.SetMode(settings.AppTheme);
+        _theme?.SetAccent(settings.AccentMode, settings.AccentColor);
 
         // 副屏卡片背景模糊：只影响页面（推事件给仪表盘）。
         _theme?.SetGlassBlur();

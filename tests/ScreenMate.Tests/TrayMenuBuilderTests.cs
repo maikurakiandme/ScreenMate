@@ -17,10 +17,8 @@ public sealed class TrayMenuBuilderTests
         string activeSceneId = "",
         IReadOnlyList<DisplayInfo>? displays = null,
         string selectedDisplayId = "",
-        bool simulation = false,
         bool layoutEdit = true,
         bool import = true,
-        bool openLog = true,
         bool layoutEditing = false)
         => new(
             takeover,
@@ -28,10 +26,8 @@ public sealed class TrayMenuBuilderTests
             activeSceneId,
             displays ?? Array.Empty<DisplayInfo>(),
             selectedDisplayId,
-            simulation,
             layoutEdit,
             import,
-            openLog,
             layoutEditing);
 
     private static Scene MakeScene(string id, string name)
@@ -68,15 +64,17 @@ public sealed class TrayMenuBuilderTests
     }
 
     [Fact]
-    public void SimulationUsesCheckboxStyleAndShortText()
+    public void DevOnlyEntriesDoNotShowInTheMenu()
     {
-        var idle = TrayMenuBuilder.Build(State(simulation: false));
-        var on = TrayMenuBuilder.Build(State(simulation: true));
+        // 2026-12-12 用户要求：「日志」与「开发模式」不放托盘菜单（普通用户用不到），
+        // 在设置 → 关于 → 开发者。菜单只留日常动作。
+        var items = TrayMenuBuilder.Build(State());
+        var ids = items.Select(i => i.Id).ToList();
 
-        Assert.Equal("开发模式", Assert.Single(idle, i => i.Id == "simulation").Text);
-        Assert.False(Assert.Single(idle, i => i.Id == "simulation").IsChecked);
-        Assert.True(Assert.Single(idle, i => i.Id == "simulation").CheckboxStyle);
-        Assert.True(Assert.Single(on, i => i.Id == "simulation").IsChecked);
+        Assert.DoesNotContain("open-log", ids);
+        Assert.DoesNotContain("simulation", ids);
+        Assert.DoesNotContain(items, i => i.Text == "打开日志");
+        Assert.DoesNotContain(items, i => i.Text == "开发模式");
     }
 
     [Fact]
@@ -95,7 +93,6 @@ public sealed class TrayMenuBuilderTests
         // 文案规范（2026-12-10 用户要求）：不带「（已启用）」这类状态后缀、不带省略号，菜单一眼扫过去整齐。
         var items = TrayMenuBuilder.Build(State(
             takeover: true,
-            simulation: true,
             layoutEditing: true,
             scenes: new[] { MakeScene("a", "日常") },
             displays: new[] { MakeDisplay("one"), MakeDisplay("two") }));
@@ -114,7 +111,6 @@ public sealed class TrayMenuBuilderTests
         // 长的句子既占宽又读不出重点（例：「重新加载副屏内容」→「刷新副屏」）。
         var items = TrayMenuBuilder.Build(State(
             takeover: true,
-            simulation: true,
             layoutEditing: true,
             scenes: new[] { MakeScene("a", "日常") },
             displays: new[] { MakeDisplay("one"), MakeDisplay("two") }));
@@ -128,12 +124,11 @@ public sealed class TrayMenuBuilderTests
     [Fact]
     public void OptionalItemsDisappearWhenTheHostDoesNotProvideThem()
     {
-        var items = TrayMenuBuilder.Build(State(layoutEdit: false, import: false, openLog: false));
+        var items = TrayMenuBuilder.Build(State(layoutEdit: false, import: false));
         var ids = items.Select(i => i.Id).ToList();
 
         Assert.DoesNotContain("layout-edit", ids);
         Assert.DoesNotContain("import-plugin", ids);
-        Assert.DoesNotContain("open-log", ids);
         Assert.Contains("reload", ids);
         Assert.Contains("settings", ids);
     }

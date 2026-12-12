@@ -67,9 +67,6 @@ public static class TrayMenuGlyphs
     /// <summary>齿轮（设置）。</summary>
     public const string Settings = "\uE713";
 
-    /// <summary>文件夹（打开日志目录）。</summary>
-    public const string Folder = "\uE8B7";
-
     /// <summary>场景。</summary>
     public const string Scenes = "\uE8F1";
 
@@ -79,6 +76,6 @@ public static class TrayMenuGlyphs
     /// <summary>全部字形（给单测核对用）。</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        Monitor, Refresh, Grid, Add, Settings, Folder, Scenes, Power,
+        Monitor, Refresh, Grid, Add, Settings, Scenes, Power,
     ];
 }

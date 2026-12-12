@@ -43,6 +43,7 @@ public sealed class ThemeService : IDisposable
     private ThemeMode _mode = ThemeMode.Auto;
     private ThemeVariant _variant = ThemeVariant.Dark;
     private ThemeAccentSet _accent;
+    private ThemeColor? _accentOverride;
     private bool _highContrast;
     private bool _animationsEnabled = SystemParameters.ClientAreaAnimation;
 
@@ -92,9 +93,12 @@ public sealed class ThemeService : IDisposable
 
     /// <summary>按设置里的模式初始化（启动时调用）。</summary>
     /// <param name="mode">主题模式。</param>
-    public void Initialize(ThemeMode mode)
+    /// <param name="accentMode">强调色模式（跟随系统 / 自定义）。</param>
+    /// <param name="accentColor">自定义强调色（#RRGGBB）。</param>
+    public void Initialize(ThemeMode mode, AccentMode accentMode = AccentMode.System, string? accentColor = null)
     {
         _mode = mode;
+        _accentOverride = AccentModes.Resolve(accentMode, accentColor);
         Refresh(force: true);
     }
 
@@ -112,6 +116,23 @@ public sealed class ThemeService : IDisposable
     }
 
     /// <summary>
+    /// 设置保存后切换强调色（跟随系统 / 自定义）。没变化就不动资源字典。
+    /// </summary>
+    /// <param name="accentMode">强调色模式。</param>
+    /// <param name="accentColor">自定义强调色（#RRGGBB）。</param>
+    public void SetAccent(AccentMode accentMode, string? accentColor)
+    {
+        var resolved = AccentModes.Resolve(accentMode, accentColor);
+        if (resolved == _accentOverride)
+        {
+            return;
+        }
+
+        _accentOverride = resolved;
+        Refresh(force: true);
+    }
+
+    /// <summary>
     /// 重新读系统主题（系统主题变了 / 设置窗口打开时）。
     /// </summary>
     /// <param name="force">为 true 时即使没变化也重新应用（初始化用）。</param>
@@ -124,7 +145,9 @@ public sealed class ThemeService : IDisposable
 
         var surface = ThemeTokens.ColorOf("SurfaceBase", variant)!.Value;
         var fallback = ThemeTokens.ColorOf("AccentBase", variant)!.Value;
-        var baseAccent = highContrast ? fallback : ThemeSystemProbe.ReadAccentColor() ?? fallback;
+
+        // 基色优先级：自定义 > 系统强调色 > 令牌默认色（高对比度下不看前两者，全走系统配色）。
+        var baseAccent = highContrast ? fallback : _accentOverride ?? ThemeSystemProbe.ReadAccentColor() ?? fallback;
         var accent = ThemeAccent.Derive(baseAccent, surface);
 
         // 没变化就别动资源字典（换字典会让界面闪一下）。

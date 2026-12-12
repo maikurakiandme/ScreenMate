@@ -3,6 +3,11 @@ using ScreenMate.Core.Settings;
 
 namespace ScreenMate.Tests;
 
+/// <summary>
+/// 壁纸素材目录（<see cref="WallpaperCatalog" />）。
+/// 2026-12-12 起**只有图片**（视频 / 网页壁纸已按用户要求删除）——
+/// 这些用例同时盯住「非图片一律忽略」，防止旧路径悄悄复活。
+/// </summary>
 public class WallpaperCatalogTests
 {
     private static string CreateTempDir(params string[] files)
@@ -59,8 +64,9 @@ public class WallpaperCatalogTests
     }
 
     [Fact]
-    public void SingleVideoFile_YieldsVideoKind()
+    public void SingleVideoFile_IsIgnored()
     {
+        // 视频壁纸已删（2026-12-12）：选到视频文件 = 没有可用壁纸，不再当视频播。
         var dir = CreateTempDir("clip.mp4");
         try
         {
@@ -68,11 +74,8 @@ public class WallpaperCatalogTests
             var catalog = new WallpaperCatalog(
                 new WallpaperOptions(file, 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
 
-            Assert.Equal(WallpaperKind.Video, catalog.Kind);
-            var item = catalog.Advance();
-            Assert.NotNull(item);
-            Assert.Equal(WallpaperKind.Video, item!.Kind);
-            Assert.Equal(file, item.Path);
+            Assert.Equal(WallpaperKind.None, catalog.Kind);
+            Assert.False(catalog.HasItems);
         }
         finally
         {
@@ -81,7 +84,7 @@ public class WallpaperCatalogTests
     }
 
     [Fact]
-    public void Folder_PicksImagesAndVideos_IgnoresOtherFiles_AndCyclesInOrder()
+    public void Folder_PicksImagesOnly_IgnoresOtherFiles_AndCyclesInOrder()
     {
         var dir = CreateTempDir("1.png", "2.jpg", "3.mp4", "4.txt");
         try
@@ -90,9 +93,8 @@ public class WallpaperCatalogTests
                 new WallpaperOptions(dir, 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
 
             Assert.Equal(WallpaperKind.Folder, catalog.Kind);
-            Assert.Equal(3, catalog.Items.Count);
-            Assert.Contains(catalog.Items, i => i.Kind == WallpaperKind.Video);
-            Assert.Contains(catalog.Items, i => i.Kind == WallpaperKind.Image);
+            Assert.Equal(2, catalog.Items.Count);
+            Assert.All(catalog.Items, i => Assert.Equal(WallpaperKind.Image, i.Kind));
 
             var first = catalog.Advance();
             var second = catalog.Advance();
@@ -100,7 +102,8 @@ public class WallpaperCatalogTests
             var fourth = catalog.Advance();
 
             Assert.NotEqual(first!.Path, second!.Path);
-            Assert.Equal(first.Path, fourth!.Path);
+            Assert.Equal(first.Path, third!.Path);
+            Assert.Equal(second.Path, fourth!.Path);
         }
         finally
         {
@@ -128,51 +131,19 @@ public class WallpaperCatalogTests
         }
     }
 
-    // ---- 网页壁纸（docs/design/06-web-wallpaper.md）----
-
     [Fact]
-    public void Url_YieldsSingleWebItem()
+    public void Url_IsNotWallpaper()
     {
+        // 网页壁纸已删（2026-12-12）：http(s) 地址不再是壁纸来源。
         var catalog = new WallpaperCatalog(
             new WallpaperOptions("https://example.com/wallpaper", 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
 
-        Assert.Equal(WallpaperKind.Web, catalog.Kind);
-        Assert.Equal(string.Empty, catalog.RootFolder);
-        var item = Assert.Single(catalog.Items);
-        Assert.Equal("https://example.com/wallpaper", item.Path);
-        Assert.Equal(WallpaperKind.Web, item.Kind);
+        Assert.Equal(WallpaperKind.None, catalog.Kind);
+        Assert.Empty(catalog.Items);
     }
 
     [Fact]
-    public void Url_MultipleWhitespaceSeparated_RotatesInOrder()
-    {
-        var catalog = new WallpaperCatalog(
-            new WallpaperOptions(
-                "https://a.example/1  https://b.example/2\nhttps://c.example/3",
-                30,
-                WallpaperOrder.Sequential,
-                WallpaperFit.Cover));
-
-        Assert.Equal(WallpaperKind.Web, catalog.Kind);
-        Assert.Equal(3, catalog.Items.Count);
-        Assert.Equal("https://a.example/1", catalog.Advance()!.Path);
-        Assert.Equal("https://b.example/2", catalog.Advance()!.Path);
-        Assert.Equal("https://c.example/3", catalog.Advance()!.Path);
-        Assert.Equal("https://a.example/1", catalog.Advance()!.Path); // 循环
-    }
-
-    [Fact]
-    public void Url_FiltersNonUrlTokens()
-    {
-        var catalog = new WallpaperCatalog(
-            new WallpaperOptions("https://a.example/1 garbage https://b.example/2", 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
-
-        Assert.Equal(2, catalog.Items.Count);
-        Assert.All(catalog.Items, i => Assert.Equal(WallpaperKind.Web, i.Kind));
-    }
-
-    [Fact]
-    public void LocalHtmlFile_YieldsWebItem()
+    public void LocalHtmlFile_IsIgnored()
     {
         var dir = CreateTempDir("wall.html");
         try
@@ -181,10 +152,8 @@ public class WallpaperCatalogTests
             var catalog = new WallpaperCatalog(
                 new WallpaperOptions(file, 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
 
-            Assert.Equal(WallpaperKind.Web, catalog.Kind);
-            var item = Assert.Single(catalog.Items);
-            Assert.Equal(WallpaperKind.Web, item.Kind);
-            Assert.Equal(dir, catalog.RootFolder);
+            Assert.Equal(WallpaperKind.None, catalog.Kind);
+            Assert.Empty(catalog.Items);
         }
         finally
         {
@@ -193,27 +162,7 @@ public class WallpaperCatalogTests
     }
 
     [Fact]
-    public void Folder_IncludesHtmlPages()
-    {
-        var dir = CreateTempDir("a.png", "b.html", "c.mp4");
-        try
-        {
-            var catalog = new WallpaperCatalog(
-                new WallpaperOptions(dir, 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
-
-            Assert.Equal(WallpaperKind.Folder, catalog.Kind);
-            Assert.Contains(catalog.Items, i => i.Kind == WallpaperKind.Web);
-            Assert.Contains(catalog.Items, i => i.Kind == WallpaperKind.Image);
-            Assert.Contains(catalog.Items, i => i.Kind == WallpaperKind.Video);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
-
-    [Fact]
-    public void Summary_文件夹_按类型分别计数()
+    public void Summary_文件夹_只数图片()
     {
         var dir = CreateTempDir("a.png", "b.jpg", "c.mp4", "d.html", "e.txt");
         try
@@ -224,29 +173,13 @@ public class WallpaperCatalogTests
             var summary = catalog.Summary();
 
             Assert.Equal(WallpaperKind.Folder, summary.Kind);
-            Assert.Equal(4, summary.Total);
+            Assert.Equal(2, summary.Total);
             Assert.Equal(2, summary.Images);
-            Assert.Equal(1, summary.Videos);
-            Assert.Equal(1, summary.Webs);
         }
         finally
         {
             Directory.Delete(dir, true);
         }
-    }
-
-    [Fact]
-    public void Summary_网页壁纸_地址数与素材数一致()
-    {
-        var catalog = new WallpaperCatalog(
-            new WallpaperOptions("https://a.example/ https://b.example/", 30, WallpaperOrder.Sequential, WallpaperFit.Cover));
-
-        var summary = catalog.Summary();
-
-        Assert.Equal(WallpaperKind.Web, summary.Kind);
-        Assert.Equal(2, summary.Total);
-        Assert.Equal(2, summary.Webs);
-        Assert.Equal(0, summary.Images);
     }
 
     [Fact]
@@ -259,5 +192,6 @@ public class WallpaperCatalogTests
 
         Assert.Equal(WallpaperKind.None, summary.Kind);
         Assert.Equal(0, summary.Total);
+        Assert.Equal(0, summary.Images);
     }
 }

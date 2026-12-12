@@ -44,7 +44,7 @@
 │                                                                                     │
 │  HostedAppManager（宿主应用窗口搬运与 z 序管理）                                    │
 └─────────────────────────────────────────────────────────────────────────────────────┘
- * 视频壁纸 = 仪表盘页内最底层的 <video> 背景层（系统硬解），实测见 docs/research/04-video-decode-pipeline.md；
+ * 视频壁纸 = 仪表盘页内最底层的 <video> 背景层（系统硬解），实测见 docs/archive/04-video-decode-pipeline.md；
    「独立解码子进程」降为备选（真副屏掉帧 / 需要 HEVC·AV1 / 要求壁纸崩溃隔离时才启用）
 
 外部进程：WebView2 自管 浏览器/渲染/GPU 进程组
@@ -198,11 +198,11 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 |---|---|---|---|
 | M1 最小闭环 | 组合根 / 单实例 / 托盘 / 紧急热键、接管状态机、兼容引擎（裁剪 + 置顶容器）、窗口守卫、显示器拓扑、副屏容器（WebView2 仪表盘）、插件加载、数据桥、设置窗口 | 本文件「架构总览」 | v1.0.0 |
 | M2 过界手势 + 插件管理 + 壁纸层 + 开机自启 | 过界手势（Alt 解锁）、紧急热键双保险（RegisterHotKey + 轮询兜底）、壁纸内容层、插件启用/禁用、HKCU 开机自启、桥权限校验、sysmon 插件 | 本文件 + AGENTS.md | v1.0.0 |
-| 开发模拟模式 + 视频壁纸 | `--dev-sim` 假副屏 + 容器窗口化预览、`--dev-preview`、页内 `<video>` 背景层、解码管线选型实测 | [research/04](../research/04-video-decode-pipeline.md) | v1.0.0 |
+| 开发模拟模式 + 视频壁纸 | `--dev-sim` 假副屏 + 容器窗口化预览、`--dev-preview`、页内 `<video>` 背景层、解码管线选型实测 | [research/04](../archive/04-video-decode-pipeline.md) | v1.0.0 |
 | M4 插件导入 / 排序 / 卸载 | zip + 目录安装、防 Zip Slip、同名拒绝、卸载清理、排序写 settings.json、编排层下沉可单测 | [03](03-plugin-management.md) | v1.0.0 |
 | M5 插件生态 | `net.fetch` 受控代理、内置插件扩到 6 个（+calendar/countdown/todo/weather）、插件模板、数据桥下沉 Core 支持异步 | [04](04-plugin-ecosystem.md) | v1.0.0 |
 | M6 副屏场景 | 场景 = 内容预设快照（白名单）、一键切换、托盘子菜单、设置页管理、`--scene` | [05](05-dashboard-scenes.md) | v1.0.0 |
-| M7 网页壁纸 | 素材判定扩展到 http(s)/本地 html、页内 `<iframe>` 背景层、锁定态 pointer-events:none | [06](06-web-wallpaper.md) | v1.0.0 |
+| M7 网页壁纸 | 素材判定扩展到 http(s)/本地 html、页内 `<iframe>` 背景层、锁定态 pointer-events:none | [06](../archive/06-web-wallpaper.md) | v1.0.0 |
 | M8 场景定时自动切换 | 规则模型 + 调度纯逻辑、手动优先语义、触发键持久化（**2026-12-11 整体退役**） | [07](../archive/07-scene-schedule.md) | v1.0.0 |
 | M9 产品化收尾 | 首次运行欢迎窗、错误提示人话、日志目录入口、设置保存容错、本地打包 | [08](08-productization.md) | v1.0.0 |
 | M10/M11 副屏选择器 + 宿主应用窗口搬运 | 显示器身份（设备名 id）、按 id 记忆选择、拔屏回退、第三方窗口托管与还原（含 topmost 层还原）、守卫豁免 | [09](09-multi-display-and-hosted-app.md) | v1.0.0 |
@@ -219,7 +219,7 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 这五项**后续全部落地或已明确决策**：
 
 - 宿主第三方应用窗口搬运：M10/M11 完成（[09](09-multi-display-and-hosted-app.md)、[10](10-takeover-robustness.md)）；
-- 网页壁纸：M7 完成（[06](06-web-wallpaper.md)）；
+- 网页壁纸：M7 完成（[06](../archive/06-web-wallpaper.md)）；
 - 插件导入（目录/zip）与排序：M4/M5 完成（[03](03-plugin-management.md)、[04](04-plugin-ecosystem.md)）；
 - 多副屏：选择器已实现，但「多副屏同时接管」**明确不做**（2026-11-18 用户确认：产品形态 = 主屏 + 一块副屏）；
 - 布局拖拽编辑：v1.3.0 首次实现，v1.3.1 重做为「拖拽遮罩 + 指针捕获」（[13](13-cursor-boundary-and-layout.md)、[14](14-cursor-boundary-and-layout-fix.md)）。

@@ -57,10 +57,26 @@
     true
   );
 
-  // 列数由宿主以 URL 参数传入（?columns=4）
+  // 列数由宿主以 URL 参数传入（?columns=4；**0 = 自动**，按卡片数量与窗口尺寸算，
+  // 算法在 js/layout-engine.js 的 autoColumns（有单测））。
   const params = new URLSearchParams(window.location.search);
-  const columns = parseInt(params.get("columns") || "4", 10);
-  document.documentElement.style.setProperty("--columns", String(columns));
+  const columnsParam = parseInt(params.get("columns") || "4", 10);
+  let lastCardCount = 0;
+
+  function applyGridColumns(cardCount) {
+    lastCardCount = cardCount || lastCardCount;
+    if (columnsParam > 0) {
+      document.documentElement.style.setProperty("--columns", String(columnsParam));
+      return;
+    }
+
+    // 自动：卡片数量没定下来之前不动（CSS 自己的默认值兤底）。
+    if (lastCardCount <= 0) return;
+    const cols = engine.autoColumns(lastCardCount, window.innerWidth, window.innerHeight);
+    document.documentElement.style.setProperty("--columns", String(cols));
+  }
+
+  applyGridColumns(0);
 
   // 插件清单由宿主写到 web-data/plugins.json，页面自己拉取（启用/禁用变化后重写即可）。
   const MANIFEST_URL = "https://screenmate.data.local/plugins.json";
@@ -1295,80 +1311,16 @@
     });
   });
 
-  // 壁纸层（图片/视频/网页，宿主推事件）。网页壁纸 = 页内 <iframe>（见 docs/design/06-web-wallpaper.md）。
+  // 壁纸层（图片 / 文件夹轮播，宿主推事件）。
+  // （视频与网页壁纸 2026-12-12 已删：那时还有页内 <video> / <iframe> 两套分支，见 docs/archive/06-web-wallpaper.md。）
   const wallpaper = wallpaperEl;
-  let wallpaperVideo = null;
-  let wallpaperFrame = null;
-  let inputUnlocked = false;
-
-  function clearWallpaperVideo() {
-    if (!wallpaperVideo) return;
-    wallpaperVideo.pause();
-    wallpaperVideo.remove();
-    wallpaperVideo = null;
-  }
-
-  function clearWallpaperFrame() {
-    if (!wallpaperFrame) return;
-    wallpaperFrame.remove();
-    wallpaperFrame = null;
-  }
-
-  // 锁定态壁纸纯展示（不吃指针），解锁后可与网页交互；插件卡片始终在上层可点。
-  window.ScreenMate.on("inputModeChanged", function (mode) {
-    inputUnlocked = mode === "unlocked";
-    if (wallpaperFrame) {
-      wallpaperFrame.style.pointerEvents = inputUnlocked ? "auto" : "none";
-    }
-  });
 
   window.ScreenMate.on("wallpaperChanged", function (payload) {
     if (!payload || !payload.url) return;
-    clearWallpaperVideo();
-    clearWallpaperFrame();
-
-    if (payload.kind === "web") {
-      // 网页壁纸：整页 <iframe> 背景层。站点禁止嵌入时会显示空白（浏览器标准行为，见 docs/design/06）。
-      wallpaper.style.backgroundImage = "";
-      const frame = document.createElement("iframe");
-      frame.src = payload.url;
-      frame.allow = "autoplay; fullscreen; encrypted-media";
-      // sandbox 不带 allow-downloads：屏蔽 Alt+点击触发的下载（Chromium 会把 Alt+点击当下载）。
-      // allow-scripts + allow-same-origin：壁纸页里的脚本仍可运行，且本地壁纸（与页面同源）不被降级成独立源。
-      frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
-      frame.style.border = "0";
-      frame.style.pointerEvents = inputUnlocked ? "auto" : "none";
-      wallpaper.appendChild(frame);
-      wallpaperFrame = frame;
-      return;
-    }
-
-    if (payload.kind === "video") {
-      // 视频壁纸：页内 <video> 背景层（系统硬解，选型见 docs/research/04-video-decode-pipeline.md）
-      wallpaper.style.backgroundImage = "";
-      const video = document.createElement("video");
-      video.src = payload.url;
-      video.loop = true;
-      video.muted = true;
-      video.autoplay = true;
-      video.playsInline = true;
-      video.preload = "auto";
-      video.style.objectFit = payload.fit === "contain" ? "contain" : "cover";
-      video.addEventListener("canplay", function () {
-        const p = video.play();
-        if (p && p.catch) p.catch(function () { /* 自动播放被拒时忽略 */ });
-      });
-      wallpaper.appendChild(video);
-      wallpaperVideo = video;
-      return;
-    }
-
     wallpaper.style.backgroundImage = 'url("' + payload.url + '")';
     wallpaper.style.backgroundSize = payload.fit === "contain" ? "contain" : "cover";
   });
   window.ScreenMate.on("wallpaperCleared", function () {
-    clearWallpaperVideo();
-    clearWallpaperFrame();
     wallpaper.style.backgroundImage = "";
   });
 
@@ -1389,6 +1341,7 @@
     })
     .then(function (manifest) {
       expectedPlugins = manifest.length;
+      applyGridColumns(manifest.length);
       manifest.forEach(loadPlugin);
     })
     .catch(function (err) {

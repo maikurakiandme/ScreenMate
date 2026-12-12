@@ -42,8 +42,17 @@ public sealed class SettingsContext
     /// <summary>主屏矩形（虚拟桌面物理像素）——用来算「虚拟缝」宽度。</summary>
     public required Func<ScreenRect> PrimaryScreen { get; init; }
 
-    /// <summary>捕获当前前台窗口（返回进程名与标题；无前台窗口返回 null）。</summary>
-    public required Func<(string ProcessName, string Title)?> CaptureForegroundWindow { get; init; }
+    /// <summary>可选作「副屏托管应用」的顶层窗口（应用名 + 标题；来自窗口枚举）。</summary>
+    public required Func<IReadOnlyList<(string ProcessName, string Title)>> ListHostedWindows { get; init; }
+
+    /// <summary>打开日志目录（设置 → 关于 → 开发者）。</summary>
+    public Action? OpenLogDirectory { get; init; }
+
+    /// <summary>开发模拟副屏当前是否开着（设置 → 关于 → 开发者）。</summary>
+    public Func<bool>? SimulationEnabled { get; init; }
+
+    /// <summary>开关开发模拟副屏（立即生效，不走草稿）。</summary>
+    public Action<bool>? SetSimulation { get; init; }
 
     /// <summary>
     /// 设置保存后由组合根执行（热键重注册、壁纸重载、仪表盘重载）。

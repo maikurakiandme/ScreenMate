@@ -12,40 +12,29 @@ public sealed record WallpaperOptions(
     public static WallpaperOptions Empty { get; } = new(string.Empty, 30, WallpaperOrder.Sequential, WallpaperFit.Cover);
 }
 
-/// <summary>壁纸素材条目：一个文件 + 它的类型（图片 / 视频）。</summary>
+/// <summary>壁纸素材条目：一个图片文件。</summary>
 public sealed record WallpaperItem(string Path, WallpaperKind Kind);
 
 /// <summary>
 /// 壁纸摘要（供设置页显示提示用）：纯派生自 <see cref="WallpaperCatalog.Items" />，可单测。
 /// </summary>
 /// <param name="Kind">整体类型。</param>
-/// <param name="Total">素材总数（网页壁纸 = 地址数）。</param>
+/// <param name="Total">素材总数。</param>
 /// <param name="Images">图片数。</param>
-/// <param name="Videos">视频数。</param>
-/// <param name="Webs">网页数（远程地址或本地 html）。</param>
-public sealed record WallpaperSummary(WallpaperKind Kind, int Total, int Images, int Videos, int Webs);
+public sealed record WallpaperSummary(WallpaperKind Kind, int Total, int Images);
 
 /// <summary>
-/// 素材目录：把「单文件 / 文件夹 / 网页地址」统一成一份可轮播的列表。
-/// 支持图片、视频（mp4 / webm / m4v，页内 &lt;video&gt; 系统硬解，见 docs/research/04-video-decode-pipeline.md）
-/// 与网页（http(s):// 地址或本地 .html，页内 &lt;iframe&gt; 壁纸层，见 docs/design/06-web-wallpaper.md）。
+/// 素材目录：把「单图片文件 / 图片文件夹」统一成一份可轮播的列表。
 /// 纯逻辑，不碰 UI 与 WebView2（便于单测）。
+///
+/// <para><b>只有图片</b>（2026-12-12 按用户要求删除视频与网页壁纸）：
+/// 视频 / 网页 / 其它文件一律忽略，不算素材。</para>
 /// </summary>
 public sealed class WallpaperCatalog
 {
     private static readonly string[] ImageExtensions =
     {
         ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".tif", ".tiff",
-    };
-
-    private static readonly string[] VideoExtensions =
-    {
-        ".mp4", ".webm", ".m4v",
-    };
-
-    private static readonly string[] WebExtensions =
-    {
-        ".html", ".htm",
     };
 
     private readonly List<WallpaperItem> _items;
@@ -63,25 +52,6 @@ public sealed class WallpaperCatalog
             Kind = WallpaperKind.None;
             RootFolder = string.Empty;
             _items = new List<WallpaperItem>();
-            return;
-        }
-
-        // 网页壁纸：http(s):// 开头。多个地址用空白分隔，按轮播间隔切换（URL 里不会出现裸空格）。
-        if (IsRemoteUrl(path))
-        {
-            Kind = WallpaperKind.Web;
-            RootFolder = string.Empty;
-            _items = path
-                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(IsRemoteUrl)
-                .Select(u => new WallpaperItem(u, WallpaperKind.Web))
-                .ToList();
-
-            if (_order == WallpaperOrder.Random && _items.Count > 1)
-            {
-                Shuffle(_items);
-            }
-
             return;
         }
 
@@ -168,44 +138,22 @@ public sealed class WallpaperCatalog
         return _items[_index];
     }
 
-    /// <summary>按扩展名判断素材类型；不认识的一律忽略。</summary>
+    /// <summary>按扩展名判断素材类型；只有图片算壁纸，别的（含视频 / 网页）一律忽略。</summary>
     private static WallpaperKind Classify(string file)
     {
         var extension = Path.GetExtension(file).ToLowerInvariant();
-        if (VideoExtensions.Contains(extension))
-        {
-            return WallpaperKind.Video;
-        }
-
-        if (ImageExtensions.Contains(extension))
-        {
-            return WallpaperKind.Image;
-        }
-
-        if (WebExtensions.Contains(extension))
-        {
-            return WallpaperKind.Web;
-        }
-
-        return WallpaperKind.None;
+        return ImageExtensions.Contains(extension) ? WallpaperKind.Image : WallpaperKind.None;
     }
 
-    /// <summary>是否远程网页地址（网页壁纸的 URL 语义）。</summary>
-    public static bool IsRemoteUrl(string value)
-        => value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-            || value.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>
-    /// 摘要计数：设置页用它显示「几张图 / 几个视频 / 几个网页」。
+    /// 摘要计数：设置页用它显示「几张图」。
     /// 放在这里而不是 UI 里，是为了避免**两份素材判定逻辑**（UI 自己枚举一遍扩展名，
     /// 久而久之与真实轮播内容不一致）。
     /// </summary>
     public WallpaperSummary Summary()
     {
         var images = _items.Count(i => i.Kind == WallpaperKind.Image);
-        var videos = _items.Count(i => i.Kind == WallpaperKind.Video);
-        var webs = _items.Count(i => i.Kind == WallpaperKind.Web);
-        return new WallpaperSummary(Kind, _items.Count, images, videos, webs);
+        return new WallpaperSummary(Kind, _items.Count, images);
     }
 
     private static void Shuffle(List<WallpaperItem> items)

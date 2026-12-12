@@ -62,14 +62,14 @@
                         <CheckBox x:Name="HostedEnabledBox" Style="{DynamicResource ToggleSwitchStyle}" />
                     </settings:SettingRow>
                     <settings:SettingRow Header="目标应用"
-                                         Description="先切到那个应用的窗口，再点「捕获当前窗口」。">
+                                         Description="点「选择窗口…」，从当前打开的窗口里挑一个。">
                         <StackPanel Orientation="Horizontal">
                             <TextBox x:Name="HostedProcessBox" Width="{DynamicResource InputWidthNarrowValue}" />
-                            <Button Content="捕获当前窗口" Margin="8,0,0,0" Click="OnCaptureHostedWindow" />
+                            <Button Content="选择窗口…" Margin="8,0,0,0" Click="OnPickHostedWindow" />
                         </StackPanel>
                     </settings:SettingRow>
                     <settings:SettingRow Header="窗口标题包含"
-                                         Description="留空表示只看进程名。">
+                                         Description="选完自动填上；标题会变的应用（如浏览器）可以改短或留空。">
                         <TextBox x:Name="HostedTitleBox" Width="{DynamicResource InputWidthValue}" />
                     </settings:SettingRow>
                     <settings:SettingRow Header="摆放位置">

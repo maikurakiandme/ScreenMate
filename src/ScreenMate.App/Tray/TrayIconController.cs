@@ -84,12 +84,10 @@ public sealed class TrayIconController : IDisposable
         Action onReload,
         Action onSettings,
         Action onExit,
-        Action<bool>? onSimulationChanged = null,
         Action? onImportPlugin = null,
         Func<IReadOnlyList<Scene>>? sceneProvider = null,
         Func<string>? activeSceneId = null,
         Action<string>? onSceneSelected = null,
-        Action? onOpenLogDirectory = null,
         Func<IReadOnlyList<DisplayInfo>>? displayProvider = null,
         Func<string>? selectedDisplayId = null,
         Action<string>? onDisplaySelected = null,
@@ -113,10 +111,8 @@ public sealed class TrayIconController : IDisposable
             onLayoutEdit,
             onImportPlugin,
             onSettings,
-            onOpenLogDirectory,
             onSceneSelected,
             onDisplaySelected,
-            enabled => onSimulationChanged?.Invoke(enabled),
             onExit,
             log);
         _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
@@ -218,7 +214,11 @@ public sealed class TrayIconController : IDisposable
                     };
                     var label = item.Text;
                     var id = item.Id;
-                    row.Click += (_, _) => Guard($"托盘菜单：{label}", () => _menuHost.Invoke(id));
+
+                    // 与 Fluent 菜单同一语义：菜单窗体收干净再执行动作（否则弹出的
+                    // 模态对话框会把正在销毁的菜单窗当 owner，跟着一起闪退）。
+                    row.Click += (_, _) => _dispatcher.BeginInvoke(
+                        new Action(() => Guard($"托盘菜单：{label}", () => _menuHost.Invoke(id))));
                     collection.Add(row);
                     break;
             }
@@ -360,12 +360,6 @@ public sealed class TrayIconController : IDisposable
         {
             _log?.Invoke($"写托盘提示失败（已忽略）。 :: {ex}");
         }
-    }
-
-    /// <summary>同步「开发模式」（模拟副屏）状态（供外部切换时回写；菜单打开时重建会带上它）。</summary>
-    public void SetSimulationState(bool enabled)
-    {
-        _menuHost.SimulationEnabled = enabled;
     }
 
     /// <summary>同步「编辑副屏布局」状态（菜单项文本随它切换：编辑中 = 「退出布局编辑」）。</summary>

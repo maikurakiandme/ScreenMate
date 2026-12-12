@@ -21,8 +21,40 @@
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
-                    <TextBlock Text="强调色跟着系统的「个性化 → 颜色」。"
-                               Style="{DynamicResource SettingTitleStyle}" TextWrapping="Wrap" />
+                    <settings:SettingRow Header="强调色来源"
+                                         Description="跟随系统的「个性化 → 颜色」，或自己选一个。">
+                        <ComboBox x:Name="AccentModeBox" Width="{DynamicResource InputWidthValue}"
+                                  SelectionChanged="OnAccentModeChanged" />
+                    </settings:SettingRow>
+                    <ListBox x:Name="AccentSwatchList"
+                             Margin="0,4,0,0"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="0"
+                             ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                             SelectionChanged="OnAccentSwatchChanged">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border Width="24" Height="24" Margin="2"
+                                        CornerRadius="{DynamicResource RadiusSmallCorner}"
+                                        Background="{Binding Brush}"
+                                        ToolTip="{Binding Name}" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <settings:SettingRow Header="自定义颜色"
+                                         Description="直接输入颜色值（形如 #RRGGBB），或点「选色…」挑任意颜色。">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox x:Name="AccentHexBox" Width="{DynamicResource InputWidthNarrowValue}"
+                                     TextChanged="OnAccentHexChanged" />
+                            <Button Content="选色…" Margin="8,0,0,0" Click="OnPickAccentColor" />
+                        </StackPanel>
+                    </settings:SettingRow>
                     <TextBlock x:Name="AccentHint" Style="{DynamicResource HintTextStyle}" />
                 </StackPanel>
             </Border>

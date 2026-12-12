@@ -189,6 +189,47 @@ public sealed class HostedAppManager
         return name;
     }
 
+    /// <summary>
+    /// 「选择窗口」对话框的候选（纯逻辑，有单测）：可见、有标题、未最小化、不是自己。
+    ///
+    /// <para><b>为什么不能用「捕获当前窗口」</b>（2026-12-12 用户实测指出）：
+    /// 点按钮那一刻前台窗口永远是设置窗口自己 —— 捕获永远抓不到别的应用。
+    /// 改成「列出来让用户挑」才成立。</para>
+    /// </summary>
+    /// <param name="candidates">枚举到的顶层窗口。</param>
+    /// <param name="currentProcessName">自己（宿主）的进程名；不能把设置窗托管到副屏上。</param>
+    /// <returns>可选窗口（保持枚举顺序 = z 序）。</returns>
+    public static IReadOnlyList<HostedWindowCandidate> PickableWindows(
+        IReadOnlyList<HostedWindowCandidate> candidates,
+        string? currentProcessName)
+    {
+        var self = Normalize(currentProcessName);
+        var result = new List<HostedWindowCandidate>();
+
+        foreach (var candidate in candidates)
+        {
+            // 最小化的窗口托管过去也看不见（搬运不改显示状态）→ 不列；先恢复再选。
+            if (!candidate.IsVisible || candidate.IsMinimized)
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(candidate.Title))
+            {
+                continue;
+            }
+
+            if (self.Length > 0 && string.Equals(Normalize(candidate.ProcessName), self, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            result.Add(candidate);
+        }
+
+        return result;
+    }
+
     /// <summary>按摆放方式算出托管窗口在副屏上的目标矩形。</summary>
     public static ScreenRect ComputeTarget(ScreenRect screen, HostedAppPlacement placement)
     {

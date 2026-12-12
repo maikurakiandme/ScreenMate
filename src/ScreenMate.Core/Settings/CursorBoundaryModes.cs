@@ -10,7 +10,7 @@ public static class CursorBoundaryModes
     public const string Conservative = "conservative";
 
     /// <summary>
-    /// 智能（推荐）：把**系统光标位图**在接缝侧裁透明（接缝裁剪光标，docs/design/21）。
+    /// 智能：把**系统光标位图**在接缝侧裁透明（接缝裁剪光标，docs/design/21）。
     /// 硬件光标平面无内容可画 → 副屏边缘不出现碎片，且热点仍能到屏幕最边缘
     /// （贴边时观感与单屏一致；没有相邻屏的角落段完全可达）。
     /// 位图替换在本机不生效时自动退化为保守模式（2026-11-29 真机验证通过）。
@@ -26,10 +26,12 @@ public static class CursorBoundaryModes
         => string.Equals(mode, Smart, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// 自动（推荐）：按系统状态选策略。
+    /// 自动（**默认，推荐**）：按系统状态选策略。
     ///
     /// - 系统关着 MPO（光标由 DWM 合成，会被正确裁剪）→ 用「精确」：热点到边缘，完美；
     /// - 系统开着 MPO（硬件光标平面，跨屏会溢出）→ 用「智能」（接缝裁剪位图，真机验证通过）。
+    ///
+    /// <para>第一次安装选它就行：它不是第四种策略，而是「帮你挑上面三种里对的那个」。</para>
     /// </summary>
     public const string Auto = "auto";
 
@@ -37,4 +39,29 @@ public static class CursorBoundaryModes
     public static bool IsAuto(string? mode)
         => string.IsNullOrWhiteSpace(mode)
             || string.Equals(mode, Auto, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 求**生效**的模式：自动按 MPO 状态解算（关 MPO → 精确、开 MPO → 智能），其余原样。
+    ///
+    /// <para><b>只解算不回写设置</b>：以前启动时把解算结果写回 settings，
+    /// 第一次保存后「自动」就被固化成「智能」，设置页再也看不到自动（2026-12-12 修）。</para>
+    /// </summary>
+    /// <param name="mode">用户选择的模式。</param>
+    /// <param name="multiPlaneOverlayDisabled">系统是否已关掉多平面叠加（MPO）。</param>
+    /// <returns>生效的模式（一定是具体模式，不会再是 auto）。</returns>
+    public static string ResolveEffective(string? mode, bool multiPlaneOverlayDisabled)
+    {
+        if (IsSmart(mode))
+        {
+            return Smart;
+        }
+
+        if (IsConservative(mode))
+        {
+            return Conservative;
+        }
+
+        // 自动（或未知值）：未知值历史上就等价于精确（两种限制都不开）。
+        return multiPlaneOverlayDisabled ? Exact : IsAuto(mode) ? Smart : Exact;
+    }
 }

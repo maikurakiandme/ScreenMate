@@ -8,7 +8,7 @@
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <settings:SettingRow Header="仪表盘列数"
-                                     Description="固定网格时，副屏卡片排成几列。">
+                                     Description="自动会按卡片数量和副屏大小挑列数，也可以固定。">
                     <ComboBox x:Name="ColumnsBox" Width="{DynamicResource InputWidthNarrowValue}" />
                 </settings:SettingRow>
             </Border>
@@ -30,22 +30,13 @@
             <TextBlock Text="卡片位置" Style="{DynamicResource SectionHeaderStyle}" />
 
             <Border Style="{DynamicResource SettingCardStyle}">
-                <ItemsControl x:Name="LayoutItems">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Margin="0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{Binding Name}" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" Text="{Binding Detail}"
-                                           Style="{DynamicResource SettingDescriptionStyle}"
-                                           Margin="12,0,0,0" VerticalAlignment="Center" />
-                            </Grid>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <StackPanel>
+                    <!-- 缩略图一眼看出每张卡片的相对位置；精确数据收进「位置数据」折叠区（2026-12-12）。 -->
+                    <StackPanel x:Name="LayoutRowsPanel" />
+                    <settings:DetailsExpander Header="位置数据" Margin="0,8,0,0">
+                        <TextBlock x:Name="LayoutDetailsText" Style="{DynamicResource SettingDescriptionStyle}" />
+                    </settings:DetailsExpander>
+                </StackPanel>
             </Border>
 
             <!-- 内容预设（场景）：2026-12-11 从独立的「场景」页并入本页。 -->

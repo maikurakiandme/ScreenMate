@@ -448,7 +448,8 @@ public sealed class DashboardHost
         => _dispatcher.InvokeAsync(() => TryUseCore(core => core.Navigate(BuildUrl(columns)), "重新导航"));
 
     private static string BuildUrl(int columns)
-        => $"https://{BuiltInHost}/index.html?columns={Math.Clamp(columns, 1, 6)}";
+        // 0 = 自动（前端按卡片数量与窗口尺寸算，layout-engine.js 的 autoColumns）。
+        => $"https://{BuiltInHost}/index.html?columns={(columns <= 0 ? 0 : Math.Clamp(columns, 1, 6))}";
 
     /// <summary>重新加载仪表盘（插件变更后调用）。</summary>
     public void Reload() => _dispatcher.InvokeAsync(() => TryUseCore(core => core.Reload(), "重新加载"));

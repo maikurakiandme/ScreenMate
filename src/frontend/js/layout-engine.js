@@ -405,6 +405,30 @@
     return this.index >= 0 && this.index < this.entries.length - 1;
   };
 
+  // 网格列数「自动」（2026-12-12）：按卡片数量与副屏尺寸挑列数，
+  // 让单元格尽量接近 4:3 ~ 16:10 的「卡片感」比例。上限 6（与宿主 URL 参数的鉗制一致）。
+  // 纯函数：dashboard.js 只负责把结果写进 --columns。
+  function autoColumns(count, width, height, maxColumns) {
+    var max = clamp(Math.floor(maxColumns || 6), 1, 6);
+    var n = Math.floor(count || 0);
+    if (n <= 0) return 1;
+    if (!(width > 0) || !(height > 0)) return clamp(n, 1, max);
+
+    var best = 1;
+    var bestScore = Infinity;
+    for (var c = 1; c <= Math.min(max, n); c++) {
+      var rows = Math.ceil(n / c);
+      var ratio = width / c / (height / rows);
+      var score = Math.abs(Math.log(ratio / 1.6));
+      if (score < bestScore - 1e-9) {
+        best = c;
+        bestScore = score;
+      }
+    }
+
+    return best;
+  }
+
   return {
     SOURCE_PRIORITY: SOURCE_PRIORITY,
     DENSITY_PRESETS: DENSITY_PRESETS,
@@ -427,6 +451,7 @@
     alignRects: alignRects,
     matchSize: matchSize,
     distributeRects: distributeRects,
+    autoColumns: autoColumns,
     UndoStack: UndoStack,
   };
 });

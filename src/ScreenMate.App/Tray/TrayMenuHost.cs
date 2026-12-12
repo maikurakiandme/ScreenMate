@@ -26,17 +26,12 @@ public sealed class TrayMenuHost
     private readonly Action? _layoutEdit;
     private readonly Action? _importPlugin;
     private readonly Action _openSettings;
-    private readonly Action? _openLogDirectory;
     private readonly Action<string>? _selectScene;
     private readonly Action<string>? _selectDisplay;
-    private readonly Action<bool>? _simulationChanged;
     private readonly Action _exit;
     private readonly Action<string>? _log;
 
     private readonly FluentTrayMenu _fluent;
-
-    /// <summary>「开发模式」（模拟副屏）的当前状态（两种画法共用）。</summary>
-    public bool SimulationEnabled { get; set; }
 
     /// <summary>「编辑副屏布局」的当前状态（菜单项文本随它切换，两种画法共用）。</summary>
     public bool LayoutEditing { get; set; }
@@ -52,10 +47,8 @@ public sealed class TrayMenuHost
     /// <param name="layoutEdit">编辑副屏布局（可为 null = 不提供这一项）。</param>
     /// <param name="importPlugin">导入插件（可为 null）。</param>
     /// <param name="openSettings">打开设置。</param>
-    /// <param name="openLogDirectory">打开日志目录（可为 null）。</param>
     /// <param name="selectScene">选场景。</param>
     /// <param name="selectDisplay">选副屏。</param>
-    /// <param name="simulationChanged">模拟副屏开关。</param>
     /// <param name="exit">退出。</param>
     /// <param name="log">日志。</param>
     public TrayMenuHost(
@@ -70,10 +63,8 @@ public sealed class TrayMenuHost
         Action? layoutEdit,
         Action? importPlugin,
         Action openSettings,
-        Action? openLogDirectory,
         Action<string>? selectScene,
         Action<string>? selectDisplay,
-        Action<bool>? simulationChanged,
         Action exit,
         Action<string>? log = null)
     {
@@ -88,10 +79,8 @@ public sealed class TrayMenuHost
         _layoutEdit = layoutEdit;
         _importPlugin = importPlugin;
         _openSettings = openSettings;
-        _openLogDirectory = openLogDirectory;
         _selectScene = selectScene;
         _selectDisplay = selectDisplay;
-        _simulationChanged = simulationChanged;
         _exit = exit;
         _log = log;
         _fluent = new FluentTrayMenu(log);
@@ -105,10 +94,8 @@ public sealed class TrayMenuHost
         _activeSceneId(),
         _displays(),
         _selectedDisplayId(),
-        SimulationEnabled,
         _layoutEdit is not null,
         _importPlugin is not null,
-        _openLogDirectory is not null,
         LayoutEditing));
 
     /// <summary>弹 Fluent 菜单（设置关掉或失败时返回 false，调用方回退到 WinForms 菜单）。</summary>
@@ -151,13 +138,6 @@ public sealed class TrayMenuHost
                 break;
             case "settings":
                 _openSettings();
-                break;
-            case "open-log":
-                _openLogDirectory?.Invoke();
-                break;
-            case "simulation":
-                SimulationEnabled = !SimulationEnabled;
-                _simulationChanged?.Invoke(SimulationEnabled);
                 break;
             case "exit":
                 _exit();

@@ -8,7 +8,7 @@ using UserControl = System.Windows.Controls.UserControl;
 
 namespace ScreenMate.App.Settings;
 
-/// <summary>壁纸设置：图片 / 视频 / 网页壁纸，文件夹轮播与填充方式。</summary>
+/// <summary>壁纸设置：单张图片或图片文件夹轮播（视频 / 网页壁纸 2026-12-12 已删）。</summary>
 public partial class WallpaperPage : UserControl, ISettingsPage
 {
     public WallpaperPage(SettingsContext context)
@@ -31,7 +31,7 @@ public partial class WallpaperPage : UserControl, ISettingsPage
     public string Title => "壁纸";
 
     /// <inheritdoc />
-    public string? Description => "副屏的底图：图片、视频、网页，或一个轮播的文件夹。";
+    public string? Description => "副屏的底图：一张图片，或一个轮播的文件夹。";
 
     public void Load(AppSettings settings)
     {
@@ -63,8 +63,8 @@ public partial class WallpaperPage : UserControl, ISettingsPage
     {
         var dialog = new OpenFileDialog
         {
-            Title = "选择壁纸图片、视频或网页",
-            Filter = "图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff|网页文件|*.html;*.htm|视频文件|*.mp4;*.webm;*.m4v|所有文件|*.*",
+            Title = "选择壁纸图片",
+            Filter = "图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff|所有文件|*.*",
             CheckFileExists = true,
         };
 
@@ -111,25 +111,19 @@ public partial class WallpaperPage : UserControl, ISettingsPage
 
         switch (summary.Kind)
         {
-            case WallpaperKind.Web:
-                WallpaperHint.Text = $"网页壁纸：{summary.Total} 个地址"
-                    + (summary.Total > 1 ? "（按轮播间隔切换）" : string.Empty) + "。";
-                return;
-
             case WallpaperKind.Image:
                 WallpaperHint.Text = $"单图：{Path.GetFileName(path)}";
                 return;
 
-            case WallpaperKind.Video:
-                WallpaperHint.Text = $"单视频：{Path.GetFileName(path)}（循环播放）";
-                return;
-
             case WallpaperKind.Folder:
-                WallpaperHint.Text = $"文件夹轮播：{summary.Images} 张图片、{summary.Videos} 个视频、{summary.Webs} 个网页。";
+                WallpaperHint.Text = summary.Images == 0
+                    ? "文件夹里没有图片（支持 jpg / png / bmp / gif / webp / tif）。"
+                    : $"文件夹轮播：{summary.Images} 张图片。";
                 return;
 
             default:
-                WallpaperHint.Text = "路径不存在。";
+                // 旧设置里的视频 / 网页壁纸也走这里（那两种已删）。
+                WallpaperHint.Text = "没找到可用的壁纸：选一张图片，或一个装满图片的文件夹。";
                 return;
         }
     }

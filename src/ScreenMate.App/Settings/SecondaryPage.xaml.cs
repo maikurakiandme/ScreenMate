@@ -59,8 +59,8 @@ public partial class SecondaryPage : UserControl, ISettingsPage
         };
 
         settings.CursorBoundaryMode = CursorBoundaryBox.SelectedItem is ComboBoxItem item
-            ? item.Tag as string ?? CursorBoundaryModes.Conservative
-            : CursorBoundaryModes.Conservative;
+            ? item.Tag as string ?? CursorBoundaryModes.Auto
+            : CursorBoundaryModes.Auto;
 
 
         settings.AutoTakeoverOnConnect = AutoTakeoverBox.IsChecked == true;
@@ -153,11 +153,12 @@ public partial class SecondaryPage : UserControl, ISettingsPage
         UpdateCursorBoundaryHint();
         UpdateSeamGapDetail();
     }
-
     /// <summary>
     /// 接缝策略的文案：一行摘要（页面主体）+ 详细说明（技术细节区）。
     ///
-    /// <para>摘要只说「用户会看到什么」，细节才讲原理与例外（docs/design/40 §七 文案规范）。</para>
+    /// <para>摘要只说「用户会看到什么」，细节才讲原理与例外（docs/design/40 §七 文案规范）。
+    /// 「自动」的摘要里直接写<b>当前会用哪个</b> —— 用户最困惑的就是「自动和智能有什么区别」
+    /// （2026-12-12）。</para>
     /// </summary>
     private void UpdateCursorBoundaryHint()
     {
@@ -165,9 +166,15 @@ public partial class SecondaryPage : UserControl, ISettingsPage
 
         if (CursorBoundaryModes.IsAuto(mode))
         {
-            CursorBoundaryHint.Text = "自动挑一个合适的策略，不用你操心。";
+            var mpoDisabled = MultiPlaneOverlayProbe.IsDisabled();
+            var resolved = CursorBoundaryModes.ResolveEffective(CursorBoundaryModes.Auto, mpoDisabled);
+            var resolvedName = resolved == CursorBoundaryModes.Exact ? "精确" : "智能";
+
+            CursorBoundaryHint.Text = $"推荐。现在会用「{resolvedName}」，系统状态变了会自己换。";
             CursorDetailsText.Text =
-                "自动：按系统当前状态选 —— 系统没开多平面叠加（MPO）就用「精确」，开着就用「智能」。"
+                "自动（推荐，第一次安装选它就行）：不是第四种策略，而是按系统状态帮你挑 —— "
+                + "系统没开多平面叠加（MPO，硬件光标图层）就用「精确」，开着就用「智能」。"
+                + $"当前系统：{(mpoDisabled ? "没开多平面叠加" : "开着多平面叠加")} → 用「{resolvedName}」。"
                 + "\n\n智能：把系统光标的位图在接缝那一侧裁掉，副屏边缘就不会出现光标碎片，光标还能顶到屏幕最边缘。"
                 + "个别机器上这个替换不生效，会自动退回「保守」。"
                 + "\n\n精确：光标能贴到屏幕最边缘，和单屏一样；代价是贴着边缘时，光标会有一小截画到副屏那一侧"
@@ -183,6 +190,7 @@ public partial class SecondaryPage : UserControl, ISettingsPage
             CursorDetailsText.Text =
                 "智能：把系统光标的位图在接缝那一侧裁掉，副屏边缘就不会出现光标碎片，光标还能顶到屏幕最边缘。"
                 + "个别机器上这个替换不生效，会自动退回「保守」。"
+                + "\n\n这是「自动」在系统开着多平面叠加时会选的策略；直接选它 = 锁定不换。"
                 + "\n\n如果应用用自己的光标图案接管鼠标（比如部分游戏），我们管不到它的位图，"
                 + "那条边只能用「保守」的方式挡住碎片。";
             return;
@@ -220,7 +228,7 @@ public partial class SecondaryPage : UserControl, ISettingsPage
         var hosted = _context.Settings.HostedApp;
         if (string.IsNullOrWhiteSpace(hosted.ProcessName))
         {
-            HostedHint.Text = "还没选目标应用：先切到那个窗口，再点「捕获当前窗口」。";
+            HostedHint.Text = "还没选目标应用：点「选择窗口…」，从打开的窗口里挑一个。";
             return;
         }
 
@@ -231,18 +239,24 @@ public partial class SecondaryPage : UserControl, ISettingsPage
             + "在副屏上操作它要按住过界手势键。";
     }
 
-    private void OnCaptureHostedWindow(object sender, RoutedEventArgs e)
+    private void OnPickHostedWindow(object sender, RoutedEventArgs e)
     {
-        var captured = _context.CaptureForegroundWindow();
-        if (captured is null)
+        // 旧交互「捕获当前窗口」永远抓到设置窗自己（点按钮那一刻它就是前台窗口），
+        // 2026-12-12 改成「列出来挑」。
+        var candidates = _context.ListHostedWindows();
+        var picker = new HostedWindowPickerWindow(candidates)
         {
-            Dialogs.Info(this, "没抓到前台窗口。请先切到目标应用的窗口（不要停在设置窗口上），再点一次「捕获当前窗口」。", "捕获窗口");
+            Owner = Window.GetWindow(this),
+        };
+
+        if (picker.ShowDialog() != true || picker.Selected is not { } picked)
+        {
             return;
         }
 
         HostedEnabledBox.IsChecked = true;
-        HostedProcessBox.Text = captured.Value.ProcessName;
-        HostedTitleBox.Text = captured.Value.Title;
+        HostedProcessBox.Text = picked.ProcessName;
+        HostedTitleBox.Text = picked.Title;
         UpdateHostedHint();
     }
 }

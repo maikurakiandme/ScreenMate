@@ -20,10 +20,6 @@
                         </StackPanel>
                     </Grid>
                     <TextBlock x:Name="WallpaperHint" Style="{DynamicResource HintTextStyle}" />
-                    <settings:DetailsExpander Header="技术细节">
-                        <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
-                                   Text="网页壁纸受浏览器限制：不允许嵌入的站点会显示空白，http 页面可能被按混合内容拦截。视频在页面内循环播放，走系统硬解。" />
-                    </settings:DetailsExpander>
                 </StackPanel>
             </Border>
 

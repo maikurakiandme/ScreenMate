@@ -338,15 +338,34 @@ public sealed class FluentTrayMenu
                 return;
             }
 
+            // 先关菜单、**等弹层完全关闭后**再回调（Dispatcher 低优先级）。
+            // 以前是「先回调、后关菜单」：弹层还开着时弹模态对话框（导入插件的文件对话框），
+            // Win32 会把**当时的活动窗口**（= 弹层 HWND）当对话框的 owner；
+            // 对话框一弹出弹层失活自毁，owner 没了 → 对话框跟着被销毁 →「窗口闪退」
+            // （2026-12-12 实测）。先关完再回调 = 对话框没有 owner 约束。
             try
             {
-                _onInvoke(item.Id);
-            }
-            finally
-            {
-                // 回调抛异常也要把菜单关掉（否则菜单挂在屏幕上，且下一次点击会打在菜单后面）。
                 Owner?.CloseAll();
             }
+            catch (Exception)
+            {
+                // 关不掉也不能拦着回调（菜单下次打开会重建）。
+            }
+
+            Dispatcher.CurrentDispatcher.BeginInvoke(
+                new Action(() =>
+                {
+                    try
+                    {
+                        _onInvoke(item.Id);
+                    }
+                    catch (Exception ex)
+                    {
+                        // 回调在 Dispatcher 上跑，异常没人接会直接打崩进程 → 自己兜住记日志。
+                        Owner?._log?.Invoke($"托盘菜单：{item.Id} 执行失败：{ex.Message}");
+                    }
+                }),
+                DispatcherPriority.Input);
         }
 
         public void OnKey(KeyEventArgs e)

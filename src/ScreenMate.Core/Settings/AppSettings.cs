@@ -98,15 +98,20 @@ public sealed class AppSettings
 
     /// <summary>
     /// 光标边界模式：
-    /// - <c>conservative</c>（默认）：裁剪矩形在相邻边按光标墨迹范围内缩 → 图像绝不越界，
-    ///   代价是那一条边差一个光标宽度够不到。
+    /// - <c>auto</c>（默认，推荐）：按系统 MPO 状态自动挑（关 → 精确、开 → 智能）。
+    ///   不是第四种策略，而是「帮你挑对的那个」；第一次安装选它就行。
+    /// - <c>smart</c>：接缝裁剪光标——系统光标位图在接缝侧裁透明 →
+    ///   副屏边缘不出现光标碎片，且热点仍能到屏幕最边缘。见 docs/design/21-seam-clipped-cursor.md。
     /// - <c>exact</c>：裁剪矩形 = 主屏完整矩形 → 光标能到屏幕最边缘，和单屏一样；
     ///   代价是光标图像可能有一小截画到旁边的显示器上（副屏左缘出现一块光标碎片）。
-    /// - <c>smart</c>（实验性）：接缝裁剪光标——系统光标位图在接缝侧裁透明 →
-    ///   副屏边缘不出现光标碎片，且热点仍能到屏幕最边缘。见 docs/design/21-seam-clipped-cursor.md。
+    /// - <c>conservative</c>：裁剪矩形在相邻边按光标墨迹范围内缩 → 图像绝不越界，
+    ///   代价是那一条边差一个光标宽度够不到。
     /// 见 docs/design/14-cursor-boundary-and-layout-fix.md。
+    ///
+    /// <para>生效模式由 <c>CursorBoundaryModes.ResolveEffective</c> 解算，<b>不回写</b>本字段
+    /// （启动时回写过一次，「自动」就被固化成具体模式，设置页再也看不到自动；2026-12-12 修）。</para>
     /// </summary>
-    public string CursorBoundaryMode { get; set; } = CursorBoundaryModes.Conservative;
+    public string CursorBoundaryMode { get; set; } = CursorBoundaryModes.Auto;
 
     /// <summary>
     /// 接管期间是否启用「无接缝布局」：把副屏在虚拟桌面上挪到与主屏**不共享任何一条边**
@@ -136,6 +141,16 @@ public sealed class AppSettings
     /// （要压在任意壁纸上都能看清，见 docs/design/38 §4.1）。</para>
     /// </summary>
     public ThemeMode AppTheme { get; set; } = ThemeMode.Auto;
+
+    /// <summary>
+    /// 强调色模式（2026-12-12）：<c>system</c>（默认）= 跟随系统「个性化 → 颜色」；
+    /// <c>custom</c> = 用自定义颜色（预设色块或用户输入）。
+    /// 派生（悬停 / 按下 / 文字色）仍由 ThemeAccent 统一算，只是基色来源多一条路。
+    /// </summary>
+    public AccentMode AccentMode { get; set; } = AccentMode.System;
+
+    /// <summary>自定义强调色（#RRGGBB；仅 AccentMode = Custom 时生效，写坏当跟随系统）。</summary>
+    public string AccentColor { get; set; } = string.Empty;
 
     /// <summary>
     /// 副屏卡片的**背景模糊**（Acrylic 观感）。

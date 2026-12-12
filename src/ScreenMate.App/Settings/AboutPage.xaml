@@ -44,6 +44,23 @@
                     <TextBlock x:Name="ReleaseNotesText" TextWrapping="Wrap" />
                 </ScrollViewer>
             </Border>
+
+            <TextBlock Text="开发者" Style="{DynamicResource SectionHeaderStyle}" />
+
+            <Border Style="{DynamicResource SettingCardStyle}">
+                <StackPanel>
+                    <settings:SettingRow Header="日志"
+                                         Description="排查问题时用；平时用不到。">
+                        <Button Content="打开日志目录" Click="OnOpenLogDirectory" />
+                    </settings:SettingRow>
+                    <settings:SettingRow Header="模拟副屏"
+                                         Description="没有外接屏时，开一个模拟的副屏来调试。">
+                        <CheckBox x:Name="SimulationBox" Style="{DynamicResource ToggleSwitchStyle}"
+                                  Checked="OnSimulationChanged" Unchecked="OnSimulationChanged" />
+                    </settings:SettingRow>
+                    <TextBlock x:Name="DevHint" Style="{DynamicResource HintTextStyle}" />
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

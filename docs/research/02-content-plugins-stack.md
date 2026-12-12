@@ -23,7 +23,7 @@
 ### 壁纸与视频
 
 - **视频壁纸性能先例**（Wallpaper Engine 官方文档/社区）：视频/场景类壁纸成本极低（走 GPU 硬解）；Web 类壁纸可能吃 CPU；WebM 常被 CPU 软解而 mp4/H.264 走硬解（[视频性能 FAQ](https://help.wallpaperengine.io/en/videos/performance.html)）。**结论：视频壁纸格式引导 mp4/H.264**。
-- **解码管线（已实测重评，见 [04-video-decode-pipeline.md](04-video-decode-pipeline.md)）**：WebView2 的 `<video>` 走 VDAVideoDecoder 而非 Chrome 的 D3D11VideoDecoder，GPU 占用高约 1.5 倍（[WebView2Feedback #3751](https://github.com/MicrosoftEdge/WebView2Feedback/issues/3751)）；但实测（本机 AMD VCN 硬解）CPU 仅 1.2%–1.5%、呈现 ~28fps/30fps，且零新增进程 → **v1 直接用页内 `<video>`**，「独立硬解进程（MF/libmpv）」降为备选（真副屏掉帧 / HEVC·AV1 覆盖 / 崩溃隔离时才启用）。
+- **解码管线（已实测重评，见 [04-video-decode-pipeline.md](../archive/04-video-decode-pipeline.md)）**：WebView2 的 `<video>` 走 VDAVideoDecoder 而非 Chrome 的 D3D11VideoDecoder，GPU 占用高约 1.5 倍（[WebView2Feedback #3751](https://github.com/MicrosoftEdge/WebView2Feedback/issues/3751)）；但实测（本机 AMD VCN 硬解）CPU 仅 1.2%–1.5%、呈现 ~28fps/30fps，且零新增进程 → **v1 直接用页内 `<video>`**，「独立硬解进程（MF/libmpv）」降为备选（真副屏掉帧 / HEVC·AV1 覆盖 / 崩溃隔离时才启用）。
 - **Web 壁纸可做但要带节流策略**：帧率上限、全屏应用在前时暂停（Wallpaper Engine 的成熟做法，[性能设置](https://wallpaper-engine.wiki/guide/performance-settings/)）。v1 至少做「接管模式下后台不空转」的暂停策略。
 - 图片轮播无特殊风险。
 

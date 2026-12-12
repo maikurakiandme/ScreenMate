@@ -3,7 +3,7 @@
 > 📦 **已归档**（2026-12-03，从 `tools/` 移入 `tools/archive/`）：选型已定且已实现，
 > 这个 spike 不再是活跃工具。**保留**是为了将来要验证「独立解码进程」这条备选路线时能直接复用。
 > 结论：**v1 用 WebView2 内的 `<video>` 背景层**（系统硬解），不引入独立解码进程。
-> 结论与实测数据见 `docs/research/04-video-decode-pipeline.md`。
+> 结论与实测数据见 `docs/archive/04-video-decode-pipeline.md`。
 > 日常验证入口见 `tools/check.ps1`；本工具**不在** `ScreenMate.slnx` 里，不随包分发。
 
 ## 模式

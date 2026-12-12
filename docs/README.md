@@ -69,7 +69,6 @@
 | 编号 | 文档 | 状态 | 一句话 |
 |---|---|---|---|
 | 05 | [副屏场景](design/05-dashboard-scenes.md) | 现行 | 场景 = 内容预设快照；**设置入口并进「显示」页**（2026-12-11） |
-| 06 | [网页壁纸](design/06-web-wallpaper.md) | 现行 | 壁纸层挂 `<iframe>` |
 
 ## 调研记录（`docs/research/`）
 
@@ -79,7 +78,6 @@
 | 01 | [单屏假象的实现路径](research/01-single-screen-illusion.md) | 历史 | 兼容模式 / 专业模式两条路线的对比（专业模式已作废） |
 | 02 | [副屏内容、插件体系与技术栈](research/02-content-plugins-stack.md) | 历史 | 技术栈选型原文（结论：.NET 10 + WPF + WebView2） |
 | 03 | [无外接屏时的开发调试方案](research/03-headless-debugging.md) | 现行 | dev-sim 双轨制；B 轨（虚拟显示器驱动）**未采纳** |
-| 04 | [视频壁纸解码管线选型](research/04-video-decode-pipeline.md) | 现行 | 页内 `<video>` + 系统硬解的实测数据 |
 | 05 | [真机回归记录](research/05-real-screen-regression.md) | 现行 | 混合 DPI 环境的回归清单与结果 |
 | — | [回归原始报告](research/regression-reports/README.md) | 现行 | 每次真机回归跑出来的断言表（`.pi/` 不进版本库，有价值的要归档到这里） |
 | 07 | [真机回归清单：v1.6.0 之后](research/07-regression-checklist-v1.7plus.md) | 现行 | **v1.9.2 发版前必跑**：五轮改动一次全量回归都没跑过，脚本覆盖不到的部分列在这里 |
@@ -96,6 +94,13 @@
 |---|---|---|
 | [07 场景定时自动切换](archive/07-scene-schedule.md) | **已退役** | 「定时切换场景」功能整体删除（用户决定没必要） |
 | [16 插件供给侧闭环](archive/16-plugin-supply.md) | **部分退役** | 随包示例插件删除；打包工具 / 模板 / 插件目录仍然有效 |
+
+2026-12-12 新增归档（壁纸只留图片 / 文件夹轮播，视频与网页壁纸整体删除）：
+
+| 文档 | 状态 | 说明 |
+|---|---|---|
+| [06 网页壁纸](archive/06-web-wallpaper.md) | **已退役** | 网页壁纸功能整体删除；虚拟主机挂素材目录的做法仍有效 |
+| [04 视频壁纸解码管线选型](archive/04-video-decode-pipeline.md) | **已退役** | 视频壁纸功能整体删除；实测数据留作将来视频类内容的参考 |
 
 ## 给使用者与插件作者的文档
 
