@@ -42,4 +42,29 @@ public sealed class ReleaseNotesFormatterTests
         var text = ReleaseNotesFormatter.Normalize("**没有收尾的粗体 [没有收尾的链接");
         Assert.Contains("没有收尾的粗体", text);
     }
+
+    [Fact]
+    public void 最新段只取第一个版本段_不带前言与历史()
+    {
+        var changelog = "# ScreenMate 更新日志\n\n> 前言：版本号规则……（内部说明）\n\n"
+            + "## v1.16.0 — 2026-12-12\n\n**概括一句。**\n\n- 新增一条\n\n"
+            + "## v1.15.2 — 2026-12-12\n\n- 历史一条\n";
+
+        var latest = ReleaseNotesFormatter.LatestSection(changelog);
+
+        Assert.StartsWith("## v1.16.0", latest);
+        Assert.Contains("新增一条", latest);
+        Assert.DoesNotContain("前言", latest);
+        Assert.DoesNotContain("历史一条", latest);
+        Assert.DoesNotContain("v1.15.2", latest);
+    }
+
+    [Fact]
+    public void 最新段兼容CRLF_没有版本段时退回全文()
+    {
+        var crlf = "## v2.0.0 — 今天\r\n\r\n- 一条\r\n\r\n## v1.0.0 — 昨天\r\n\r\n- 旧\r\n";
+        Assert.Equal("## v2.0.0 — 今天\n\n- 一条", ReleaseNotesFormatter.LatestSection(crlf));
+
+        Assert.Equal("没有版本段的全文", ReleaseNotesFormatter.LatestSection(" 没有版本段的全文 "));
+    }
 }

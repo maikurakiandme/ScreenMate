@@ -121,6 +121,25 @@ def verify(version):
     print("  [OK] Release 可按 tag 访问，三件套齐全。")
 
 
+def update_notes(version, notes_path):
+    """只更新已有 Release 的正文（不碰附件）。
+
+    发版说明是**对外正式文本**（见 docs/releases/README.md「文本标准」）——
+    文案审核修订后，要能同步到 GitHub Release 页面，不必重发版本。
+    """
+    _, token = credential()
+    tag = f"v{version}"
+    release = request("GET", f"{API}/releases/tags/{tag}", token, allow_404=True)
+    if not release.get("id"):
+        raise SystemExit(f"按 tag 查不到 Release：{tag}（--update-notes 只能改已发布的）")
+
+    notes = open(notes_path, encoding="utf-8").read()
+    payload = json.dumps({"body": notes}).encode("utf-8")
+    request("PATCH", f"{API}/releases/{release['id']}", token, data=payload,
+            headers={"Content-Type": "application/json"})
+    print(f"Release {tag} 正文已更新：{release['html_url']}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", required=True)
@@ -130,10 +149,18 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--verify", action="store_true",
                     help="只校验已发布的 Release（不创建、不上传）")
+    ap.add_argument("--update-notes", action="store_true",
+                    help="只更新已有 Release 的正文（文案修订后用；不碰附件）")
     args = ap.parse_args()
 
     if args.verify:
         verify(args.version)
+        return
+
+    if args.update_notes:
+        if not args.notes:
+            raise SystemExit("--update-notes 需要 --notes <md文件>")
+        update_notes(args.version, args.notes)
         return
 
     if not args.notes or not args.assets:

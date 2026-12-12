@@ -13,6 +13,29 @@ namespace ScreenMate.Core.Update;
 /// </summary>
 public static class ReleaseNotesFormatter
 {
+    /// <summary>
+    /// 抽出**最新一次**的更新说明：CHANGELOG 里第一个版本段（含它的标题行）到下一个版本段之前。
+    ///
+    /// <para>「关于」页只展示这一段（2026-12-12 用户要求）：整份 CHANGELOG 连前言带历史全倒给用户，
+    /// 既长又把内部注记暴露了出去。</para>
+    /// </summary>
+    /// <param name="changelog">CHANGELOG 原文。</param>
+    /// <returns>最新一个版本段；没有版本段就返回全文（去首尾空白）。</returns>
+    public static string LatestSection(string? changelog)
+    {
+        var text = (changelog ?? string.Empty).Replace("\r\n", "\n");
+
+        var heading = System.Text.RegularExpressions.Regex.Match(text, "(?m)^## .+$");
+        if (!heading.Success)
+        {
+            return text.Trim();
+        }
+
+        var next = text.IndexOf("\n## ", heading.Index + 1, StringComparison.Ordinal);
+        var section = next > 0 ? text[heading.Index..next] : text[heading.Index..];
+        return section.Trim();
+    }
+
     /// <summary>清洗一份 Markdown 更新说明。</summary>
     /// <param name="markdown">Markdown 原文。</param>
     /// <returns>适合纯文本展示的文本。</returns>

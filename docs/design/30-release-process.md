@@ -16,6 +16,10 @@
   打包与建 Release 用的是**同一份**这个文件。
   2026-12-04 才发现 v1.3.0 / 1.3.2 / 1.4.0 / 1.5.0 / 1.5.1 / 1.6.0 / 1.7.0 的说明只存在于 `dist/`
   （gitignored）→ 已全部补进 `docs/releases/`。`release.ps1` 的 preflight 现在会查这个文件在不在。
+- **说明是对外正式文本，发布前必审**（2026-12-12 立）：GitHub Release 与应用内「关于 → 更新说明」
+  展示的就是它。五条文本标准（面向使用者 / 不甩术语 / 不留内部注记 / 不引仓库内部路径 /
+  每条先说变化再说影响）见 [docs/releases/README.md](../releases/README.md)「文本标准」；
+  内部技术细节只进 git 提交信息与 docs/。
 - **最容易踩的坑：tag 推晚了** → Release 会变成 `untagged-xxxx` → **客户端按 URL 下载索引会 404，
   所有人都更新不到**。已在 v1.9.1 踩过（详见「坑 ①」）。
   `release.ps1` 强制「先 push tag 再建 Release」，并用 `--verify` 校验 `html_url` 是 `/releases/tag/vX.Y.Z`。

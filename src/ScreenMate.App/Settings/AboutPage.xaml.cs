@@ -180,12 +180,12 @@ public partial class AboutPage : UserControl, ISettingsPage
     }
 
     /// <summary>
-    /// 随包的更新说明：打包时把仓库的 CHANGELOG.md 拷进发布目录（tools/pack.ps1），
-    /// 开发构建走 csproj 的 Content 拷贝。没有就显示兜底文案。
-    /// 展示前经 <c>ReleaseNotesFormatter</c> 清洗（去 Markdown 标记，保留结构）。
+    /// 随包更新说明的**最新一次**：打包时把仓库的 CHANGELOG.md 拷进发布目录（tools/pack.ps1），
+    /// 开发构建走 csproj 的 Content 拷贝；取第一个版本段，再经 <c>ReleaseNotesFormatter</c> 清洗
+    /// （去 Markdown 标记，保留结构）。没有就显示兜底文案。
     ///
-    /// <para>为什么要有它（2026-12-12 用户要求）：以前「更新说明」只有检查到新版本才填，
-    /// 平时永远是空的 —— 而旧版本的更新包里也没嵌过说明，检查到了也看不到改了什么。</para>
+    /// <para>为什么只取一段（2026-12-12 用户要求）：整份 CHANGELOG 连前言带历史全倒给用户，
+    /// 既长又把内部注记暴露了出去；历史在仓库里，用户要看的是「这次改了什么」。</para>
     /// </summary>
     private static string LoadBundledNotes()
     {
@@ -193,7 +193,7 @@ public partial class AboutPage : UserControl, ISettingsPage
         {
             var path = Path.Combine(AppContext.BaseDirectory, "CHANGELOG.md");
             return File.Exists(path)
-                ? ReleaseNotesFormatter.Normalize(File.ReadAllText(path))
+                ? ReleaseNotesFormatter.Normalize(ReleaseNotesFormatter.LatestSection(File.ReadAllText(path)))
                 : NoReleaseNotesText;
         }
         catch (Exception)

@@ -117,7 +117,14 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     （2026-12-04 才发现 7 个版本的说明只存在于 `dist/`）——**别再把发版产物当仓库外的东西**。
     **发版说明默认自动嵌进更新包**（2026-12-12）：`pack.ps1` 不传 `-ReleaseNotes` 时自动取
     `docs/releases/release-notes-<版本>.md` → 客户端「关于 → 更新说明」能显示「新版本改了什么」；
-    `CHANGELOG.md` 随包（csproj Content）→「关于」页**常驻**显示当前版本与历史说明（不再只有检查到更新才填）。
+    `CHANGELOG.md` 随包（csproj Content）→「关于」页只显示**最新一次**的说明
+    （`ReleaseNotesFormatter.LatestSection`，不倒整个历史）。
+    **发版说明与 CHANGELOG 条目是对外正式文本，发布前必审**（2026-12-12 用户要求）：
+    GitHub Release 与应用内「更新说明」就是用户直接看到的文案，五条标准 ——
+    ① 面向使用者说「你得到了什么」；② 不甩内部术语（单测 / 门禁 / check.ps1 / 实测…）；
+    ③ 不留过程注记（「用户要求」「用户实测」）；④ 不引仓库内部文件名 / 路径 / 文档编号；
+    ⑤ 每条先说变化再说影响，分组用「新增 / 修复 / 调整」。
+    内部技术细节只进 git 提交信息与 docs/；标准全文见 docs/releases/README.md「文本标准」。
 - 新增依赖须先问（已授权清单见 docs/design/01「计划依赖」）
 - 关键实现约束（详见 docs/design/01「实现约束」）：
   - **进程必须 Per-Monitor V2 DPI 感知**（`src/ScreenMate.App/app.manifest`），屏幕坐标一律用物理像素
