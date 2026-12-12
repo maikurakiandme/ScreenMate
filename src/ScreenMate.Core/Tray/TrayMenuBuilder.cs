@@ -88,7 +88,8 @@ public static class TrayMenuBuilder
                     IsChecked: string.Equals(scene.Id, state.ActiveSceneId, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
 
-            items.Add(new("scenes", "场景", TrayMenuItemKind.Submenu, Glyph: TrayMenuGlyphs.Scenes, Children: children));
+            // 「内容预设」是设置页里的叫法（v1.15.0 起），托盘里保持一致（4 字，仍在 2~4 字规范内）。
+            items.Add(new("scenes", "内容预设", TrayMenuItemKind.Submenu, Glyph: TrayMenuGlyphs.Scenes, Children: children));
         }
 
         // 只支持一块外屏，但系统里可能列出多块 → 多于一块时才给「选择副屏」子菜单。

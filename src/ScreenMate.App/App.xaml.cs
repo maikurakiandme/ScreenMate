@@ -291,8 +291,8 @@ public partial class App : Application
         if (decision.ShouldAlert)
         {
             _tray?.Notify("ScreenMate", renderFailure
-                ? "界面渲染出现异常，已尝试自动重建窗口（详情见日志）。"
-                : $"出现了一个未处理的错误（已记录到日志）：{exception.Message}");
+                ? "界面渲染出错了，正在自动重建窗口（详情见日志）。"
+                : $"出了个错，已记到日志：{exception.Message}");
         }
 
         e.Handled = true;
@@ -450,7 +450,7 @@ public partial class App : Application
                     Dispatcher.Invoke(() =>
                     {
                         _log?.Info("收到第二个实例的「显示请求」→ 托盘提示已在运行。");
-                        _tray?.Notify("ScreenMate", "ScreenMate 已在运行，托盘图标就是它。");
+                        _tray?.Notify("ScreenMate", "已经开着 —— 托盘图标就是我。");
                     });
                 }
             })
@@ -1465,10 +1465,10 @@ public partial class App : Application
         catch (Exception ex)
         {
             _log?.Error($"注册紧急恢复热键失败（{gesture}）。", ex);
-            // 安全相关，必须让用户看见：还有按键轮询兕底，但要提示去换组合键。
+            // 安全相关，必须让用户看见：还有按键轮询兜底，但要提示去换组合键。
             _tray?.Notify(
                 "ScreenMate",
-                $"紧急恢复热键 {gesture} 注册失败（可能被其他程序占用），已用按键轮询兕底；可在设置里换组合键。");
+                $"紧急恢复热键 {gesture} 被别的程序占用了；已改用按键轮询兜底，可在设置里换个组合键。");
         }
 
         // 兜底：系统热键可能被其他程序抢走或收不到合成输入，轮询按键状态双保险。
