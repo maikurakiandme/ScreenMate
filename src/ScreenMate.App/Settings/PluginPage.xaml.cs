@@ -114,7 +114,7 @@ public partial class PluginPage : UserControl, ISettingsPage
         Root.Children.Add(NewCard(new SettingRow
         {
             Header = "在副屏上显示这个插件",
-            Description = "关闭后卡片不出现，但它的设置与密钥都保留。",
+            Description = "关掉后卡片不出现，它的设置与密钥都保留。",
             RowContent = _enabledBox,
         }));
     }
@@ -190,7 +190,7 @@ public partial class PluginPage : UserControl, ISettingsPage
         Root.Children.Add(NewSectionHeader("密钥"));
         Root.Children.Add(new TextBlock
         {
-            Text = "Key 由本机 DPAPI 加密保存，插件本身拿不到明文（只拿得到查询结果）。",
+            Text = "Key 由本机加密保存，插件本身拿不到明文（只拿得到查询结果）。",
             Style = (Style)FindResource("HintTextStyle"),
             Margin = new Thickness(0, 0, 0, 8),
         });
@@ -318,7 +318,7 @@ public partial class PluginPage : UserControl, ISettingsPage
         var metadata = _context.Secrets.GetMetadata(plugin.Id, new[] { secret.Key });
         var meta = metadata.FirstOrDefault();
         status.Text = meta is { Configured: true }
-            ? $"已配置（{meta.UpdatedAt?.ToLocalTime():yyyy-MM-dd HH:mm} 保存，本机 DPAPI 加密）。留空输入框 = 不改动。"
+            ? $"已配置（{meta.UpdatedAt?.ToLocalTime():yyyy-MM-dd HH:mm} 保存）。留空 = 不改动。"
             : "未配置。到控制台复制 Key 粘贴到这里，点「保存」生效。";
     }
 
@@ -421,7 +421,7 @@ public partial class PluginPage : UserControl, ISettingsPage
 
         stack.Children.Add(new TextBlock
         {
-            Text = "想调整位置？在「显示与布局」里开启布局编辑，直接在副屏上拖动这张卡片。",
+            Text = "想调整位置？在「显示」页开启布局编辑，直接在副屏上拖动这张卡片。",
             Style = (Style)FindResource("HintTextStyle"),
         });
 

@@ -139,15 +139,15 @@ public sealed class TopologyCoordinator
 
         if (result.Degraded)
         {
-            _notify("副屏已断开，接管已退出。插回后按设置自动恢复。");
+            _notify("副屏断开了，先回正常模式。");
         }
         else if (result.AutoEntered)
         {
-            _notify("已自动接管副屏。");
+            _notify("副屏接上了，交给我。");
         }
         else if (!result.Success)
         {
-            _notify($"显示器拓扑变化，接管已退出：{result.Error}");
+            _notify($"接管中断了：{result.Error}");
         }
 
         // --dev-preview 的预览窗会被「无条件清理」撤掉，这里补回来（开发工具，非用户路径）。

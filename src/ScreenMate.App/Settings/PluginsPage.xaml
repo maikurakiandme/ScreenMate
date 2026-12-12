@@ -1,6 +1,7 @@
 <UserControl x:Class="ScreenMate.App.Settings.PluginsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:settings="clr-namespace:ScreenMate.App.Settings">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -18,6 +19,12 @@
             <StackPanel x:Name="PluginsPanel" />
         </ScrollViewer>
 
-        <TextBlock Grid.Row="2" x:Name="PluginHint" Style="{DynamicResource HintTextStyle}" />
+        <StackPanel Grid.Row="2">
+            <TextBlock x:Name="PluginHint" Style="{DynamicResource HintTextStyle}" />
+            <settings:DetailsExpander x:Name="PluginDetails" Header="技术细节" Margin="0,8,0,0">
+                <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
+                           Text="上移 / 下移调整插件在副屏上的顺序。需要 API Key 的插件在各自页面里填写：Key 由本机加密保存，插件拿不到明文。" />
+            </settings:DetailsExpander>
+        </StackPanel>
     </Grid>
 </UserControl>

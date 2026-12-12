@@ -39,7 +39,7 @@
 |---|---|---|
 | `settings-pages.ps1` | 设置窗口左侧菜单逐个点开（壁纸 / 显示 / 插件 / Token 用量）不崩，日志无 ERROR | 否（不点保存） |
 | `settings-actions.ps1` | 内容预设创建（空名校验）弹窗路径 | 否（只触发校验，不保存） |
-| `settings-shots.ps1` | 逐页截图（每个插件页 + 滚到底的第二张）→ `.pi/generated-shots/`，视觉整改后的人工目检用（docs/design/39） | 否 |
+| `settings-shots.ps1` | 逐页截图（每个插件页 + 滚到底的第二张）+ 展开一次「技术细节」折叠区 → `.pi/generated-shots/`，视觉整改后的人工目检用（docs/design/39） | 否 |
 
 ## 跑法
 

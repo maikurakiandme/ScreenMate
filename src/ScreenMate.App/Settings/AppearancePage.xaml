@@ -9,7 +9,7 @@
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="深浅色"
-                                         Description="跟随系统，或强制使用浅色 / 深色。修改后点「保存」生效。">
+                                         Description="跟随系统，或固定成浅色 / 深色。">
                         <ComboBox x:Name="ThemeBox" Width="{DynamicResource InputWidthValue}"
                                   SelectionChanged="OnThemeChanged" />
                     </settings:SettingRow>
@@ -21,7 +21,7 @@
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
-                    <TextBlock Text="强调色跟随系统「个性化 → 颜色」，用于选中项、主按钮与焦点环。"
+                    <TextBlock Text="强调色跟着系统的「个性化 → 颜色」。"
                                Style="{DynamicResource SettingTitleStyle}" TextWrapping="Wrap" />
                     <TextBlock x:Name="AccentHint" Style="{DynamicResource HintTextStyle}" />
                 </StackPanel>
@@ -32,7 +32,7 @@
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="Fluent 托盘菜单"
-                                         Description="右键托盘图标时用圆角菜单（跟随主题与强调色）。关掉则回到系统菜单 —— 菜单显示异常时用。">
+                                         Description="右键托盘图标时用圆角菜单。菜单显示异常时关掉它。">
                         <CheckBox x:Name="FluentMenuBox" Style="{DynamicResource ToggleSwitchStyle}" />
                     </settings:SettingRow>
                 </StackPanel>
@@ -43,11 +43,11 @@
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="卡片背景模糊"
-                                         Description="副屏卡片模糊其下的壁纸（Acrylic 观感）。关掉可省 GPU；系统开启「减少透明度」时会自动关闭。">
+                                         Description="让卡片透出壁纸的层次；关掉更省 GPU。">
                         <CheckBox x:Name="BlurBox" Style="{DynamicResource ToggleSwitchStyle}" />
                     </settings:SettingRow>
                     <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
-                               Text="副屏是「压在壁纸上的深色玻璃层」，不随上面的深浅色变化 —— 只有这样才能保证在任意壁纸上文字都看得清。" />
+                               Text="副屏卡片始终是深色玻璃层 —— 在任何壁纸上文字都看得清。" />
                 </StackPanel>
             </Border>
         </StackPanel>

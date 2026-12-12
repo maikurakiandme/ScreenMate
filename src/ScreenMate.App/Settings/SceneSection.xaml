@@ -13,7 +13,7 @@
         <ContentControl x:Name="ScenesEmptyHost" Visibility="Collapsed" />
 
         <settings:SettingRow Header="名称"
-                             Description="新建 / 重命名预设时用。">
+                             Description="新建或重命名预设时用。">
             <TextBox x:Name="SceneNameBox" Width="{DynamicResource InputWidthValue}" />
         </settings:SettingRow>
 

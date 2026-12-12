@@ -98,6 +98,27 @@ function Invoke-Button([string]$name) {
     return $false
 }
 
+# 「技术细节」折叠区是 ToggleButton —— 它不支持 InvokePattern，要用 TogglePattern。
+function Invoke-Toggle([string]$name) {
+    $btnCond = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Button)
+    foreach ($b in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond)) {
+        if ($b.Current.Name -like "*$name*") {
+            $toggle = $null
+            if ($b.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) {
+                $toggle.Toggle()
+                Start-Sleep -Milliseconds 700
+                return $true
+            }
+            Write-Host "按钮不支持展开：$name" -ForegroundColor Yellow
+            return $false
+        }
+    }
+    Write-Host "折叠项没找到：$name" -ForegroundColor Yellow
+    return $false
+}
+
 function Scroll-PageToBottom {
     $paneCond = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
@@ -129,6 +150,14 @@ try {
         Assert-SettingsWindowAlive -Window $win -Stage $page.Nav
         if (Select-Nav $page.Nav) {
             Save-Shot $page.File
+        }
+    }
+
+    # ---- 「技术细节」折叠区（DetailsExpander）：展开一次，确认能展开、内容排版正常 ----
+    Assert-SettingsWindowAlive -Window $win -Stage '副屏 / 技术细节'
+    if (Select-Nav '副屏') {
+        if (Invoke-Toggle '技术细节') {
+            Save-Shot '03b-secondary-details.png'
         }
     }
 

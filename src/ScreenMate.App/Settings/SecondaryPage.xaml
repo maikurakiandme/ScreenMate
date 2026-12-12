@@ -4,11 +4,12 @@
              xmlns:settings="clr-namespace:ScreenMate.App.Settings">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-            <TextBlock Text="接管哪块副屏" Style="{DynamicResource SectionHeaderStyle}" />
+            <TextBlock Text="副屏选择" Style="{DynamicResource SectionHeaderStyle}" />
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
-                    <settings:SettingRow Header="接管副屏">
+                    <settings:SettingRow Header="接管的副屏"
+                                         Description="选择要接管的那一块。">
                         <StackPanel Orientation="Horizontal">
                             <ComboBox x:Name="SecondaryScreenBox" Width="{DynamicResource InputWidthValue}" />
                             <Button Content="刷新" Margin="8,0,0,0" Click="OnRefreshDisplays" />
@@ -18,12 +19,12 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="插拔副屏时的行为" Style="{DynamicResource SectionHeaderStyle}" />
+            <TextBlock Text="插拔副屏时" Style="{DynamicResource SectionHeaderStyle}" />
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
-                    <settings:SettingRow Header="插上副屏总是自动接管"
-                                         Description="包括开机时就已经插着的副屏，不需要手动点托盘。">
+                    <settings:SettingRow Header="插上就接管"
+                                         Description="插上副屏就自动接管，不用点托盘。">
                         <CheckBox x:Name="AutoTakeoverBox" Style="{DynamicResource ToggleSwitchStyle}"
                                   Checked="OnAutoTakeoverChanged" Unchecked="OnAutoTakeoverChanged" />
                     </settings:SettingRow>
@@ -31,17 +32,24 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="光标在主屏边缘的行为" Style="{DynamicResource SectionHeaderStyle}" />
+            <TextBlock Text="光标在主屏边缘" Style="{DynamicResource SectionHeaderStyle}" />
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="接缝策略"
-                                         Description="光标贴着主屏边缘时，整张位图会不会画到副屏上。">
+                                         Description="光标贴着主屏边缘时，副屏上会不会出现光标碎片。">
                         <ComboBox x:Name="CursorBoundaryBox" Width="{DynamicResource InputWidthValue}"
                                   SelectionChanged="OnCursorBoundaryChanged" />
                     </settings:SettingRow>
                     <TextBlock x:Name="CursorBoundaryHint" Style="{DynamicResource HintTextStyle}" />
-                    <TextBlock x:Name="SeamGapHint" Style="{DynamicResource HintTextStyle}" />
+                    <settings:DetailsExpander x:Name="CursorDetailsExpander" Header="技术细节">
+                        <StackPanel>
+                            <TextBlock x:Name="CursorDetailsText" Style="{DynamicResource SettingDescriptionStyle}" />
+                            <TextBlock x:Name="SeamGapDetailsText"
+                                       Style="{DynamicResource SettingDescriptionStyle}"
+                                       Margin="0,8,0,0" />
+                        </StackPanel>
+                    </settings:DetailsExpander>
                 </StackPanel>
             </Border>
 
@@ -50,7 +58,7 @@
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="启用托管"
-                                         Description="接管时把指定应用的窗口搬到副屏，退出接管后自动还原。">
+                                         Description="把一个应用的窗口搬到副屏，退出接管后自动还原。">
                         <CheckBox x:Name="HostedEnabledBox" Style="{DynamicResource ToggleSwitchStyle}" />
                     </settings:SettingRow>
                     <settings:SettingRow Header="目标应用"
@@ -61,7 +69,7 @@
                         </StackPanel>
                     </settings:SettingRow>
                     <settings:SettingRow Header="窗口标题包含"
-                                         Description="留空 = 只要是这个进程就搬。">
+                                         Description="留空表示只看进程名。">
                         <TextBox x:Name="HostedTitleBox" Width="{DynamicResource InputWidthValue}" />
                     </settings:SettingRow>
                     <settings:SettingRow Header="摆放位置">

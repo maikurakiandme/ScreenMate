@@ -13,14 +13,12 @@ public partial class GeneralPage : UserControl, ISettingsPage
     {
         InitializeComponent();
         _context = context;
-        HintText.Text = "过界手势：按住修饰键解锁光标（可在副屏上操作），松开立即裁回主屏。\n"
-            + "紧急恢复热键：在任何状态下强制回到正常模式并解除光标裁剪。";
     }
 
     public string Title => "常规";
 
     /// <inheritdoc />
-    public string? Description => "开机自启、插件联网权限，以及接管模式的两个按键。";
+    public string? Description => "开机自启、插件联网与接管快捷键。";
 
     public void Load(AppSettings settings)
     {

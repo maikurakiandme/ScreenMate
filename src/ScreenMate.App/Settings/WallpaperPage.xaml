@@ -4,13 +4,10 @@
              xmlns:settings="clr-namespace:ScreenMate.App.Settings">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-            <TextBlock Text="壁纸" Style="{DynamicResource SectionHeaderStyle}" />
+            <TextBlock Text="壁纸来源" Style="{DynamicResource SectionHeaderStyle}" />
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
-                    <TextBlock Text="壁纸来源" Style="{DynamicResource SettingTitleStyle}" />
-                    <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
-                               Text="可以是图片、视频、网页，或一个文件夹（文件夹会按下面的间隔轮播）。" />
                     <Grid Margin="{DynamicResource ButtonRowMarginThickness}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -23,6 +20,10 @@
                         </StackPanel>
                     </Grid>
                     <TextBlock x:Name="WallpaperHint" Style="{DynamicResource HintTextStyle}" />
+                    <settings:DetailsExpander Header="技术细节">
+                        <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
+                                   Text="网页壁纸受浏览器限制：不允许嵌入的站点会显示空白，http 页面可能被按混合内容拦截。视频在页面内循环播放，走系统硬解。" />
+                    </settings:DetailsExpander>
                 </StackPanel>
             </Border>
 
@@ -38,7 +39,7 @@
                         <ComboBox x:Name="WallpaperOrderBox" Width="{DynamicResource InputWidthNarrowValue}" />
                     </settings:SettingRow>
                     <settings:SettingRow Header="填充方式"
-                                         Description="「填满」会裁掉超出副屏的部分；「完整」会留边。">
+                                         Description="「填满」裁掉超出部分，「完整」留边。">
                         <ComboBox x:Name="WallpaperFitBox" Width="{DynamicResource InputWidthNarrowValue}" />
                     </settings:SettingRow>
                 </StackPanel>

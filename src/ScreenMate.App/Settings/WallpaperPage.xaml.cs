@@ -96,7 +96,7 @@ public partial class WallpaperPage : UserControl, ISettingsPage
         var path = WallpaperPathBox.Text.Trim();
         if (path.Length == 0)
         {
-            WallpaperHint.Text = "未设置壁纸（副屏只显示插件）。";
+            WallpaperHint.Text = "还没设置壁纸。";
             return;
         }
 
@@ -113,8 +113,7 @@ public partial class WallpaperPage : UserControl, ISettingsPage
         {
             case WallpaperKind.Web:
                 WallpaperHint.Text = $"网页壁纸：{summary.Total} 个地址"
-                    + (summary.Total > 1 ? "（按轮播间隔切换）" : string.Empty)
-                    + "。注意：禁止嵌入的站点会显示空白；http 页面可能被浏览器按混合内容拦截。";
+                    + (summary.Total > 1 ? "（按轮播间隔切换）" : string.Empty) + "。";
                 return;
 
             case WallpaperKind.Image:
@@ -122,7 +121,7 @@ public partial class WallpaperPage : UserControl, ISettingsPage
                 return;
 
             case WallpaperKind.Video:
-                WallpaperHint.Text = $"单视频：{Path.GetFileName(path)}（循环播放，页内硬解）";
+                WallpaperHint.Text = $"单视频：{Path.GetFileName(path)}（循环播放）";
                 return;
 
             case WallpaperKind.Folder:

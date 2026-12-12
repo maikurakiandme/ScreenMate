@@ -8,7 +8,7 @@
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <settings:SettingRow Header="仪表盘列数"
-                                     Description="固定网格布局时，副屏上的卡片按几列排布。">
+                                     Description="固定网格时，副屏卡片排成几列。">
                     <ComboBox x:Name="ColumnsBox" Width="{DynamicResource InputWidthNarrowValue}" />
                 </settings:SettingRow>
             </Border>
@@ -23,11 +23,11 @@
                         <Button Content="重置为网格" Click="OnResetLayout" />
                     </StackPanel>
                     <TextBlock Style="{DynamicResource HintTextStyle}"
-                               Text="开启后光标会解锁，直接在副屏上拖动卡片、右下角手柄调整大小，副屏底部有「保存 / 取消 / 重置」按钮。" />
+                               Text="开启后光标解锁，直接在副屏上拖动卡片；改完在副屏底部点「保存」。" />
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="各卡片位置" Style="{DynamicResource SectionHeaderStyle}" />
+            <TextBlock Text="卡片位置" Style="{DynamicResource SectionHeaderStyle}" />
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <ItemsControl x:Name="LayoutItems">

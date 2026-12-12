@@ -31,7 +31,7 @@ public partial class DisplayPage : UserControl, ISettingsPage
     public string Title => "显示";
 
     /// <inheritdoc />
-    public string? Description => "副屏上显示什么：卡片怎么排（固定网格 / 自由布局），以及一组内容预设（场景）。";
+    public string? Description => "副屏上显示什么：卡片怎么排，以及一组内容预设。";
 
     public void Load(AppSettings settings)
     {
@@ -60,7 +60,7 @@ public partial class DisplayPage : UserControl, ISettingsPage
 
         LayoutModeText.Text = free
             ? $"当前是自由布局（{_pendingLayout.Count} 张卡片自定义了位置）。"
-            : "当前是固定网格布局（按上面的列数排布）。";
+            : "当前是固定网格布局。";
 
         var rows = new List<LayoutRow>();
         var wallpaperItem = _pendingLayout.FirstOrDefault(l =>

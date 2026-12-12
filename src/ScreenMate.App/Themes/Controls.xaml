@@ -145,6 +145,101 @@
     </Setter>
   </Style>
 
+  <!-- ================= 技术细节折叠区 ================= -->
+
+  <!--
+    DetailsExpander：默认收起的补充说明（组件清单里的一项，docs/design/40 §七）。
+
+    标题行是一个按钮（悬停底色 + 双层焦点环，键盘可达），
+    展开态由 IsExpanded 驱动 —— **状态类视觉用离散 Setter**（下箭头旋转 180°），不做动画。
+  -->
+  <Style x:Key="DetailsExpanderStyle" TargetType="{x:Type settings:DetailsExpander}">
+    <Setter Property="Margin" Value="{DynamicResource Space8Margin}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type settings:DetailsExpander}">
+          <StackPanel>
+            <ToggleButton x:Name="HeaderToggle"
+                          Focusable="True"
+                          Cursor="Hand"
+                          HorizontalAlignment="Left"
+                          Background="Transparent"
+                          BorderThickness="0"
+                          Padding="0"
+                          Foreground="{DynamicResource TextSecondaryBrush}"
+                          Content="{TemplateBinding Header}"
+                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Grid>
+                    <Border x:Name="HoverLayer"
+                            Background="{DynamicResource SubtleHoverBrush}"
+                            CornerRadius="{DynamicResource RadiusSmallCorner}"
+                            Opacity="0"
+                            IsHitTestVisible="False" />
+                    <Border x:Name="FocusOuter"
+                            BorderBrush="{DynamicResource AccentForegroundBrush}"
+                            BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                            CornerRadius="{DynamicResource RadiusSmallCorner}"
+                            Opacity="0"
+                            IsHitTestVisible="False" />
+                    <Border x:Name="FocusInner"
+                            BorderBrush="{DynamicResource FocusInnerBrush}"
+                            BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                            CornerRadius="{DynamicResource RadiusSmallCorner}"
+                            Opacity="0"
+                            IsHitTestVisible="False" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,2">
+                      <TextBlock x:Name="Chevron"
+                                 Text="&#xE70D;"
+                                 FontFamily="{DynamicResource FontFamilyIcon}"
+                                 FontSize="{DynamicResource IconSizeSmallValue}"
+                                 VerticalAlignment="Center"
+                                 Margin="0,0,4,0"
+                                 RenderTransformOrigin="0.5,0.5">
+                        <TextBlock.RenderTransform>
+                          <RotateTransform Angle="0" />
+                        </TextBlock.RenderTransform>
+                      </TextBlock>
+                      <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Grid>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="HoverLayer" Property="Opacity" Value="1" />
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True">
+                      <Setter TargetName="FocusOuter" Property="Opacity" Value="1" />
+                      <Setter TargetName="FocusInner" Property="Opacity" Value="1" />
+                    </Trigger>
+                    <Trigger Property="IsChecked" Value="True">
+                      <Setter TargetName="Chevron" Property="RenderTransform">
+                        <Setter.Value>
+                          <RotateTransform Angle="180" />
+                        </Setter.Value>
+                      </Setter>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
+
+            <ContentPresenter x:Name="ContentSite"
+                              Content="{TemplateBinding Content}"
+                              Margin="24,8,0,0"
+                              Visibility="Collapsed" />
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="ContentSite" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- ================= 按钮 ================= -->
 
   <!-- 默认按钮：官方「描边 + 中性悬停底」按钮 -->

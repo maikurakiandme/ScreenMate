@@ -99,7 +99,7 @@ public sealed class LayoutCoordinator
 
         if (enabled && !controller.IsActive)
         {
-            _notify("请先启用接管模式，再编辑副屏布局。");
+            _notify("先开启接管模式，再编辑布局。");
             return;
         }
 

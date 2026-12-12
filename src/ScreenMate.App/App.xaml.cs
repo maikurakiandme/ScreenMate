@@ -1113,19 +1113,19 @@ public partial class App : Application
 
         if (_controller.IsActive)
         {
-            _tray?.Notify("ScreenMate", "接管模式已在运行。");
+            _tray?.Notify("ScreenMate", "已经在接管模式了。");
             return;
         }
 
         var entered = await _controller.EnterAsync();
         if (entered)
         {
-            _tray?.Notify("ScreenMate", "接管模式已启用。");
+            _tray?.Notify("ScreenMate", "接管好了，副屏交给我。");
             return;
         }
 
         var reason = _controller.LastError ?? "未知原因";
-        _tray?.Notify("ScreenMate", $"接管模式启动失败：{reason}");
+        _tray?.Notify("ScreenMate", $"接管没能启动：{reason}");
         ShowEnvironmentError(reason);
     }
 
@@ -1150,7 +1150,7 @@ public partial class App : Application
         var (before, after) = _settingsMutator!.SaveAndCommit(s => scene.ApplyTo(s, installed));
         ApplySettingsEffects(SettingsChangePlanner.Compare(before, after));
         _log?.Info($"已切换场景：{scene.Name}（插件 {string.Join(", ", _appSettings.PluginOrder)}）。");
-        _tray?.Notify("ScreenMate", $"已切换场景：{scene.Name}");
+        _tray?.Notify("ScreenMate", $"场景换成「{scene.Name}」了。");
     }
 
     private PluginLoader CreatePluginLoader()
@@ -1312,7 +1312,7 @@ public partial class App : Application
         }
 
         _log?.Info($"已选择接管副屏：{id}。");
-        _tray?.Notify("ScreenMate", "已切换接管副屏。");
+        _tray?.Notify("ScreenMate", "换到另一块副屏了。");
         RestartTakeoverForScreenChange();
     }
 
@@ -1510,7 +1510,7 @@ public partial class App : Application
 
         _lastEmergencyReset = now;
         await _controller.EmergencyResetAsync();
-        _tray?.Notify("ScreenMate", "已紧急恢复到正常模式。");
+        _tray?.Notify("ScreenMate", "恢复正常模式，鼠标还你了。");
     }
 
     /// <summary>

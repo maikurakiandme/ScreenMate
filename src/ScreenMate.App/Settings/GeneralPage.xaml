@@ -9,11 +9,11 @@
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="开机自启"
-                                         Description="写入当前用户的启动项，登录后自动运行。">
+                                         Description="登录 Windows 后自动运行 ScreenMate。">
                         <CheckBox x:Name="StartupBox" Style="{DynamicResource ToggleSwitchStyle}" />
                     </settings:SettingRow>
-                    <settings:SettingRow Header="允许插件联网（net.fetch）"
-                                         Description="关闭后，插件无法通过宿主发起任何网络请求。">
+                    <settings:SettingRow Header="允许插件联网"
+                                         Description="关掉后，插件不能再发起网络请求。">
                         <CheckBox x:Name="NetProxyBox" Style="{DynamicResource ToggleSwitchStyle}" />
                     </settings:SettingRow>
                 </StackPanel>
@@ -24,17 +24,15 @@
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="过界手势修饰键"
-                                         Description="按住这个键时，光标可以越过接缝到副屏上操作；松开立即锁回主屏。">
+                                         Description="按住它，光标就能越过接缝到副屏上；松开立刻锁回主屏。">
                         <TextBox x:Name="GestureBox" Width="{DynamicResource InputWidthNarrowValue}" />
                     </settings:SettingRow>
                     <settings:SettingRow Header="紧急恢复热键"
-                                         Description="鼠标被关住或接管出问题时按它：立即回到正常模式并解除光标裁剪。">
+                                         Description="随时强制回到正常模式，把鼠标松开。">
                         <TextBox x:Name="HotkeyBox" Width="{DynamicResource InputWidthNarrowValue}" />
                     </settings:SettingRow>
                 </StackPanel>
             </Border>
-
-            <TextBlock x:Name="HintText" Style="{DynamicResource HintTextStyle}" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

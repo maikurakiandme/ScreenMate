@@ -20,8 +20,7 @@ public partial class SceneSection : UserControl
         InitializeComponent();
         _context = context;
 
-        SceneHint.Text = "内容预设 = 一组内容预设（显示哪些插件 + 顺序 + 壁纸 + 列数）。"
-            + "把当前设置存成预设后，托盘右键「场景」一键切换。";
+        SceneHint.Text = "把当前的显示方式存成预设，一键切换。";
 
         // 空状态：图标 + 标题 + 说明 + 动作（docs/design/40 §七）。
         var createAction = new Button
@@ -33,7 +32,7 @@ public partial class SceneSection : UserControl
         ScenesEmptyHost.Content = EmptyState.Create(
             "\uE8F1",
             "还没有内容预设",
-            "内容预设 = 一组内容预设（显示哪些插件 + 顺序 + 壁纸 + 列数）。填一个名称，把当前设置存成第一个预设。",
+            "预设 = 一组显示方式（哪些插件、什么顺序、什么壁纸、几列）。先存一个试试。",
             createAction);
     }
 
@@ -97,7 +96,7 @@ public partial class SceneSection : UserControl
 
         RefreshSceneList();
         ScenesList.SelectedItem = scene;
-        SceneHint.Text = $"已创建预设「{name}」：{scene.PluginIds.Count} 个插件。";
+        SceneHint.Text = $"已创建预设「{name}」。";
     }
 
     private void OnUpdateScene(object sender, RoutedEventArgs e)
@@ -112,7 +111,7 @@ public partial class SceneSection : UserControl
         scene.UpdateFrom(_context.Settings, EnabledPluginIdsInUiOrder());
         _context.SettingsSaver.SaveAndCommit(_context.Settings, s => s.Scenes.Remove(scene));
 
-        SceneHint.Text = $"预设「{scene.Name}」已更新为当前设置（{scene.PluginIds.Count} 个插件）。";
+        SceneHint.Text = $"预设「{scene.Name}」已更新为当前设置。";
     }
 
     private void OnRenameScene(object sender, RoutedEventArgs e)

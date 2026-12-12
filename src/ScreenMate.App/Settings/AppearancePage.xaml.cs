@@ -31,7 +31,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
     public string Title => "外观";
 
     /// <inheritdoc />
-    public string? Description => "设置窗口的深浅色与强调色（跟随系统）。";
+    public string? Description => "深浅色、强调色与托盘菜单。";
 
     /// <inheritdoc />
     public void Load(AppSettings settings)
@@ -100,18 +100,19 @@ public partial class AppearancePage : UserControl, ISettingsPage
 
         ThemeHint.Text = theme is null
             ? "当前：跟随系统。"
-            : $"当前：{(theme.Variant == ThemeVariant.Light ? "浅色" : "深色")}（系统是{(systemLight ? "浅色" : "深色")}）。修改后点「保存」生效。";
+            : $"当前：{(theme.Variant == ThemeVariant.Light ? "浅色" : "深色")}"
+              + $"（系统是{(systemLight ? "浅色" : "深色")}）。改动后点「保存」生效。";
 
         if (theme is null)
         {
-            AccentHint.Text = "强调色取自系统设置。";
+            AccentHint.Text = "当前强调色取自系统设置。";
             return;
         }
 
         var accent = theme.Accent.Base.ToHexRgb();
         AccentHint.Text = theme.IsHighContrast
-            ? "系统开启了高对比度：界面颜色跟随系统配色（不再使用内置强调色）。"
-            : $"当前强调色 {accent}（跟随系统「个性化 → 颜色」）。";
+            ? "系统开着高对比度，界面颜色跟着系统配色走。"
+            : $"当前强调色 {accent}。";
     }
 
     /// <summary>下拉项：显示名 + 枚举值。</summary>

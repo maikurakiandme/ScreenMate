@@ -38,7 +38,7 @@ public partial class PluginsPage : UserControl, ISettingsPage
     public string Title => "插件";
 
     /// <inheritdoc />
-    public string? Description => "每个插件一张卡片：启用与顺序在这里改，参数与密钥在它自己的设置页里。";
+    public string? Description => "启用、排序与安装插件。";
 
     public void Load(AppSettings settings)
     {
@@ -83,8 +83,7 @@ public partial class PluginsPage : UserControl, ISettingsPage
                 PluginsPanel.Children.Add(BuildRow(_states[index], index));
             }
 
-            PluginHint.Text = "「启用」决定插件是否出现在副屏；点插件条目（或「设置」按钮）进入它的独立设置页（参数、密钥都在那里）。"
-                + "上移/下移调整副屏上的顺序。需要 API Key 的插件在自己的页面里填写：Key 由本机 DPAPI 加密保存，插件拿不到明文。";
+            PluginHint.Text = "「启用」决定插件是否出现在副屏；点插件名进入它的设置页。";
         }
     }
 
