@@ -85,8 +85,8 @@ public sealed class TrayMenuBuilderTests
         var idle = TrayMenuBuilder.Build(State(layoutEditing: false));
         var editing = TrayMenuBuilder.Build(State(layoutEditing: true));
 
-        Assert.Equal("编辑副屏布局", Assert.Single(idle, i => i.Id == "layout-edit").Text);
-        Assert.Equal("退出布局编辑", Assert.Single(editing, i => i.Id == "layout-edit").Text);
+        Assert.Equal("编辑布局", Assert.Single(idle, i => i.Id == "layout-edit").Text);
+        Assert.Equal("退出编辑", Assert.Single(editing, i => i.Id == "layout-edit").Text);
     }
 
     [Fact]
@@ -104,6 +104,24 @@ public sealed class TrayMenuBuilderTests
         {
             Assert.DoesNotContain("…", item.Text);
             Assert.DoesNotContain("（", item.Text);
+        }
+    }
+
+    [Fact]
+    public void TopLevelTextsStayShortAndEvenlySized()
+    {
+        // 文案规范（用户要求）：顶层条目文字一律 2~4 字 —— 菜单要「扫一眼就能找到入口」，
+        // 长的句子既占宽又读不出重点（例：「重新加载副屏内容」→「刷新副屏」）。
+        var items = TrayMenuBuilder.Build(State(
+            takeover: true,
+            simulation: true,
+            layoutEditing: true,
+            scenes: new[] { MakeScene("a", "日常") },
+            displays: new[] { MakeDisplay("one"), MakeDisplay("two") }));
+
+        foreach (var item in items.Where(i => i.Kind != TrayMenuItemKind.Separator))
+        {
+            Assert.InRange(item.Text.Length, 2, 4);
         }
     }
 

@@ -434,7 +434,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **副屏布局是自由拖拽的**（docs/design/13-cursor-boundary-and-layout.md）：
     - 布局存**比例**（0..1，`settings.json` 的 `LayoutMode` + `Layout`），换分辨率不跑偏；
     - 页面从 `web-data/layout.json` 读布局，宿主拖拽保存后重写该文件；
-    - 编辑模式 = 托盘「编辑副屏布局…」→ **挂起光标裁剪**（不然够不到副屏），
+    - 编辑模式 = 托盘「编辑布局」→ **挂起光标裁剪**（不然够不到副屏），
       页面显示拖拽把手 + 底部工具条；编辑模式与「过界手势解锁」是两条独立的轴，谁生效谁解锁；
     - 页面加载完成前就要开编辑模式 → 宿主在 `DashboardReady` 时补发一次状态，页面也要能接住
     - **拖拽必须用「拖拽遮罩 + 指针捕获」**（v1.3.1 修复，docs/design/14）：
@@ -541,7 +541,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     真的有实例在跑时发命名事件 `Local\ScreenMate.ShowRequest` 通知它弹托盘提示，**绝不静默退出**
   - **更新走「本地目录 / GitHub Releases」两套源**：客户端源码里的更新源地址是占位值，发布前必须确认（见 docs/design/11-auto-update.md）
 - **无外接屏时用内置「开发模拟模式」**（`--dev-sim` / `--dev-preview` / 托盘「开发：模拟副屏」），方案见 docs/research/03-headless-debugging.md
-  - **`--edit-layout`**：启动后直接进入「编辑副屏布局」模式（调试 / 自动化验证布局链路用）
+  - **`--edit-layout`**：启动后直接进入「编辑布局」模式（调试 / 自动化验证布局链路用）
 - **有外接屏时用真机回归脚本**：`tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|interact`（可加 `-Exe dist\ScreenMate\ScreenMate.App.exe` 验发布版），清单与结果见 docs/research/05-real-screen-regression.md
 - **自动更新**：`tools/pack.ps1 -Version x.y.z` 产出安装包 + 更新包 + 版本索引（需全局工具 `vpk`，版本与 Velopack 包一致）；不依赖 GitHub 的闭环验证用 `--update-now --update-source <目录>`，详见 docs/design/11-auto-update.md
 - **发版流程**（打包 → 推 tag → 建 Release → 本机增量升级实测）：完整步骤、**必踩的六个坑**（tag 推晚了会变成 untagged → 客户端 404；重打包毁 delta 基包；正式实例占互斥体导致自检失败；WebView2 残留锁目录；GitHub 网络不稳要重试；别删远端 tag）与检查清单：**docs/design/30-release-process.md**
@@ -657,6 +657,9 @@ ScreenMate/
 - **托盘图标渲染预览**：`ScreenMate.App.exe --tray-icon-preview [目录]`（在单实例互斥体之前分流）→ 把两态各尺寸（16/20/24/32）导成 PNG + 浅/深底对照图
   （`sheet-light.png` / `sheet-dark.png`），**不依赖任务栏**就能目检形状与配色（docs/design/40 §4.4）；
   不给目录则落到 `%LOCALAPPDATA%\ScreenMate\tray-icon-preview`
+- **托盘菜单渲染探针**：`ScreenMate.App.exe --tray-menu-probe`（在单实例互斥体之前分流）→ 弹一次**真实菜单**
+  （走 `FluentTrayMenu` + `TrayMenuBuilder` 同一路径）在光标处，停 10 秒 → 配合截图逐像素核对
+  描边 / 圆角 / 图标对齐；正式实例在跑时也能用（不受互斥体影响）
 - **高对比度强制预览**：环境变量 `SCREENMATE_FORCE_HIGH_CONTRAST=1`（诊断用，正常运行时不存在）
   → 没开系统高对比度的机器上也能验证「颜色跟随系统色」这条分支（配合 `tools\smoke\settings-shots.ps1` 截图目检）
 - **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）。

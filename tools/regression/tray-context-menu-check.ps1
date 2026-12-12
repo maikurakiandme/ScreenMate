@@ -13,7 +13,11 @@
 param(
     [int]$TimeoutSeconds = 6,
     # 菜单出现后截一张图（光标附近），用于人工目检菜单形态；不给就不截。
-    [string]$Shot = ''
+    [string]$Shot = '',
+    # 菜单弹出后**连拍** N 帧（每帧一张 PNG）——用来抓「弹层首帧的渲染瑕疵」。
+    # 2026-12-12 追查「菜单边框出现黑色点线」时发现：瑕疵只在弹出后的头几帧里出现，
+    # 肉眼看是一闪而过，截图才留得住。帧文件落在 -Shot 同目录（tray-menu-frame-XX.png）。
+    [int]$Frames = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -220,6 +224,28 @@ Start-Sleep -Milliseconds 300
 [TrayMenuProbe]::mouse_event([TrayMenuProbe]::RIGHTDOWN, 0, 0, 0, [IntPtr]::Zero)
 Start-Sleep -Milliseconds 120
 [TrayMenuProbe]::mouse_event([TrayMenuProbe]::RIGHTUP, 0, 0, 0, [IntPtr]::Zero)
+
+# 3.1) 连拍：必须**紧跟右键**拍（菜单首帧只存在几十毫秒，晚拍就只剩稳定态）。
+#     抓帧要快 → 先在内存里抓（每帧 ~10ms），抓完再统一存盘（存盘很慢，不能放循环里）。
+if ($Frames -gt 0) {
+    $frameDir = if ($Shot) { Split-Path -Parent $Shot } else { Join-Path (Get-Location) '.' }
+    if (-not (Test-Path $frameDir)) { New-Item -ItemType Directory -Path $frameDir -Force | Out-Null }
+    $originX = [Math]::Max(0, $cx - 450)
+    $originY = [Math]::Max(0, $cy - 650)
+    $shots = New-Object System.Collections.ArrayList
+    for ($i = 0; $i -lt $Frames; $i++) {
+        $bmp = New-Object System.Drawing.Bitmap(900, 700)
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($originX, $originY, 0, 0, (New-Object System.Drawing.Size(900, 700)))
+        $g.Dispose()
+        [void]$shots.Add($bmp)
+    }
+    for ($i = 0; $i -lt $shots.Count; $i++) {
+        $shots[$i].Save((Join-Path $frameDir ("tray-menu-frame-{0:D2}.png" -f $i)), [System.Drawing.Imaging.ImageFormat]::Png)
+        $shots[$i].Dispose()
+    }
+    Write-Host ("frames: {0} 张 → {1}（区域 {2},{3} 900x700）" -f $Frames, $frameDir, $originX, $originY)
+}
 
 $menu = $null
 for ($i = 0; $i -lt $TimeoutSeconds; $i++) {

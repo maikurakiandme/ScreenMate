@@ -72,6 +72,13 @@ internal static class ProbeDispatcher
             return true;
         }
 
+        // 托盘菜单渲染探针：自己弹一次菜单（不受单实例互斥体影响）。
+        if (Has(args, "--tray-menu-probe"))
+        {
+            TrayMenuProbe.Run(args, sink);
+            return true;
+        }
+
         return false;
     }
 

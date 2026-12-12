@@ -12,7 +12,7 @@
    - 紧急热键注册失败 → 托盘气球：「可能被其他程序占用，已用按键轮询兜底，可在设置里换组合键」（安全相关，必须可见）；
    - WebView2 运行时缺失（`WebView2RuntimeNotFoundException`）→ 弹窗提示下载安装（含官方下载地址），只提示一次；
    - 设置保存失败（磁盘/权限）→ 弹窗带原因，不再让异常打穿窗口。
-3. **日志易查**：托盘右键加「打开日志目录」（explorer 打开 `%APPDATA%\ScreenMate\logs\`）。
+3. **日志易查**：托盘右键加「打开日志」（explorer 打开 `%APPDATA%\ScreenMate\logs\`）。
    出问题时第一反应是「看日志」，入口必须一步可达。
 4. **本地打包**：`tools/pack.ps1` → `dotnet publish` 自包含 win-x64 到 `dist\ScreenMate\` 并压成 `dist\ScreenMate-win-x64.zip`。
    自包含 = 拿去就能跑（不装 .NET 运行时）；WebView2 运行时 Win10/11 一般自带，缺失时走第 2 条的引导。
@@ -24,7 +24,7 @@
 |---|---|
 | 欢迎窗 | `src/ScreenMate.App/Windows/WelcomeWindow.xaml(.cs)` |
 | 首次运行判定 / 错误提示编排 | `src/ScreenMate.App/App.xaml.cs` |
-| 托盘「打开日志目录」 | `src/ScreenMate.App/Tray/TrayIconController.cs` |
+| 托盘「打开日志」 | `src/ScreenMate.App/Tray/TrayIconController.cs` |
 | 设置保存容错 | `src/ScreenMate.App/SettingsWindow.xaml.cs` |
 | 打包脚本 | `tools/pack.ps1` |
 

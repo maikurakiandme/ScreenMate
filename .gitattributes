@@ -7,6 +7,10 @@
 #   显式声明 eol=lf 后，任何机器、任何 checkout 方式拿到的都是 LF，检查结果一致。
 * text=auto eol=lf
 
+# 批处理（.cmd）例外：cmd.exe 解析 LF-only 的批处理会错行（把 `if exist` 里的行当命令执行）
+# → 签出时必须保持 CRLF。
+*.cmd text eol=crlf
+
 # 二进制资源不参与行尾转换
 *.ico binary
 *.png binary

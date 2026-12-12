@@ -10,11 +10,12 @@
     xmlns:tray="clr-namespace:ScreenMate.App.Tray"
     xmlns:themes="clr-namespace:ScreenMate.App.Themes">
 
-  <!-- 菜单面板：浮层表面 + 描边 + 圆角（阴影由宿主在打开时挂 DropShadowEffect） -->
+  <!-- 菜单面板：浮层表面 + 圆角（阴影由宿主在打开时挂 DropShadowEffect）。
+       <b>不描边</b>（2026-12-12 用户要求）：1px 浅灰细线在截图/缩放里会被锯齿成「虚线」，
+       观感不干净；Win11 的 Fluent 菜单也是「圆角 + 阴影」没有描边。要描边随时加回下面两行。 -->
   <Style x:Key="TrayMenuPanelStyle" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource StrokeDefaultBrush}" />
-    <Setter Property="BorderThickness" Value="{DynamicResource StrokeWidthThinThickness}" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="{DynamicResource RadiusXLargeCorner}" />
     <Setter Property="Padding" Value="{DynamicResource PopupPaddingThickness}" />
     <Setter Property="SnapsToDevicePixels" Value="True" />

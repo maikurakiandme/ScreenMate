@@ -12,10 +12,10 @@ namespace ScreenMate.Core.Tray;
 /// <param name="Displays">可用副屏列表。</param>
 /// <param name="SelectedDisplayId">当前接管的副屏 id。</param>
 /// <param name="SimulationEnabled">「开发模式」（模拟副屏）是否打开。</param>
-/// <param name="HasLayoutEdit">是否提供「编辑副屏布局」。</param>
+/// <param name="HasLayoutEdit">是否提供「编辑布局」。</param>
 /// <param name="HasImportPlugin">是否提供「导入插件」。</param>
-/// <param name="HasOpenLogDirectory">是否提供「打开日志目录」。</param>
-/// <param name="LayoutEditing">是否正在编辑副屏布局（「编辑副屏布局」变成「退出布局编辑」）。</param>
+/// <param name="HasOpenLogDirectory">是否提供「打开日志」。</param>
+/// <param name="LayoutEditing">是否正在编辑副屏布局（「编辑布局」变成「退出编辑」）。</param>
 public sealed record TrayMenuState(
     bool TakeoverActive,
     IReadOnlyList<Scene> Scenes,
@@ -32,6 +32,11 @@ public sealed record TrayMenuState(
 /// 托盘菜单构建器：状态 → 菜单项列表（纯函数，有单测）。
 ///
 /// <para>两种画法共用这一份内容：WPF 的 Fluent 菜单（默认）与 WinForms 回退菜单。</para>
+///
+/// <para><b>文案规范</b>：条目文字一律<b>2~4 字</b>，不加省略号、不加状态后缀
+/// —— 菜单是「扫一眼就要找到入口」的地方，长的句子既占宽又读不出来
+/// （「重新加载副屏内容」→「刷新副屏」、「打开日志目录」→「打开日志」）。
+/// 有一行测试盯着这条规范。</para>
 /// </summary>
 public static class TrayMenuBuilder
 {
@@ -53,12 +58,12 @@ public static class TrayMenuBuilder
 
             TrayMenuItem.Separator,
 
-            new("reload", "重新加载副屏内容", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Refresh),
+            new("reload", "刷新副屏", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Refresh),
         };
 
         if (state.HasLayoutEdit)
         {
-            items.Add(new("layout-edit", state.LayoutEditing ? "退出布局编辑" : "编辑副屏布局", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Grid));
+            items.Add(new("layout-edit", state.LayoutEditing ? "退出编辑" : "编辑布局", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Grid));
         }
 
         if (state.HasImportPlugin)
@@ -70,7 +75,7 @@ public static class TrayMenuBuilder
 
         if (state.HasOpenLogDirectory)
         {
-            items.Add(new("open-log", "打开日志目录", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Folder));
+            items.Add(new("open-log", "打开日志", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Folder));
         }
 
         if (state.Scenes.Count > 0)
