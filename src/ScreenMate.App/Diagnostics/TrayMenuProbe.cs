@@ -51,7 +51,6 @@ internal static class TrayMenuProbe
         });
 
         var state = new TrayMenuState(
-            TakeoverActive: false,
             Scenes: Array.Empty<Scene>(),
             ActiveSceneId: string.Empty,
             Displays: Array.Empty<DisplayInfo>(),

@@ -100,13 +100,11 @@ public sealed class TrayIconController : IDisposable
         _log = log;
 
         _menuHost = new TrayMenuHost(
-            () => _isActive,
             () => sceneProvider?.Invoke() ?? Array.Empty<Scene>(),
             () => activeSceneId?.Invoke() ?? string.Empty,
             () => displayProvider?.Invoke() ?? Array.Empty<DisplayInfo>(),
             () => selectedDisplayId?.Invoke() ?? string.Empty,
             () => useFluentMenu?.Invoke() != false,
-            () => _ = SafeToggleAsync(),
             onReload,
             onLayoutEdit,
             onImportPlugin,

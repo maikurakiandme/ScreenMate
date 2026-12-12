@@ -15,13 +15,11 @@ namespace ScreenMate.App.Tray;
 /// </summary>
 public sealed class TrayMenuHost
 {
-    private readonly Func<bool> _isTakeoverActive;
     private readonly Func<IReadOnlyList<Scene>> _scenes;
     private readonly Func<string> _activeSceneId;
     private readonly Func<IReadOnlyList<DisplayInfo>> _displays;
     private readonly Func<string> _selectedDisplayId;
     private readonly Func<bool> _useFluentMenu;
-    private readonly Action _toggle;
     private readonly Action _reload;
     private readonly Action? _layoutEdit;
     private readonly Action? _importPlugin;
@@ -36,13 +34,11 @@ public sealed class TrayMenuHost
     /// <summary>「编辑副屏布局」的当前状态（菜单项文本随它切换，两种画法共用）。</summary>
     public bool LayoutEditing { get; set; }
 
-    /// <param name="isTakeoverActive">接管态。</param>
     /// <param name="scenes">场景列表。</param>
     /// <param name="activeSceneId">当前场景 id。</param>
     /// <param name="displays">副屏列表。</param>
     /// <param name="selectedDisplayId">当前接管的副屏 id。</param>
     /// <param name="useFluentMenu">是否用 Fluent 菜单（设置项）。</param>
-    /// <param name="toggle">切换接管。</param>
     /// <param name="reload">重新加载副屏内容。</param>
     /// <param name="layoutEdit">编辑副屏布局（可为 null = 不提供这一项）。</param>
     /// <param name="importPlugin">导入插件（可为 null）。</param>
@@ -52,13 +48,11 @@ public sealed class TrayMenuHost
     /// <param name="exit">退出。</param>
     /// <param name="log">日志。</param>
     public TrayMenuHost(
-        Func<bool> isTakeoverActive,
         Func<IReadOnlyList<Scene>> scenes,
         Func<string> activeSceneId,
         Func<IReadOnlyList<DisplayInfo>> displays,
         Func<string> selectedDisplayId,
         Func<bool> useFluentMenu,
-        Action toggle,
         Action reload,
         Action? layoutEdit,
         Action? importPlugin,
@@ -68,13 +62,11 @@ public sealed class TrayMenuHost
         Action exit,
         Action<string>? log = null)
     {
-        _isTakeoverActive = isTakeoverActive;
         _scenes = scenes;
         _activeSceneId = activeSceneId;
         _displays = displays;
         _selectedDisplayId = selectedDisplayId;
         _useFluentMenu = useFluentMenu;
-        _toggle = toggle;
         _reload = reload;
         _layoutEdit = layoutEdit;
         _importPlugin = importPlugin;
@@ -89,7 +81,6 @@ public sealed class TrayMenuHost
     /// <summary>当前菜单内容。</summary>
     /// <returns>菜单项。</returns>
     public IReadOnlyList<CoreMenuItem> BuildItems() => TrayMenuBuilder.Build(new TrayMenuState(
-        _isTakeoverActive(),
         _scenes(),
         _activeSceneId(),
         _displays(),
@@ -124,9 +115,6 @@ public sealed class TrayMenuHost
     {
         switch (id)
         {
-            case "takeover":
-                _toggle();
-                break;
             case "reload":
                 _reload();
                 break;

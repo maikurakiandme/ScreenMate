@@ -12,7 +12,6 @@ namespace ScreenMate.Tests;
 public sealed class TrayMenuBuilderTests
 {
     private static TrayMenuState State(
-        bool takeover = false,
         IReadOnlyList<Scene>? scenes = null,
         string activeSceneId = "",
         IReadOnlyList<DisplayInfo>? displays = null,
@@ -21,7 +20,6 @@ public sealed class TrayMenuBuilderTests
         bool import = true,
         bool layoutEditing = false)
         => new(
-            takeover,
             scenes ?? Array.Empty<Scene>(),
             activeSceneId,
             displays ?? Array.Empty<DisplayInfo>(),
@@ -37,30 +35,25 @@ public sealed class TrayMenuBuilderTests
         => new(id, id, new ScreenRect(0, 0, 1920, 1080), IsPrimary: false);
 
     [Fact]
-    public void MenuStartsWithTakeoverAndEndsWithExit()
+    public void MenuStartsWithReloadAndEndsWithExit()
     {
         var items = TrayMenuBuilder.Build(State());
 
-        Assert.Equal("takeover", items[0].Id);
-        Assert.Equal(TrayMenuItemKind.Toggle, items[0].Kind);
+        Assert.Equal("reload", items[0].Id);
         Assert.Equal("退出", items[^1].Text);
         Assert.Equal("exit", items[^1].Id);
         Assert.Equal(TrayMenuItemKind.Command, items[^1].Kind);
     }
 
     [Fact]
-    public void TakeoverTextIsStableAndCheckFollowsState()
+    public void TakeoverToggleDoesNotShowInTheMenu()
     {
-        var off = TrayMenuBuilder.Build(State(takeover: false))[0];
-        var on = TrayMenuBuilder.Build(State(takeover: true))[0];
+        // 2026-12-12 用户要求：左键点托盘图标就能切换接管，图标两色已标示状态，
+        // 菜单里再放一个「接管模式」开关是冗余的。
+        var items = TrayMenuBuilder.Build(State());
 
-        // 文字不带状态后缀（勾选态由复选框字形表达，2026-12-10 用户要求）。
-        Assert.Equal("接管模式", off.Text);
-        Assert.Equal(off.Text, on.Text);
-        Assert.False(off.IsChecked);
-        Assert.True(on.IsChecked);
-        Assert.True(off.CheckboxStyle);
-        Assert.True(on.CheckboxStyle);
+        Assert.DoesNotContain(items, i => i.Id == "takeover");
+        Assert.DoesNotContain(items, i => i.Text == "接管模式");
     }
 
     [Fact]
@@ -92,7 +85,6 @@ public sealed class TrayMenuBuilderTests
     {
         // 文案规范（2026-12-10 用户要求）：不带「（已启用）」这类状态后缀、不带省略号，菜单一眼扫过去整齐。
         var items = TrayMenuBuilder.Build(State(
-            takeover: true,
             layoutEditing: true,
             scenes: new[] { MakeScene("a", "日常") },
             displays: new[] { MakeDisplay("one"), MakeDisplay("two") }));
@@ -110,7 +102,6 @@ public sealed class TrayMenuBuilderTests
         // 文案规范（用户要求）：顶层条目文字一律 2~4 字 —— 菜单要「扫一眼就能找到入口」，
         // 长的句子既占宽又读不出重点（例：「重新加载副屏内容」→「刷新副屏」）。
         var items = TrayMenuBuilder.Build(State(
-            takeover: true,
             layoutEditing: true,
             scenes: new[] { MakeScene("a", "日常") },
             displays: new[] { MakeDisplay("one"), MakeDisplay("two") }));

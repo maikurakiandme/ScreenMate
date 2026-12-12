@@ -6,7 +6,6 @@ namespace ScreenMate.Core.Tray;
 /// <summary>
 /// 托盘菜单的内容状态（每次打开菜单时取最新）。
 /// </summary>
-/// <param name="TakeoverActive">接管模式是否已启用。</param>
 /// <param name="Scenes">场景列表。</param>
 /// <param name="ActiveSceneId">当前场景 id。</param>
 /// <param name="Displays">可用副屏列表。</param>
@@ -15,7 +14,6 @@ namespace ScreenMate.Core.Tray;
 /// <param name="HasImportPlugin">是否提供「导入插件」。</param>
 /// <param name="LayoutEditing">是否正在编辑副屏布局（「编辑布局」变成「退出编辑」）。</param>
 public sealed record TrayMenuState(
-    bool TakeoverActive,
     IReadOnlyList<Scene> Scenes,
     string ActiveSceneId,
     IReadOnlyList<DisplayInfo> Displays,
@@ -41,19 +39,10 @@ public static class TrayMenuBuilder
     /// <returns>菜单项（按显示顺序）。</returns>
     public static IReadOnlyList<TrayMenuItem> Build(TrayMenuState state)
     {
+        // 「接管模式」不进菜单（2026-12-12 用户要求）：左键点托盘图标就能切换，
+        // 图标两色（空心 / 实心）已经标示当前状态 —— 菜单里再放一个开关是冗余的。
         var items = new List<TrayMenuItem>
         {
-            // 两个模式开关用复选框字形（空框 = 未启用、打勾框 = 已启用）：状态一眼可辨，
-            // 勾选时图标位不再空一块（2026-12-10 用户要求）。
-            new(
-                "takeover",
-                "接管模式",
-                TrayMenuItemKind.Toggle,
-                IsChecked: state.TakeoverActive,
-                CheckboxStyle: true),
-
-            TrayMenuItem.Separator,
-
             new("reload", "刷新副屏", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Refresh),
         };
 
