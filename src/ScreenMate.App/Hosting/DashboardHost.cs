@@ -31,7 +31,7 @@ public sealed class DashboardHost
     public event EventHandler? DashboardReady;
 
     /// <param name="diagnostics">
-    /// 诊断模式：开启后执行页面自检、数据桥自检、视频帧率探测并允许 DevTools。
+    /// 诊断模式：开启后执行页面自检、数据桥自检并允许 DevTools。
     /// 默认关闭——这些自检会拖慢启动、刷屏日志（docs/design/15 §P1-2）。
     /// </param>
     public DashboardHost(
@@ -105,10 +105,9 @@ public sealed class DashboardHost
         // 导航守卫（2026-12-04）：顶层文档只许停在我们的虚拟主机上。
         //
         // 为什么必须：数据桥（WebMessageReceived）**不校验消息来源**，而 pluginId 由插件自报。
-        // 只要顶层被导航到任意外部站点（插件一个 location.href=，或壁纸页经 popup 链路），
+        // 只要顶层被导航到任意外部站点（插件一个 location.href=），
         // 那个页面就能自报内置插件 id 调 net.fetchSecret（用你的 Key 打白名单域名）、
         // settings.get 读别人插件的设置、tray.publish 伪造托盘内容。
-        // 网页壁纸是 <iframe>（沙箱 + 跨源），不受影响：NavigationStarting 只管顶层，iframe 走 FrameCreated。
         core.NavigationStarting += OnNavigationStarting;
 
         // 弹窗一律拦掉：副屏上凭空弹出浏览器窗口不是用户想要的行为（壁纸页里的链接点了就弹）。
@@ -159,30 +158,6 @@ public sealed class DashboardHost
             catch (Exception ex)
             {
                 _log.Error("仪表盘延迟自检失败。", ex);
-            }
-
-            try
-            {
-                // 视频壁纸的实际呈现帧率（真副屏掉帧复核用）。
-                // 注意：ExecuteScriptAsync 不会 await Promise（会返回 Promise 对象的 "{}"），
-                // 所以改成「页面内测量 → 结果挂在 window 上 → 主机轮询读取」。
-                await core.ExecuteScriptAsync(VideoFpsStartScript);
-                var fps = "{\"state\":\"timeout\"}";
-                for (var i = 0; i < 40; i++)
-                {
-                    await Task.Delay(500);
-                    fps = await core.ExecuteScriptAsync(VideoFpsReadScript);
-                    if (!fps.Contains("pending", StringComparison.Ordinal))
-                    {
-                        break;
-                    }
-                }
-
-                _log.Info($"视频壁纸帧率：{fps}");
-            }
-            catch (Exception ex)
-            {
-                _log.Error("视频壁纸帧率探测失败。", ex);
             }
         };
         core.ProcessFailed += (_, e) => _log.Error($"WebView2 进程崩溃：{e.ProcessFailedKind} / {e.ExitCode}");
@@ -311,56 +286,12 @@ public sealed class DashboardHost
         "countdown: (document.querySelector('.cd-days') || {}).textContent || '', " +
         "calendarCells: document.querySelectorAll('.cal-grid .cell:not(.blank)').length, " +
         "tokenUsage: (document.querySelector('.tu') || {}).textContent || '', " +
-        "wallpaper: (function(){var l=document.getElementById('wallpaper-layer');var f=l.querySelector('iframe');" +
-        "if(f){return 'web:'+f.src.slice(0, 120);}var v=l.querySelector('video');" +
-        "if(v){return 'video:'+(v.currentTime>0?'playing':'paused')+':'+Math.round(v.currentTime)+'s';}" +
+        "wallpaper: (function(){var l=document.getElementById('wallpaper-layer');" +
         "return (getComputedStyle(l).backgroundImage || '').slice(0, 120);})(), " +
         "title: document.title, " +
         "csp: JSON.stringify(window.__smCspViolations || [])})";
 
     /// <summary>页面自检脚本：插件注册数与数据桥往返（验证插件确实能调到宿主）。</summary>
-    /// <summary>
-    /// 视频壁纸帧率探测（第一步）：在页内开始测量，3 秒后把结果写到 window.__smFps。
-    /// 用 requestVideoFrameCallback 统计实际呈现帧数（不是解码帧率）。
-    /// </summary>
-    private const string VideoFpsStartScript =
-    "(function(){" +
-    "var v = document.querySelector('#wallpaper-layer video');" +
-    "if (!v) { window.__smFps = {state:'no-video'}; return; }" +
-    "if (v.paused) { window.__smFps = {state:'paused', currentTime: v.currentTime}; return; }" +
-    "if (!v.requestVideoFrameCallback) { window.__smFps = {state:'unsupported', currentTime: v.currentTime}; return; }" +
-    "window.__smFps = {state:'pending'};" +
-    // 先等视频真的开始推进（还在解码首帧时测出来的帧率没有意义）。
-    "var lastT = v.currentTime;" +
-    "function waitStart(){" +
-    "  if (v.currentTime > lastT + 0.05) { measure(0, []); return; }" +
-    "  lastT = v.currentTime;" +
-    "  setTimeout(waitStart, 200);" +
-    "}" +
-    // 连测 3 轮，每轮 2 秒，取最好的一轮：首轮可能还在解码/缓冲，会偏低。
-    "function measure(round, results){" +
-    "  var frames = 0, t0 = performance.now();" +
-    "  function step(){" +
-    "    frames++;" +
-    "    var elapsed = performance.now() - t0;" +
-    "    if (elapsed < 2000) { v.requestVideoFrameCallback(step); return; }" +
-    "    var fps = Math.round(frames / (elapsed / 1000) * 10) / 10;" +
-    "    results.push(fps);" +
-    "    if (results.length < 3) { measure(round + 1, results); return; }" +
-    "    var best = Math.max.apply(null, results);" +
-    "    var sorted = results.slice().sort(function (a, b) { return a - b; });" +
-    "    window.__smFps = {state:'ok', fps: best, median: sorted[Math.floor(sorted.length / 2)], rounds: results," +
-    "      width: v.videoWidth, height: v.videoHeight, currentTime: Math.round(v.currentTime)};" +
-    "  }" +
-    "  v.requestVideoFrameCallback(step);" +
-    "}" +
-    "waitStart();" +
-    "})()";
-
-    /// <summary>视频壁纸帧率探测（第二步）：读回页内测量结果。</summary>
-    private const string VideoFpsReadScript =
-    "JSON.stringify(window.__smFps || {state:'missing'})";
-
     private const string BridgeSelfCheckStart =
         "window.__smBridge = { state: 'pending' };" +
         "try {" +

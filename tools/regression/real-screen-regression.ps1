@@ -6,7 +6,7 @@
     脚本本身是「预言机」：显示器矩形用 EnumDisplayMonitors 独立枚举，
     不依赖 ScreenMate 自己的日志，避免「自己证明自己」。
 
-    Phase basic  : 接管闭环（容器覆盖 / 仪表盘 / 裁剪 / 守卫 / 外部干扰 / 紧急恢复）+ 壁纸（图片 + 视频帧率）
+    Phase basic  : 接管闭环（容器覆盖 / 仪表盘 / 裁剪 / 守卫 / 外部干扰 / 紧急恢复）+ 壁纸（图片）
     Phase hosted : 宿主应用窗口搬运到副屏 + 退出接管后还原（含 topmost 层还原）
     Phase hotplug: 真机拔插副屏（需要人操作线缆）→ 降级 + 自动恢复
     Phase reset  : 停止应用并还原 settings.json
@@ -41,10 +41,9 @@ $SettingsBackup = Join-Path $AppDataRoot 'settings.json.regression-bak'
 $LogDir = Join-Path $AppDataRoot 'logs'
 $OutDir = Join-Path $RepoRoot '.pi/generated-regression'
 # 报告直接写进版本库（2026-12-04）：以前写在 .pi/ 里，跑完要人手动拄进 docs/，
-# 忘一次就等于这次回归没记录。图片/视频等大产物仍然只放 .pi/。
+# 忘一次就等于这次回归没记录。图片等大产物仍然只放 .pi/。
 $ReportDir = Join-Path $RepoRoot ("docs/research/regression-reports/" + (Get-Date -Format 'yyyy-MM-dd'))
 $ImageWallpaper = Join-Path $RepoRoot '.pi/generated-images/webwall-smoke.png'
-$VideoWallpaper = Join-Path $OutDir 'wallpaper-test.mp4'
 
 # ── 原生互操作 ────────────────────────────────────────────────────────────────
 if (-not ('SmNative' -as [type])) {
@@ -166,23 +165,6 @@ function Ensure-TestAssets {
         $bmp.Dispose()
         Write-Host "已生成图片壁纸素材：$ImageWallpaper" -ForegroundColor DarkGray
     }
-
-    # 视频壁纸：需要 ffmpeg；没有就跳过视频相关断言（而不是判 FAIL）
-    if (-not (Test-Path $VideoWallpaper)) {
-        $ffmpeg = Get-Command ffmpeg -ErrorAction SilentlyContinue
-        if (-not $ffmpeg) {
-            Write-Host '没装 ffmpeg → 视频壁纸相关断言将标记为「跳过」' -ForegroundColor DarkYellow
-            return $false
-        }
-        New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-        & $ffmpeg.Source -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=1280x720:rate=30' -t 10 -c:v libx264 -preset veryfast -pix_fmt yuv420p $VideoWallpaper
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "生成视频素材失败（exit $LASTEXITCODE）→ 视频断言将标记为「跳过」" -ForegroundColor DarkYellow
-            return $false
-        }
-        Write-Host "已生成视频壁纸素材：$VideoWallpaper" -ForegroundColor DarkGray
-    }
-    return $true
 }
 
 function Get-SmDisplays {
@@ -366,7 +348,7 @@ function Stop-SmApp {
 
 function Start-SmApp {
     param([string[]]$Arguments = @())
-    # 回归断言依赖「仪表盘自检 / 数据桥自检 / 视频帧率」这些诊断输出，
+    # 回归断言依赖「仪表盘自检 / 数据桥自检」这些诊断输出，
     # 而诊断能力默认关闭（docs/design/15 §P1-2）→ 这里强制带上 --diagnostics。
     $all = @('--diagnostics') + $Arguments
     return Start-Process -FilePath $AppExe -ArgumentList $all -PassThru
@@ -541,7 +523,7 @@ function Invoke-BasicPhase {
     Backup-Settings | Out-Null
 
     # 测试素材自给自足（.pi/ 会被清，脚本不能依赖手工准备的素材）
-    $hasVideoAsset = Ensure-TestAssets
+    Ensure-TestAssets
 
     $displays = Get-SmDisplays
     $primary = $displays | Where-Object { $_.IsPrimary } | Select-Object -First 1
@@ -734,36 +716,6 @@ function Invoke-BasicPhase {
 
     Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }
 
-    # ── 子场景 2：视频壁纸 + 帧率 ─────────────────────────────────────────
-    if (-not $hasVideoAsset) {
-        Add-Skip '应用启动（视频壁纸）' '日志出现「ScreenMate 启动」' '没有视频素材（需 ffmpeg）'
-        Add-Skip '视频壁纸：接管启动' '日志出现「接管已启用」' '没有视频素材（需 ffmpeg）'
-        Add-Skip '视频壁纸层在播' 'wallpaper=video:playing' '没有视频素材（需 ffmpeg）'
-        Add-Skip '视频呈现帧率（真副屏）' '拿到帧率' '没有视频素材（需 ffmpeg）'
-        Stop-SmApp
-        Restore-Settings
-        return
-    }
-    Set-Wallpaper $VideoWallpaper
-    $app2 = Start-SmAppFresh @('--takeover')
-    Add-Result '应用启动（视频壁纸）' '日志出现「ScreenMate 启动」' $(if ($app2.Started) { '已出现' } else { '未出现' }) $app2.Started
-    $entered2 = Wait-Log '接管已启用' 25
-    Add-Result '视频壁纸：接管启动' '日志出现「接管已启用」' $(if ($entered2) { '已出现' } else { '未出现' }) ([bool]$entered2)
-    if ($entered2) {
-        $videoCheck = Wait-Log '仪表盘自检（延迟）' 25
-        $videoData = ConvertFrom-SmJsonLog $videoCheck
-        Add-Result '视频壁纸层在播' 'wallpaper=video:playing' $(if ($videoData) { $videoData.wallpaper } else { '无数据' }) `
-            ([bool]($videoData -and $videoData.wallpaper -like 'video:playing*'))
-
-        $fpsLine = Wait-Log '视频壁纸帧率' 25
-        $fpsData = ConvertFrom-SmJsonLog $fpsLine
-        if ($fpsData -and $fpsData.state -eq 'ok') {
-            Add-Result '视频呈现帧率（真副屏）' '≥ 24 fps' "$($fpsData.fps) fps（$($fpsData.width)x$($fpsData.height)）" ([double]$fpsData.fps -ge 24)
-        }
-        else {
-            Add-Result '视频呈现帧率（真副屏）' '拿到帧率' $(if ($fpsLine) { $fpsLine } else { '无帧率日志' }) $false
-        }
-    }
     Stop-SmApp
     Restore-Settings
 }

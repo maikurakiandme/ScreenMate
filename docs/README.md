@@ -81,7 +81,7 @@
 | 03 | [无外接屏时的开发调试方案](research/03-headless-debugging.md) | 现行 | dev-sim 双轨制；B 轨（虚拟显示器驱动）**未采纳** |
 | 05 | [真机回归记录](research/05-real-screen-regression.md) | 现行 | 混合 DPI 环境的回归清单与结果 |
 | — | [回归原始报告](research/regression-reports/README.md) | 现行 | 每次真机回归跑出来的断言表（`.pi/` 不进版本库，有价值的要归档到这里） |
-| 07 | [真机回归清单：v1.6.0 之后](research/07-regression-checklist-v1.7plus.md) | 现行 | **v1.9.2 发版前必跑**：五轮改动一次全量回归都没跑过，脚本覆盖不到的部分列在这里 |
+| 07 | [真机回归清单：v1.6.0 之后](research/07-regression-checklist-v1.7plus.md) | 现行 | **手动回归清单**：脚本覆盖不到的部分逐条列出（手工步骤 + 通过标准） |
 | 06 | [光标跨屏溢出调研](research/06-cursor-spill-across-monitors.md) | 现行 | MPO 硬件光标平面的根因分析 |
 | 08 | [网络壁纸来源选型](research/08-network-wallpaper-sources.md) | 现行 | 零配置三来源（必应每日 / Picsum / NASA EPIC）的实测对比；下载到缓存复用文件夹轮播 |
 

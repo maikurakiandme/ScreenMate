@@ -10,7 +10,7 @@ namespace ScreenMate.Core.Startup;
 /// <c>--edit-layout</c> 启动后进入布局编辑、<c>--scene &lt;名称或id&gt;</c> 按场景拉起、
 /// <c>--update-now</c> 跑一遍完整更新流程、<c>--update-source &lt;路径或URL&gt;</c> 指定更新源、
 /// <c>--install-plugin &lt;包路径&gt;</c> 安装插件包（<c>.ScreenMate</c> 文件关联的双击入口）、
-/// <c>--diagnostics</c> 打开诊断模式（页面自检、帧率探测、DevTools）。</para>
+/// <c>--diagnostics</c> 打开诊断模式（页面自检、数据桥自检、DevTools）。</para>
 /// </summary>
 public sealed class CommandLineOptions
 {
@@ -57,7 +57,7 @@ public sealed class CommandLineOptions
     /// </summary>
     public string? InstallPlugin { get; init; }
 
-    /// <summary>诊断模式：页面自检、帧率探测、DevTools（用户默认不开）。</summary>
+    /// <summary>诊断模式：页面自检、数据桥自检、DevTools（用户默认不开）。</summary>
     public bool Diagnostics { get; init; }
 
     /// <summary>诊断模式的环境变量开关（不便改命令行时用）。</summary>

@@ -7,7 +7,7 @@
 Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 1. **单屏假象**：让系统和其他软件都认为只有主屏一个屏幕——鼠标不会滑出主屏，窗口不会跑到副屏；
-2. **副屏专用**：副屏不黑屏，只显示本软件提供或指定的内容（插件、图片、动态壁纸、指定应用窗口）；
+2. **副屏专用**：副屏不黑屏，只显示本软件提供或指定的内容（插件、图片壁纸、指定应用窗口）；
 3. **托盘快捷操作**：左键单击切换「接管模式 ⇄ 正常模式」，右键打开设置与其他功能；
 4. **插件机制**：支持灵活添加小插件。
 
@@ -20,19 +20,10 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   **开发中的版本号 `1.17.2-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
-- **设计系统现状（v1.14.0 已发版，2026-12-10）**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）。
-  token 取值只引用 `Core/Themes/ThemeRamps.cs`、产物由 `tools/theme-gen` 生成、
+- **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
+  `Core/Themes/ThemeRamps.cs`、产物由 `tools/theme-gen` 生成、
   三道门禁（`ThemeTokensTests` / `ThemeArtifactTests` / `tools/check-design.py`）。
-  **已交付**：WPF 动效（悬停 / 按下 / 焦点叠加层 + Opacity 动画、对话框 250ms、页面切换 300ms、
-  尊重 `SystemParameters.ClientAreaAnimation`）、高对比度走系统色（`Core/Themes/ThemeHighContrastMap` +
-  生成的 `Tokens.HighContrast.xaml`）、细滚动条、Fluent 托盘菜单（+ 回退）、空状态组件与禁用态、
-  副屏 aria 与 `forced-colors`、布局编辑器按内容高度设最小尺寸、静态托盘图标重绘。
-  **已验**：`check.ps1` 全绿（单测 834）+ 界面冒烟逐页截图 + 真实指针 hover / 滚动条 / 托盘菜单实测 +
-  **真机回归** `real-screen-regression.ps1 -Phase basic` 全绿 + 真实系统高对比度与 150% 缩放截图目检 +
-  增量升级实测（1.13.0 → 1.14.0 走 delta，基包对上）。
-  **已知边界**：文本缩放（Win11 文字大小）不支持；副屏现有自由布局里卡片偏小（内容区带细滚动条，
-  动手调那张卡片或「重置为网格」即可）；发版当天本机 HTTPS 拉 GitHub 更新源失败（网络），
-  增量链路是用 `--update-source <dist\vp>` 本地源验的。
+  **不做**：文本缩放（Win11 文字大小）——要做等于重排所有行基元，收益低。
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
   插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
   内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
@@ -40,33 +31,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   系统监控（CPU/内存/GPU/温度/风扇，docs/design/33）。
 - **架构里程碑**：M1–M16 已落地并实测通过（里程碑索引见 docs/design/01「实现进度（里程碑索引）」）。
 - 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤~~宿主应用窗口保留在 v1~~（**2026-12-12 重做为「托管模式」**：按应用「钉」副屏、与接管互斥、不建容器不抢 z 序；见 docs/design/41）；⑥~~视频壁纸~~（**2026-12-12 删除视频与网页壁纸**，壁纸只留图片 / 文件夹轮播，用户要求「更清亮」；当时的选型实测存档在 docs/archive/04-video-decode-pipeline.md）；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）
-- **最近一次发版（v1.13.0，2026-12-10）**：设置窗口重做结构 —— 卡片 + `SettingRow` 行基元、
-  导航图标与选中竖条、二元设置换开关、`ContentDialog` 主题化弹窗、内容列限宽 1000；
-  修掉 `PasswordBox` / `ComboBox` 在深色下的白底、窗口表面切主题不跟随、插件总览导航项是空白行。
-  打包自检**当次因环境失败**（当时只接了一块屏，没有副屏可接管）；发布版另行手动启动验证过。
-  设计与实锤知识见 docs/design/39。
-- **上一次发版（v1.12.0，2026-12-09）**：界面换成 Fluent 2 视觉语言 —— 设计 token 单一来源
-  （`Core/Themes/ThemeTokens.cs`）+ 产物一致性单测；设置窗口深浅色跟随系统 + 系统强调色；
-  副屏卡片改深色玻璃层（黑白壁纸上都可读）；Win11 材质（Mica / 圆角 / 深色标题栏，Win10 降级）。
-  单测 679 → 753；本机增量升级实测通过（1.11.0→1.12.0 走 delta，基包对上）。
-  设计与实锤知识见 docs/design/38。
-- **上一次发版（v1.11.0，2026-12-07）**：无接缝布局 —— 接管期间把副屏挪到与主屏不共享任何一条边
-  → 死区与碎片同时归零，且与应用是否接管鼠标 / 用什么光标无关；见 docs/design/37。
-  CPU 与 GPU 温度、机箱风扇转速（WMI）；唯一新增依赖 `System.Management`；
-  采样进后台线程、数据桥返回上一轮快照；插件布局重排（上下分区）。
-  单测 611 → 631；本机增量升级实测通过（1.9.6→1.10.0 走 delta，基包对上）。
-  设计与边界见 docs/design/33。
-- **上一次发版（v1.9.6，2026-12-05）**：托盘提示排版两处改进 —— 用量条用 `>` 标出
-  「正在消耗的那一格」、厂商名补空格到最宽的厂商名（标签列近似对齐）；
-  补齐会吃 127 字符预算 → 补齐导致丢行时自动退回不补齐。
-  单测 603 → 611；本机增量升级实测通过（1.9.5→1.9.6 走 delta，基包对上）。
-- **上一次发版（v1.9.5，2026-12-05）**：稳定性与安全性加固 —— 兼容引擎并发锁、接管状态迁移串行、
-  WebView2 顶层导航白名单 + 弹窗拦截 + CSP、生效设置唯一写入口（`SettingsMutator`）、
-  插件排序唯一实现（`PluginOrderResolver`）、`NativeMethods` 按主题拆 partial、
-  组合根抽三个 Coordinator（1767 → 1515 行）、门禁（global.json / JS 语法 / 架构预算 / 覆盖率 /
-  CI 改调 check.ps1 / dependabot）、`tools/release.ps1` 发版编排、工具链三处修复。
-  单测 568 → 603；本机增量升级实测通过（1.9.4→1.9.5 走 delta，基包对上）。
-  **不变式与回归网见 docs/design/32**（改引擎 / 控制器 / 导航 / 设置写入前必读）。
+- **改引擎 / 控制器 / 导航 / 设置写入前必读 docs/design/32**（2026-12-04 加固的不变式与回归网）。
 - **暂缓项（用户 2026-12-03 决定，别当待办催）**：
   - **README 演示动图** → 等产品观感满意了再录屏（现在不做）；
   - **安装包代码签名** → 等真有除用户以外的使用者时再买证书接入（现在不做，
@@ -74,28 +39,22 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 - 已结案：「智能光标边界退化」疑点——**不是回归**，是 `GetClipCursor` 读数依赖光标位置
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
-- **下一轮待办（设计系统，按优先级）**：
-  1. （可选）托盘图标在**真实任务栏 / 溢出区**的目检 —— 形状与配色已用 `--tray-icon-preview` 看过，
-     剩下的是「真实托盘里的像素对齐与 DPI」。
-  - **已结案**：副屏卡片尺寸 —— 用户 2026-12-10 手动调过一遍，显示正常（角标提示已随 v1.14.2 落地）。
-  - **已结案**：`--dev-preview` 预览窗「单屏环境下创建后被隐藏」—— 多屏环境实测可见，是环境问题（单屏），不是 bug。
-  - 已做完（2026-12-10）：WPF 侧动效、高对比度走系统色、细滚动条、静态 `assets/tray*.ico` 重绘、
-    布局编辑器「内容装不下」角标（指明解法：拖大卡片 / 重置为网格）、
-    检查更新 30s 超时 + 可取消（backlog R9）、杀进程残留光标裁剪的双兑底（backlog R9）。
-  - **不做**：文本缩放（Win11 文字大小）—— 已知边界，要做等于重排所有行基元，收益低。
-- 下一步：**不再做 winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
+- **下一轮待办**：（可选）托盘图标在**真实任务栏 / 溢出区**的目检 —— 形状与配色已用
+  `--tray-icon-preview` 看过，剩下的是「真实托盘里的像素对齐与 DPI」。
+  已结案（别再当 bug 报）：副屏卡片偏小（用户 2026-12-10 手动调过，正常）；
+  `--dev-preview` 预览窗「单屏环境下创建后被隐藏」（多屏环境实测可见，是环境问题）。
+- **不做：winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
   我们控制不了节奏，维护成本不划算 → 已关掉两个 PR（#491687 / #491790），清单与提交脚本已删除。
   分发只留两条路：**GitHub Releases 安装包** + **应用内检查更新**（Velopack 差分包）
-  - **已接受的边界（非待办）**：插件共享页面导致 `pluginId` 可伪造 → 第三方插件能读到用量数据（读不到密钥）。
+- **已接受的边界（非待办）**：插件共享页面导致 `pluginId` 可伪造 → 第三方插件能读到用量数据（读不到密钥）。
     密钥侧已收紧到位（宿主代持 + DPAPI + URL 前缀白名单 + 频率上限），剩余泄露面是「插件能冒用别人的 id 读设置/用权限」。
     方案与现状见 docs/research/00 的 **R8 插件隔离与凭据边界**；
     **用户已确认不开放第三方插件市场**（2026-12-03）→ R8 隔离**不做**，保持为已接受的边界；
     真要开放时，先做「每插件独立 WebView2」或「iframe + 宿主按消息来源反推真实 id」
-  - 已完成：接管健壮性强化 + 真机回归（混合 DPI）+ 副屏交互去误触 + 发布收尾（图标/说明/打包自检）、**自动更新链路（Velopack + GitHub Releases，M1–M8 全部完成，真实 GitHub 链路实测通过）**、**v1.0.0 已公开发布**（https://github.com/maikurakiandme/ScreenMate ）
-  - **不做**：多副屏同时接管（产品边界：只做一块外屏）
-- **发布边界**：v1.0.0 ~ v1.9.3 已公开发布（公开仓库 + GitHub Release）。
+- **不做**：多副屏同时接管（产品边界：只做一块外屏）
+- **发布边界**：所有正式版本均公开发布（公开仓库 + GitHub Release，https://github.com/maikurakiandme/ScreenMate ）。
   **发版授权（2026-12-03 用户确认）**：
-  - **v1.9.x 补丁版**（只动第三位）→ 自测 + 增量升级实测通过后**可直接发**，不必再问；
+  - **补丁版**（只动第三位，如 1.17.1 → 1.17.2）→ 自测 + 增量升级实测通过后**可直接发**，不必再问；
   - **动第二位（功能版，如 v1.10.0）** → **必须先问用户**；
   - 无论哪种，发版流程不变（见 docs/design/30：写说明 → 推 tag → 打包 → 建 Release → 本机增量实测）
   - **版本号规则（2026-11-28 用户确认）**：修 bug 这一类**只加第三位**（补丁号，如 1.3.0 → 1.3.1），
@@ -153,7 +112,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     **温度必须带来源标签**：笔记本的 ACPI 热区是**机身温度**（标 `ACPI`），桌面主板传感器才是真 CPU 温度（标 `CPU`）；
     GPU 的占用率/显存靠 **LUID** 与 DXGI 枚举对上（计数器实例名里没有显卡名）。
     真机验证用 `ScreenMate.App.exe --sys-stats-probe`（单实例互斥体之前分流，打两轮原始快照）
-  - **诊断能力不进用户默认路径**：页面自检、数据桥自检、视频帧率探测、DevTools
+  - **诊断能力不进用户默认路径**：页面自检、数据桥自检、DevTools
     只在 `--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）下开启。
     **因此：打包自检与真机回归脚本启动应用时必须带 `--diagnostics`**（它们的断言依赖自检输出）
   - **WPF 对象只能在 UI 线程访问**：启动类 / 后台类任务一律走 `App.RunInBackground`
@@ -583,7 +542,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **更新走「本地目录 / GitHub Releases」两套源**：客户端源码里的更新源地址是占位值，发布前必须确认（见 docs/design/11-auto-update.md）
 - **无外接屏时用内置「开发模拟模式」**（`--dev-sim` / `--dev-preview` / 托盘「开发：模拟副屏」），方案见 docs/research/03-headless-debugging.md
   - **`--edit-layout`**：启动后直接进入「编辑布局」模式（调试 / 自动化验证布局链路用）
-- **有外接屏时用真机回归脚本**：`tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|interact`（可加 `-Exe dist\ScreenMate\ScreenMate.App.exe` 验发布版），清单与结果见 docs/research/05-real-screen-regression.md
+- **有外接屏时用真机回归脚本**：`tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|interact|hotplug-*`（可加 `-Exe dist\ScreenMate\ScreenMate.App.exe` 验发布版），清单与结果见 docs/research/05-real-screen-regression.md
 - **自动更新**：`tools/pack.ps1 -Version x.y.z` 产出安装包 + 更新包 + 版本索引（需全局工具 `vpk`，版本与 Velopack 包一致）；不依赖 GitHub 的闭环验证用 `--update-now --update-source <目录>`，详见 docs/design/11-auto-update.md
 - **发版流程**（打包 → 推 tag → 建 Release → 本机增量升级实测）：完整步骤、**必踩的六个坑**（tag 推晚了会变成 untagged → 客户端 404；重打包毁 delta 基包；正式实例占互斥体导致自检失败；WebView2 残留锁目录；GitHub 网络不稳要重试；别删远端 tag）与检查清单：**docs/design/30-release-process.md**
 - 后续调研任务见 `docs/research/00-research-backlog.md`
@@ -616,7 +575,7 @@ ScreenMate/
 │   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理（Content/Hosting）
 │   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、安装器（导入/卸载/排序）、JS 桥
 │   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
-├── plugins/                   # 内置插件（clock、sysmon、calendar、countdown、todo、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
+├── plugins/                   # 内置插件（clock、calendar、countdown、sysmon、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
 ├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
 ├── tests/                     # 单元测试（ScreenMate.Tests，覆盖 Core / Content / Plugins 三层；App/WPF 层无自动化测试）
 │   └── fixtures/              # 共享契约 fixture（如 token-usage 孪生解析器：C# 与 node 读同一份）
@@ -693,7 +652,7 @@ ScreenMate/
 - 验证自动更新（不碰 GitHub）：装 `dist\vp\ScreenMate-<版本>-win-x64-Setup.exe`（静默参数是 `--silent`，**`/quiet` 无效** —— 会弹 GUI 向导并卡住），再对本地目录跑 `ScreenMate.App.exe --update-now --update-source <dist\vp 绝对路径>`，看日志里的「[自更新]」与 `%LOCALAPPDATA%\ScreenMate\current\version.json`；方案见 docs/design/11-auto-update.md
 - **打包插件**（给插件作者）：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录>` → `dist\plugins\<id>_plugin-<version>.ScreenMate`（专有后缀，内容仍是 zip、manifest.json 在包根；双击即装 —— 文件关联由启动时幂等注册 HKCU，见 docs/design/41 同批说明）；现成插件清单见 `docs/plugin-catalog.md`
 - 无外接屏时调试：`--dev-sim [n]`（模拟 n 块副屏，默认 1；容器切窗口化预览）、`--dev-sim-side <摆位>`（模拟副屏摆位：right / left / top / bottom / topright / topleft / bottomright / bottomleft，验证任意拼接方向的接缝几何）、`--dev-preview`（只显示仪表盘预览窗口，不接管）；托盘右键「开发：模拟副屏」可随时开关。方案与验证清单见 docs/research/03-headless-debugging.md
-- **调试开关**：`--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）打开页面自检 / 帧率探测 / DevTools；默认不开（省启动时间、少刷日志）
+- **调试开关**：`--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）打开页面自检 / DevTools；默认不开（省启动时间、少刷日志）
 - **托盘提示预览**：`--tray-preview`（旧名 `--usage-preview` 仍可用）把最终托盘提示文字**打到日志**（逐行带宽度估算，排版目检用；docs/design/29）
 - **托盘图标渲染预览**：`ScreenMate.App.exe --tray-icon-preview [目录]`（在单实例互斥体之前分流）→ 把两态各尺寸（16/20/24/32）导成 PNG + 浅/深底对照图
   （`sheet-light.png` / `sheet-dark.png`），**不依赖任务栏**就能目检形状与配色（docs/design/40 §4.4）；
@@ -703,7 +662,7 @@ ScreenMate/
   描边 / 圆角 / 图标对齐；正式实例在跑时也能用（不受互斥体影响）
 - **高对比度强制预览**：环境变量 `SCREENMATE_FORCE_HIGH_CONTRAST=1`（诊断用，正常运行时不存在）
   → 没开系统高对比度的机器上也能验证「颜色跟随系统色」这条分支（配合 `tools\smoke\settings-shots.ps1` 截图目检）
-- **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|hotplug-watch`（会接管光标，会临时改写 settings.json 并自动还原）。
+- **有外接屏时跑真机回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/real-screen-regression.ps1 -Phase basic|hosted|zorder|interact|hotplug-*`（会接管光标，会临时改写 settings.json 并自动还原）。
   **两条硬规矩（2026-12-10 真机踩过）**：
   ① 收进程**只杀主实例**（看门狗子进程 `--cursor-guard` 也是 `ScreenMate.App`，按镜像名杀会把它一起杀掉 →
   没人还原显示布局，副屏停在「无接缝」位置回不来；脚本现在按命令行过滤 + 兜底跑一次 `--seam-restore`）；

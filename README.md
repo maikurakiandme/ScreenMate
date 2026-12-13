@@ -5,7 +5,7 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 ![副屏仪表盘](docs/images/dashboard-secondary.png)
 
 - **单屏假象**：鼠标被锁在主屏，窗口不会跑到副屏——游戏、剪辑、多窗口工作都不被打断。
-- **副屏不闲置**：副屏显示你的插件面板、动态壁纸，或者把某个应用「搬」过去盯着。
+- **副屏不闲置**：副屏显示你的插件面板、壁纸（单张 / 轮播 / 每日换新的网络壁纸），或者把某个应用「搬」过去盯着。
 
 ---
 
@@ -30,7 +30,7 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 | 操作 | 效果 |
 |---|---|
 | 左键单击 | 切换接管 / 正常模式 |
-| 右键 | 刷新副屏、编辑布局、托管模式、设置、选择副屏、退出（托管应用 / 导入插件 / 内容预设都在设置里） |
+| 右键 | 刷新副屏、编辑布局、托管模式、选择副屏、设置、退出（托管应用 / 导入插件 / 内容预设都在设置里） |
 | 悬停 | 显示**托盘提示**（系统 tooltip）：内置的 Token 用量、以及任何插件推送过来的内容 |
 
 图标长什么样代表当前状态：**空心主屏 = 正常模式，实心高亮主屏 = 接管模式**（接管中鼠标被锁在主屏）。
@@ -113,8 +113,7 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 
 把「显示哪些插件 + 顺序 + 壁纸 + 列数」存成预设（工作 / 休息 / 专注…）：
 
-- 托盘右键 →「场景」→ 一键切换；
-- 设置 →「显示」页底部的「内容预设」：从当前设置创建、更新、重命名、删除、应用。
+- 设置 →「显示」页底部的「内容预设」：从当前设置创建、更新、重命名、删除、一键应用。
 
 ### 开机自启
 
@@ -146,7 +145,7 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 **副屏没反应 / 全黑？**
 确认副屏在系统里是「扩展」而不是「复制」模式；拔插线缆后应自动恢复接管，否则重启 ScreenMate。
 
-**副屏是黑的但有声音？**
+**副屏黑了但接管正常？**
 副屏内容依赖 WebView2 运行时。托盘右键 →「打开日志」，看最新日志有没有相关报错。
 
 **鼠标卡在主屏边缘出不来？**
@@ -170,7 +169,7 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\check.ps1
-# → 编译（Release）→ .NET 单测 → 格式检查 → 前端单测 → Markdown 链接检查
+# → 编译（Release）→ .NET 单测 → 格式检查 → 前端单测 → JS 语法 → 架构预算 → 主题产物 → 设计门禁 → Markdown 链接检查
 ```
 
 分步来也行：
@@ -180,7 +179,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check.ps1
 测试：dotnet test
       node --test "tests/frontend/*.test.mjs"   # 布局引擎单测（吸附/对齐/撤销）
 格式：dotnet format ScreenMate.slnx --verify-no-changes   # 门禁：CI 也会跑这条
-打包：powershell -ExecutionPolicy Bypass -File tools\pack.ps1 -Version 1.0.0
+打包：powershell -ExecutionPolicy Bypass -File tools\pack.ps1 -Version x.y.z   # 换成新版本号（已发布过的号不能重打）
       → dist\ScreenMate\（发布目录）+ dist\vp\（安装包 / 更新包 / 版本索引）
 ```
 
@@ -193,7 +192,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check.ps1
 `--dev-preview`（只开仪表盘预览）。有外接屏时用真机回归脚本：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\regression\real-screen-regression.ps1 -Phase basic|hosted|zorder|interact
+powershell -ExecutionPolicy Bypass -File tools\regression\real-screen-regression.ps1 -Phase basic|hosted|zorder|interact|hotplug-*
 ```
 
 界面改动还要跑界面冒烟（需本机真实桌面）：`tools\smoke\*.ps1`，说明见 [tools/smoke/README.md](tools/smoke/README.md)。

@@ -15,7 +15,7 @@ public sealed class Scene
 
     public int DashboardColumns { get; set; } = 4;
 
-    /// <summary>壁纸路径：空 = 无壁纸；文件 = 单图/单视频；目录 = 轮播。</summary>
+    /// <summary>壁纸路径：空 = 无壁纸；文件 = 单图；目录 = 轮播。</summary>
     public string WallpaperPath { get; set; } = string.Empty;
 
     public int WallpaperIntervalSeconds { get; set; } = 30;

@@ -522,7 +522,7 @@ public partial class App : Application
         _commandLine = options;
         if (options.Diagnostics)
         {
-            _log.Info("诊断模式已开启：页面自检、帧率探测与 DevTools 会执行。");
+            _log.Info("诊断模式已开启：页面自检、数据桥自检与 DevTools 会执行。");
         }
 
         _updateService = CreateUpdateService(options);
