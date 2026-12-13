@@ -133,7 +133,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     `Core/Settings/Scene.TryValidateName`、`Core/Settings/SceneSchedule.TryParseTime`。
     需要留 WPF 依赖的（控件树、文件对话框、Process.Start）才允许留在 App 层
   - **设置保存一律走「写时复制」草稿**（docs/design/31）：
-    界面改动先写到**草稿**（`SettingsSaveService.Save` / `SaveAndCommit`），写盘成功才提交为生效值。
+    界面改动先写到**草稿**（`SettingsMutator.SaveDraft` / `SaveAndCommit`，与后台写入同一把锁），写盘成功才提交为生效值。
     **禁止**直接 `Capture(生效设置)` 或 `Store.Save(生效设置)`——
     ① 写盘失败会污染生效中的设置（用户看到的与实际生效的对不上）；
     ② 变更判定（如「换副屏了 → 重启接管」）需要 before/after **两个不同的对象**，
@@ -151,7 +151,8 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **生效设置只能经 `SettingsMutator` 写**（2026-12-04，docs/design/32）：
     改对象与写盘在同一把锁里、写盘失败回滚内存。**禁止**在别处直接改 `_appSettings` 字段或调
     `SettingsStore.Save`——后台线程（场景调度 / 自动接管策略）与 UI 线程会因此丢更新。
-    已知残留边界：设置窗口「草稿落盘 → `Commit`」之间几毫秒，后台改动可能被草稿覆盖。
+    **设置窗口的保存也走 `SettingsMutator.SaveAndCommit`**（2026-12-13）：以前是「`Save` 落盘 → 另行 `Commit`」，
+    之间几毫秒里后台改动会被草稿覆盖 —— 现在草稿 + 落盘 + 提交在同一把锁里，此边界已消除。
   - **插件显示顺序只有一份实现**：`Plugins/PluginOrderResolver`（`Sort` / `EnabledInUiOrder`，有单测）。
     以前 App 层写了两份（组合根 + 设置窗口），都没测试。
     它是**副屏网格模式的卡片顺序**（页面按清单顺序排卡片）——设置里的「上移 / 下移」
@@ -627,7 +628,7 @@ ScreenMate/
   `-Strict` 让「缺 node / python」算失败（CI 用）。**改完代码跑这一个就够**。
 - 分步命令（与上面一一对应）：
   - 构建：`dotnet build ScreenMate.slnx`
-  - 测试：`dotnet test`（600+ 项；**准确数字以 CI 输出为准，不要把数字写进本文件**——它会漂）
+  - 测试：`dotnet test`（900+ 项；**准确数字以 CI 输出为准，不要把数字写进本文件**——它会漂）
     + 前端单测 `node --test "tests/frontend/*.test.mjs"`（注意用 glob，`--test` 接目录会报 MODULE_NOT_FOUND）
   - 格式检查：`dotnet format ScreenMate.slnx --verify-no-changes`（**.editorconfig 是门禁不是装饰**；改法：`dotnet format ScreenMate.slnx`）
   - JS 语法：`node --check <每个 js/mjs>`（check.ps1 已批量做；插件 JS 出错只在 WebView2 里静默失败）
@@ -640,7 +641,9 @@ ScreenMate/
   SDK 版本**钉死**：仓库根 `global.json`（`10.0.404` + `rollForward: disable`）+ ci.yml 的 `setup-dotnet`。
   升级 SDK 时两处一起改并本地跑一遍 check.ps1（dotnet format 的行为随 SDK 变，浮动版本会让门禁忽红忽绿）；
   仓库根的 `.gitattributes`（`eol=lf`）是格式检查能成立的前提（否则 Windows runner 检出成 CRLF → 全量报错）
-- **架构预算门禁**（check.ps1）：App 层单文件 > 600 行、组合根 `App.xaml.cs` > 1600 行就红。
+- **架构预算门禁**（check.ps1）：App 层单文件 > 600 行、组合根 `App.xaml.cs` > 1500 行就红
+  （2026-12-13 从 1600 降下来：组合根又拆了 HotkeyCoordinator / ZOrderCoordinator / PluginCatalogCoordinator；
+  下一步拆启动编排（单实例 + 显示请求）与 BuildApplication 接线后可降到 1200）。
   超了要么拆、要么在 PR 里明说为什么不动 —— **不要默默调大上限**。现状与下一批拆分候选见 docs/design/32。
 - **诊断探针的分流只写在 `App/Diagnostics/ProbeDispatcher.cs`**：新增探针往那里加一条，
   **不要**再往 `App.xaml.cs` 里塞早退分支（组合根有 1600 行预算，探针与组合根无关）
@@ -668,7 +671,9 @@ ScreenMate/
   没人还原显示布局，副屏停在「无接缝」位置回不来；脚本现在按命令行过滤 + 兜底跑一次 `--seam-restore`）；
   ② 接管期间副屏会被挪到无接缝位置，**期望值要在接管后重新枚举显示器**（否则容器覆盖 / 窗口守卫会误报 FAIL）。
 - **托盘悬停回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-hover-check.ps1`（找托盘图标 → 读它的 **UIA 可访问名**（= NotifyIcon.Text 全文）→ 断言内容可读且长度 ≤127；**图标在溢出区时需要人工点开「^」弹层** —— Win11 的 XAML 弹层只认真实指针输入，合成点击打不开，脚本会明确提示；docs/design/29 + 30）
-- **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径并打印 GDI 对象增量，**任何一段的增量都必须是 0**；改了 Win32 互操作路径必跑（docs/design/28）
+- **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径**两轮**并打印增量，判据是「第二轮增量 ≤ 2」（一次性分配 / 懒缓存只在第一轮出现，卡 Δ=0 会误报）；退出码 1 = 有泄漏嫌疑；改了 Win32 互操作路径必跑，**CI 每次也跑这一步**（docs/design/28）
+- **换副屏迁移回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/secondary-switch-check.ps1`（dev-sim 模拟两块副屏：设置里换副屏 → 接管中的容器要跟着迁；不需要真机）
+- **托盘菜单抓帧**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/grab-tray-menu-frames.ps1`（或双击同目录 `.cmd`；需正式实例在跑）→ 连抓菜单 40 帧到 `.pi/generated-tray/menu-frames/`，排查「菜单边框黑线」类渲染问题
 - **接缝几何探针**：`ScreenMate.App.exe --display-probe`（**只读**，不改显示配置）→ 打印各屏虚拟桌面矩形、接缝方向与当前空洞宽度、**光标可见性**（应用隐藏光标时为“不可见”）、当前光标墨迹与**碎片落点判定**；真机核对死区/碎片时先跑它（docs/design/34 + 35）
 - **无接缝布局探针**：`ScreenMate.App.exe --seam-probe`（**只读**，用 `SDC_VALIDATE` 只校验不生效）→ 打印 CCD 路径/source 模式、**自检出的结构体布局**（MODE stride 64 / union 偏移 16、PATH stride 72），并逐个校验候选布局是否被 Windows 接受（docs/design/37）
   - `--seam-apply <秒>`：**会临时修改显示配置**（红线，需用户点头）→ 应用「副屏挪到与主屏不共享边」→ 保持 N 秒供肉眼验证 → 自动还原；**不传 `SDC_SAVE_TO_DATABASE`**（用户原布局仍在数据库里，重启即恢复）+ 原始字节还原记录

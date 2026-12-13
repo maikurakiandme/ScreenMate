@@ -57,17 +57,18 @@ public sealed class SettingsContext
     /// <summary>
     /// 设置保存后由组合根执行（热键重注册、壁纸重载、仪表盘重载）。
     ///
-    /// <para>参数：<c>before</c> = 保存前的生效设置，<c>after</c> = 保存后的草稿。
+    /// <para>参数：<c>before</c> = 保存前的设置快照，<c>after</c> = 保存后的新设置（已落盘并已提交为生效值）。
     /// **两者必须是不同的对象**——组合根靠它们算「改了什么」（如换副屏要重启接管），
     /// 传同一个引用会让判定恒为 false（真机 bug：换副屏后接管不迁移）。</para>
     /// </summary>
     public required Action<AppSettings, AppSettings> OnSaved { get; init; }
 
     /// <summary>
-    /// 写时复制保存（写盘成功才提交；失败不污染生效中的设置）。
-    /// 见 <see cref="SettingsSaveService" />。
+    /// 生效设置的唯一写入口（写时复制草稿 + 「落盘 + 提交」在同一把锁里，docs/design/32）。
+    /// 设置窗口的所有保存都走它 —— 与后台写入（场景调度 / 自动接管）互斥，
+    /// 不再有「草稿已落盘、尚未提交」的几毫秒被后台改动覆盖的窗口。
     /// </summary>
-    public required SettingsSaveService SettingsSaver { get; init; }
+    public required SettingsMutator SettingsMutator { get; init; }
 
     /// <summary>更新服务（供「关于」页签的检查更新使用）。</summary>
     public required IUpdateService Update { get; init; }
@@ -354,15 +355,17 @@ public partial class SettingsWindow : Window
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
-        // 写时复制：界面改动写到**草稿**上，生效中的设置保持不动。
+        // 写时复制 + 唯一写入口：克隆生效值 → 界面改动采到草稿 → 落盘 → 提交，
+        // 全程在 SettingsMutator 的同一把锁里（2026-12-13，docs/design/32）：
         // → 写盘失败时内存里的设置没被污染（用户看到的还是保存前的值）；
-        // → 组合根拿 before（生效值）与 after（草稿）比较，能正确算出「改了什么」。
-        var before = _context.Settings;
+        // → 与后台写入互斥，不再有「草稿已落盘、尚未提交」时被后台改动覆盖的窗口；
+        // → 组合根拿 before（快照）与 after（草稿）比较，能正确算出「改了什么」。
+        AppSettings before;
         AppSettings draft;
 
         try
         {
-            draft = _context.SettingsSaver.Save(before, target =>
+            (before, draft) = _context.SettingsMutator.SaveAndCommit(target =>
             {
                 foreach (var page in _pages.Values.OfType<ISettingsPage>())
                 {

@@ -10,6 +10,14 @@ public sealed record WallpaperOptions(
     WallpaperFit Fit)
 {
     public static WallpaperOptions Empty { get; } = new(string.Empty, 30, WallpaperOrder.Sequential, WallpaperFit.Cover);
+
+    /// <summary>从生效设置映射出壁纸配置（纯映射；组合根只调这一个入口，不自己拼字段）。</summary>
+    public static WallpaperOptions FromSettings(AppSettings settings)
+        => new(
+            settings.WallpaperPath,
+            settings.WallpaperIntervalSeconds,
+            settings.WallpaperOrder,
+            settings.WallpaperFit);
 }
 
 /// <summary>壁纸素材条目：一个图片文件。</summary>

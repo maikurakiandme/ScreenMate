@@ -34,22 +34,24 @@ internal static class GdiProbe
 
     /// <summary>跑一遍探针（结果同时写控制台与日志）。</summary>
     /// <param name="log">日志回调（可空）。</param>
-    public static void Run(Action<string>? log = null)
+    /// <returns>全部通过（每段的第二轮增量 ≈ 0，无线性泄漏）。</returns>
+    public static bool Run(Action<string>? log = null)
     {
         Write(log, $"[probe] baseline gdi={Gdi()} user={User()}");
+        var ok = true;
 
-        Measure(log, "SystemCursorReader.ReadCurrent x300", 300, () =>
+        ok &= Measure(log, "SystemCursorReader.ReadCurrent x300", 300, () =>
         {
             SystemCursorReader.ReadCurrent();
         });
 
         var metrics = new Win32CursorMetrics((_, _) => 96);
-        Measure(log, "Win32CursorMetrics.GetMetrics x300", 300, () =>
+        ok &= Measure(log, "Win32CursorMetrics.GetMetrics x300", 300, () =>
         {
             metrics.GetMetrics();
         });
 
-        Measure(log, "TrayTooltipText.Compose x200", 200, () =>
+        ok &= Measure(log, "TrayTooltipText.Compose x200", 200, () =>
         {
             TrayTooltipText.Compose(new[]
             {
@@ -64,7 +66,7 @@ internal static class GdiProbe
             });
         });
 
-        Measure(log, "WinForms NotifyIcon + 菜单 x20", 20, () =>
+        ok &= Measure(log, "WinForms NotifyIcon + 菜单 x20", 20, () =>
         {
             using var icon = new System.Windows.Forms.NotifyIcon
             {
@@ -72,7 +74,7 @@ internal static class GdiProbe
                 Text = "probe",
                 Visible = true,
             };
-            var menu = new System.Windows.Forms.ContextMenuStrip();
+            using var menu = new System.Windows.Forms.ContextMenuStrip();
             menu.Items.Add("一");
             menu.Items.Add("二");
             icon.ContextMenuStrip = menu;
@@ -87,7 +89,7 @@ internal static class GdiProbe
         var swapper = new CursorSlotSwapper(message => Write(log, $"[probe]   swapper: {message}"));
         swapper.Prepare(96);
         var swapResult = "n/a";
-        Measure(log, "CursorSlotSwapper 换图/还原 x300", 300, () =>
+        ok &= Measure(log, "CursorSlotSwapper 换图/还原 x300", 300, () =>
         {
             for (var i = 0; i < 10; i++)
             {
@@ -101,7 +103,7 @@ internal static class GdiProbe
         Write(log, $"[probe] 接缝裁剪换图结果：{swapResult}（Applied = 读回校验通过 = 裁剪位图确实生效）");
 
         // 托盘菜单「每次打开重建」（托盘右键的实际路径）。
-        Measure(log, "ContextMenuStrip 重建 + 打开 x20", 20, () =>
+        ok &= Measure(log, "ContextMenuStrip 重建 + 打开 x20", 20, () =>
         {
             var menu = new System.Windows.Forms.ContextMenuStrip();
             for (var i = 0; i < 20; i++)
@@ -117,9 +119,16 @@ internal static class GdiProbe
         });
 
         Write(log, $"[probe] final gdi={Gdi()} user={User()}");
+        Write(log, ok ? "[probe] GDI 增量检查：通过（无线性泄漏）" : "[probe] GDI 增量检查：**失败**（第二轮增量未收敛，见上）");
+        return ok;
     }
 
-    private static void Measure(Action<string>? log, string name, int iterations, Action action)
+    /// <summary>
+    /// 跑两轮同样的热路径，比较两轮的 GDI 增量：
+    /// 一次性分配 / 懒缓存只在第一轮出现（第二轮 ≈ 0）；**真泄漏每轮都涨**（第二轮不收敛）。
+    /// 判据是「第二轮增量 ≤ 2」——单看一轮的 Δ 会把一次性分配误判成泄漏（真机踩过）。
+    /// </summary>
+    private static bool Measure(Action<string>? log, string name, int iterations, Action action)
     {
         var before = Gdi();
         for (var i = 0; i < iterations; i++)
@@ -127,8 +136,18 @@ internal static class GdiProbe
             action();
         }
 
+        var mid = Gdi();
+        for (var i = 0; i < iterations; i++)
+        {
+            action();
+        }
+
         var after = Gdi();
-        Write(log, $"[probe] {name}: gdi {before} → {after}（Δ{after - before}，每次 {(after - before) / (double)iterations:F2}）");
+        var first = (long)mid - before;
+        var second = (long)after - mid;
+        var ok = second <= 2;
+        Write(log, $"[probe] {name}: 第一轮 Δ{first}，第二轮 Δ{second}（{(double)second / iterations:F2}/次）{(ok ? "通过" : "★泄漏嫌疑")}");
+        return ok;
     }
 
     private static void Write(Action<string>? log, string message)

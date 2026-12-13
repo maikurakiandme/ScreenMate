@@ -242,8 +242,8 @@ public partial class SceneSection : UserControl
         _context.CaptureAll?.Invoke();
         var scene = Scene.CreateFrom(_context.Settings, name, EnabledPluginIdsInUiOrder());
 
-        // 草稿保存：写盘失败不污染生效中的设置。
-        _context.SettingsSaver.SaveAndCommit(_context.Settings, s => s.Scenes.Add(scene));
+        // 草稿保存：写盘失败不污染生效中的设置（SettingsMutator 同一把锁内落盘 + 提交）。
+        _context.SettingsMutator.SaveAndCommit(s => s.Scenes.Add(scene));
 
         // SaveAndCommit 会把草稿的 Scenes 整体拷回生效设置（对象已换新）→ 回选按 id。
         RefreshSceneList(scene.Id);
@@ -262,8 +262,7 @@ public partial class SceneSection : UserControl
         var pluginIds = EnabledPluginIdsInUiOrder();
 
         // 按 id 更新**草稿里的副本**（不能改 live 对象：写时复制，见 SceneCatalog 注释）。
-        _context.SettingsSaver.SaveAndCommit(
-            _context.Settings,
+        _context.SettingsMutator.SaveAndCommit(
             s => SceneCatalog.UpdateById(s.Scenes, scene.Id, s, pluginIds));
 
         RefreshSceneList(scene.Id);
@@ -294,8 +293,7 @@ public partial class SceneSection : UserControl
             return;
         }
 
-        _context.SettingsSaver.SaveAndCommit(
-            _context.Settings,
+        _context.SettingsMutator.SaveAndCommit(
             s => SceneCatalog.RenameById(s.Scenes, scene.Id, name));
 
         RefreshSceneList(scene.Id);
@@ -317,7 +315,7 @@ public partial class SceneSection : UserControl
             return;
         }
 
-        _context.SettingsSaver.SaveAndCommit(_context.Settings, s =>
+        _context.SettingsMutator.SaveAndCommit(s =>
         {
             SceneCatalog.RemoveById(s.Scenes, scene.Id);
             if (string.Equals(s.ActiveSceneId, scene.Id, StringComparison.OrdinalIgnoreCase))
@@ -342,10 +340,9 @@ public partial class SceneSection : UserControl
         // 应用 = 预设快照写回设置 → 保存 → 通知组合根生效（壁纸重载 + 清单重写 + 仪表盘重载）。
         // 同样走草稿：写盘失败不污染生效中的设置。
         var installed = _context.PluginService.ListAll().Select(p => p.Id).ToList();
-        var before = _context.Settings;
-        var draft = _context.SettingsSaver.Save(before, target =>
+        var (before, draft) = _context.SettingsMutator.SaveAndCommit(target =>
         {
-            var snapshot = SceneCatalog.FindById(before.Scenes, scene.Id) ?? scene;
+            var snapshot = SceneCatalog.FindById(_context.Settings.Scenes, scene.Id) ?? scene;
             snapshot.ApplyTo(target, installed);
         });
         _context.OnSaved(before, draft);

@@ -3,7 +3,7 @@ namespace ScreenMate.Core.Settings;
 /// <summary>
 /// 场景列表的按 id 增删改（纯逻辑，有单测）。
 ///
-/// <para><b>为什么必须按 id 而不是按引用</b>：设置保存走「写时复制」（<see cref="SettingsSaveService" />），
+/// <para><b>为什么必须按 id 而不是按引用</b>：设置保存走「写时复制」（<see cref="SettingsMutator" />），
 /// capture 收到的是<b>草稿（深拷贝）</b>，里面的 Scene 与界面上选中的那个<b>不是同一个对象</b>。
 /// 按引用 <c>List.Remove(scene)</c> 永远找不到 → 静默不生效（真机 bug：删除场景提示成功、
 /// 列表纹丝不动）。所以场景的增删改一律在草稿里<b>按 Id 定位</b>再改。</para>

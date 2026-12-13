@@ -55,6 +55,16 @@ jobs:
       - name: 验证（tools/check.ps1 -Strict -Coverage）
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\check.ps1 -Strict -Coverage
 
+      # GDI 句柄泄漏自检（2026-12-13 起进 CI）：逐段跑热路径两轮，第二轮增量不收敛 = 泄漏嫌疑。
+      # 泄漏会让托盘菜单画不出来、窗口变白板、进程崩（docs/design/28）；退出码 1 = 不通过。
+      # 判据是「第二轮 Δ≤2」而不是「Δ=0」：一次性分配 / 懒缓存只在第一轮出现，卡 Δ=0 会误报。
+      - name: GDI 句柄泄漏自检（--gdi-probe）
+        shell: powershell
+        run: |
+          $exe = "src\ScreenMate.App\bin\Release\net10.0-windows\ScreenMate.App.exe"
+          & $exe --gdi-probe
+          if ($LASTEXITCODE -ne 0) { Write-Error "GDI 增量检查未通过（见上方逐段输出）"; exit 1 }
+
       - name: 上传覆盖率报表
         if: always()
         uses: actions/upload-artifact@v4

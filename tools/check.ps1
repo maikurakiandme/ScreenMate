@@ -152,7 +152,7 @@ if (-not $SkipArchitecture) {
         # 组合根：现状 1515 行（2026-12-04 抽走拓扑 / 调度 / 布局三块后）。
         # 下一步把「热键注册 + 紧急恢复」「宿主应用托管 + z 序守护」「插件清单 / 目录」三块也抽成
         # Coordinator 之后，这个上限可以降到 1200 —— 降到那之前别把它调大。
-        $appRootLineMax = 1600
+        $appRootLineMax = 1500    # 组合根 App.xaml.cs（2026-12-13 从 1600 降：又拆了三个 Coordinator）
         $appFileLineMax = 600    # App 层其它单文件
         $violations = @()
 

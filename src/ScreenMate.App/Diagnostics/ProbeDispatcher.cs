@@ -21,7 +21,12 @@ internal static class ProbeDispatcher
 
         if (Has(args, "--gdi-probe"))
         {
-            GdiProbe.Run(sink);
+            if (!GdiProbe.Run(sink))
+            {
+                // 退出码给 CI / 脚本判结果：有泄漏嫌疑 = 1。
+                Environment.ExitCode = 1;
+            }
+
             return true;
         }
 

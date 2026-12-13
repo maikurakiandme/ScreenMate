@@ -54,7 +54,9 @@ public partial class App : Application
     private TakeoverController? _controller;
     private SimulatedDisplayTopology? _topology;
     private ScreenContainerWindow? _container;
-    private HotkeyService? _hotkey;
+    private Coordinators.HotkeyCoordinator? _hotkeyCoordinator;
+    private Coordinators.ZOrderCoordinator? _zOrderCoordinator;
+    private Coordinators.PluginCatalogCoordinator? _pluginCatalogCoordinator;
     private DashboardHost? _dashboard;
     private BridgeDispatcher? _bridge;
     private PluginSettingsStore? _pluginSettings;
@@ -72,7 +74,6 @@ public partial class App : Application
     private WallpaperHost? _wallpaper;
     private Coordinators.NetworkWallpaperCoordinator? _networkWallpaper;
     private InputModeWatcher? _inputWatcher;
-    private HotkeyWatcher? _emergencyWatcher;
     private StartupService? _startup;
     private SettingsWindow? _settingsWindow;
 
@@ -82,8 +83,6 @@ public partial class App : Application
     private SecondaryScreenProvider? _secondaryProvider;
     private Coordinators.HostedAppsCoordinator? _hostedApps;
     private Coordinators.HostingActionsCoordinator? _hostingActions;
-    private DateTime _lastEmergencyReset = DateTime.MinValue;
-    private System.Threading.Timer? _zOrderTimer;
     private ForegroundWatcher? _foregroundWatcher;
     private CompatDisplayEngine? _engine;
     private CursorSlotSwapper? _seamClipper;
@@ -114,9 +113,6 @@ public partial class App : Application
 
     /// <summary>上次渲染目标恢复（重建窗口）的时间：重建本身可能再抛，3 分钟内不重试。</summary>
     private DateTime _lastRenderRecovery = DateTime.MinValue;
-
-    /// <summary>插件目录缓存（避免每次桥调用都扫盘，docs/design/15 §P1-1）。</summary>
-    private PluginCatalog? _pluginCatalog;
 
     /// <summary>命令行参数（解析一次，全局复用）。</summary>
     private CommandLineOptions? _commandLine;
@@ -416,12 +412,11 @@ public partial class App : Application
         _systemStats?.Dispose();
         _seamClipper?.Dispose();
         _mouseTracker?.Dispose();
-        _zOrderTimer?.Dispose();
+        _zOrderCoordinator?.Dispose();
         _inputWatcher?.Dispose();
-        _emergencyWatcher?.Dispose();
         _wallpaper?.Dispose();
         _networkWallpaper?.Dispose();
-        _hotkey?.Dispose();
+        _hotkeyCoordinator?.Dispose();
         _foregroundWatcher?.Dispose();
         _tokenTray?.Dispose();
         _tray?.Dispose();
@@ -612,23 +607,30 @@ public partial class App : Application
         _secrets = new SecretStore(_paths.SecretsRoot);
         _startup = new StartupService();
 
+        // 插件清单 / 目录缓存的接线层（2026-12-13 从组合根抽出）。
+        _pluginCatalogCoordinator = new Coordinators.PluginCatalogCoordinator(
+            () => _paths,
+            () => _appSettings,
+            () => _dashboard,
+            () => _pluginService,
+            _pluginSettings,
+            () => _container?.ReloadDashboard(),
+            _log);
+
         _pluginService = new PluginService(
             _paths.UserPluginsRoot,
             _paths.TempRoot,
             _settingsStore,
             _appSettings,
             _pluginSettings,
-            PluginSources,
+            _pluginCatalogCoordinator.PluginSources,
             message => _log?.Info(message),
-            RefreshPlugins,
+            _pluginCatalogCoordinator.Refresh,
             _secrets,
-            BuiltInPluginIds());
-
-        // 插件目录缓存：桥调用不再每次扫盘（docs/design/15 §P1-1）。
-        _pluginCatalog = new PluginCatalog(PluginSources, CreatePluginLoader);
+            _pluginCatalogCoordinator.BuiltInPluginIds());
 
         _bridge = new BridgeDispatcher(_log);
-        _bridge.PermissionResolver = pluginId => ResolvePermissions(pluginId);
+        _bridge.PermissionResolver = pluginId => _pluginCatalogCoordinator.ResolvePermissions(pluginId);
 
         // 系统状态快照（CPU/内存/温度/风扇/GPU）：后台采样，插件拿到的是上一轮结果。
         _systemStats = new SystemStatsProvider(_log);
@@ -636,7 +638,7 @@ public partial class App : Application
 
         new PluginBridge(
             _bridge,
-            _pluginCatalog,
+            _pluginCatalogCoordinator.Catalog,
             _pluginSettings,
             _secrets,
             () => _appSettings.NetProxyEnabled,
@@ -652,7 +654,7 @@ public partial class App : Application
             trayInfo: _trayInfo)
             .Register();
 
-        _dashboard = new DashboardHost(_paths, CreatePluginLoader, _bridge, _log, Dispatcher, PluginSources, options.Diagnostics);
+        _dashboard = new DashboardHost(_paths, _pluginCatalogCoordinator.CreatePluginLoader, _bridge, _log, Dispatcher, _pluginCatalogCoordinator.PluginSources, options.Diagnostics);
         _wallpaper = new WallpaperHost(_dashboard, _log);
         _networkWallpaper = new Coordinators.NetworkWallpaperCoordinator(
             _paths.WallpaperCacheRoot,
@@ -812,7 +814,11 @@ public partial class App : Application
             log: message => _log?.Warn(message),
             useFluentMenu: () => _appSettings.UseFluentTrayMenu);
 
-        RegisterHotkey(_appSettings.EmergencyHotkey);
+        _hotkeyCoordinator = new Coordinators.HotkeyCoordinator(
+            () => _controller,
+            (title, message) => _tray?.Notify(title, message),
+            _log);
+        _hotkeyCoordinator.Register(_appSettings.EmergencyHotkey);
 
         // 托盘图标跟随主题 / 强调色（两态同形，只靠颜色区分；docs/design/40 §4.3）。
         _trayTheme = _theme is null ? null : new Coordinators.TrayThemeCoordinator(_theme, () => _tray);
@@ -835,7 +841,7 @@ public partial class App : Application
         // Token 用量由宿主侧用同一批密钥取数（docs/design/12「托盘用量提示」）。
         // 宿主取到的数据发布到**托盘信息区**（宿主能力，插件只提供内容，docs/archive/25）。
         _tokenTray = new TokenUsageTrayService(
-            () => _pluginCatalog?.Find(TokenUsageTrayService.PluginId),
+            () => _pluginCatalogCoordinator?.Find(TokenUsageTrayService.PluginId),
             () => _appSettings,
             _secrets!,
             message => _log?.Info(message),
@@ -848,7 +854,7 @@ public partial class App : Application
             message => _log?.Warn(message),
             NotifyFromBackground);
 
-        WritePluginManifest();
+        _pluginCatalogCoordinator?.WriteManifest();
         _layoutCoordinator?.WriteLayoutFile();
 
         // 插件文件关联（.ScreenMate）：启动时幂等注册 HKCU（当前用户、无需管理员；
@@ -871,11 +877,7 @@ public partial class App : Application
         }
 
         // z 序守护：容器被别的窗口盖住时重新置顶（3s 一次，只在真被盖住时才动作）。
-        _zOrderTimer = new System.Threading.Timer(
-            _ => SafeEnsureTopmost(),
-            null,
-            TimeSpan.FromSeconds(3),
-            TimeSpan.FromSeconds(3));
+        _zOrderCoordinator = new Coordinators.ZOrderCoordinator(() => _controller, () => _container, _log);
 
         // 首次运行：没有 settings.json = 全新安装，弹欢迎引导（只出现一次）。
         if (firstRun)
@@ -1206,70 +1208,6 @@ public partial class App : Application
         _tray?.Notify("ScreenMate", $"场景换成「{scene.Name}」了。");
     }
 
-    private PluginLoader CreatePluginLoader()
-        => new PluginLoader(
-            _pluginSettings!,
-            _appSettings.DisabledPlugins,
-            message => _log?.Info(message),
-            _appSettings.PluginOrder);
-
-    /// <summary>插件变更后刷新：重写插件清单 + 重载仪表盘（页面按清单顺序重排）。</summary>
-    private void RefreshPlugins()
-    {
-        _pluginCatalog?.Invalidate();
-        WritePluginManifest();
-        _container?.ReloadDashboard();
-    }
-
-    /// <summary>内置插件 id 清单（用户插件不得同名覆盖）。</summary>
-    private IEnumerable<string> BuiltInPluginIds()
-    {
-        if (_paths is null || !Directory.Exists(_paths.BuiltInPluginsRoot))
-        {
-            return Array.Empty<string>();
-        }
-
-        return Directory.EnumerateDirectories(_paths.BuiltInPluginsRoot)
-            .Select(Path.GetFileName)
-            .Where(name => !string.IsNullOrEmpty(name))
-            .Select(name => name!)
-            .ToList();
-    }
-
-    private IEnumerable<PluginSource> PluginSources()
-    {
-        if (_paths is null)
-        {
-            yield break;
-        }
-
-        yield return new PluginSource($"https://{DashboardHost.BuiltInHost}/plugins", _paths.BuiltInPluginsRoot, IsBuiltIn: true);
-        yield return new PluginSource($"https://{DashboardHost.UserHost}", _paths.UserPluginsRoot);
-    }
-
-    /// <summary>重写插件清单文件（页面下次加载时读取）。</summary>
-    private void WritePluginManifest()
-    {
-        if (_dashboard is null)
-        {
-            return;
-        }
-
-        var loader = CreatePluginLoader();
-        _dashboard.WritePluginManifest(loader.Load(PluginSources()));
-    }
-
-    /// <summary>当前启用的插件 id（按副屏显示顺序；场景快照用）。</summary>
-    /// <remarks>排序规则只有一份实现：<see cref="PluginOrderResolver"/>（Plugins 层，有单测）。</remarks>
-    private List<string> EnabledPluginIdsInUiOrder()
-    {
-        var installed = _pluginService?.ListAll().Select(p => p.Id).ToList() ?? new List<string>();
-
-        return PluginOrderResolver
-            .EnabledInUiOrder(installed, _appSettings.PluginOrder, _appSettings.DisabledPlugins)
-            .ToList();
-    }
-
     private void UpdateTrayState(TakeoverState state)
     {
         if (_tray is null)
@@ -1316,9 +1254,9 @@ public partial class App : Application
                 Update = _updateService ?? VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, new Core.Diagnostics.ConsoleAppLog()),
                 Theme = _theme,
                 OnSaved = (before, after) => ApplySettings(before, after),
-                SettingsSaver = new SettingsSaveService(_settingsStore!),
+                SettingsMutator = _settingsMutator!,
                 EditLayout = () => _layoutCoordinator?.SetEditMode(true),
-                EnabledPluginIds = () => EnabledPluginIdsInUiOrder(),
+                EnabledPluginIds = () => _pluginCatalogCoordinator?.EnabledInUiOrder() ?? new List<string>(),
             };
 
             _settingsWindow = new SettingsWindow(context);
@@ -1349,18 +1287,14 @@ public partial class App : Application
         RestartTakeoverForScreenChange();
     }
 
-    /// <summary>设置保存后的生效：提交草稿 + 应用副作用。</summary>
-    /// <param name="before">保存前的生效设置（<strong>内容必须还是旧值</strong>，用于算「改了什么」）。</param>
-    /// <param name="after">保存后的新设置（已落盘的草稿）。</param>
+    /// <summary>设置保存后的生效：应用副作用。</summary>
+    /// <param name="before">保存前的设置快照（用于算「改了什么」）。</param>
+    /// <param name="after">保存后的新设置（已落盘并已提交为生效值——提交在
+    /// <c>SettingsMutator.SaveAndCommit</c> 的同一把锁里完成，2026-12-13 起设置窗口走它）。</param>
     private void ApplySettings(AppSettings before, AppSettings after)
     {
-        // 先算变更计划（必须在把草稿提交为生效值之前算，否则 before 已经是新值了）。
+        // 变更计划用 before（快照）与 after（草稿）两个不同对象比较才有意义。
         var plan = SettingsChangePlanner.Compare(before, after);
-
-        // 提交：把草稿的值拷回生效设置（不换引用：组合根启动时把这份设置的引用交给了别的组件）。
-        // 走 SettingsMutator —— 与后台写入同一把锁，避免两边互相覆盖。
-        _settingsMutator?.Commit(after);
-
         ApplySettingsEffects(plan);
     }
 
@@ -1380,7 +1314,7 @@ public partial class App : Application
             _secondaryProvider.PreferredId = settings.SecondaryScreenId;
         }
 
-        RegisterHotkey(settings.EmergencyHotkey);
+        _hotkeyCoordinator?.Register(settings.EmergencyHotkey);
         ApplyWallpaper(settings);
 
         // 托管模式：设置保存后立即生效（开 → 开始维持；关 → 应用回主屏）。
@@ -1390,7 +1324,7 @@ public partial class App : Application
             MultiPlaneOverlayProbe.IsDisabled());
         _engine?.SetConservativeBoundary(CursorBoundaryModes.IsConservative(boundary));
         _engine?.SetSmartBoundary(CursorBoundaryModes.IsSmart(boundary));
-        _pluginCatalog?.Invalidate();
+        _pluginCatalogCoordinator?.Invalidate();
 
         // 界面主题（深浅色）与强调色：保存后立即生效（docs/design/38）。
         _theme?.SetMode(settings.AppTheme);
@@ -1401,7 +1335,7 @@ public partial class App : Application
 
         // 插件设置（托盘显示开关 / 刷新间隔）刚变过：让托盘用量立即重取，不等刷新间隔。
         _tokenTray?.Kick();
-        WritePluginManifest();
+        _pluginCatalogCoordinator?.WriteManifest();
         _layoutCoordinator?.WriteLayoutFile();
         _dashboard?.ApplyColumns(settings.DashboardColumns);
         _container?.ReloadDashboard();
@@ -1443,30 +1377,6 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// z 序守护：容器被别的窗口盖住 → 重新置顶，并把托管窗口再提一次（否则会被容器盖住）。
-    /// </summary>
-    private void SafeEnsureTopmost()
-    {
-        try
-        {
-            if (_controller?.IsActive != true)
-            {
-                return;
-            }
-
-            var raised = _container?.EnsureTopmost() == true;
-            if (raised)
-            {
-                _log?.Info("副屏容器被其他窗口盖住，已重新置顶。");
-            }
-        }
-        catch (Exception ex)
-        {
-            _log?.Error("z 序守护失败。", ex);
-        }
-    }
-
-    /// <summary>
     /// 光标裁剪被外部程序改写/解除 → 一次性托盘提示（安全相关，必须让用户看见；
     /// 引擎侧已自动恢复裁剪，并做了节流）。
     ///
@@ -1484,57 +1394,6 @@ public partial class App : Application
 
         NotifyFromBackground($"{message}（若频繁发生，可能是某个程序在接管鼠标）");
     }
-
-    private void RegisterHotkey(string gesture)
-    {
-        _hotkey?.Dispose();
-        _hotkey = null;
-        _emergencyWatcher?.Dispose();
-        _emergencyWatcher = null;
-
-        var parsed = HotkeyGesture.Parse(gesture);
-        if (parsed is null)
-        {
-            _log?.Error($"无法解析紧急恢复热键：{gesture}");
-            return;
-        }
-
-        try
-        {
-            _hotkey = new HotkeyService(parsed, () => _ = EmergencyResetAsync(), message => _log?.Info(message));
-            _log?.Info($"紧急恢复热键已注册：{gesture}");
-        }
-        catch (Exception ex)
-        {
-            _log?.Error($"注册紧急恢复热键失败（{gesture}）。", ex);
-            // 安全相关，必须让用户看见：还有按键轮询兜底，但要提示去换组合键。
-            _tray?.Notify(
-                "ScreenMate",
-                $"紧急恢复热键 {gesture} 被别的程序占用了；已改用按键轮询兜底，可在设置里换个组合键。");
-        }
-
-        // 兜底：系统热键可能被其他程序抢走或收不到合成输入，轮询按键状态双保险。
-        _emergencyWatcher = new HotkeyWatcher(parsed, KeyboardState.IsDown, TimeSpan.FromMilliseconds(20));
-        _emergencyWatcher.Triggered += () =>
-        {
-            _log?.Info("检测到紧急恢复组合键按下。");
-            if (_controller is { IsActive: true })
-            {
-                _ = EmergencyResetAsync();
-            }
-            else
-            {
-                _log?.Info("当前不在接管状态，忽略。");
-            }
-        };
-    }
-
-    private static WallpaperOptions ToWallpaperOptions(AppSettings settings)
-        => new(
-            settings.WallpaperPath,
-            settings.WallpaperIntervalSeconds,
-            settings.WallpaperOrder,
-            settings.WallpaperFit);
 
     /// <summary>
     /// 应用壁纸：选了网络来源 → 走网络协调器（下载到缓存当文件夹壁纸）；否则走本地路径。
@@ -1558,42 +1417,11 @@ public partial class App : Application
                 "清理网络壁纸缓存");
         }
 
-        _wallpaper?.Apply(ToWallpaperOptions(settings));
-    }
-
-    private async Task EmergencyResetAsync()
-    {
-        if (_controller is null)
-        {
-            return;
-        }
-
-        // 去抖：按键重复 / 双路径（系统热键 + 轮询）可能几乎同时触发。
-        var now = DateTime.UtcNow;
-        if (now - _lastEmergencyReset < TimeSpan.FromSeconds(1))
-        {
-            return;
-        }
-
-        _lastEmergencyReset = now;
-        await _controller.EmergencyResetAsync();
-        _tray?.Notify("ScreenMate", "恢复正常模式，鼠标还你了。");
+        _wallpaper?.Apply(WallpaperOptions.FromSettings(settings));
     }
 
     /// <summary>托管模式开关：编排在 <see cref="Coordinators.HostingActionsCoordinator" />。</summary>
     private Task ToggleHostingAsync() => _hostingActions?.ToggleHostingAsync() ?? Task.CompletedTask;
-
-    /// <summary>查插件声明的权限（桥调用按权限校验）。走插件目录缓存，不重复扫盘。</summary>
-    private IReadOnlyList<string> ResolvePermissions(string? pluginId)
-    {
-        if (string.IsNullOrEmpty(pluginId))
-        {
-            return Array.Empty<string>();
-        }
-
-        var descriptor = _pluginCatalog?.Find(pluginId);
-        return descriptor?.Permissions ?? Array.Empty<string>();
-    }
 
 
 }
