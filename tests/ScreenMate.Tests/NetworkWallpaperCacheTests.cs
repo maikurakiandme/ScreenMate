@@ -153,4 +153,49 @@ public class NetworkWallpaperCacheTests : IDisposable
         Assert.Contains("(© X)", result.Credits);
         Assert.True(File.Exists(Path.Combine(result.Directory, "bing-20261212.jpg")));
     }
+
+    [Fact]
+    public async Task Refresh_DeletesStaleTempFilesButKeepsFreshOnes()
+    {
+        // .tmp 半成品（断电 / 取消留下的）旧逻辑永久跳过 → 残留；现在超过 1 天的清掉，
+        // 新的不动（可能正在写）。
+        var fetcher = PicsumFetcher();
+        var cache = new NetworkWallpaperCache(_root, fetcher);
+        var today = new DateTime(2026, 12, 12);
+
+        var dir = cache.DirectoryFor(WallpaperNetworkSource.PicsumRandom);
+        Directory.CreateDirectory(dir);
+        var stale = Path.Combine(dir, "stale.tmp");
+        var fresh = Path.Combine(dir, "fresh.tmp");
+        await File.WriteAllTextAsync(stale, "half");
+        await File.WriteAllTextAsync(fresh, "writing");
+        File.SetLastWriteTimeUtc(stale, DateTime.UtcNow - TimeSpan.FromDays(2));
+
+        var result = await cache.RefreshAsync(WallpaperNetworkSource.PicsumRandom, today);
+
+        Assert.True(result.Success);
+        Assert.False(File.Exists(stale));
+        Assert.True(File.Exists(fresh));
+    }
+
+    [Fact]
+    public void ClearExcept_RemovesAllSourcesExceptTheKeptOne()
+    {
+        var cache = new NetworkWallpaperCache(_root, new FakeFetcher());
+        var bing = cache.DirectoryFor(WallpaperNetworkSource.BingDaily);
+        var picsum = cache.DirectoryFor(WallpaperNetworkSource.PicsumRandom);
+        Directory.CreateDirectory(bing);
+        Directory.CreateDirectory(picsum);
+        File.WriteAllText(Path.Combine(bing, "keep.jpg"), "x");
+        File.WriteAllText(Path.Combine(picsum, "gone.jpg"), "x");
+
+        cache.ClearExcept(WallpaperNetworkSource.BingDaily);
+
+        Assert.True(File.Exists(Path.Combine(bing, "keep.jpg")));
+        Assert.False(Directory.Exists(picsum));
+
+        // None = 全清（关掉网络壁纸时的行为）。
+        cache.ClearExcept(null);
+        Assert.False(Directory.Exists(bing));
+    }
 }

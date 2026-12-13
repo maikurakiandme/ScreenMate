@@ -21,8 +21,8 @@
 
 ## 托盘入口（用户要求）
 
-- **「托管应用」**：打开选择器（按应用分组多选、已托管的标出）；**可反复点击**继续添加。
 - **「托管模式」**：开关（勾选态）；没选应用时点了给引导提示。
+- 「托管应用」入口 2026-12-13 从托盘菜单移除（不算日常交互）——选应用统一在 设置 → 副屏。
 
 设置 → 副屏 有同一份列表的管理界面（添加 / 移除 / 开关）。
 
@@ -33,7 +33,7 @@
 | Core | `Core/Settings/HostedAppSettings` | 模型（`ProcessNames` 列表 + `Enabled`）；旧字段保留可反序列化，`Normalize()` 一次性迁移 |
 | Content | `Content/Hosting/HostedAppPlanner` | **纯逻辑（有单测）**：按应用选窗、目标矩形、已在屏判定、选择器候选分组 |
 | App | `Coordinators/HostedAppsCoordinator` | 1s 巡查把不在副屏的窗口挪过去（**含新窗口**）；Stop / 移出应用时回主屏 |
-| App | `Coordinators/HostingActionsCoordinator` | 动作编排：托盘开关（互斥）、选应用入列、设置同步（含**差量回迁**：移出列表的应用立即回主屏） |
+| App | `Coordinators/HostingActionsCoordinator` | 动作编排：托盘开关（互斥）、设置同步（含**差量回迁**：移出列表的应用立即回主屏） |
 | App | `Interop/Win32HostedWindowService` | 枚举 + 搬运（两段式跨 DPI；最大化的窗口只挪位置） |
 
 **互斥的单点把守**：进接管的所有路径（托盘 / 自动 / 命令行）都过 `App` 的

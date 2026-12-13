@@ -123,7 +123,15 @@ public sealed class NetworkWallpaperCache
                 foreach (var file in Directory.EnumerateFiles(directory))
                 {
                     var name = Path.GetFileName(file);
-                    if (!keep.Contains(name) && !name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                    if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 半成品（断电 / 取消留下的）：旧清理逻辑把它永久跳过 → 会残留；
+                        // 超过 1 天的清掉（正在写的 .tmp 只活几秒，1 天阈值绝对安全）。
+                        TryDeleteStaleTemp(file);
+                        continue;
+                    }
+
+                    if (!keep.Contains(name))
                     {
                         try
                         {
@@ -159,6 +167,63 @@ public sealed class NetworkWallpaperCache
         if (!string.IsNullOrWhiteSpace(credit) && !credits.Contains(credit))
         {
             credits.Add(credit);
+        }
+    }
+
+    /// <summary>
+    /// 清掉「不再使用」的缓存目录：只留 <paramref name="keep" /> 一个来源（null = 全清）。
+    /// 换来源 / 关网络壁纸时调 —— 闲置缓存不许累积；当前来源的目录<b>不动</b>（断网还能看旧图）。
+    /// 被占用删不掉的下次再清，不抛。
+    /// </summary>
+    /// <param name="keep">要保留的来源（null = 全部清掉）。</param>
+    public void ClearExcept(WallpaperNetworkSource? keep)
+    {
+        try
+        {
+            if (!Directory.Exists(_cacheRoot))
+            {
+                return;
+            }
+
+            var keepDir = keep is { } source ? Path.GetFullPath(DirectoryFor(source)) : null;
+            foreach (var dir in Directory.EnumerateDirectories(_cacheRoot))
+            {
+                if (keepDir is not null
+                    && string.Equals(Path.GetFullPath(dir), keepDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    Directory.Delete(dir, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // 正被壁纸层占用 / 权限不足：下次换来源时再清，不影响使用。
+                    _log?.Invoke($"网络壁纸缓存清理跳过 {dir}：{ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log?.Invoke($"网络壁纸缓存清理失败（下次再试）：{ex.Message}");
+        }
+    }
+
+    /// <summary>删掉过期的 .tmp 半成品（不老的不动 —— 可能正在写）。</summary>
+    private static void TryDeleteStaleTemp(string file)
+    {
+        try
+        {
+            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromDays(1))
+            {
+                File.Delete(file);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 半成品删不掉不影响使用，下轮再试。
         }
     }
 

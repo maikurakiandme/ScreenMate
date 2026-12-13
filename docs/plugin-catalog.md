@@ -4,12 +4,12 @@
 > 插件 API 见 [docs/design/02-plugin-api-v1.md](design/02-plugin-api-v1.md)。
 > 供给侧的历史方案见 [docs/archive/16-plugin-supply.md](archive/16-plugin-supply.md)（随包示例插件已退役）。
 
-## 装插件的三种方式
+## 装插件的方式
 
 | 方式 | 适用 | 步骤 |
 |---|---|---|
-| **导入 zip** | 别人发来的插件包 | 托盘右键「导入插件」→ 选 `.zip` |
-| **从目录安装** | 自己电脑上还没打包的插件文件夹 | 设置 → 插件 →「从目录安装…」→ 选文件夹 |
+| **导入插件…** | 别人发来的插件包（`.ScreenMate` 或 zip） | 设置 → 插件 →「导入插件…」→ 选文件 |
+| **双击安装** | `.ScreenMate` 专有格式的包 | 直接双击文件（已有实例在跑时会自动装好并提示） |
 
 装完插件会立刻出现在副屏仪表盘上；不想要了，在设置 → 插件 → 该插件 →「卸载」。
 
@@ -53,13 +53,13 @@ my-plugin/
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录>
 ```
 
-产出 `dist\plugins\<id>-<version>.zip`（`manifest.json` 在包根）。
+产出 `dist\plugins\<id>_plugin-<version>.ScreenMate`（`manifest.json` 在包根；内容仍是 zip 容器）。
 脚本会校验 id、`apiVersion`、入口文件存在，并排除 `.git` / `node_modules` 等杂物。
 
 **③ 发**
 
 把 zip 放到任何能让人下载到的地方（GitHub Release、网盘、IM 里发文件都行），
-告诉对方「ScreenMate → 托盘右键『导入插件』→ 选这个 zip」。
+告诉对方「设置 → 插件 →『导入插件…』→ 选这个包」；把 `.ScreenMate` 文件发过去的话，对方双击就能装。
 
 ## 往托盘里放信息（`tray.publish`）
 

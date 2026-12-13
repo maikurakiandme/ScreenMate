@@ -1,14 +1,10 @@
-using System.Windows;
-using ScreenMate.App.Interop;
-using ScreenMate.App.Settings;
-using ScreenMate.Content.Hosting;
 using ScreenMate.Core.Settings;
 
 namespace ScreenMate.App.Coordinators;
 
 /// <summary>
 /// 托管模式的动作编排（2026-12-12 从组合根抽出；架构预算门禁）：
-/// 托盘「托管模式」开关、托盘「托管应用」选应用、设置保存后的状态同步。
+/// 托盘「托管模式」开关、设置保存后的状态同步。
 ///
 /// <para>互斥语义（与接管）在这里执行：开托管先退接管（<see cref="ToggleHostingAsync" />）；
 /// 开接管先退托管的把守在组合根的 <c>StateChanged</c> 单点（所有进接管的路径都过那里）。</para>
@@ -23,8 +19,6 @@ public sealed class HostingActionsCoordinator
     private readonly Func<bool> _takeoverActive;
     private readonly Func<Task> _exitTakeover;
     private readonly Action<string> _notify;
-    private readonly Action<string>? _log;
-    private readonly Func<Window?> _ownerProvider;
 
     /// <summary>上次同步时的托管列表（差量：移出列表的应用要立即回主屏）。</summary>
     private List<string> _lastNames = new();
@@ -35,17 +29,13 @@ public sealed class HostingActionsCoordinator
     /// <param name="takeoverActive">接管当前是否活动。</param>
     /// <param name="exitTakeover">退出接管（开托管前先退，互斥）。</param>
     /// <param name="notify">托盘提示。</param>
-    /// <param name="log">日志。</param>
-    /// <param name="ownerProvider">选择器对话框的 owner。</param>
     public HostingActionsCoordinator(
         Func<AppSettings> settings,
         SettingsMutator? mutator,
         HostedAppsCoordinator? hosting,
         Func<bool> takeoverActive,
         Func<Task> exitTakeover,
-        Action<string> notify,
-        Action<string>? log = null,
-        Func<Window?>? ownerProvider = null)
+        Action<string> notify)
     {
         _settings = settings;
         _mutator = mutator;
@@ -53,8 +43,6 @@ public sealed class HostingActionsCoordinator
         _takeoverActive = takeoverActive;
         _exitTakeover = exitTakeover;
         _notify = notify;
-        _log = log;
-        _ownerProvider = ownerProvider ?? (() => null);
     }
 
     /// <summary>
@@ -74,7 +62,7 @@ public sealed class HostingActionsCoordinator
 
         if (hosting.ProcessNames.Count == 0)
         {
-            _notify("还没选托管应用，先点「托管应用」选一个。");
+            _notify("还没选托管应用 —— 设置 → 副屏 里选好再来。");
             return;
         }
 
@@ -87,59 +75,6 @@ public sealed class HostingActionsCoordinator
         _mutator?.Mutate(s => s.HostedApp.Enabled = true);
         _hosting?.Start();
         _notify("托管中，应用都在副屏。");
-    }
-
-    /// <summary>
-    /// 「托管应用」入口（托盘）：打开选择器挑应用（可反复点、多选）。
-    /// 选择即入列；托管模式开着时新应用立即生效。
-    /// </summary>
-    public void PickHostedApps()
-    {
-        try
-        {
-            var candidates = HostedAppPlanner.PickableApps(
-                new Win32HostedWindowService().Enumerate(),
-                Path.GetFileNameWithoutExtension(Environment.ProcessPath),
-                _settings().HostedApp.ProcessNames);
-            var picker = new HostedAppPickerWindow(candidates)
-            {
-                Owner = _ownerProvider(),
-            };
-
-            if (picker.ShowDialog() != true || picker.SelectedProcessNames.Count == 0)
-            {
-                return;
-            }
-
-            var added = new List<string>();
-            _mutator?.Mutate(s =>
-            {
-                foreach (var name in picker.SelectedProcessNames)
-                {
-                    var normalized = HostedAppSettings.NormalizeProcessName(name);
-                    if (normalized.Length > 0 && !s.HostedApp.ProcessNames.Contains(normalized, StringComparer.OrdinalIgnoreCase))
-                    {
-                        s.HostedApp.ProcessNames.Add(normalized);
-                        added.Add(normalized);
-                    }
-                }
-            });
-
-            if (added.Count == 0)
-            {
-                _notify("这些应用都已经在托管列表里了。");
-                return;
-            }
-
-            _notify(_settings().HostedApp.Enabled
-                ? $"已加入托管：{string.Join("、", added)}。"
-                : $"已加入托管列表：{string.Join("、", added)}。开「托管模式」后生效。");
-        }
-        catch (Exception ex)
-        {
-            _log?.Invoke($"选择托管应用失败：{ex.Message}");
-            _notify($"选托管应用失败：{ex.Message}");
-        }
     }
 
     /// <summary>

@@ -24,11 +24,17 @@ public partial class WallpaperPage : UserControl, ISettingsPage
     {
         InitializeComponent();
 
-        WallpaperIntervalBox.Items.Add(10);
-        WallpaperIntervalBox.Items.Add(30);
-        WallpaperIntervalBox.Items.Add(60);
-        WallpaperIntervalBox.Items.Add(300);
-        WallpaperIntervalBox.Items.Add(600);
+        // 轮播间隔：常见预设 + 自定义（单位 秒 / 分钟 / 小时）；换算与范围校验在 Core 的 WallpaperInterval。
+        foreach (var (label, _) in WallpaperInterval.Presets)
+        {
+            WallpaperIntervalBox.Items.Add(label);
+        }
+
+        WallpaperIntervalBox.Items.Add(WallpaperInterval.CustomLabel);
+        IntervalUnitBox.Items.Add("秒");
+        IntervalUnitBox.Items.Add("分钟");
+        IntervalUnitBox.Items.Add("小时");
+        IntervalUnitBox.SelectedIndex = 0;
 
         WallpaperOrderBox.Items.Add("顺序");
         WallpaperOrderBox.Items.Add("随机");
@@ -50,17 +56,43 @@ public partial class WallpaperPage : UserControl, ISettingsPage
     public void Load(AppSettings settings)
     {
         WallpaperPathBox.Text = settings.WallpaperPath;
-        if (!WallpaperIntervalBox.Items.Contains(settings.WallpaperIntervalSeconds))
+
+        var seconds = settings.WallpaperIntervalSeconds;
+        var presetIndex = -1;
+        for (var i = 0; i < WallpaperInterval.Presets.Count; i++)
         {
-            WallpaperIntervalBox.Items.Add(settings.WallpaperIntervalSeconds);
+            if (WallpaperInterval.Presets[i].Seconds == seconds)
+            {
+                presetIndex = i;
+                break;
+            }
         }
 
-        WallpaperIntervalBox.SelectedItem = settings.WallpaperIntervalSeconds;
+        if (presetIndex >= 0)
+        {
+            WallpaperIntervalBox.SelectedIndex = presetIndex;
+        }
+        else
+        {
+            // 自定义值：换算成「能整除的最大单位」填进输入框（90 秒 → 90 秒，5400 → 90 分钟）。
+            var (value, unit) = WallpaperInterval.BestUnit(seconds);
+            WallpaperIntervalBox.SelectedItem = WallpaperInterval.CustomLabel;
+            IntervalValueBox.Text = value.ToString();
+            IntervalUnitBox.SelectedIndex = unit switch
+            {
+                WallpaperIntervalUnit.Minutes => 1,
+                WallpaperIntervalUnit.Hours => 2,
+                _ => 0,
+            };
+        }
+
         WallpaperOrderBox.SelectedIndex = settings.WallpaperOrder == WallpaperOrder.Random ? 1 : 0;
         WallpaperFitBox.SelectedIndex = settings.WallpaperFit == WallpaperFit.Contain ? 1 : 0;
 
         var networkIndex = Array.FindIndex(NetworkChoices, c => c.Source == settings.WallpaperNetworkSource);
         NetworkSourceBox.SelectedIndex = networkIndex >= 0 ? networkIndex : 0;
+        UpdateCustomIntervalVisibility();
+        UpdateIntervalHint();
         UpdateWallpaperHint();
         UpdateNetworkHint();
     }
@@ -68,7 +100,7 @@ public partial class WallpaperPage : UserControl, ISettingsPage
     public void Capture(AppSettings settings)
     {
         settings.WallpaperPath = WallpaperPathBox.Text.Trim();
-        settings.WallpaperIntervalSeconds = WallpaperIntervalBox.SelectedItem is int interval ? interval : 30;
+        settings.WallpaperIntervalSeconds = CurrentIntervalSeconds();
         settings.WallpaperOrder = WallpaperOrderBox.SelectedIndex == 1 ? WallpaperOrder.Random : WallpaperOrder.Sequential;
         settings.WallpaperFit = WallpaperFitBox.SelectedIndex == 1 ? WallpaperFit.Contain : WallpaperFit.Cover;
         settings.WallpaperNetworkSource = NetworkSourceBox.SelectedIndex >= 0
@@ -112,6 +144,67 @@ public partial class WallpaperPage : UserControl, ISettingsPage
         }
     }
 
+    /// <summary>清除已选的壁纸（回到「还没设置壁纸」的初始状态）。</summary>
+    private void OnClearWallpaper(object sender, RoutedEventArgs e)
+    {
+        WallpaperPathBox.Text = string.Empty;
+        UpdateWallpaperHint();
+    }
+
+    /// <summary>当前输入的轮播间隔（秒；预设直接取，自定义走 WallpaperInterval 换算）。</summary>
+    private int CurrentIntervalSeconds()
+    {
+        if (IsCustomInterval())
+        {
+            WallpaperInterval.FromCustom(IntervalValueBox.Text, CurrentUnit(), out var seconds, out _);
+            return seconds;
+        }
+
+        var index = WallpaperIntervalBox.SelectedIndex;
+        return index >= 0 && index < WallpaperInterval.Presets.Count
+            ? WallpaperInterval.Presets[index].Seconds
+            : 30;
+    }
+
+    private bool IsCustomInterval()
+        => WallpaperIntervalBox.SelectedItem is string label && label == WallpaperInterval.CustomLabel;
+
+    private WallpaperIntervalUnit CurrentUnit() => IntervalUnitBox.SelectedIndex switch
+    {
+        1 => WallpaperIntervalUnit.Minutes,
+        2 => WallpaperIntervalUnit.Hours,
+        _ => WallpaperIntervalUnit.Seconds,
+    };
+
+    private void OnIntervalSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateCustomIntervalVisibility();
+        UpdateIntervalHint();
+    }
+
+    private void OnIntervalCustomChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateIntervalHint();
+    }
+
+    private void UpdateCustomIntervalVisibility()
+    {
+        IntervalCustomRow.Visibility = IsCustomInterval() ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>自定义输入的校验提示（一行说完；没问题时不占地方）。</summary>
+    private void UpdateIntervalHint()
+    {
+        if (!IsCustomInterval())
+        {
+            IntervalHint.Text = string.Empty;
+            return;
+        }
+
+        WallpaperInterval.FromCustom(IntervalValueBox.Text, CurrentUnit(), out _, out var error);
+        IntervalHint.Text = error ?? string.Empty;
+    }
+
     private void UpdateWallpaperHint()
     {
         var path = WallpaperPathBox.Text.Trim();
@@ -124,7 +217,7 @@ public partial class WallpaperPage : UserControl, ISettingsPage
         // 素材判定只有一份实现（WallpaperCatalog，Content 层），提示文案与实际轮播内容不会各说各话。
         var catalog = new WallpaperCatalog(new WallpaperOptions(
             path,
-            WallpaperIntervalBox.SelectedItem is int interval ? interval : 30,
+            CurrentIntervalSeconds(),
             WallpaperOrderBox.SelectedIndex == 1 ? WallpaperOrder.Random : WallpaperOrder.Sequential,
             WallpaperFitBox.SelectedIndex == 1 ? WallpaperFit.Contain : WallpaperFit.Cover));
 

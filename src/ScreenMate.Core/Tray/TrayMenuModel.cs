@@ -52,23 +52,14 @@ public sealed record TrayMenuItem(
 /// </summary>
 public static class TrayMenuGlyphs
 {
-    /// <summary>显示器（接管模式）。</summary>
-    public const string Monitor = "\uE7F4";
-
     /// <summary>刷新（重新加载副屏内容）。</summary>
     public const string Refresh = "\uE72C";
 
     /// <summary>网格（编辑副屏布局）。</summary>
     public const string Grid = "\uE8A9";
 
-    /// <summary>加号（导入插件）。</summary>
-    public const string Add = "\uE710";
-
     /// <summary>齿轮（设置）。</summary>
     public const string Settings = "\uE713";
-
-    /// <summary>场景。</summary>
-    public const string Scenes = "\uE8F1";
 
     /// <summary>电源（退出）。</summary>
     public const string Power = "\uE7E8";
@@ -76,6 +67,6 @@ public static class TrayMenuGlyphs
     /// <summary>全部字形（给单测核对用）。</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        Monitor, Refresh, Grid, Add, Settings, Scenes, Power,
+        Refresh, Grid, Settings, Power,
     ];
 }

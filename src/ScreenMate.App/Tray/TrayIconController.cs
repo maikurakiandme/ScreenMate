@@ -1,7 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
 using ScreenMate.Core.Display;
-using ScreenMate.Core.Settings;
 using ScreenMate.Core.Tray;
 
 using ScreenMate.Core.Themes;
@@ -84,13 +83,8 @@ public sealed class TrayIconController : IDisposable
         Action onReload,
         Action onSettings,
         Action onExit,
-        Action? onImportPlugin = null,
-        Action? onPickHostedApps = null,
         Action? onToggleHosting = null,
         Func<bool>? hostingActive = null,
-        Func<IReadOnlyList<Scene>>? sceneProvider = null,
-        Func<string>? activeSceneId = null,
-        Action<string>? onSceneSelected = null,
         Func<IReadOnlyList<DisplayInfo>>? displayProvider = null,
         Func<string>? selectedDisplayId = null,
         Action<string>? onDisplaySelected = null,
@@ -103,19 +97,14 @@ public sealed class TrayIconController : IDisposable
         _log = log;
 
         _menuHost = new TrayMenuHost(
-            () => sceneProvider?.Invoke() ?? Array.Empty<Scene>(),
-            () => activeSceneId?.Invoke() ?? string.Empty,
             () => displayProvider?.Invoke() ?? Array.Empty<DisplayInfo>(),
             () => selectedDisplayId?.Invoke() ?? string.Empty,
             () => useFluentMenu?.Invoke() != false,
             onReload,
             onLayoutEdit,
-            onImportPlugin,
-            onPickHostedApps,
             onToggleHosting,
             hostingActive,
             onSettings,
-            onSceneSelected,
             onDisplaySelected,
             onExit,
             log);

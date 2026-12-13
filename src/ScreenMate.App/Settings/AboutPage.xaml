@@ -32,6 +32,12 @@
 
                     <TextBlock x:Name="UpdateStatusText"
                                Style="{DynamicResource HintTextStyle}" TextWrapping="Wrap" />
+
+                    <StackPanel x:Name="UpdateHelpPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                        <TextBlock Style="{DynamicResource HintTextStyle}" TextWrapping="Wrap"
+                                   Text="自动更新走不通也没关系 —— GitHub 发布页有最新安装包，下载装一遍就行：" />
+                        <Button Content="打开 GitHub 发布页" Margin="0,4,0,0" Click="OnOpenReleasePage" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

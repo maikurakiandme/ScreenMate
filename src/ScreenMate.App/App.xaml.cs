@@ -716,9 +716,7 @@ public partial class App : Application
             _hostedApps,
             () => _controller?.IsActive == true,
             () => _controller?.ExitAsync() ?? Task.CompletedTask,
-            message => _tray?.Notify("ScreenMate", message),
-            message => _log?.Info(message),
-            () => _settingsWindow);
+            message => _tray?.Notify("ScreenMate", message));
 
         var guard = new WindowGuard(
             _topology,
@@ -804,13 +802,8 @@ public partial class App : Application
             () => _container!.ReloadDashboard(),
             ShowSettingsWindow,
             Shutdown,
-            onImportPlugin: () => _pluginInstall?.ImportFromDialog(),
-            onPickHostedApps: PickHostedApps,
             onToggleHosting: () => _ = ToggleHostingAsync(),
             hostingActive: () => _appSettings.HostedApp.Enabled,
-            sceneProvider: () => _appSettings.Scenes,
-            activeSceneId: () => _appSettings.ActiveSceneId,
-            onSceneSelected: ApplyScene,
             displayProvider: () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
             selectedDisplayId: () => _appSettings.SecondaryScreenId,
             onDisplaySelected: SelectSecondaryScreen,
@@ -1556,6 +1549,15 @@ public partial class App : Application
             return;
         }
 
+        // 网络壁纸关掉了：闲置的网络缓存不留盘（后台清，不挡壁纸上屏）。
+        if (settings.WallpaperNetworkSource == WallpaperNetworkSource.None && _networkWallpaper is not null)
+        {
+            var networkWallpaper = _networkWallpaper;
+            RunInBackground(
+                () => networkWallpaper.ClearCacheAsync(),
+                "清理网络壁纸缓存");
+        }
+
         _wallpaper?.Apply(ToWallpaperOptions(settings));
     }
 
@@ -1578,10 +1580,8 @@ public partial class App : Application
         _tray?.Notify("ScreenMate", "恢复正常模式，鼠标还你了。");
     }
 
-    /// <summary>托管模式开关与「托管应用」选应用：编排在 <see cref="Coordinators.HostingActionsCoordinator" />。</summary>
+    /// <summary>托管模式开关：编排在 <see cref="Coordinators.HostingActionsCoordinator" />。</summary>
     private Task ToggleHostingAsync() => _hostingActions?.ToggleHostingAsync() ?? Task.CompletedTask;
-
-    private void PickHostedApps() => _hostingActions?.PickHostedApps();
 
     /// <summary>查插件声明的权限（桥调用按权限校验）。走插件目录缓存，不重复扫盘。</summary>
     private IReadOnlyList<string> ResolvePermissions(string? pluginId)

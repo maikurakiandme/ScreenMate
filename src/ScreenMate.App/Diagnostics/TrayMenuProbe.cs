@@ -3,7 +3,6 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using ScreenMate.App.Tray;
 using ScreenMate.Core.Display;
-using ScreenMate.Core.Settings;
 using ScreenMate.Core.Tray;
 
 namespace ScreenMate.App.Diagnostics;
@@ -51,13 +50,12 @@ internal static class TrayMenuProbe
         });
 
         var state = new TrayMenuState(
-            Scenes: Array.Empty<Scene>(),
-            ActiveSceneId: string.Empty,
             Displays: Array.Empty<DisplayInfo>(),
             SelectedDisplayId: string.Empty,
             HasLayoutEdit: true,
-            HasImportPlugin: true,
-            LayoutEditing: false);
+            LayoutEditing: false,
+            HasHosting: true,
+            HostingActive: false);
 
         var items = TrayMenuBuilder.Build(state);
         var menu = new FluentTrayMenu(message => log?.Invoke(message));

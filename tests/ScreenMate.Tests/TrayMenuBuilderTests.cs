@@ -1,6 +1,5 @@
 using System.Text.Json;
 using ScreenMate.Core.Display;
-using ScreenMate.Core.Settings;
 using ScreenMate.Core.Tray;
 
 namespace ScreenMate.Tests;
@@ -12,28 +11,19 @@ namespace ScreenMate.Tests;
 public sealed class TrayMenuBuilderTests
 {
     private static TrayMenuState State(
-        IReadOnlyList<Scene>? scenes = null,
-        string activeSceneId = "",
         IReadOnlyList<DisplayInfo>? displays = null,
         string selectedDisplayId = "",
         bool layoutEdit = true,
-        bool import = true,
         bool layoutEditing = false,
-        bool hostedApps = false,
+        bool hosting = false,
         bool hostingActive = false)
         => new(
-            scenes ?? Array.Empty<Scene>(),
-            activeSceneId,
             displays ?? Array.Empty<DisplayInfo>(),
             selectedDisplayId,
             layoutEdit,
-            import,
             layoutEditing,
-            hostedApps,
+            hosting,
             hostingActive);
-
-    private static Scene MakeScene(string id, string name)
-        => new() { Id = id, Name = name };
 
     private static DisplayInfo MakeDisplay(string id)
         => new(id, id, new ScreenRect(0, 0, 1920, 1080), IsPrimary: false);
@@ -47,6 +37,17 @@ public sealed class TrayMenuBuilderTests
         Assert.Equal("退出", items[^1].Text);
         Assert.Equal("exit", items[^1].Id);
         Assert.Equal(TrayMenuItemKind.Command, items[^1].Kind);
+    }
+
+    [Fact]
+    public void SettingsSitsRightBeforeExit()
+    {
+        // 2026-12-13 用户要求：设置挨着退出 —— 底部一组 ─── / 设置 / 退出。
+        var items = TrayMenuBuilder.Build(State(displays: new[] { MakeDisplay("one"), MakeDisplay("two") }));
+
+        Assert.Equal(TrayMenuItemKind.Separator, items[^3].Kind);
+        Assert.Equal("settings", items[^2].Id);
+        Assert.Equal("exit", items[^1].Id);
     }
 
     [Fact]
@@ -90,7 +91,7 @@ public sealed class TrayMenuBuilderTests
         // 文案规范（2026-12-10 用户要求）：不带「（已启用）」这类状态后缀、不带省略号，菜单一眼扫过去整齐。
         var items = TrayMenuBuilder.Build(State(
             layoutEditing: true,
-            scenes: new[] { MakeScene("a", "日常") },
+            hosting: true,
             displays: new[] { MakeDisplay("one"), MakeDisplay("two") }));
 
         foreach (var item in items)
@@ -107,7 +108,7 @@ public sealed class TrayMenuBuilderTests
         // 长的句子既占宽又读不出重点（例：「重新加载副屏内容」→「刷新副屏」）。
         var items = TrayMenuBuilder.Build(State(
             layoutEditing: true,
-            scenes: new[] { MakeScene("a", "日常") },
+            hosting: true,
             displays: new[] { MakeDisplay("one"), MakeDisplay("two") }));
 
         foreach (var item in items.Where(i => i.Kind != TrayMenuItemKind.Separator))
@@ -119,50 +120,42 @@ public sealed class TrayMenuBuilderTests
     [Fact]
     public void OptionalItemsDisappearWhenTheHostDoesNotProvideThem()
     {
-        var items = TrayMenuBuilder.Build(State(layoutEdit: false, import: false));
+        var items = TrayMenuBuilder.Build(State(layoutEdit: false));
         var ids = items.Select(i => i.Id).ToList();
 
         Assert.DoesNotContain("layout-edit", ids);
-        Assert.DoesNotContain("import-plugin", ids);
+        Assert.DoesNotContain("hosted-mode", ids);
         Assert.Contains("reload", ids);
         Assert.Contains("settings", ids);
     }
 
     [Fact]
-    public void HostedItemsAppearTogetherAndToggleReflectsState()
+    public void HostingToggleReflectsState()
     {
-        // 2026-12-12 重做：「托管应用」选应用（可反复点、多选），「托管模式」开关（勾选态）。
-        var off = TrayMenuBuilder.Build(State(hostedApps: true, hostingActive: false));
-        Assert.Single(off, i => i.Id == "hosted-apps");
+        var off = TrayMenuBuilder.Build(State(hosting: true, hostingActive: false));
         var mode = Assert.Single(off, i => i.Id == "hosted-mode");
         Assert.Equal(TrayMenuItemKind.Toggle, mode.Kind);
         Assert.False(mode.IsChecked);
 
-        var on = TrayMenuBuilder.Build(State(hostedApps: true, hostingActive: true));
+        var on = TrayMenuBuilder.Build(State(hosting: true, hostingActive: true));
         Assert.True(Assert.Single(on, i => i.Id == "hosted-mode").IsChecked);
-
-        var none = TrayMenuBuilder.Build(State(hostedApps: false));
-        Assert.DoesNotContain(none, i => i.Id == "hosted-apps");
-        Assert.DoesNotContain(none, i => i.Id == "hosted-mode");
     }
 
     [Fact]
-    public void ScenesSubmenuOnlyAppearsWhenThereAreScenesAndChecksTheActiveOne()
+    public void SettingsOnlyEntriesDoNotShowInTheMenu()
     {
-        var none = TrayMenuBuilder.Build(State());
-        Assert.DoesNotContain(none, i => i.Id == "scenes");
+        // 2026-12-13 用户要求：托管应用 / 导入插件 / 内容预设在设置里都有、不算日常交互 → 不占菜单。
+        var items = TrayMenuBuilder.Build(State(
+            hosting: true,
+            displays: new[] { MakeDisplay("one"), MakeDisplay("two") }));
+        var ids = items.Select(i => i.Id).ToList();
 
-        var scenes = new[] { MakeScene("a", "日常"), MakeScene("b", "演示") };
-        var items = TrayMenuBuilder.Build(State(scenes: scenes, activeSceneId: "b"));
-        var submenu = Assert.Single(items, i => i.Id == "scenes");
-
-        Assert.Equal(TrayMenuItemKind.Submenu, submenu.Kind);
-        Assert.NotNull(submenu.Children);
-        Assert.Equal(2, submenu.Children!.Count);
-        Assert.Equal("scene:a", submenu.Children[0].Id);
-        Assert.False(submenu.Children[0].IsChecked);
-        Assert.Equal("scene:b", submenu.Children[1].Id);
-        Assert.True(submenu.Children[1].IsChecked);
+        Assert.DoesNotContain("hosted-apps", ids);
+        Assert.DoesNotContain("import-plugin", ids);
+        Assert.DoesNotContain("scenes", ids);
+        Assert.DoesNotContain(items, i => i.Text == "托管应用");
+        Assert.DoesNotContain(items, i => i.Text == "导入插件");
+        Assert.DoesNotContain(items, i => i.Text == "内容预设");
     }
 
     [Fact]
@@ -230,7 +223,7 @@ public sealed class TrayMenuBuilderTests
         }
 
         Walk(TrayMenuBuilder.Build(State(
-            scenes: new[] { MakeScene("a", "日常") },
+            hosting: true,
             displays: new[] { MakeDisplay("one"), MakeDisplay("two") })));
     }
 

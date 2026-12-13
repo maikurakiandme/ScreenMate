@@ -47,18 +47,10 @@ public sealed class PluginService
     public IReadOnlyList<PluginDescriptor> ListAll()
         => CreateLoader().LoadAll(_sources());
 
-    /// <summary>从 zip 包导入插件。</summary>
+    /// <summary>从 zip 包导入插件（<c>.ScreenMate</c> 包也是 zip 容器，同一个入口）。</summary>
     public PluginInstallResult ImportZip(string zipPath)
     {
         var result = _installer.InstallFromZip(zipPath);
-        AfterInstall(result);
-        return result;
-    }
-
-    /// <summary>从本地目录导入插件。</summary>
-    public PluginInstallResult ImportDirectory(string directory)
-    {
-        var result = _installer.InstallFromDirectory(directory);
         AfterInstall(result);
         return result;
     }

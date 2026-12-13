@@ -78,7 +78,9 @@ public sealed class WallpaperHost : IDisposable
             return;
         }
 
-        var interval = TimeSpan.FromSeconds(Math.Clamp(_options.IntervalSeconds, 5, 3600));
+        // 间隔范围与设置页一致（5 秒 ~ 24 小时，Core 的 WallpaperInterval）；
+        // 手改 settings.json 的越界值在这里夹，不让轮播空转或永不换图。
+        var interval = TimeSpan.FromSeconds(Math.Clamp(_options.IntervalSeconds, WallpaperInterval.MinSeconds, WallpaperInterval.MaxSeconds));
         _timer = new System.Threading.Timer(_ => SafePush(), null, interval, interval);
     }
 

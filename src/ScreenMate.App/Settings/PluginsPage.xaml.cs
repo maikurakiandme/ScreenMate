@@ -67,14 +67,14 @@ public partial class PluginsPage : UserControl, ISettingsPage
         if (_states.Count == 0)
         {
             // 空状态：图标 + 标题 + 说明 + 动作（docs/design/40 §七）。
-            var importAction = new Button { Content = "导入插件（zip）…" };
-            importAction.Click += OnImportPluginZip;
+            var importAction = new Button { Content = "导入插件…" };
+            importAction.Click += OnImportPlugin;
             PluginsPanel.Children.Add(EmptyState.Create(
                 "\uE71D",
                 "还没有插件",
-                "插件是跑在副屏上的小卡片（时钟、监控、日历…）。导入一个 zip 或从目录安装试试。",
+                "插件是跑在副屏上的小卡片（时钟、监控、日历…）。导入一个插件包（.ScreenMate 或 zip）试试。",
                 importAction));
-            PluginHint.Text = "点「导入插件（zip）…」装一个插件试试。";
+            PluginHint.Text = "点「导入插件…」装一个插件试试。";
         }
         else
         {
@@ -200,12 +200,12 @@ public partial class PluginsPage : UserControl, ISettingsPage
         }
     }
 
-    private void OnImportPluginZip(object sender, RoutedEventArgs e)
+    private void OnImportPlugin(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
         {
             Title = "选择插件包",
-            Filter = "插件包|*.zip|所有文件|*.*",
+            Filter = "插件包|*.ScreenMate;*.zip|所有文件|*.*",
             CheckFileExists = true,
         };
 
@@ -215,30 +215,6 @@ public partial class PluginsPage : UserControl, ISettingsPage
         }
 
         var result = _context.PluginService.ImportZip(dialog.FileName);
-        if (!result.Success)
-        {
-            Dialogs.Warn(this, result.Message, "导入插件失败");
-            return;
-        }
-
-        _reloadStates();
-    }
-
-    private void OnImportPluginDirectory(object sender, RoutedEventArgs e)
-    {
-        using var dialog = new System.Windows.Forms.FolderBrowserDialog
-        {
-            Description = "选择插件目录（里面应有 manifest.json）",
-            UseDescriptionForTitle = true,
-            ShowNewFolderButton = false,
-        };
-
-        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
-        {
-            return;
-        }
-
-        var result = _context.PluginService.ImportDirectory(dialog.SelectedPath);
         if (!result.Success)
         {
             Dialogs.Warn(this, result.Message, "导入插件失败");

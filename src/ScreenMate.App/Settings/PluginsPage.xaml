@@ -10,8 +10,7 @@
         </Grid.RowDefinitions>
 
         <WrapPanel Grid.Row="0" Margin="0,0,0,12">
-            <Button Content="导入插件（zip）…" Margin="0,0,8,6" Click="OnImportPluginZip" />
-            <Button Content="从目录安装…" Margin="0,0,8,6" Click="OnImportPluginDirectory" />
+            <Button Content="导入插件…" Margin="0,0,8,6" Click="OnImportPlugin" />
             <Button Content="打开模板目录" Margin="0,0,0,6" Click="OnOpenTemplateFolder" />
         </WrapPanel>
 
@@ -23,7 +22,7 @@
             <TextBlock x:Name="PluginHint" Style="{DynamicResource HintTextStyle}" />
             <settings:DetailsExpander x:Name="PluginDetails" Header="技术细节" Margin="0,8,0,0">
                 <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
-                           Text="上移 / 下移调整插件在副屏上的顺序。需要 API Key 的插件在各自页面里填写：Key 由本机加密保存，插件拿不到明文。" />
+                           Text="上移 / 下移决定插件卡片的先后：副屏默认的网格排列按这个顺序排卡片；用布局编辑器拖过之后，位置以布局为准。需要 API Key 的插件在各自页面里填写：Key 由本机加密保存，插件拿不到明文。" />
             </settings:DetailsExpander>
         </StackPanel>
     </Grid>

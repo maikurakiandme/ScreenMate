@@ -16,7 +16,8 @@
                         <TextBox x:Name="WallpaperPathBox" Grid.Column="0" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
                             <Button Content="图片…" Margin="0,0,8,0" Click="OnPickWallpaperFile" />
-                            <Button Content="文件夹…" Click="OnPickWallpaperFolder" />
+                            <Button Content="文件夹…" Margin="0,0,8,0" Click="OnPickWallpaperFolder" />
+                            <Button Content="清除" Click="OnClearWallpaper" />
                         </StackPanel>
                     </Grid>
                     <TextBlock x:Name="WallpaperHint" Style="{DynamicResource HintTextStyle}" />
@@ -33,6 +34,10 @@
                                   SelectionChanged="OnNetworkSourceChanged" />
                     </settings:SettingRow>
                     <TextBlock x:Name="NetworkHint" Style="{DynamicResource HintTextStyle}" />
+                    <settings:DetailsExpander Header="技术细节" Margin="0,8,0,0">
+                        <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
+                                   Text="下载的图放在这台电脑的 wallpaper-cache 缓存文件夹里（%APPDATA%\ScreenMate\wallpaper-cache）：每个来源只留当天的一批（8 张左右），换天自动替换、断网时继续用上一批；关掉网络壁纸或换来源时，不用的缓存会自动清掉，不会越积越多。" />
+                    </settings:DetailsExpander>
                 </StackPanel>
             </Border>
 
@@ -41,9 +46,21 @@
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="轮播间隔"
-                                         Description="选文件夹时生效（秒）。">
-                        <ComboBox x:Name="WallpaperIntervalBox" Width="{DynamicResource InputWidthNarrowValue}" />
+                                         Description="选文件夹或网络壁纸时生效。">
+                        <ComboBox x:Name="WallpaperIntervalBox" Width="{DynamicResource InputWidthNarrowValue}"
+                                  SelectionChanged="OnIntervalSelectionChanged" />
                     </settings:SettingRow>
+                    <settings:SettingRow x:Name="IntervalCustomRow" Header="自定义间隔"
+                                         Description="填数字、选单位（5 秒 ~ 24 小时）。"
+                                         Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox x:Name="IntervalValueBox" Width="{DynamicResource InputWidthNarrowValue}"
+                                     TextChanged="OnIntervalCustomChanged" />
+                            <ComboBox x:Name="IntervalUnitBox" Width="{DynamicResource InputWidthNarrowValue}"
+                                      Margin="8,0,0,0" SelectionChanged="OnIntervalCustomChanged" />
+                        </StackPanel>
+                    </settings:SettingRow>
+                    <TextBlock x:Name="IntervalHint" Style="{DynamicResource HintTextStyle}" />
                     <settings:SettingRow Header="轮播顺序">
                         <ComboBox x:Name="WallpaperOrderBox" Width="{DynamicResource InputWidthNarrowValue}" />
                     </settings:SettingRow>

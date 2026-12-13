@@ -1,7 +1,5 @@
 using System.IO;
 using System.Threading;
-using System.Windows;
-using Microsoft.Win32;
 using ScreenMate.Core.Diagnostics;
 using ScreenMate.Core.Startup;
 using ScreenMate.Plugins;
@@ -151,33 +149,6 @@ public sealed class PluginInstallCoordinator
         catch (Exception ex)
         {
             _appLog?.Error("安装插件包失败。", ex);
-            _notify($"导入失败：{ex.Message}");
-        }
-    }
-
-    /// <summary>托盘「导入插件」：文件对话框选包安装（异常绝不逃出托盘回调）。</summary>
-    public void ImportFromDialog()
-    {
-        try
-        {
-            var dialog = new OpenFileDialog
-            {
-                Title = "导入插件（ScreenMate 插件包）",
-                Filter = "ScreenMate 插件包|*.ScreenMate;*.zip|所有文件|*.*",
-                CheckFileExists = true,
-            };
-
-            if (dialog.ShowDialog() != true)
-            {
-                return;
-            }
-
-            InstallPackage(dialog.FileName);
-        }
-        catch (Exception ex)
-        {
-            // 文件对话框本身也可能失败（磁盘 / 权限）—— 不能让异常从托盘回调里逃出去。
-            _appLog?.Error("导入插件失败。", ex);
             _notify($"导入失败：{ex.Message}");
         }
     }

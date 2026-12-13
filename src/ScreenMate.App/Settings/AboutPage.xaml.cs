@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using ScreenMate.App.Update;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Update;
 using UserControl = System.Windows.Controls.UserControl;
@@ -66,6 +67,7 @@ public partial class AboutPage : UserControl, ISettingsPage
         ReleaseNotesText.Text = _bundledNotes;
         UpdateProgressBar.Visibility = Visibility.Collapsed;
         UpdateProgressBar.Value = 0;
+        HideUpdateHelp();
         UpdateStatusText.Text = "正在检查更新…";
 
         var cts = BeginUpdateOperation();
@@ -74,9 +76,17 @@ public partial class AboutPage : UserControl, ISettingsPage
         {
             result = await service.CheckAsync(cts.Token);
         }
+        catch (OperationCanceledException)
+        {
+            UpdateStatusText.Text = "已取消。";
+            HideUpdateHelp();
+            return;
+        }
         catch (Exception ex)
         {
-            UpdateStatusText.Text = $"检查失败：{ex.Message}";
+            // 说明文案面向使用者（docs/design/40 §七）：先说发生了什么，再给手动下载的出路。
+            UpdateStatusText.Text = $"检查没成功：{ex.Message}";
+            ShowUpdateHelp();
             return;
         }
         finally
@@ -87,6 +97,8 @@ public partial class AboutPage : UserControl, ISettingsPage
         UpdateStatusText.Text = result.Message;
         if (result.Stage == UpdateStage.UpdateAvailable)
         {
+            HideUpdateHelp();
+
             // 有新版本：先展示「新版本改了什么」，底下接当前随包的说明（常驻，不再是一片空白）。
             var notes = string.IsNullOrWhiteSpace(result.ReleaseNotes)
                 ? "（该版本没有随包的更新说明）"
@@ -94,6 +106,15 @@ public partial class AboutPage : UserControl, ISettingsPage
             ReleaseNotesText.Text = $"【新版本 {result.LatestVersion} 的更新说明】\n\n{notes}\n\n"
                 + "──────────\n\n【当前版本的更新说明】\n\n" + _bundledNotes;
             InstallUpdateButton.IsEnabled = true;
+        }
+        else if (result.IsFailure && !cts.IsCancellationRequested)
+        {
+            // 失败（网络 / 限流 / 不是安装版）：指一条不依赖自动更新的路。
+            ShowUpdateHelp();
+        }
+        else
+        {
+            HideUpdateHelp();
         }
     }
 
@@ -117,10 +138,18 @@ public partial class AboutPage : UserControl, ISettingsPage
         {
             result = await service.DownloadAsync(progress, cts.Token);
         }
+        catch (OperationCanceledException)
+        {
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            UpdateStatusText.Text = "已取消。";
+            HideUpdateHelp();
+            return;
+        }
         catch (Exception ex)
         {
             UpdateProgressBar.Visibility = Visibility.Collapsed;
-            UpdateStatusText.Text = $"下载失败：{ex.Message}";
+            UpdateStatusText.Text = $"下载没成功：{ex.Message}";
+            ShowUpdateHelp();
             return;
         }
         finally
@@ -132,6 +161,11 @@ public partial class AboutPage : UserControl, ISettingsPage
         {
             UpdateProgressBar.Visibility = Visibility.Collapsed;
             UpdateStatusText.Text = result.Message;
+            if (result.IsFailure && !cts.IsCancellationRequested)
+            {
+                ShowUpdateHelp();
+            }
+
             return;
         }
 
@@ -144,6 +178,7 @@ public partial class AboutPage : UserControl, ISettingsPage
         {
             UpdateProgressBar.Visibility = Visibility.Collapsed;
             UpdateStatusText.Text = $"应用更新失败：{ex.Message}";
+            ShowUpdateHelp();
         }
     }
 
@@ -152,6 +187,28 @@ public partial class AboutPage : UserControl, ISettingsPage
         _updateCts?.Cancel();
         UpdateStatusText.Text = "正在取消…";
     }
+
+    /// <summary>打开 GitHub 发布页（自动更新失败时的手动出路）。</summary>
+    private void OnOpenReleasePage(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = UpdateConfiguration.Repository + "/releases",
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = $"打开浏览器没成功：{ex.Message}（也可以自己开 {UpdateConfiguration.Repository}/releases）";
+        }
+    }
+
+    /// <summary>失败时多给一条手动下载的出路（一行说明 + 按钮；成功 / 取消时收起）。</summary>
+    private void ShowUpdateHelp() => UpdateHelpPanel.Visibility = Visibility.Visible;
+
+    private void HideUpdateHelp() => UpdateHelpPanel.Visibility = Visibility.Collapsed;
 
     /// <summary>打开日志目录（从托盘菜单移过来的，2026-12-12）。</summary>
     private void OnOpenLogDirectory(object sender, RoutedEventArgs e)

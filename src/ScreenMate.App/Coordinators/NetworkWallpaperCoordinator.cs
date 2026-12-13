@@ -58,10 +58,32 @@ public sealed class NetworkWallpaperCoordinator : IDisposable
             return false;
         }
 
-        _currentSource = source;
+        if (source != _currentSource)
+        {
+            // 换来源：旧来源的缓存不再服务任何人，清掉（当前来源的旧图不动，断网还能看）。
+            // 闲置缓存不许累积（docs/research/08「缓存清理」）。
+            _cache.ClearExcept(source);
+            _currentSource = source;
+        }
+
         await RefreshAndApplyAsync(settings, cancellationToken);
         EnsureTimer();
         return true;
+    }
+
+    /// <summary>网络壁纸被关掉（换回本地壁纸）：清空网络缓存，不用的图不留盘（与在途刷新串行）。</summary>
+    public async Task ClearCacheAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            _cache.ClearExcept(null);
+            _currentSource = WallpaperNetworkSource.None;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <summary>定时刷新（12 小时）：拿到新的一批图就重新应用。</summary>
