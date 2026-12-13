@@ -84,6 +84,7 @@
 | 07 | [真机回归清单：v1.6.0 之后](research/07-regression-checklist-v1.7plus.md) | 现行 | **手动回归清单**：脚本覆盖不到的部分逐条列出（手工步骤 + 通过标准） |
 | 06 | [光标跨屏溢出调研](research/06-cursor-spill-across-monitors.md) | 现行 | MPO 硬件光标平面的根因分析 |
 | 08 | [网络壁纸来源选型](research/08-network-wallpaper-sources.md) | 现行 | 零配置三来源（必应每日 / Picsum / NASA EPIC）的实测对比；下载到缓存复用文件夹轮播 |
+| 09 | [覆盖率基线与补测优先级](research/09-coverage-baseline.md) | 现行 | 2026-12-13 基线 89.9%；补测优先级（NetProxy 安全边界第一）与合理盲区清单 |
 
 ## 归档（`docs/archive/`）
 
