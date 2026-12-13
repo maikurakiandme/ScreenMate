@@ -610,8 +610,10 @@ ScreenMate/
 - 临时调研草稿的结论并入正式文档后，删除草稿
 - 生成的图片/视频等产物放 `.pi/generated-*`，不进 git，定期清理
 - **`dist/` 是产物目录，不是仓库的一部分**：发版说明与 `published-hashes.json` 已入库到
-  `docs/releases/`（2026-12-04），`dist/` 里剩下的只有打包产物（可删，但删了会丢 delta 基包
-  —— 基包目前**只有这一份**，没备份）
+  `docs/releases/`（2026-12-04）。**留存策略（2026-12-13 用户确认）**：`*-Setup.exe` **不留本地**
+  （GitHub Release 有原件、`published-hashes.json` 有哈希存档，要用再下载）；
+  `*-full.nupkg` 是 Velopack 生成增量包的**基**（约 76MB/版本）——**不能删**，
+  删了从旧版本升级的机器只能退全量 75MB 包；基包目前**只有这一份**（留在仓库目录里，用户决定不搬出），没备份。
 - **不留空占位文件、不建空目录**：今天用不到的东西今天不建
 - **文档被取代 → 移入 `docs/archive/`（不删）**：留在 `docs/design/` 里会被当成现行结论照着实现
   （v1.7.1→v1.9.0 期间「托盘浮窗」的文档就在设计目录里待着，而它的实现已经被删了）。
@@ -652,7 +654,7 @@ ScreenMate/
 - 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
 - 打包：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version x.y.z` → `dist\ScreenMate\`（发布目录）+ `dist\vp\`（Setup.exe / nupkg / releases.win-x64.json）；需全局工具 `vpk`（`dotnet tool install -g vpk --version 1.2.161`，版本须与 Velopack 包一致）。
   **发版说明写在 `docs\releases\release-notes-<版本>.md`（要入库）**，打包与建 Release 用同一份文件；见 docs/design/30
-- 验证自动更新（不碰 GitHub）：装 `dist\vp\ScreenMate-<版本>-win-x64-Setup.exe`（静默参数是 `--silent`，**`/quiet` 无效** —— 会弹 GUI 向导并卡住），再对本地目录跑 `ScreenMate.App.exe --update-now --update-source <dist\vp 绝对路径>`，看日志里的「[自更新]」与 `%LOCALAPPDATA%\ScreenMate\current\version.json`；方案见 docs/design/11-auto-update.md
+- 验证自动更新（不碰 GitHub）：装 `dist\vp\ScreenMate-<版本>-win-x64-Setup.exe`（静默参数是 `--silent`，**`/quiet` 无效** —— 会弹 GUI 向导并卡住；Setup 不留本地 → 用当次 `pack.ps1` 刚产出的，或去 GitHub Release 下载），再对本地目录跑 `ScreenMate.App.exe --update-now --update-source <dist\vp 绝对路径>`，看日志里的「[自更新]」与 `%LOCALAPPDATA%\ScreenMate\current\version.json`；方案见 docs/design/11-auto-update.md
 - **打包插件**（给插件作者）：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录>` → `dist\plugins\<id>_plugin-<version>.ScreenMate`（专有后缀，内容仍是 zip、manifest.json 在包根；双击即装 —— 文件关联由启动时幂等注册 HKCU，见 docs/design/41 同批说明）；现成插件清单见 `docs/plugin-catalog.md`
 - 无外接屏时调试：`--dev-sim [n]`（模拟 n 块副屏，默认 1；容器切窗口化预览）、`--dev-sim-side <摆位>`（模拟副屏摆位：right / left / top / bottom / topright / topleft / bottomright / bottomleft，验证任意拼接方向的接缝几何）、`--dev-preview`（只显示仪表盘预览窗口，不接管）；托盘右键「开发：模拟副屏」可随时开关。方案与验证清单见 docs/research/03-headless-debugging.md
 - **调试开关**：`--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）打开页面自检 / DevTools；默认不开（省启动时间、少刷日志）
