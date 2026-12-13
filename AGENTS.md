@@ -55,9 +55,10 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   **CI `--gdi-probe` 首跑观察**（原 #2）—— 挖出并修掉 4 个叠加 bug（ci.yml 内联中文炸 PowerShell 解析 /
   「菜单重建」「光标换图」段在无 shell 会话硬崩 / 包装脚本裸 & 调 GUI 程序不等待致永远红），
   **CI 已全绿且保留该步骤**（“不稳就撤”不成立，红的是脚本不是门禁）。
-  杂项备忘：Dependabot PR #5（actions/upload-artifact 4→7）挂在旧 ci.yml 上跑不绿，
-  用户决定放着 —— **下次动 ci.yml 时顺手把该分支 rebase 到新 main**，绿了再合并或直接关掉；
-  收工状态（2026-12-13）：git 全部已推送、工作区干净，CI 绿。
+  杂项备忘（已了结 2026-12-13 同日晚）：**Dependabot PR #5（actions/upload-artifact 4→7）已合并**
+  （rebase 到新 main 后 CI 绿才合的；顺手清掉了「挂在旧 ci.yml 上不绿」的遗留）。
+  其余 dependabot 分支（checkout-7 / setup-dotnet-6 / NuGet 五支）**未动**，下次盘点；
+  收工状态（2026-12-13）：组合根拆分 + PR #5 均已完成并推送，git 工作区干净，CI 绿。
   已结案（别再当 bug 报）：副屏卡片偏小（用户 2026-12-10 手动调过，正常）；
   `--dev-preview` 预览窗「单屏环境下创建后被隐藏」（多屏环境实测可见，是环境问题）。
 - **不做：winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
