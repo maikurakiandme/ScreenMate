@@ -93,25 +93,36 @@ internal static class GdiProbe
 
         // 接缝裁剪光标：换图 / 还原循环（每次都新建位图与光标句柄）。
         // 换图器只建一个（它会拉起一个光标看门狗子进程，建 30 个太吵）。
-        var swapper = new CursorSlotSwapper(message => Write(log, $"[probe]   swapper: {message}"));
-        swapper.Prepare(96);
-        var swapResult = "n/a";
-        ok &= Measure(log, "CursorSlotSwapper 换图/还原 x300", 300, () =>
+        // ⚠️ CI 会话跳过（与「菜单重建」同因）：无 shell 服务会话里动全局光标会**无规律硬崩**
+        // （无异常栈、死点还会漂移，2026-12-13 三次实测崩过 1 次）→ 留着就是 33% 随机红；
+        // 本地自检照跑，真机回归另有覆盖。
+        if (IsCiSession)
         {
-            for (var i = 0; i < 10; i++)
+            Write(log, "[probe] CursorSlotSwapper 换图/还原 x300：CI 会话跳过（无 shell 服务会话硬崩；本地自检照跑）");
+        }
+        else
+        {
+            var swapper = new CursorSlotSwapper(message => Write(log, $"[probe]   swapper: {message}"));
+            swapper.Prepare(96);
+            var swapResult = "n/a";
+            ok &= Measure(log, "CursorSlotSwapper 换图/还原 x300", 300, () =>
             {
-                swapResult = swapper.TryApply(new ScreenMate.Core.Takeover.CursorClipDepth(20, -1, -1, -1)).ToString();
-                swapper.Restore();
-            }
-        });
+                for (var i = 0; i < 10; i++)
+                {
+                    swapResult = swapper.TryApply(new ScreenMate.Core.Takeover.CursorClipDepth(20, -1, -1, -1)).ToString();
+                    swapper.Restore();
+                }
+            });
 
-        swapper.Dispose();
+            swapper.Dispose();
 
-        Write(log, $"[probe] 接缝裁剪换图结果：{swapResult}（Applied = 读回校验通过 = 裁剪位图确实生效）");
+            Write(log, $"[probe] 接缝裁剪换图结果：{swapResult}（Applied = 读回校验通过 = 裁剪位图确实生效）");
+        }
 
         // 托盘菜单「每次打开重建」（托盘右键的实际路径）。
-        // ⚠️ CI（GitHub Actions）的无 shell 服务会话里这一段会硬崩（无异常栈，2026-12-13 实测），
-        // 而它是「受害者演示」而非防泄漏判据本体（本体是上面的 GetIconInfo 热路径）→ CI 跳过，本地自检照跑。
+        // ⚠️ CI 会话跳过（与「光标换图」同因）：无 shell 服务会话里动 shell 资源会无规律硬崩
+        // （无异常栈，2026-12-13 实测两次死在这段）；它是「受害者演示」而非防泄漏判据本体
+        // （本体是上面的 GetIconInfo 热路径）→ CI 跳过，本地自检照跑。
         if (IsCiSession)
         {
             Write(log, "[probe] ContextMenuStrip 重建 + 打开 x20：CI 会话跳过（无 shell 服务会话硬崩；本地自检照跑）");
