@@ -48,8 +48,10 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
      启动链路冒烟全过：主实例启动+自动接管 / 二次实例交接两侧 / `--update-now` 退出红线 / `--dev-sim` /
      设置窗口逐页（`tools/smoke/settings-pages.ps1`）。下一批拆分候选见 docs/design/32 §六
      （BuildApplication 主体的插件栈 / 接管引擎 / 托盘装配 —— 要搬字段所有权，风险高，单独一轮）；
-  2. （可选）托盘图标在**真实任务栏 / 溢出区**的目检 —— 形状与配色已用
-     `--tray-icon-preview` 看过，剩下的是「真实托盘里的像素对齐与 DPI」。
+  2. ~~托盘图标真实托盘目检~~ **已过（2026-12-13 用户真机目检）**：两态辨识、边缘锐利度、
+     点击热区居中、溢出区弹层、浅色任务栏都没问题 —— **待办清单已清零**。
+     下一轮起点自选：docs/design/32 §六 的组合根下一批拆分候选（插件栈 / 接管引擎 / 托盘装配，风险高），
+     或 docs/research/09 的 `PluginManifest` 负路径补测（不急）。
   已完成（2026-12-13 同日）：**补测**（原 #3）—— CursorClipDepth / WindowGuardRunner / IPeriodicTimer 拉到 100%，
   NetProxy 到 70.5%（残余是真实网络连接路径），现状与剩余项见 [docs/research/09](docs/research/09-coverage-baseline.md)；
   **CI `--gdi-probe` 首跑观察**（原 #2）—— 挖出并修掉 4 个叠加 bug（ci.yml 内联中文炸 PowerShell 解析 /
@@ -58,7 +60,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   杂项备忘（已了结 2026-12-13 同日晚）：**Dependabot PR #5（actions/upload-artifact 4→7）已合并**
   （rebase 到新 main 后 CI 绿才合的；顺手清掉了「挂在旧 ci.yml 上不绿」的遗留）。
   其余 dependabot 分支（checkout-7 / setup-dotnet-6 / NuGet 五支）**未动**，下次盘点；
-  收工状态（2026-12-13）：组合根拆分 + PR #5 均已完成并推送，git 工作区干净，CI 绿。
+  收工状态（2026-12-13）：组合根拆分 + PR #5 + 托盘目检均已了结并推送，git 工作区干净，CI 绿。
   已结案（别再当 bug 报）：副屏卡片偏小（用户 2026-12-10 手动调过，正常）；
   `--dev-preview` 预览窗「单屏环境下创建后被隐藏」（多屏环境实测可见，是环境问题）。
 - **不做：winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
