@@ -58,12 +58,15 @@ jobs:
       # GDI 句柄泄漏自检（2026-12-13 起进 CI）：逐段跑热路径两轮，第二轮增量不收敛 = 泄漏嫌疑。
       # 泄漏会让托盘菜单画不出来、窗口变白板、进程崩（docs/design/28）；退出码 1 = 不通过。
       # 判据是「第二轮 Δ≤2」而不是「Δ=0」：一次性分配 / 懒缓存只在第一轮出现，卡 Δ=0 会误报。
+      # ⚠️ 内联脚本必须纯 ASCII：GitHub 把 run 块写成无 BOM 的 UTF-8 ps1，
+      #    Windows PowerShell 按 ANSI 解码 → 中文里的字节会变成 PowerShell 认作引号的弯引号 → 解析直接炸
+      #    （2026-12-13 首跑踩过：探针没跑，死在 ParserError）；要中文就放 .ps1 文件（带 BOM）。
       - name: GDI 句柄泄漏自检（--gdi-probe）
         shell: powershell
         run: |
           $exe = "src\ScreenMate.App\bin\Release\net10.0-windows\ScreenMate.App.exe"
           & $exe --gdi-probe
-          if ($LASTEXITCODE -ne 0) { Write-Error "GDI 增量检查未通过（见上方逐段输出）"; exit 1 }
+          if ($LASTEXITCODE -ne 0) { Write-Error "GDI probe failed (see segment output above)"; exit 1 }
 
       - name: 上传覆盖率报表
         if: always()
