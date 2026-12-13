@@ -61,12 +61,14 @@ jobs:
       # ⚠️ 内联脚本必须纯 ASCII：GitHub 把 run 块写成无 BOM 的 UTF-8 ps1，
       #    Windows PowerShell 按 ANSI 解码 → 中文里的字节会变成 PowerShell 认作引号的弯引号 → 解析直接炸
       #    （2026-12-13 首跑踩过：探针没跑，死在 ParserError）；要中文就放 .ps1 文件（带 BOM）。
+      # ⚠️ 调 GUI 子系统程序必须 Start-Process -Wait -PassThru：裸的 & 调用不等待、
+      #    $LASTEXITCODE 恒为 $null → "$null -ne 0" 恒真 → 步骤永远红（2026-12-13 踩过之二）。
       - name: GDI 句柄泄漏自检（--gdi-probe）
         shell: powershell
         run: |
           $exe = "src\ScreenMate.App\bin\Release\net10.0-windows\ScreenMate.App.exe"
-          & $exe --gdi-probe
-          if ($LASTEXITCODE -ne 0) { Write-Error "GDI probe failed (see segment output above)"; exit 1 }
+          $proc = Start-Process -FilePath $exe -ArgumentList '--gdi-probe' -NoNewWindow -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { Write-Error "GDI probe failed (see segment output above)"; exit 1 }
 
       - name: 上传覆盖率报表
         if: always()
