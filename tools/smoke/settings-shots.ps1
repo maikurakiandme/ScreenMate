@@ -192,16 +192,17 @@ try {
         }
     }
 
-    # ---- 主题化对话框（ContentDialog）目检：「显示」页的内容预设名称留空 → 点「从当前设置创建」→ 应弹提示 ----
-    # 这一步**不写任何设置**（空名只走校验并弹窗）。
+    # ---- 主题化对话框（ContentDialog）目检：「显示」页 → 点「重置为网格」→ 应弹确认弹窗 ----
+    # 这一步**不写任何设置**（确认弹窗只改内存草稿，点「保存」才生效；且这里点「是/否」都行）。
+    # （2026-12-12：场景区的空名校验改成了内联状态行，不再弹窗 —— 对话框目检改走重置确认。）
     Assert-SettingsWindowAlive -Window $win -Stage '对话框'
     if (Select-Nav '显示') {
-        if (Invoke-Button '从当前设置创建') {
+        if (Invoke-Button '重置为网格') {
             Save-Shot '20-dialog.png'
         }
 
         if (-not (Close-ModalDialog -Process $proc -SettingsWindow $win)) {
-            Write-Host '（没找到对话框：校验提示可能没弹出）' -ForegroundColor Yellow
+            Write-Host '（没找到对话框：确认弹窗可能没弹出）' -ForegroundColor Yellow
         }
         Start-Sleep -Milliseconds 700
     }

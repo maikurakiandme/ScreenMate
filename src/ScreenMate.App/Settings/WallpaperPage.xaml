@@ -23,6 +23,19 @@
                 </StackPanel>
             </Border>
 
+            <TextBlock Text="网络壁纸" Style="{DynamicResource SectionHeaderStyle}" />
+
+            <Border Style="{DynamicResource SettingCardStyle}">
+                <StackPanel>
+                    <settings:SettingRow Header="来源"
+                                         Description="选了就自动每天换新图，不用注册也不用填任何密钥；选「不用」则用上面的本地壁纸。">
+                        <ComboBox x:Name="NetworkSourceBox" Width="{DynamicResource InputWidthValue}"
+                                  SelectionChanged="OnNetworkSourceChanged" />
+                    </settings:SettingRow>
+                    <TextBlock x:Name="NetworkHint" Style="{DynamicResource HintTextStyle}" />
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="轮播与填充" Style="{DynamicResource SectionHeaderStyle}" />
 
             <Border Style="{DynamicResource SettingCardStyle}">

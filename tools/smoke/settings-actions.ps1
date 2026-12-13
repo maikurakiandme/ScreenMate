@@ -68,14 +68,18 @@ function Save-Shot([string]$file) {
     Write-Host "截图：$file（窗口区域 $([int]$r.Left),$([int]$r.Top) ${w}x${h}）"
 }
 
-# 用例 1：「显示」页的内容预设 → 名称留空 → 点「从当前设置创建」→ 应弹「请先在「名称」里填场景名。」
-Write-Host '--- 用例 1：内容预设创建（空名校验）---'
+# 用例 1：「显示」页的内容预设 → 名称留空 → 点「存为预设」→ 状态行提示「先给预设起个名字。」（不再弹窗）
+# （2026-12-12 交互重做：起名与保存同排，空名走内联状态行 + 焦点回输入框，不弹窗打断。）
+Write-Host '--- 用例 1：内容预设创建（空名校验，内联提示）---'
 Assert-SettingsWindowAlive -Window $win -Stage '用例 1 开始'
 [void](Select-Nav '显示')
 [void](Save-Shot '1-display-page.png')
-[void](Click-Button '从当前设置创建')
-[void](Save-Shot '2-scene-empty-name-dialog.png')
-if (-not (Close-ModalDialog -Process $proc -SettingsWindow $win)) { Write-Host '（没找到对话框：校验提示可能没弹出）' -ForegroundColor Yellow }
+[void](Click-Button '存为预设')
+[void](Save-Shot '2-scene-empty-name-inline.png')
+# 新交互不弹对话框：若弹了说明校验路径回退了（黄色提醒不阻断）。
+if (Close-ModalDialog -Process $proc -SettingsWindow $win) {
+    Write-Host '（意外弹了对话框：空名校验应走内联状态行）' -ForegroundColor Yellow
+}
 Start-Sleep -Milliseconds 700
 
 if ($proc.HasExited) { throw "交互过程中进程崩溃（exit=$($proc.ExitCode)）" }

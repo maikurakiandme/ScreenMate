@@ -18,7 +18,9 @@ public sealed class TrayMenuBuilderTests
         string selectedDisplayId = "",
         bool layoutEdit = true,
         bool import = true,
-        bool layoutEditing = false)
+        bool layoutEditing = false,
+        bool hostedApps = false,
+        bool hostingActive = false)
         => new(
             scenes ?? Array.Empty<Scene>(),
             activeSceneId,
@@ -26,7 +28,9 @@ public sealed class TrayMenuBuilderTests
             selectedDisplayId,
             layoutEdit,
             import,
-            layoutEditing);
+            layoutEditing,
+            hostedApps,
+            hostingActive);
 
     private static Scene MakeScene(string id, string name)
         => new() { Id = id, Name = name };
@@ -122,6 +126,24 @@ public sealed class TrayMenuBuilderTests
         Assert.DoesNotContain("import-plugin", ids);
         Assert.Contains("reload", ids);
         Assert.Contains("settings", ids);
+    }
+
+    [Fact]
+    public void HostedItemsAppearTogetherAndToggleReflectsState()
+    {
+        // 2026-12-12 重做：「托管应用」选应用（可反复点、多选），「托管模式」开关（勾选态）。
+        var off = TrayMenuBuilder.Build(State(hostedApps: true, hostingActive: false));
+        Assert.Single(off, i => i.Id == "hosted-apps");
+        var mode = Assert.Single(off, i => i.Id == "hosted-mode");
+        Assert.Equal(TrayMenuItemKind.Toggle, mode.Kind);
+        Assert.False(mode.IsChecked);
+
+        var on = TrayMenuBuilder.Build(State(hostedApps: true, hostingActive: true));
+        Assert.True(Assert.Single(on, i => i.Id == "hosted-mode").IsChecked);
+
+        var none = TrayMenuBuilder.Build(State(hostedApps: false));
+        Assert.DoesNotContain(none, i => i.Id == "hosted-apps");
+        Assert.DoesNotContain(none, i => i.Id == "hosted-mode");
     }
 
     [Fact]

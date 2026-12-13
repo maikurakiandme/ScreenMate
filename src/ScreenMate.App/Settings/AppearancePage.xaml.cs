@@ -160,22 +160,20 @@ public partial class AppearancePage : UserControl, ISettingsPage
 
     private void OnPickAccentColor(object sender, RoutedEventArgs e)
     {
-        using var dialog = new System.Windows.Forms.ColorDialog
+        // Fluent 选色器（2026-12-12）：系统 ColorDialog 是 Win32 视觉，与设计系统不搭。
+        var initial = ThemeColor.TryParse(AccentHexBox.Text.Trim(), out var current)
+            ? current
+            : ThemeColor.White;
+
+        var dialog = new ColorPickerDialog(initial)
         {
-            FullOpen = true,
-            AnyColor = true,
+            Owner = Window.GetWindow(this),
         };
 
-        // 对话框打开时先填当前值（认不出来就用默认）。
-        if (ThemeColor.TryParse(AccentHexBox.Text.Trim(), out var current))
-        {
-            dialog.Color = System.Drawing.Color.FromArgb(current.R, current.G, current.B);
-        }
-
-        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+        if (dialog.ShowDialog() == true)
         {
             _suppressSelection = true;
-            AccentHexBox.Text = $"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";
+            AccentHexBox.Text = dialog.SelectedColor.ToHexRgb();
             _suppressSelection = false;
             SelectSwatchMatching(AccentHexBox.Text);
             RefreshHints();

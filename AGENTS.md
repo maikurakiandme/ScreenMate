@@ -33,12 +33,12 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   动手调那张卡片或「重置为网格」即可）；发版当天本机 HTTPS 拉 GitHub 更新源失败（网络），
   增量链路是用 `--update-source <dist\vp>` 本地源验的。
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
-  插件机制（导入/排序/卸载/打包工具/插件目录）、壁纸层（图片 / 文件夹轮播；视频与网页壁纸 2026-12-12 已删）、
+  插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
   内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
   系统监控（CPU/内存/GPU/温度/风扇，docs/design/33）。
 - **架构里程碑**：M1–M16 已落地并实测通过（里程碑索引见 docs/design/01「实现进度（里程碑索引）」）。
-- 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤宿主应用窗口保留在 v1；⑥~~视频壁纸~~（**2026-12-12 删除视频与网页壁纸**，壁纸只留图片 / 文件夹轮播，用户要求「更清亮」；当时的选型实测存档在 docs/archive/04-video-decode-pipeline.md）；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）
+- 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤~~宿主应用窗口保留在 v1~~（**2026-12-12 重做为「托管模式」**：按应用「钉」副屏、与接管互斥、不建容器不抢 z 序；见 docs/design/41）；⑥~~视频壁纸~~（**2026-12-12 删除视频与网页壁纸**，壁纸只留图片 / 文件夹轮播，用户要求「更清亮」；当时的选型实测存档在 docs/archive/04-video-decode-pipeline.md）；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）
 - **最近一次发版（v1.13.0，2026-12-10）**：设置窗口重做结构 —— 卡片 + `SettingRow` 行基元、
   导航图标与选中竖条、二元设置换开关、`ContentDialog` 主题化弹窗、内容列限宽 1000；
   修掉 `PasswordBox` / `ComboBox` 在深色下的白底、窗口表面切主题不跟随、插件总览导航项是空白行。
@@ -679,7 +679,7 @@ ScreenMate/
 - 打包：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version x.y.z` → `dist\ScreenMate\`（发布目录）+ `dist\vp\`（Setup.exe / nupkg / releases.win-x64.json）；需全局工具 `vpk`（`dotnet tool install -g vpk --version 1.2.161`，版本须与 Velopack 包一致）。
   **发版说明写在 `docs\releases\release-notes-<版本>.md`（要入库）**，打包与建 Release 用同一份文件；见 docs/design/30
 - 验证自动更新（不碰 GitHub）：装 `dist\vp\ScreenMate-<版本>-win-x64-Setup.exe`（静默参数是 `--silent`，**`/quiet` 无效** —— 会弹 GUI 向导并卡住），再对本地目录跑 `ScreenMate.App.exe --update-now --update-source <dist\vp 绝对路径>`，看日志里的「[自更新]」与 `%LOCALAPPDATA%\ScreenMate\current\version.json`；方案见 docs/design/11-auto-update.md
-- **打包插件**（给插件作者）：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录>` → `dist\plugins\<id>-<version>.zip`（manifest.json 在包根）；现成插件清单见 `docs/plugin-catalog.md`
+- **打包插件**（给插件作者）：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Path <插件目录>` → `dist\plugins\<id>_plugin-<version>.ScreenMate`（专有后缀，内容仍是 zip、manifest.json 在包根；双击即装 —— 文件关联由启动时幂等注册 HKCU，见 docs/design/41 同批说明）；现成插件清单见 `docs/plugin-catalog.md`
 - 无外接屏时调试：`--dev-sim [n]`（模拟 n 块副屏，默认 1；容器切窗口化预览）、`--dev-sim-side <摆位>`（模拟副屏摆位：right / left / top / bottom / topright / topleft / bottomright / bottomleft，验证任意拼接方向的接缝几何）、`--dev-preview`（只显示仪表盘预览窗口，不接管）；托盘右键「开发：模拟副屏」可随时开关。方案与验证清单见 docs/research/03-headless-debugging.md
 - **调试开关**：`--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）打开页面自检 / 帧率探测 / DevTools；默认不开（省启动时间、少刷日志）
 - **托盘提示预览**：`--tray-preview`（旧名 `--usage-preview` 仍可用）把最终托盘提示文字**打到日志**（逐行带宽度估算，排版目检用；docs/design/29）

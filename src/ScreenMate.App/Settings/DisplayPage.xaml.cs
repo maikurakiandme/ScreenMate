@@ -64,6 +64,7 @@ public partial class DisplayPage : UserControl, ISettingsPage
             : "当前是固定网格布局。";
 
         // 一行 = 缩略图 + 名字；精确的上下左右数据收进「位置数据」折叠区（2026-12-12）。
+        // 网格格子（缩略图在上、名字在下）：充分利用横向空间，插件多了不用翻长列表。
         LayoutRowsPanel.Children.Clear();
         var details = new List<string>();
 
@@ -80,27 +81,29 @@ public partial class DisplayPage : UserControl, ISettingsPage
         LayoutDetailsText.Text = string.Join("\n", details);
     }
 
-    /// <summary>一行 = 缩略图 + 名字（精确数据进折叠区）。</summary>
+    /// <summary>一个网格格子 = 缩略图 + 名字（精确数据进折叠区）。
+    /// 格子宽复用「短输入宽度」token（160）：不是新尺寸，内容列 1000 宽下一行 5~6 个。</summary>
     private void AddLayoutRow(string name, LayoutItem? item, string emptyText, List<string> details)
     {
-        var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var cell = new Grid { Margin = new Thickness(0, 4, 8, 4) };
+        cell.SetResourceReference(FrameworkElement.WidthProperty, "InputWidthNarrowValue");
+        cell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var thumb = MakeThumbnail(item);
         Grid.SetColumn(thumb, 0);
-        row.Children.Add(thumb);
+        cell.Children.Add(thumb);
 
         var label = new TextBlock
         {
             Text = name,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(12, 0, 0, 0),
+            Margin = new Thickness(8, 0, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         Grid.SetColumn(label, 1);
-        row.Children.Add(label);
-        LayoutRowsPanel.Children.Add(row);
+        cell.Children.Add(label);
+        LayoutRowsPanel.Children.Add(cell);
 
         details.Add(item is null
             ? $"{name}：{emptyText}"

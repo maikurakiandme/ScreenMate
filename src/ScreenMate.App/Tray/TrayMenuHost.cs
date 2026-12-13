@@ -23,6 +23,9 @@ public sealed class TrayMenuHost
     private readonly Action _reload;
     private readonly Action? _layoutEdit;
     private readonly Action? _importPlugin;
+    private readonly Action? _pickHostedApps;
+    private readonly Action? _toggleHosting;
+    private readonly Func<bool>? _hostingActive;
     private readonly Action _openSettings;
     private readonly Action<string>? _selectScene;
     private readonly Action<string>? _selectDisplay;
@@ -42,6 +45,9 @@ public sealed class TrayMenuHost
     /// <param name="reload">重新加载副屏内容。</param>
     /// <param name="layoutEdit">编辑副屏布局（可为 null = 不提供这一项）。</param>
     /// <param name="importPlugin">导入插件（可为 null）。</param>
+    /// <param name="pickHostedApps">选择托管应用（可为 null = 不提供托管入口）。</param>
+    /// <param name="toggleHosting">开关托管模式（可为 null）。</param>
+    /// <param name="hostingActive">托管模式当前是否开启。</param>
     /// <param name="openSettings">打开设置。</param>
     /// <param name="selectScene">选场景。</param>
     /// <param name="selectDisplay">选副屏。</param>
@@ -56,6 +62,9 @@ public sealed class TrayMenuHost
         Action reload,
         Action? layoutEdit,
         Action? importPlugin,
+        Action? pickHostedApps,
+        Action? toggleHosting,
+        Func<bool>? hostingActive,
         Action openSettings,
         Action<string>? selectScene,
         Action<string>? selectDisplay,
@@ -70,6 +79,9 @@ public sealed class TrayMenuHost
         _reload = reload;
         _layoutEdit = layoutEdit;
         _importPlugin = importPlugin;
+        _pickHostedApps = pickHostedApps;
+        _toggleHosting = toggleHosting;
+        _hostingActive = hostingActive;
         _openSettings = openSettings;
         _selectScene = selectScene;
         _selectDisplay = selectDisplay;
@@ -87,7 +99,9 @@ public sealed class TrayMenuHost
         _selectedDisplayId(),
         _layoutEdit is not null,
         _importPlugin is not null,
-        LayoutEditing));
+        LayoutEditing,
+        _pickHostedApps is not null,
+        _hostingActive?.Invoke() == true));
 
     /// <summary>弹 Fluent 菜单（设置关掉或失败时返回 false，调用方回退到 WinForms 菜单）。</summary>
     /// <param name="onInvoke">点了某项（按 id）。</param>
@@ -123,6 +137,12 @@ public sealed class TrayMenuHost
                 break;
             case "import-plugin":
                 _importPlugin?.Invoke();
+                break;
+            case "hosted-apps":
+                _pickHostedApps?.Invoke();
+                break;
+            case "hosted-mode":
+                _toggleHosting?.Invoke();
                 break;
             case "settings":
                 _openSettings();

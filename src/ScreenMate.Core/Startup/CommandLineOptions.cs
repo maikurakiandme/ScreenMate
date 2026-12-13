@@ -9,6 +9,7 @@ namespace ScreenMate.Core.Startup;
 /// <c>--tray-preview</c> 把最终托盘提示文字打到日志（排版调试用，旧名 <c>--usage-preview</c> 仍可用）、
 /// <c>--edit-layout</c> 启动后进入布局编辑、<c>--scene &lt;名称或id&gt;</c> 按场景拉起、
 /// <c>--update-now</c> 跑一遍完整更新流程、<c>--update-source &lt;路径或URL&gt;</c> 指定更新源、
+/// <c>--install-plugin &lt;包路径&gt;</c> 安装插件包（<c>.ScreenMate</c> 文件关联的双击入口）、
 /// <c>--diagnostics</c> 打开诊断模式（页面自检、帧率探测、DevTools）。</para>
 /// </summary>
 public sealed class CommandLineOptions
@@ -50,6 +51,12 @@ public sealed class CommandLineOptions
     /// <summary>启动即应用指定场景（名称或 id）。</summary>
     public string? Scene { get; init; }
 
+    /// <summary>
+    /// 安装指定的插件包（<c>.ScreenMate</c> / zip；文件关联的双击入口）。
+    /// 没有实例在跑时随启动安装；已有实例在跑时由新实例转交（见 App 的转交逻辑）。
+    /// </summary>
+    public string? InstallPlugin { get; init; }
+
     /// <summary>诊断模式：页面自检、帧率探测、DevTools（用户默认不开）。</summary>
     public bool Diagnostics { get; init; }
 
@@ -76,6 +83,7 @@ public sealed class CommandLineOptions
         var openSettings = false;
         var editLayout = false;
         string? scene = null;
+        string? installPlugin = null;
         var diagnostics = false;
 
         for (var i = 0; i < args.Length; i++)
@@ -93,6 +101,10 @@ public sealed class CommandLineOptions
             else if (Is(arg, "--update-source") && i + 1 < args.Length)
             {
                 updateSource = args[++i];
+            }
+            else if (Is(arg, "--install-plugin") && i + 1 < args.Length)
+            {
+                installPlugin = args[++i];
             }
             else if (Is(arg, "--dev-sim"))
             {
@@ -158,6 +170,7 @@ public sealed class CommandLineOptions
             OpenSettings = openSettings,
             EditLayout = editLayout,
             Scene = scene,
+            InstallPlugin = installPlugin,
 
             // 命令行开关与环境变量任一为真即开启诊断模式。
             Diagnostics = diagnostics || IsDiagnosticsEnabled(),

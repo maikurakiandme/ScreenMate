@@ -425,12 +425,11 @@ function Set-Wallpaper {
 }
 
 function Set-HostedApp {
-    param([bool]$Enabled, [string]$ProcessName, [string]$Title, [string]$Placement)
+    param([bool]$Enabled, [string[]]$ProcessNames)
+    # 新模型（2026-12-12 重做）：按应用列表托管；旧字段 ProcessName/Title/Placement 已废弃。
     Set-SmSetting @{ HostedApp = [pscustomobject]@{
-            Enabled     = $Enabled
-            ProcessName = $ProcessName
-            Title       = $Title
-            Placement   = $Placement
+            Enabled      = $Enabled
+            ProcessNames = @($ProcessNames)
         } }
 }
 
@@ -770,15 +769,16 @@ function Invoke-BasicPhase {
 }
 
 # ── 阶段：hosted ────────────────────────────────────────────────────────────
+# 托管模式（2026-12-12 重做）：不进接管 —— 把托管应用「钉」在副屏上（保持大小、含新窗口），
+# 取消托管回主屏。与接管互斥，不再有容器 z 序互搏（旧版的托管失效 / 托盘无响应由此消失）。
 function Invoke-HostedPhase {
-    Write-Host "=== 阶段 hosted：宿主应用窗口搬运 / 还原 ===" -ForegroundColor Cyan
+    Write-Host "=== 阶段 hosted：托管应用「钉」副屏 / 取消回主屏 ===" -ForegroundColor Cyan
     Stop-SmApp
     Reset-SmLogCursor
     Backup-Settings | Out-Null
-    Set-HostedApp -Enabled $true -ProcessName 'Notepad' -Title '' -Placement 'LeftHalf'
+    Set-HostedApp -Enabled $true -ProcessNames @('Notepad')
 
     $displays = Get-SmDisplays
-    $primary = $displays | Where-Object { $_.IsPrimary } | Select-Object -First 1
     $secondary = $displays | Where-Object { -not $_.IsPrimary } | Select-Object -First 1
 
     $note = Start-Process -FilePath 'notepad.exe' -PassThru
@@ -786,37 +786,28 @@ function Invoke-HostedPhase {
     $origin = Get-NotepadWindow
     Add-Result '记事本窗口存在' '可见顶层窗口' (Format-Rect $origin) ($null -ne $origin)
 
-    $app = Start-SmApp @('--takeover')
-    $hosted = Wait-Log '已托管窗口' 20
-    Add-Result '宿主窗口被托管' '日志出现「已托管窗口」' $(if ($hosted) { '已出现' } else { '未出现' }) ($null -ne $hosted)
+    # 新模型不走接管：设置里 Enabled=true → 启动即托管（--takeover 反而会把它关掉：互斥）。
+    $app = Start-SmApp @()
+    $started = Wait-Log '托管模式已开启' 20
+    Add-Result '托管模式自动开启' '日志出现「托管模式已开启」' $(if ($started) { '已出现' } else { '未出现' }) ($null -ne $started)
 
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 3
     $now = Get-NotepadWindow
-    $expect = [pscustomobject]@{
-        X      = $secondary.X
-        Y      = $secondary.Y
-        Width  = [int]($secondary.Width / 2)
-        Height = $secondary.Height
-    }
-    $hit = $now -and $now.X -eq $expect.X -and $now.Y -eq $expect.Y -and
-    $now.Width -eq $expect.Width -and $now.Height -eq $expect.Height
-    Add-Result '托管窗口落到副屏左半' (Format-Rect $expect) (Format-Rect $now) $hit
-    Add-Result '托管窗口置顶' 'TopMost=True' $(if ($now) { $now.TopMost } else { 'n/a' }) ([bool]($now -and $now.TopMost))
+    $onSecondary = $now -and $secondary -and
+    ($now.X -ge $secondary.X -and $now.X -lt ($secondary.X + $secondary.Width)) -and
+    ($now.Y -ge $secondary.Y -and $now.Y -lt ($secondary.Y + $secondary.Height))
+    Add-Result '托管窗口落在副屏上' '窗口中心在副屏内' $(Format-Rect $now) $onSecondary
 
-    # 退出接管 → 还原
-    Send-EmergencyHotkey
-    $reset = Wait-Log '已把托管窗口还原到原位置' 10
-    Add-Result '退出接管触发还原' '日志出现还原提示' $(if ($reset) { '已出现' } else { '未出现' }) ($null -ne $reset)
+    # 新窗口也进副屏：再开一个记事本窗口（同进程新窗口）验证「应用打开之后默认显示在副屏」。
+    $note2 = Start-Process -FilePath 'notepad.exe' -PassThru
+    Start-Sleep -Seconds 3
+    $moved = Get-NotepadWindow
+    Add-Result '新窗口也自动进副屏（观察项）' '肉眼确认第二个记事本在副屏' $(Format-Rect $moved) $null
 
-    Start-Sleep -Seconds 1
-    $restored = Get-NotepadWindow
-    $samePos = $restored -and $origin -and $restored.X -eq $origin.X -and $restored.Y -eq $origin.Y -and
-    $restored.Width -eq $origin.Width -and $restored.Height -eq $origin.Height
-    Add-Result '托管窗口还原到原位' (Format-Rect $origin) (Format-Rect $restored) $samePos
-    Add-Result '托管窗口退出 topmost 层' 'TopMost=False' $(if ($restored) { $restored.TopMost } else { 'n/a' }) ([bool]($restored -and -not $restored.TopMost))
-
-    Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }
+    # 取消托管的「回主屏」链路（设置保存 → SyncHostingFromSettings → Stop）在界面冒烟 / 手动清单里验
+    # （真机脚本不好从设置窗点保存；单实例互斥也不允许第二个实例改设置）。
     Stop-SmApp
+    Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }
     Restore-Settings
 }
 

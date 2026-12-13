@@ -13,6 +13,8 @@ namespace ScreenMate.Core.Tray;
 /// <param name="HasLayoutEdit">是否提供「编辑布局」。</param>
 /// <param name="HasImportPlugin">是否提供「导入插件」。</param>
 /// <param name="LayoutEditing">是否正在编辑副屏布局（「编辑布局」变成「退出编辑」）。</param>
+/// <param name="HasHostedApps">是否提供「托管应用」（选应用入口）。</param>
+/// <param name="HostingActive">托管模式是否开启（「托管模式」的勾选态）。</param>
 public sealed record TrayMenuState(
     IReadOnlyList<Scene> Scenes,
     string ActiveSceneId,
@@ -20,7 +22,9 @@ public sealed record TrayMenuState(
     string SelectedDisplayId,
     bool HasLayoutEdit,
     bool HasImportPlugin,
-    bool LayoutEditing = false);
+    bool LayoutEditing = false,
+    bool HasHostedApps = false,
+    bool HostingActive = false);
 
 /// <summary>
 /// 托盘菜单构建器：状态 → 菜单项列表（纯函数，有单测）。
@@ -54,6 +58,14 @@ public static class TrayMenuBuilder
         if (state.HasImportPlugin)
         {
             items.Add(new("import-plugin", "导入插件", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Add));
+        }
+
+        // 托管应用（2026-12-12 重做）：「托管应用」选目标应用（可反复点、多选），
+        // 「托管模式」开关托管（与接管模式互斥，勾选态标示）。
+        if (state.HasHostedApps)
+        {
+            items.Add(new("hosted-apps", "托管应用", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Monitor));
+            items.Add(new("hosted-mode", "托管模式", TrayMenuItemKind.Toggle, IsChecked: state.HostingActive, CheckboxStyle: true));
         }
 
         items.Add(new("settings", "设置", TrayMenuItemKind.Command, Glyph: TrayMenuGlyphs.Settings));

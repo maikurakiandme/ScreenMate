@@ -8,7 +8,7 @@
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <settings:SettingRow Header="仪表盘列数"
-                                     Description="自动会按卡片数量和副屏大小挑列数，也可以固定。">
+                                     Description="只在「固定网格」布局下生效；自由布局的卡片位置由「编辑布局」拖出来的位置决定。自动会按卡片数量和副屏大小挑列数，也可以固定。">
                     <ComboBox x:Name="ColumnsBox" Width="{DynamicResource InputWidthNarrowValue}" />
                 </settings:SettingRow>
             </Border>
@@ -31,8 +31,9 @@
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
-                    <!-- 缩略图一眼看出每张卡片的相对位置；精确数据收进「位置数据」折叠区（2026-12-12）。 -->
-                    <StackPanel x:Name="LayoutRowsPanel" />
+                    <!-- 缩略图一眼看出每张卡片的相对位置；精确数据收进「位置数据」折叠区（2026-12-12）。
+                         2026-12-12 用户反馈：一卡一整排太费纵向空间 → 改成紧凑网格（缩略图在上、名字在下），插件多了不用翻长滚动条。 -->
+                    <WrapPanel x:Name="LayoutRowsPanel" />
                     <settings:DetailsExpander Header="位置数据" Margin="0,8,0,0">
                         <TextBlock x:Name="LayoutDetailsText" Style="{DynamicResource SettingDescriptionStyle}" />
                     </settings:DetailsExpander>

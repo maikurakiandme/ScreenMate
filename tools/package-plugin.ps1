@@ -78,9 +78,9 @@ if ($files.Count -eq 0) {
     throw '插件目录里没有可打包的文件。'
 }
 
-# ── 打包（manifest.json 必须在包根）─────────────────────────────────────────
+# ── 打包（manifest.json 必须在包根；专有后缀 .ScreenMate，内容仍是 zip 容器）─────
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$zipPath = Join-Path $OutDir ("{0}-{1}.zip" -f $manifest.id, $manifest.version)
+$zipPath = Join-Path $OutDir ("{0}_plugin-{1}.ScreenMate" -f $manifest.id, $manifest.version)
 if (Test-Path -LiteralPath $zipPath) {
     Remove-Item -LiteralPath $zipPath -Force
 }
@@ -101,4 +101,4 @@ finally {
 
 $sizeKb = [Math]::Round((Get-Item -LiteralPath $zipPath).Length / 1KB, 1)
 Write-Host "已打包：$zipPath（$sizeKb KB，$($files.Count) 个文件）"
-Write-Host "安装方式：ScreenMate → 托盘右键「导入插件」→ 选这个 zip"
+Write-Host "安装方式：双击这个 .ScreenMate 文件，或 ScreenMate → 托盘右键「导入插件」"

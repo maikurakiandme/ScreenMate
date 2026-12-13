@@ -24,6 +24,9 @@ public sealed class Scene
 
     public WallpaperFit WallpaperFit { get; set; } = WallpaperFit.Cover;
 
+    /// <summary>网络壁纸来源（快照含网络壁纸的选择）。</summary>
+    public WallpaperNetworkSource WallpaperNetworkSource { get; set; } = WallpaperNetworkSource.None;
+
     /// <summary>显示哪些插件 + 顺序（白名单，按此顺序排；没列出的插件切换后隐藏）。</summary>
     public List<string> PluginIds { get; set; } = new();
 
@@ -89,6 +92,7 @@ public sealed class Scene
         WallpaperIntervalSeconds = settings.WallpaperIntervalSeconds;
         WallpaperOrder = settings.WallpaperOrder;
         WallpaperFit = settings.WallpaperFit;
+        WallpaperNetworkSource = settings.WallpaperNetworkSource;
         PluginIds = pluginIds.Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
     }
 
@@ -124,6 +128,7 @@ public sealed class Scene
         settings.WallpaperIntervalSeconds = WallpaperIntervalSeconds;
         settings.WallpaperOrder = WallpaperOrder;
         settings.WallpaperFit = WallpaperFit;
+        settings.WallpaperNetworkSource = WallpaperNetworkSource;
         settings.PluginOrder = visible;
         settings.DisabledPlugins = installed
             .Where(id => !visible.Contains(id, StringComparer.OrdinalIgnoreCase))

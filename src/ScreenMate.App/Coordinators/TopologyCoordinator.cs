@@ -25,7 +25,6 @@ public sealed class TopologyCoordinator
     private readonly Action<Func<Task>, string> _runInBackground;
     private readonly Action _reapplyContainerPlacement;
     private readonly Action _reassertCursorClip;
-    private readonly Action _raiseHostedApp;
     private readonly Func<Task> _restoreDevPreview;
 
     /// <summary>上次对账时的快照（null = 还没对过账）。</summary>
@@ -59,7 +58,6 @@ public sealed class TopologyCoordinator
         Action<Func<Task>, string> runInBackground,
         Action reapplyContainerPlacement,
         Action reassertCursorClip,
-        Action raiseHostedApp,
         Func<Task> restoreDevPreview)
     {
         _topology = topology;
@@ -70,7 +68,6 @@ public sealed class TopologyCoordinator
         _runInBackground = runInBackground;
         _reapplyContainerPlacement = reapplyContainerPlacement;
         _reassertCursorClip = reassertCursorClip;
-        _raiseHostedApp = raiseHostedApp;
         _restoreDevPreview = restoreDevPreview;
     }
 
@@ -164,8 +161,5 @@ public sealed class TopologyCoordinator
         _topology.Refresh();
         _reapplyContainerPlacement();
         _reassertCursorClip();
-
-        // 容器重新置顶会盖住宿主窗口，需要把它再提一次。
-        _raiseHostedApp();
     }
 }

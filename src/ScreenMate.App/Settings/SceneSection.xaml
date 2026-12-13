@@ -5,28 +5,55 @@
     <!--
       内容预设（场景）：一组内容预设 —— 显示哪些插件 + 顺序 + 壁纸 + 列数，一键切换。
       2026-12-11：从原来的独立「场景」页并进「显示」页（场景 = 副屏上显示什么的一种预设）。
+      2026-12-12 重做交互（用户反馈）：
+      ① 说明与状态分离 —— 说明常驻，状态行只放瞬时反馈（以前状态消息会把说明顶掉）；
+      ② 「起名」与「存为预设」同排 —— 因果一眼可见（以前点了创建才弹「先填名字」）；
+      ③ 每个预设带缩略图（壁纸 + 插件格子），一眼认出是哪组；
+      ④ 删除按 id 定位草稿副本（以前按引用删草稿，永远删不掉）。
     -->
     <StackPanel>
-        <ListBox x:Name="ScenesList" DisplayMemberPath="Name"
-                 SelectionChanged="OnSceneSelectionChanged" />
+        <TextBlock Style="{DynamicResource HintTextStyle}"
+                   Text="把当前的显示方式存成预设（哪些插件、什么壁纸、几列），以后一键切换。" />
+
+        <settings:SettingRow Header="存为预设"
+                             Description="给这组显示方式起个名字，点「存为预设」把当前设置存下来。">
+            <StackPanel Orientation="Horizontal">
+                <TextBox x:Name="SceneNameBox" Width="{DynamicResource InputWidthNarrowValue}" />
+                <Button Content="存为预设" Margin="8,0,0,0" Click="OnCreateScene" />
+            </StackPanel>
+        </settings:SettingRow>
+
+        <ListBox x:Name="ScenesList"
+                 Margin="0,4,0,0"
+                 SelectionChanged="OnSceneSelectionChanged">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
+                        <ContentControl Content="{Binding Thumbnail}" VerticalAlignment="Center" />
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" />
+                            <TextBlock Text="{Binding Meta}"
+                                       Style="{DynamicResource HintTextStyle}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
         <!-- 空状态（图标 + 标题 + 说明 + 动作）由 code-behind 用 EmptyState 组件填 -->
         <ContentControl x:Name="ScenesEmptyHost" Visibility="Collapsed" />
 
-        <settings:SettingRow Header="名称"
-                             Description="新建或重命名预设时用。">
-            <TextBox x:Name="SceneNameBox" Width="{DynamicResource InputWidthValue}" />
-        </settings:SettingRow>
-
         <WrapPanel Margin="{DynamicResource ButtonRowMarginThickness}">
-            <Button Content="从当前设置创建" Margin="0,0,8,6" Click="OnCreateScene" />
-            <Button x:Name="UpdateSceneButton" Content="更新为当前设置" Margin="0,0,8,6" Click="OnUpdateScene" />
-            <Button x:Name="RenameSceneButton" Content="重命名" Margin="0,0,8,6" Click="OnRenameScene" />
-            <Button x:Name="DeleteSceneButton" Content="删除" Margin="0,0,8,6" Click="OnDeleteScene"
-                    Style="{DynamicResource DangerButtonStyle}" />
-            <Button x:Name="ApplySceneButton" Content="应用此预设" Margin="0,0,0,6" Click="OnApplyScene"
+            <Button x:Name="ApplySceneButton" Content="应用此预设" Margin="0,0,8,6" Click="OnApplyScene"
                     Style="{DynamicResource AccentButtonStyle}" />
+            <Button x:Name="UpdateSceneButton" Content="更新为当前" Margin="0,0,8,6" Click="OnUpdateScene" />
+            <Button x:Name="RenameSceneButton" Content="重命名" Margin="0,0,8,6" Click="OnRenameScene" />
+            <Button x:Name="DeleteSceneButton" Content="删除" Margin="0,0,0,6" Click="OnDeleteScene"
+                    Style="{DynamicResource DangerButtonStyle}" />
         </WrapPanel>
 
-        <TextBlock x:Name="SceneHint" Style="{DynamicResource HintTextStyle}" />
+        <!-- 状态行：只放操作反馈（一行说完）；「这是干嘛的」在最上面的常驻说明里 -->
+        <TextBlock x:Name="SceneStatus" Style="{DynamicResource HintTextStyle}" />
     </StackPanel>
 </UserControl>

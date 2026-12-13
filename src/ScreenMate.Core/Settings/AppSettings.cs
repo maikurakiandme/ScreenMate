@@ -23,6 +23,25 @@ public enum WallpaperFit
 }
 
 /// <summary>
+/// 网络壁纸来源（<c>None</c> = 用本地壁纸路径）。来源约束 = 零配置
+/// （不注册 / 不登录 / 不填 key），选型与实测见 <c>NetworkWallpaperSources</c>。
+/// </summary>
+public enum WallpaperNetworkSource
+{
+    /// <summary>不用网络壁纸（本地图片 / 文件夹）。</summary>
+    None,
+
+    /// <summary>必应每日图片（近 8 天，含版权说明）。</summary>
+    BingDaily,
+
+    /// <summary>随机美图（Unsplash 摄影，按日期取种子）。</summary>
+    PicsumRandom,
+
+    /// <summary>地球每日照（NASA EPIC 卫星，DSCOVR 拍的地球全景）。</summary>
+    NasaEpic,
+}
+
+/// <summary>
 /// 应用设置（%APPDATA%\ScreenMate\settings.json）。
 /// 字段只增不删不改语义（兼容约定见 docs/design/02-plugin-api-v1.md「版本与兼容」）。
 /// </summary>
@@ -54,6 +73,9 @@ public sealed class AppSettings
 
     /// <summary>壁纸填充方式。</summary>
     public WallpaperFit WallpaperFit { get; set; } = WallpaperFit.Cover;
+
+    /// <summary>网络壁纸来源（None = 本地图片 / 文件夹；选了来源时忽略 WallpaperPath）。</summary>
+    public WallpaperNetworkSource WallpaperNetworkSource { get; set; } = WallpaperNetworkSource.None;
 
     /// <summary>被禁用的插件 id 列表（不在列表中的插件默认启用）。</summary>
     public List<string> DisabledPlugins { get; set; } = new();

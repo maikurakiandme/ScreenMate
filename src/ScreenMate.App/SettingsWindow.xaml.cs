@@ -42,8 +42,8 @@ public sealed class SettingsContext
     /// <summary>主屏矩形（虚拟桌面物理像素）——用来算「虚拟缝」宽度。</summary>
     public required Func<ScreenRect> PrimaryScreen { get; init; }
 
-    /// <summary>可选作「副屏托管应用」的顶层窗口（应用名 + 标题；来自窗口枚举）。</summary>
-    public required Func<IReadOnlyList<(string ProcessName, string Title)>> ListHostedWindows { get; init; }
+    /// <summary>可选作「副屏托管应用」的应用（按进程分组；来自窗口枚举）。</summary>
+    public required Func<IReadOnlyList<ScreenMate.Content.Hosting.HostedAppCandidate>> ListHostedApps { get; init; }
 
     /// <summary>打开日志目录（设置 → 关于 → 开发者）。</summary>
     public Action? OpenLogDirectory { get; init; }

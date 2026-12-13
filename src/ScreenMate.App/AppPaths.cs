@@ -17,6 +17,8 @@ public sealed class AppPaths
         TempRoot = Path.Combine(AppDataRoot, "tmp");
         LogDirectory = Path.Combine(AppDataRoot, "logs");
         SettingsFile = Path.Combine(AppDataRoot, "settings.json");
+        PendingPluginInstallFile = Path.Combine(AppDataRoot, "pending-plugin-install.txt");
+        WallpaperCacheRoot = Path.Combine(AppDataRoot, "wallpaper-cache");
 
         Directory.CreateDirectory(AppDataRoot);
         Directory.CreateDirectory(UserPluginsRoot);
@@ -50,6 +52,14 @@ public sealed class AppPaths
     public string LogDirectory { get; }
 
     public string SettingsFile { get; }
+
+    /// <summary>
+    /// 待装插件包路径的转交文件（双击 <c>.ScreenMate</c> 时新实例写入、主实例读取安装）。
+    /// </summary>
+    public string PendingPluginInstallFile { get; }
+
+    /// <summary>网络壁纸的本地缓存目录（下载后当文件夹壁纸轮播）。</summary>
+    public string WallpaperCacheRoot { get; }
 
     /// <summary>内置插件目录（随包，位于 WebRoot\plugins）。</summary>
     public string BuiltInPluginsRoot => Path.Combine(WebRoot, "plugins");

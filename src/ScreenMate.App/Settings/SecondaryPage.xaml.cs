@@ -1,27 +1,26 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using ScreenMate.App.Interop;
+using ScreenMate.Content.Hosting;
 using ScreenMate.Core.Display;
 using ScreenMate.Core.Settings;
 using UserControl = System.Windows.Controls.UserControl;
 
 namespace ScreenMate.App.Settings;
 
-/// <summary>副屏设置：接管哪块副屏 + 在副屏上托管一个应用窗口。</summary>
+/// <summary>副屏设置：接管哪块副屏 + 托管应用（2026-12-12 重做为应用列表）。</summary>
 public partial class SecondaryPage : UserControl, ISettingsPage
 {
     private readonly SettingsContext _context;
+
+    /// <summary>待保存的托管应用列表（点「保存」才写回设置）。</summary>
+    private List<string> _pendingHostedApps = new();
 
     public SecondaryPage(SettingsContext context)
     {
         InitializeComponent();
         _context = context;
-
-        HostedPlacementBox.Items.Add("铺满副屏");
-        HostedPlacementBox.Items.Add("左半屏");
-        HostedPlacementBox.Items.Add("右半屏");
-        HostedPlacementBox.Items.Add("上半屏");
-        HostedPlacementBox.Items.Add("下半屏");
 
         // 下拉只放短名字 —— 差别由下面那行说明和技术细节区讲清楚（docs/design/40 §七 文案规范）。
         CursorBoundaryBox.Items.Add(new ComboBoxItem { Content = "自动（推荐）", Tag = CursorBoundaryModes.Auto });
@@ -53,9 +52,7 @@ public partial class SecondaryPage : UserControl, ISettingsPage
         settings.HostedApp = new HostedAppSettings
         {
             Enabled = HostedEnabledBox.IsChecked == true,
-            ProcessName = HostedProcessBox.Text.Trim(),
-            Title = HostedTitleBox.Text.Trim(),
-            Placement = (HostedAppPlacement)Math.Max(0, HostedPlacementBox.SelectedIndex),
+            ProcessNames = _pendingHostedApps.ToList(),
         };
 
         settings.CursorBoundaryMode = CursorBoundaryBox.SelectedItem is ComboBoxItem item
@@ -216,47 +213,81 @@ public partial class SecondaryPage : UserControl, ISettingsPage
     {
         var hosted = _context.Settings.HostedApp;
         HostedEnabledBox.IsChecked = hosted.Enabled;
-        HostedProcessBox.Text = hosted.ProcessName;
-        HostedTitleBox.Text = hosted.Title;
-        HostedPlacementBox.SelectedIndex = (int)hosted.Placement;
+        _pendingHostedApps = hosted.ProcessNames.ToList();
+
+        RefreshHostedAppsPanel();
+    }
+
+    /// <summary>托管应用列表（每行：应用名 + 移除按钮）。</summary>
+    private void RefreshHostedAppsPanel()
+    {
+        HostedAppsPanel.Children.Clear();
+        foreach (var name in _pendingHostedApps)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
+            row.Children.Add(new TextBlock
+            {
+                Text = name,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+
+            var remove = new Button
+            {
+                Content = "移除",
+                Margin = new Thickness(8, 0, 0, 0),
+                Tag = name,
+            };
+            remove.Click += OnRemoveHostedApp;
+            row.Children.Add(remove);
+            HostedAppsPanel.Children.Add(row);
+        }
 
         UpdateHostedHint();
     }
 
     private void UpdateHostedHint()
     {
-        var hosted = _context.Settings.HostedApp;
-        if (string.IsNullOrWhiteSpace(hosted.ProcessName))
-        {
-            HostedHint.Text = "还没选目标应用：点「选择窗口…」，从打开的窗口里挑一个。";
-            return;
-        }
-
-        var name = hosted.ProcessName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-            ? hosted.ProcessName
-            : hosted.ProcessName + ".exe";
-        HostedHint.Text = $"接管时把 {name} 搬到副屏，退出接管后自动还原。"
-            + "在副屏上操作它要按住过界手势键。";
+        HostedHint.Text = _pendingHostedApps.Count == 0
+            ? "还没选托管应用：点「添加应用…」从打开的应用里挑。"
+            : $"共 {_pendingHostedApps.Count} 个应用：开着托管模式就一直在副屏，关了就回主屏。";
     }
 
-    private void OnPickHostedWindow(object sender, RoutedEventArgs e)
+    private void OnPickHostedApps(object sender, RoutedEventArgs e)
     {
-        // 旧交互「捕获当前窗口」永远抓到设置窗自己（点按钮那一刻它就是前台窗口），
-        // 2026-12-12 改成「列出来挑」。
-        var candidates = _context.ListHostedWindows();
-        var picker = new HostedWindowPickerWindow(candidates)
+        // 候选 = 当前打开的应用（按进程分组）；已入列的标「已托管」。
+        var candidates = _context.ListHostedApps()
+            .Select(a => a with { IsHosted = _pendingHostedApps.Contains(a.ProcessName, StringComparer.OrdinalIgnoreCase) })
+            .ToList();
+        var picker = new HostedAppPickerWindow(candidates)
         {
             Owner = Window.GetWindow(this),
         };
 
-        if (picker.ShowDialog() != true || picker.Selected is not { } picked)
+        if (picker.ShowDialog() != true || picker.SelectedProcessNames.Count == 0)
         {
             return;
         }
 
-        HostedEnabledBox.IsChecked = true;
-        HostedProcessBox.Text = picked.ProcessName;
-        HostedTitleBox.Text = picked.Title;
-        UpdateHostedHint();
+        foreach (var name in picker.SelectedProcessNames)
+        {
+            var normalized = HostedAppSettings.NormalizeProcessName(name);
+            if (normalized.Length > 0 && !_pendingHostedApps.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+            {
+                _pendingHostedApps.Add(normalized);
+            }
+        }
+
+        RefreshHostedAppsPanel();
+    }
+
+    private void OnRemoveHostedApp(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string name })
+        {
+            return;
+        }
+
+        _pendingHostedApps.RemoveAll(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        RefreshHostedAppsPanel();
     }
 }

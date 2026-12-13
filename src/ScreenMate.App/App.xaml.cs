@@ -42,6 +42,7 @@ public partial class App : Application
     private Mutex? _instanceMutex;
     private EventWaitHandle? _showRequestEvent;
     private Thread? _showRequestThread;
+    private Coordinators.PluginInstallCoordinator? _pluginInstall;
     private AppPaths? _paths;
     private FileAppLog? _log;
     private TrayIconController? _tray;
@@ -69,6 +70,7 @@ public partial class App : Application
     /// </summary>
     private SettingsMutator? _settingsMutator;
     private WallpaperHost? _wallpaper;
+    private Coordinators.NetworkWallpaperCoordinator? _networkWallpaper;
     private InputModeWatcher? _inputWatcher;
     private HotkeyWatcher? _emergencyWatcher;
     private StartupService? _startup;
@@ -78,7 +80,8 @@ public partial class App : Application
     private Themes.ThemeService? _theme;
     private AppSettings _appSettings = new();
     private SecondaryScreenProvider? _secondaryProvider;
-    private HostedAppManager? _hostedApp;
+    private Coordinators.HostedAppsCoordinator? _hostedApps;
+    private Coordinators.HostingActionsCoordinator? _hostingActions;
     private DateTime _lastEmergencyReset = DateTime.MinValue;
     private System.Threading.Timer? _zOrderTimer;
     private ForegroundWatcher? _foregroundWatcher;
@@ -229,12 +232,21 @@ public partial class App : Application
         {
             // 真的已有实例在跑 → 通知它显示一下（让用户看到反应），自己退出。
             _bootstrapLog?.Info("检测到已有实例在运行，本次启动退出。");
+
+            // 双击 .ScreenMate 装插件：转交给主实例装（单写者，避免两个进程并发写插件目录）。
+            var pendingInstall = Core.Startup.CommandLineOptions.Parse(e.Args).InstallPlugin;
+            if (!string.IsNullOrWhiteSpace(pendingInstall))
+            {
+                Coordinators.PluginInstallCoordinator.Forward(pendingInstall, new AppPaths());
+            }
+
             RequestExistingInstanceToShow();
             Shutdown();
             return;
         }
 
         StartShowRequestListener();
+        StartPluginInstallCoordinator();
 
         try
         {
@@ -400,7 +412,7 @@ public partial class App : Application
     /// </summary>
     private void PrepareForExit()
     {
-        _hostedApp?.Detach();
+        _hostedApps?.Dispose();
         _systemStats?.Dispose();
         _seamClipper?.Dispose();
         _mouseTracker?.Dispose();
@@ -408,12 +420,14 @@ public partial class App : Application
         _inputWatcher?.Dispose();
         _emergencyWatcher?.Dispose();
         _wallpaper?.Dispose();
+        _networkWallpaper?.Dispose();
         _hotkey?.Dispose();
         _foregroundWatcher?.Dispose();
         _tokenTray?.Dispose();
         _tray?.Dispose();
         _gdiWatcher?.Dispose();
         _showRequestEvent?.Dispose();
+        _pluginInstall?.Dispose();
         _instanceMutex?.Dispose();
 
         // WebView2 不释放的话，浏览器子进程可能残留（退出时白占内存）。
@@ -485,6 +499,18 @@ public partial class App : Application
         }
     }
 
+    /// <summary>主实例：启动插件安装协调器（双击 .ScreenMate 文件的转交入口；实现见 Coordinators）。</summary>
+    private void StartPluginInstallCoordinator()
+    {
+        _pluginInstall = new Coordinators.PluginInstallCoordinator(
+            new AppPaths(),
+            () => _pluginService,
+            message => _tray?.Notify("ScreenMate", message),
+            message => _log?.Info(message),
+            _bootstrapLog);
+        _pluginInstall.StartListener(action => Dispatcher.Invoke(action));
+    }
+
     private void BuildApplication(string[] args)
     {
         _paths = new AppPaths();
@@ -543,13 +569,6 @@ public partial class App : Application
             RunInBackground,
             () => _container?.ReapplyPlacement(),
             () => _controller?.ReassertCursorClip(),
-            () =>
-            {
-                if (_hostedApp?.IsAttached == true)
-                {
-                    _hostedApp.RaiseTop();
-                }
-            },
             ShowDevPreviewAsync);
 
         // 无接缝布局（docs/design/37）：接管期间把副屏挪到与主屏不共享任何一条边 →
@@ -635,7 +654,12 @@ public partial class App : Application
 
         _dashboard = new DashboardHost(_paths, CreatePluginLoader, _bridge, _log, Dispatcher, PluginSources, options.Diagnostics);
         _wallpaper = new WallpaperHost(_dashboard, _log);
-        _wallpaper.Apply(ToWallpaperOptions(_appSettings));
+        _networkWallpaper = new Coordinators.NetworkWallpaperCoordinator(
+            _paths.WallpaperCacheRoot,
+            options => _wallpaper?.Apply(options),
+            message => _log?.Info(message),
+            message => NotifyFromBackground(message));
+        ApplyWallpaper(_appSettings);
 
         _container = new ScreenContainerWindow(_dashboard, () => _topology?.Primary ?? default);
         var surface = new ContainerSurface(
@@ -678,15 +702,29 @@ public partial class App : Application
             new CursorVisibilityProbe());
         _engine = engine;
 
-        // 宿主应用：把第三方窗口托管到副屏（窗口守卫对它豁免）。
-        _hostedApp = new HostedAppManager(new Win32HostedWindowService());
+        // 托管模式（2026-12-12 重做）：把托管应用「钉」在副屏上，与接管模式互斥。
+        // 不建容器、不置顶、不豁免守卫（旧版抢 z 序是「托管失效 + 托盘无响应」的根源）。
+        _hostedApps = new Coordinators.HostedAppsCoordinator(
+            new Win32HostedWindowService(),
+            () => _secondaryProvider?.Current,
+            () => _topology.Primary,
+            () => _appSettings.HostedApp,
+            message => _log?.Info(message));
+        _hostingActions = new Coordinators.HostingActionsCoordinator(
+            () => _appSettings,
+            _settingsMutator,
+            _hostedApps,
+            () => _controller?.IsActive == true,
+            () => _controller?.ExitAsync() ?? Task.CompletedTask,
+            message => _tray?.Notify("ScreenMate", message),
+            message => _log?.Info(message),
+            () => _settingsWindow);
 
         var guard = new WindowGuard(
             _topology,
             new Win32WindowEnumerator(),
             new Win32WindowMover(message => _log.Info(message)),
-            Environment.ProcessId,
-            _hostedApp.IsExempt);
+            Environment.ProcessId);
         var guardRunner = new WindowGuardRunner(guard, _log);
 
         var watchdogTimer = new SystemPeriodicTimer(() => _controller?.ReassertCursorClip());
@@ -721,7 +759,14 @@ public partial class App : Application
 
             UpdateTrayState(state);
             _inputWatcher?.Resync();
-            ApplyHostedApp(state);
+
+            // 互斥单点把守：无论哪条路径进的接管（托盘 / 自动 / 命令行），托管都先退场。
+            if (state == TakeoverState.TakeoverActive && _appSettings.HostedApp.Enabled)
+            {
+                _settingsMutator?.Mutate(s => s.HostedApp.Enabled = false);
+                _hostedApps?.Stop();
+                _tray?.Notify("ScreenMate", "接管接管了副屏，托管先关了（应用回主屏）。");
+            }
         };
 
         _controller.InputModeChanged += (_, mode) =>
@@ -759,13 +804,16 @@ public partial class App : Application
             () => _container!.ReloadDashboard(),
             ShowSettingsWindow,
             Shutdown,
-            ImportPluginFromDialog,
-            () => _appSettings.Scenes,
-            () => _appSettings.ActiveSceneId,
-            ApplyScene,
-            () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
-            () => _appSettings.SecondaryScreenId,
-            SelectSecondaryScreen,
+            onImportPlugin: () => _pluginInstall?.ImportFromDialog(),
+            onPickHostedApps: PickHostedApps,
+            onToggleHosting: () => _ = ToggleHostingAsync(),
+            hostingActive: () => _appSettings.HostedApp.Enabled,
+            sceneProvider: () => _appSettings.Scenes,
+            activeSceneId: () => _appSettings.ActiveSceneId,
+            onSceneSelected: ApplyScene,
+            displayProvider: () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
+            selectedDisplayId: () => _appSettings.SecondaryScreenId,
+            onDisplaySelected: SelectSecondaryScreen,
             onLayoutEdit: () => _layoutCoordinator?.ToggleEditMode(),
             activeIconPath: Path.Combine(AppContext.BaseDirectory, "tray-active.ico"),
             log: message => _log?.Warn(message),
@@ -809,6 +857,19 @@ public partial class App : Application
 
         WritePluginManifest();
         _layoutCoordinator?.WriteLayoutFile();
+
+        // 插件文件关联（.ScreenMate）：启动时幂等注册 HKCU（当前用户、无需管理员；
+        // 2026-12-12 用户确认「启动时自动注册」）。写失败只记日志，不挡启动。
+        var exePath = Environment.ProcessPath
+            ?? Path.Combine(AppContext.BaseDirectory, "ScreenMate.App.exe");
+        Interop.FileAssociationRegistrar.Register(exePath, message => _log?.Info(message));
+
+        // --install-plugin <包路径>：没有实例在跑时随启动安装（双击 .ScreenMate 文件的第二条路径；
+        // 已有实例在跑时由新实例转交，见 OnStartup 的 ForwardPluginInstall）。
+        if (!string.IsNullOrWhiteSpace(options.InstallPlugin))
+        {
+            _pluginInstall?.InstallPackage(options.InstallPlugin);
+        }
 
         // --scene <名称或id>：按场景拉起（开机自启参数 / 桌面快捷方式）。放在接管之前，先切内容再上屏。
         if (!string.IsNullOrWhiteSpace(options.Scene))
@@ -862,6 +923,9 @@ public partial class App : Application
         // 启动对账（before = null）：按记忆意图 / 强制开关决定要不要一上来就自动接管
         // （「开机插着屏且上次是接管态」也自动接管，语义见 docs/design/22）。
         RunInBackground(() => _topologyCoordinator!.ReconcileAsync("启动对账"), "启动拓扑对账");
+
+        // 托管模式随设置恢复（上次开着就接着托管；与接管的互斥在 EnterTakeoverAsync / ToggleHostingAsync 里把守）。
+        SyncHostingFromSettings();
 
         if (options.OpenSettings)
         {
@@ -1112,6 +1176,7 @@ public partial class App : Application
             return;
         }
 
+        // 互斥（2026-12-12）：进接管时托管的退场由 StateChanged 单点把守，这里不重复。
         var entered = await _controller.EnterAsync();
         if (entered)
         {
@@ -1161,42 +1226,6 @@ public partial class App : Application
         _pluginCatalog?.Invalidate();
         WritePluginManifest();
         _container?.ReloadDashboard();
-    }
-
-    /// <summary>托盘快捷导入插件（zip 包）。</summary>
-    private void ImportPluginFromDialog()
-    {
-        var service = _pluginService;
-        if (service is null)
-        {
-            return;
-        }
-
-        try
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "导入插件（zip 包）",
-                Filter = "插件包|*.zip|所有文件|*.*",
-                CheckFileExists = true,
-            };
-
-            if (dialog.ShowDialog() != true)
-            {
-                return;
-            }
-
-            var result = service.ImportZip(dialog.FileName);
-            _tray?.Notify(
-                "ScreenMate",
-                result.Success ? result.Message : $"导入失败：{result.Message}");
-        }
-        catch (Exception ex)
-        {
-            // 文件对话框本身也可能失败（磁盘 / 权限）—— 不能让异常从托盘回调里逃出去。
-            _log?.Error("导入插件失败。", ex);
-            _tray?.Notify("ScreenMate", $"导入失败：{ex.Message}");
-        }
     }
 
     /// <summary>内置插件 id 清单（用户插件不得同名覆盖）。</summary>
@@ -1283,10 +1312,10 @@ public partial class App : Application
                 ExecutablePath = Environment.ProcessPath ?? AppContext.BaseDirectory,
                 SecondaryScreens = () => _topology?.SecondaryScreens ?? Array.Empty<DisplayInfo>(),
                 PrimaryScreen = () => _topology?.Primary ?? default,
-                ListHostedWindows = () => HostedAppManager.PickableWindows(
+                ListHostedApps = () => HostedAppPlanner.PickableApps(
                         new Win32HostedWindowService().Enumerate(),
-                        Path.GetFileName(Environment.ProcessPath))
-                    .Select(w => (w.ProcessName, w.Title))
+                        Path.GetFileNameWithoutExtension(Environment.ProcessPath),
+                        _appSettings.HostedApp.ProcessNames)
                     .ToList(),
                 OpenLogDirectory = OpenLogDirectory,
                 SimulationEnabled = () => _topology?.SimulationEnabled == true,
@@ -1359,7 +1388,10 @@ public partial class App : Application
         }
 
         RegisterHotkey(settings.EmergencyHotkey);
-        _wallpaper?.Apply(ToWallpaperOptions(settings));
+        ApplyWallpaper(settings);
+
+        // 托管模式：设置保存后立即生效（开 → 开始维持；关 → 应用回主屏）。
+        SyncHostingFromSettings();
         var boundary = CursorBoundaryModes.ResolveEffective(
             settings.CursorBoundaryMode,
             MultiPlaneOverlayProbe.IsDisabled());
@@ -1386,6 +1418,9 @@ public partial class App : Application
             RestartTakeoverForScreenChange();
         }
     }
+
+    /// <summary>按生效设置同步托管模式（设置保存 / 启动时调）。</summary>
+    private void SyncHostingFromSettings() => _hostingActions?.SyncFromSettings();
 
     /// <summary>换副屏时重新接管（退出 → 进入），让容器落到新副屏上。</summary>
     private void RestartTakeoverForScreenChange()
@@ -1426,11 +1461,10 @@ public partial class App : Application
                 return;
             }
 
-            var raised = _container?.EnsureTopmost(handle => _hostedApp?.IsExempt(handle) == true) == true;
+            var raised = _container?.EnsureTopmost() == true;
             if (raised)
             {
                 _log?.Info("副屏容器被其他窗口盖住，已重新置顶。");
-                _hostedApp?.RaiseTop();
             }
         }
         catch (Exception ex)
@@ -1509,6 +1543,22 @@ public partial class App : Application
             settings.WallpaperOrder,
             settings.WallpaperFit);
 
+    /// <summary>
+    /// 应用壁纸：选了网络来源 → 走网络协调器（下载到缓存当文件夹壁纸）；否则走本地路径。
+    /// </summary>
+    private void ApplyWallpaper(AppSettings settings)
+    {
+        if (settings.WallpaperNetworkSource != WallpaperNetworkSource.None && _networkWallpaper is not null)
+        {
+            RunInBackground(
+                () => _networkWallpaper.TryApplyAsync(settings),
+                "应用网络壁纸");
+            return;
+        }
+
+        _wallpaper?.Apply(ToWallpaperOptions(settings));
+    }
+
     private async Task EmergencyResetAsync()
     {
         if (_controller is null)
@@ -1528,43 +1578,10 @@ public partial class App : Application
         _tray?.Notify("ScreenMate", "恢复正常模式，鼠标还你了。");
     }
 
-    /// <summary>
-    /// 接管状态变化时处理宿主应用窗口：
-    /// 进入接管 → 把匹配的第三方窗口托管到副屏；离开接管 → 还原到原位置。
-    /// </summary>
-    private void ApplyHostedApp(TakeoverState state)
-    {
-        var hosted = _hostedApp;
-        var container = _container;
-        if (hosted is null || container is null)
-        {
-            return;
-        }
+    /// <summary>托管模式开关与「托管应用」选应用：编排在 <see cref="Coordinators.HostingActionsCoordinator" />。</summary>
+    private Task ToggleHostingAsync() => _hostingActions?.ToggleHostingAsync() ?? Task.CompletedTask;
 
-        if (state != TakeoverState.TakeoverActive)
-        {
-            if (hosted.IsAttached)
-            {
-                hosted.Detach();
-                _log?.Info("已把托管窗口还原到原位置。");
-            }
-
-            return;
-        }
-
-        // 目标矩形用容器的实际屏幕区域：正常模式 = 整块副屏；开发预览模式 = 预览窗位置（这样能看见）。
-        var surface = container.SurfaceRect;
-        if (surface.IsEmpty)
-        {
-            return;
-        }
-
-        var matched = hosted.Attach(_appSettings.HostedApp, surface);
-        if (matched is not null)
-        {
-            _log?.Info($"已托管窗口「{matched.Value.Title}」（{matched.Value.ProcessName}）→ {surface}。");
-        }
-    }
+    private void PickHostedApps() => _hostingActions?.PickHostedApps();
 
     /// <summary>查插件声明的权限（桥调用按权限校验）。走插件目录缓存，不重复扫盘。</summary>
     private IReadOnlyList<string> ResolvePermissions(string? pluginId)
