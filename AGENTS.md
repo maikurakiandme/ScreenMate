@@ -13,11 +13,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能已完成，进入维护期；**当前已发布版本 v1.17.0**（2026-12-13 发布：
-  网络壁纸（三来源零配置）、插件 `.ScreenMate` 专有格式（双击即装）、托管模式重做（按应用「钉」副屏、与接管互斥，见 docs/design/41）、
-  Fluent 选色器、内容预设缩略图与删除修复；
-  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.17.0.md`），
-  **开发中的版本号 `1.17.1-dev`**（csproj 里的 `<Version>`）。
+- **阶段**：v1 功能已完成，进入维护期；**当前已发布版本 v1.17.1**（2026-12-13 发布：
+  托盘菜单精简（设置紧挨退出）、壁纸轮播间隔预设 + 自定义、本地壁纸一键清除、
+  网络壁纸缓存自动清理、检查更新失败给 GitHub 手动下载出路；
+  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.17.1.md`），
+  **开发中的版本号 `1.17.2-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统现状（v1.14.0 已发版，2026-12-10）**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）。
