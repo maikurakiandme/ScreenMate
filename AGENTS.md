@@ -44,10 +44,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
      （现在的拆分路线与已拆清单见 docs/design/32 §六；动启动链路，单独一轮 + 单独验证）；
   2. **CI 的 `--gdi-probe` 看第一次真实运行**（windows runner 会话能不能跑 WinForms 菜单段）；
      不稳就撤该步骤（本地自检不受影响）；
-  3. **补测按 [docs/research/09](docs/research/09-coverage-baseline.md) 的优先级**：
-     `NetProxy`（SSRF 边界，63.2%）第一，然后 CursorClipDepth / WindowGuardRunner；
-  4. （可选）托盘图标在**真实任务栏 / 溢出区**的目检 —— 形状与配色已用
+     **前提：本地有 4 个未推提交**（组合根拆分 / 清理 / dist 策略 / 覆盖率基线），先 push（红线，要用户点头）；
+  3. （可选）托盘图标在**真实任务栏 / 溢出区**的目检 —— 形状与配色已用
      `--tray-icon-preview` 看过，剩下的是「真实托盘里的像素对齐与 DPI」。
+  已完成（2026-12-13 同日）：**补测**（原清单 #3）—— CursorClipDepth / WindowGuardRunner / IPeriodicTimer 拉到 100%，
+  NetProxy 到 70.5%（残余是真实网络连接路径），现状与剩余项见 [docs/research/09](docs/research/09-coverage-baseline.md)。
   已结案（别再当 bug 报）：副屏卡片偏小（用户 2026-12-10 手动调过，正常）；
   `--dev-preview` 预览窗「单屏环境下创建后被隐藏」（多屏环境实测可见，是环境问题）。
 - **不做：winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，

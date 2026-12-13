@@ -14,12 +14,13 @@ public sealed class WindowGuardRunner : ITakeoverWindowGuard
     private readonly IPeriodicTimer _timer;
     private readonly IAppLog _log;
 
-    public WindowGuardRunner(WindowGuard guard, IAppLog log, TimeSpan? interval = null)
+    /// <param name="timerFactory">定时器工厂（测试注入假定时器用；缺省用 <see cref="SystemPeriodicTimer"/>）。</param>
+    public WindowGuardRunner(WindowGuard guard, IAppLog log, TimeSpan? interval = null, Func<Action, IPeriodicTimer>? timerFactory = null)
     {
         _guard = guard;
         _log = log;
         Interval = interval ?? DefaultInterval;
-        _timer = new SystemPeriodicTimer(() => Sweep());
+        _timer = (timerFactory ?? (callback => new SystemPeriodicTimer(callback)))(() => Sweep());
     }
 
     public TimeSpan Interval { get; }
