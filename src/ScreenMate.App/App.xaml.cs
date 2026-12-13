@@ -23,6 +23,7 @@ using ScreenMate.Plugins;
 using ScreenMate.App.Update;
 using Velopack;
 using Application = System.Windows.Application; // WPF/WinForms 双开时的类名消歧
+using EnvironmentErrorDialog = ScreenMate.App.Windows.EnvironmentErrorDialog; // 「Windows」在表达式里会撞上 Application.Windows 属性
 
 namespace ScreenMate.App;
 
@@ -31,17 +32,11 @@ namespace ScreenMate.App;
 /// </summary>
 public partial class App : Application
 {
-    private readonly string _instanceMutexName = @"Local\ScreenMate.SingleInstance";
+    /// <summary>启动编排：单实例互斥体 + 显示请求监听（2026-12-13 抽出，Coordinators/SingleInstanceCoordinator）。</summary>
+    private Coordinators.SingleInstanceCoordinator? _singleInstance;
 
-    /// <summary>「把我显示出来」信号事件名：第二个实例用它通知已在运行的实例。</summary>
-    private const string ShowRequestEventName = @"Local\ScreenMate.ShowRequest";
-
-    /// <summary>等互斥体的时长：已有实例正在退出时，等一下就能接管，不必让用户重试。</summary>
-    private static readonly TimeSpan InstanceMutexWait = TimeSpan.FromSeconds(3);
-
-    private Mutex? _instanceMutex;
-    private EventWaitHandle? _showRequestEvent;
-    private Thread? _showRequestThread;
+    /// <summary>开发模式：模拟副屏 / 仪表盘预览（2026-12-13 抽出，Coordinators/DevModeCoordinator）。</summary>
+    private Coordinators.DevModeCoordinator? _devMode;
     private Coordinators.PluginInstallCoordinator? _pluginInstall;
     private AppPaths? _paths;
     private FileAppLog? _log;
@@ -209,39 +204,19 @@ public partial class App : Application
         // 比带着一个 UI 小毛病继续跑更糟糕。记日志 + 托盘提示，然后继续。
         DispatcherUnhandledException += OnDispatcherUnhandledException;
 
-        // 单实例：用「带超时的等待」而不是「构造时判定是不是第一个」。
-        // 构造判定有个坑：已有实例正在退出（更新后重启 / 崩溃残留）时，新实例会被判成
-        // 「不是第一个」而直接退出 —— 用户看到的就是「点击图标毫无反应」。
-        _instanceMutex = new Mutex(false, _instanceMutexName);
-        var ownsMutex = false;
-        try
+        // 单实例：用「带超时的等待」而不是「构造时判定是不是第一个」（语义见 SingleInstanceCoordinator）。
+        _singleInstance = new Coordinators.SingleInstanceCoordinator(
+            _bootstrapLog,
+            message => _tray?.Notify("ScreenMate", message));
+        if (!_singleInstance.TryAcquire())
         {
-            ownsMutex = _instanceMutex.WaitOne(InstanceMutexWait);
-        }
-        catch (AbandonedMutexException)
-        {
-            // 持有者进程崩了(mutex 没人释放)：所有权已经转给我们，直接接管。
-            ownsMutex = true;
-        }
-
-        if (!ownsMutex)
-        {
-            // 真的已有实例在跑 → 通知它显示一下（让用户看到反应），自己退出。
-            _bootstrapLog?.Info("检测到已有实例在运行，本次启动退出。");
-
-            // 双击 .ScreenMate 装插件：转交给主实例装（单写者，避免两个进程并发写插件目录）。
-            var pendingInstall = Core.Startup.CommandLineOptions.Parse(e.Args).InstallPlugin;
-            if (!string.IsNullOrWhiteSpace(pendingInstall))
-            {
-                Coordinators.PluginInstallCoordinator.Forward(pendingInstall, new AppPaths());
-            }
-
-            RequestExistingInstanceToShow();
+            // 真的已有实例在跑 → 交接待办（插件包转交 + 显示请求）后退出，绝不静默退出。
+            Coordinators.SingleInstanceCoordinator.HandOffToRunningInstance(e.Args, _bootstrapLog);
             Shutdown();
             return;
         }
 
-        StartShowRequestListener();
+        _singleInstance.StartListener(action => Dispatcher.Invoke(action));
         StartPluginInstallCoordinator();
 
         try
@@ -421,9 +396,8 @@ public partial class App : Application
         _tokenTray?.Dispose();
         _tray?.Dispose();
         _gdiWatcher?.Dispose();
-        _showRequestEvent?.Dispose();
+        _singleInstance?.Dispose();
         _pluginInstall?.Dispose();
-        _instanceMutex?.Dispose();
 
         // WebView2 不释放的话，浏览器子进程可能残留（退出时白占内存）。
         _dashboard?.Dispose();
@@ -431,67 +405,6 @@ public partial class App : Application
         // 退出路径兜底：解除我们装上的光标裁剪（ClipCursor 不会随进程退出自动解除；
         // 强杀 / 崩溃走光标看门狗兜底，两者合起来覆盖全部退出方式）。
         Win32CursorClipper.ReleaseIfHeld();
-    }
-
-    /// <summary>启动「显示请求」监听：第二个实例发信号时，让已在运行的实例给用户一个反应。</summary>
-    private void StartShowRequestListener()
-    {
-        try
-        {
-            _showRequestEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowRequestEventName);
-            _showRequestThread = new Thread(() =>
-            {
-                var handle = _showRequestEvent;
-                while (handle is not null)
-                {
-                    try
-                    {
-                        if (!handle.WaitOne(TimeSpan.FromSeconds(1)))
-                        {
-                            continue;
-                        }
-                    }
-                    catch (ObjectDisposedException)
-                    {
-                        return;
-                    }
-
-                    Dispatcher.Invoke(() =>
-                    {
-                        _log?.Info("收到第二个实例的「显示请求」→ 托盘提示已在运行。");
-                        _tray?.Notify("ScreenMate", "已经开着 —— 托盘图标就是我。");
-                    });
-                }
-            })
-            {
-                IsBackground = true,
-                Name = "ScreenMate.ShowRequest",
-            };
-            _showRequestThread.Start();
-        }
-        catch (Exception ex)
-        {
-            _bootstrapLog?.Error("显示请求监听启动失败（不影响主功能）。", ex);
-        }
-    }
-
-    /// <summary>第二个实例：通知已在运行的实例「把我显示出来」。</summary>
-    private static void RequestExistingInstanceToShow()
-    {
-        try
-        {
-            if (EventWaitHandle.TryOpenExisting(ShowRequestEventName, out var handle))
-            {
-                using (handle)
-                {
-                    handle.Set();
-                }
-            }
-        }
-        catch (Exception)
-        {
-            // 通知失败无所谓：本次实例照样退出。
-        }
     }
 
     /// <summary>主实例：启动插件安装协调器（双击 .ScreenMate 文件的转交入口；实现见 Coordinators）。</summary>
@@ -520,14 +433,14 @@ public partial class App : Application
             _log.Info("诊断模式已开启：页面自检、数据桥自检与 DevTools 会执行。");
         }
 
-        _updateService = CreateUpdateService(options);
+        _updateService = VelopackUpdateService.FromOptions(options, _log);
         _updateService.BeforeApply = PrepareForExit;
 
         // --update-now：命令行直接跑「检查 → 下载 → 应用更新」全流程（联调/自动化验证用）。
         // 与 --update-source <路径或URL> 配合使用，可以对着本地目录验证整条更新链路。
         if (options.UpdateNow)
         {
-            _ = RunUpdateNowAsync();
+            _ = UpdateCommandRunner.RunAsync(_updateService, _log, PrepareForExit);
             return;
         }
 
@@ -553,6 +466,24 @@ public partial class App : Application
         _secondaryProvider.Fallback += (_, screen) =>
             _log.Warn($"选中的副屏已不可用，回退到：{screen.DisplayName} {screen.Rect}。");
 
+        // 开发模式（模拟副屏 / 仪表盘预览，2026-12-13 抽出）：只在调试路径上用。
+        _devMode = new Coordinators.DevModeCoordinator(
+            () => _topology,
+            () => _container,
+            () => _secondaryProvider,
+            () => _appSettings.DashboardColumns,
+            () => _wallpaper?.RootFolder,
+            shown =>
+            {
+                if (_topologyCoordinator is not null)
+                {
+                    _topologyCoordinator.DevPreviewShown = shown;
+                }
+            },
+            message => _log?.Info(message),
+            (message, ex) => _log?.Error(message, ex),
+            ShowEnvironmentError);
+
         // 三个接线层协调器（2026-12-04 从组合根抽出来）：依赖全部用惰性委托，
         // 这样它们可以在被依赖对象（控制器 / 仪表盘 / 托盘）建好之前就装配。
         _topologyCoordinator = new Coordinators.TopologyCoordinator(
@@ -564,7 +495,7 @@ public partial class App : Application
             RunInBackground,
             () => _container?.ReapplyPlacement(),
             () => _controller?.ReassertCursorClip(),
-            ShowDevPreviewAsync);
+            _devMode.ShowDevPreviewAsync);
 
         // 无接缝布局（docs/design/37）：接管期间把副屏挪到与主屏不共享任何一条边 →
         // 主屏四条边的外侧不属于任何显示器 → 光标越界墨迹无处可画（碎片物理上不存在），
@@ -673,7 +604,9 @@ public partial class App : Application
         var clipper = new Win32CursorClipper();
 
         // 光标度量：算出「光标图像会画到副屏上」的范围 → 保守模式下的内缩量（见 docs/design/14）。
-        var cursorMetrics = new Win32CursorMetrics(DpiAt, message => _log.Info(message));
+        var cursorMetrics = new Win32CursorMetrics(
+            (x, y) => DisplayDpiLookup.DpiAt(_topology?.Screens, x, y),
+            message => _log.Info(message));
 
         // 「自动」模式：系统关着 MPO（光标由 DWM 合成，会被正确裁剪）→ 用精确模式（完美）；
         // 开着 MPO（硬件光标平面，跨屏会溢出）→ 用智能（接缝裁剪位图）。
@@ -863,6 +796,16 @@ public partial class App : Application
             ?? Path.Combine(AppContext.BaseDirectory, "ScreenMate.App.exe");
         Interop.FileAssociationRegistrar.Register(exePath, message => _log?.Info(message));
 
+        RunStartupSequence(options, firstRun);
+    }
+
+    /// <summary>
+    /// 启动序列（装配完成后按顺序拉起）：插件包安装、场景切换、z 序守护、首次运行引导、
+    /// 命令行开关（--dev-sim / --takeover / --edit-layout / --dev-preview / --usage-preview）、
+    /// 启动对账、托管恢复、设置窗口。
+    /// </summary>
+    private void RunStartupSequence(CommandLineOptions options, bool firstRun)
+    {
         // --install-plugin <包路径>：没有实例在跑时随启动安装（双击 .ScreenMate 文件的第二条路径；
         // 已有实例在跑时由新实例转交，见 OnStartup 的 ForwardPluginInstall）。
         if (!string.IsNullOrWhiteSpace(options.InstallPlugin))
@@ -877,12 +820,12 @@ public partial class App : Application
         }
 
         // z 序守护：容器被别的窗口盖住时重新置顶（3s 一次，只在真被盖住时才动作）。
-        _zOrderCoordinator = new Coordinators.ZOrderCoordinator(() => _controller, () => _container, _log);
+        _zOrderCoordinator = new Coordinators.ZOrderCoordinator(() => _controller, () => _container, _log!);
 
         // 首次运行：没有 settings.json = 全新安装，弹欢迎引导（只出现一次）。
         if (firstRun)
         {
-            _log.Info("首次运行：显示欢迎引导。");
+            _log?.Info("首次运行：显示欢迎引导。");
             ShowWelcome();
         }
 
@@ -890,7 +833,7 @@ public partial class App : Application
         {
             // --dev-sim [n]：n = 模拟副屏数量（默认 1），用于验证多副屏选择器。
             // --dev-sim-side <摆位>：right / left / top / bottom / 四角斜接，验证任意拼接方向。
-            ApplySimulation(true, options.DevSimulationCount, options.DevSimulationSide);
+            _devMode!.ApplySimulation(true, options.DevSimulationCount, options.DevSimulationSide);
         }
 
         if (options.Takeover)
@@ -906,7 +849,7 @@ public partial class App : Application
 
         if (options.DevPreview)
         {
-            RunInBackground(ShowDevPreviewAsync, "开发预览窗口");
+            RunInBackground(() => _devMode!.ShowDevPreviewAsync(), "开发预览窗口");
         }
 
         if (options.UsagePreview)
@@ -925,173 +868,6 @@ public partial class App : Application
         if (options.OpenSettings)
         {
             ShowSettingsWindow();
-        }
-    }
-
-    /// <summary>某个坐标所在显示器的 DPI（取不到按 96 处理）。</summary>
-    private int DpiAt(int x, int y)
-    {
-        var screens = _topology?.Screens;
-        if (screens is null)
-        {
-            return 96;
-        }
-
-        foreach (var screen in screens)
-        {
-            var rect = screen.Rect;
-            if (x >= rect.X && x < rect.Right && y >= rect.Y && y < rect.Bottom)
-            {
-                return screen.Dpi > 0 ? screen.Dpi : 96;
-            }
-        }
-
-        return 96;
-    }
-
-    /// <summary>
-    /// 创建更新服务。
-    /// 默认走 GitHub 仓库；<c>--update-source &lt;路径或URL&gt;</c> 可临时指向本地目录 / 自建源，
-    /// 用于不依赖 GitHub 的联调（见 docs/design/11-auto-update.md）。
-    /// </summary>
-    private VelopackUpdateService CreateUpdateService(CommandLineOptions options)
-    {
-        Core.Diagnostics.IAppLog log = _log ?? (Core.Diagnostics.IAppLog)new Core.Diagnostics.ConsoleAppLog();
-        var source = options.UpdateSource;
-        if (!string.IsNullOrWhiteSpace(source))
-        {
-            log.Info($"使用自定义更新源：{source}");
-            return VelopackUpdateService.ForFeed(source, log);
-        }
-
-        return VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, log);
-    }
-
-    /// <summary>
-    /// 命令行跑一遍完整更新流程（检查 → 下载 → 应用并重启），全程写日志。
-    /// </summary>
-    /// <remarks>
-    /// **跑完必须退出进程**。这个模式没有托盘图标，如果它活着就一直占着单实例互斥体，
-    /// 之后用户点图标启动 → 新实例发现已有实例 → 直接退出 → 表现为「点击后无反应」。
-    /// 真机事故：2026-11-28 更新测试用 <c>--update-now</c> 后网络失败，进程没退，
-    /// 本机 ScreenMate 从此点不开。
-    /// </remarks>
-    private async Task RunUpdateNowAsync()
-    {
-        var service = _updateService;
-        if (service is null)
-        {
-            return;
-        }
-
-        var exitCode = 0;
-        try
-        {
-            var check = await service.CheckAsync();
-            _log?.Info($"[自更新] 检查：{check.Stage} / {check.Message}");
-            if (check.Stage != UpdateStage.UpdateAvailable)
-            {
-                exitCode = check.Stage == UpdateStage.Failed ? 1 : 0;
-                return;
-            }
-
-            var progress = new Progress<int>(percent => _log?.Info($"[自更新] 下载进度 {percent}%"));
-            var download = await service.DownloadAsync(progress);
-            _log?.Info($"[自更新] 下载：{download.Stage} / {download.Message}");
-            if (download.Stage != UpdateStage.ReadyToInstall)
-            {
-                exitCode = 1;
-                return;
-            }
-
-            _log?.Info("[自更新] 应用更新并重启。");
-            service.ApplyAndRestart();
-        }
-        catch (Exception ex)
-        {
-            _log?.Error("[自更新] 失败", ex);
-            exitCode = 1;
-        }
-        finally
-        {
-            _log?.Info("[自更新] 命令行模式结束，退出进程（释放单实例互斥体）。");
-            try
-            {
-                PrepareForExit();
-            }
-            catch (Exception ex)
-            {
-                _log?.Warn($"[自更新] 退出前清理失败：{ex.Message}");
-            }
-
-            Environment.Exit(exitCode);
-        }
-    }
-
-    /// <summary>开发：开关「模拟副屏」（无外接屏时调试接管链路）。</summary>
-    private void ApplySimulation(bool enabled, int screenCount = 1, string side = Core.Display.SimulatedDisplayTopology.DefaultSide)
-    {
-        var topology = _topology;
-        if (topology is null)
-        {
-            return;
-        }
-
-        // 开启：先插上模拟屏，再把容器切到预览形态并落在「当前选中的那块」模拟屏上。
-        // 关闭：先把容器切回全屏形态，再拔模拟屏（否则容器会停留在预览状态）。
-        if (enabled)
-        {
-            topology.SetSimulation(true, screenCount, side);
-            _container?.SetPreviewMode(true, SelectedSecondaryRect(topology));
-        }
-        else
-        {
-            _container?.SetPreviewMode(false, topology.SimulatedSecondary);
-            topology.SetSimulation(false, screenCount, side);
-        }
-
-        _log?.Info(enabled
-            ? $"开发模拟副屏已开启（{screenCount} 块）：{topology.SimulatedSecondary}（容器切窗口化预览）。"
-            : "开发模拟副屏已关闭。");
-    }
-
-    /// <summary>当前选中的副屏矩形（优先用选择器；没有则回退到第一块副屏）。</summary>
-    private ScreenRect SelectedSecondaryRect(IDisplayTopology topology)
-    {
-        var selected = _secondaryProvider?.Current;
-        if (selected is not null)
-        {
-            return selected.Rect;
-        }
-
-        var first = topology.SecondaryScreens.FirstOrDefault();
-        return first?.Rect ?? default;
-    }
-
-    /// <summary>开发：直接显示仪表盘预览窗口（不进入接管模式）。</summary>
-    private async Task ShowDevPreviewAsync()
-    {
-        var container = _container;
-        var topology = _topology;
-        if (container is null || topology is null)
-        {
-            return;
-        }
-
-        try
-        {
-            container.SetPreviewMode(true, topology.SimulatedSecondary);
-            await container.ShowOnScreenAsync(
-                topology.SimulatedSecondary,
-                _appSettings.DashboardColumns,
-                _wallpaper?.RootFolder);
-            _topologyCoordinator!.DevPreviewShown = true;
-            _log?.Info("开发预览窗口已显示（未进入接管模式）。");
-        }
-        catch (Exception ex)
-        {
-            _log?.Error("开发预览窗口显示失败。", ex);
-            ShowEnvironmentError(ex.Message);
         }
     }
 
@@ -1129,7 +905,7 @@ public partial class App : Application
         }
     }
 
-    /// <summary>环境类错误（如 WebView2 缺失）的人话提示，只弹一次。</summary>
+    /// <summary>环境类错误（如 WebView2 缺失）的人话提示，只弹一次（弹窗内容在 Windows/EnvironmentErrorDialog）。</summary>
     private void ShowEnvironmentError(string detail)
     {
         if (_environmentErrorShown)
@@ -1138,24 +914,7 @@ public partial class App : Application
         }
 
         _environmentErrorShown = true;
-
-        if (detail.Contains("WebView2", StringComparison.OrdinalIgnoreCase))
-        {
-            System.Windows.MessageBox.Show(
-                "副屏内容需要 Microsoft Edge WebView2 运行时，本机似乎没有安装。\n\n"
-                + "请到官方下载页安装后重新打开 ScreenMate：\n"
-                + "https://developer.microsoft.com/microsoft-edge/webview2/",
-                "ScreenMate：缺少运行时",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-            return;
-        }
-
-        System.Windows.MessageBox.Show(
-            $"ScreenMate 启动失败：\n{detail}\n\n日志目录：{_paths?.LogDirectory}",
-            "ScreenMate",
-            MessageBoxButton.OK,
-            MessageBoxImage.Warning);
+        EnvironmentErrorDialog.Show(detail, _paths?.LogDirectory);
     }
 
     private async Task EnterTakeoverAsync()
@@ -1250,7 +1009,7 @@ public partial class App : Application
                     .ToList(),
                 OpenLogDirectory = OpenLogDirectory,
                 SimulationEnabled = () => _topology?.SimulationEnabled == true,
-                SetSimulation = enabled => ApplySimulation(enabled),
+                SetSimulation = enabled => _devMode?.ApplySimulation(enabled),
                 Update = _updateService ?? VelopackUpdateService.ForGitHubRepository(UpdateConfiguration.Repository, new Core.Diagnostics.ConsoleAppLog()),
                 Theme = _theme,
                 OnSaved = (before, after) => ApplySettings(before, after),
@@ -1358,7 +1117,7 @@ public partial class App : Application
         // 开发模拟模式下，容器预览也要跟着换到新选中的模拟屏。
         if (topology is { SimulationEnabled: true })
         {
-            _container?.SetPreviewMode(true, SelectedSecondaryRect(topology));
+            _container?.SetPreviewMode(true, _devMode!.SelectedSecondaryRect());
         }
 
         if (controller is null || !controller.IsActive)
@@ -1422,6 +1181,4 @@ public partial class App : Application
 
     /// <summary>托管模式开关：编排在 <see cref="Coordinators.HostingActionsCoordinator" />。</summary>
     private Task ToggleHostingAsync() => _hostingActions?.ToggleHostingAsync() ?? Task.CompletedTask;
-
-
 }

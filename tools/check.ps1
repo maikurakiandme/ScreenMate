@@ -149,10 +149,9 @@ Invoke-Step 'JS 语法检查（node --check）' {
 # 上限是"现状 + 余量"：超了要么拆，要么在 PR 里明说为什么不动（别默默调大上限）。
 if (-not $SkipArchitecture) {
     Invoke-Step '架构预算（App 层行数）' {
-        # 组合根：现状 1515 行（2026-12-04 抽走拓扑 / 调度 / 布局三块后）。
-        # 下一步把「热键注册 + 紧急恢复」「宿主应用托管 + z 序守护」「插件清单 / 目录」三块也抽成
-        # Coordinator 之后，这个上限可以降到 1200 —— 降到那之前别把它调大。
-        $appRootLineMax = 1500    # 组合根 App.xaml.cs（2026-12-13 从 1600 降：又拆了三个 Coordinator）
+        # 组合根：现状 1184 行（2026-12-13 抽走启动编排 / 命令行更新 / 开发模式三块后）。
+        # 下一批候选：BuildApplication 主体的插件栈 / 接管引擎 / 托盘装配（要搬字段所有权，单独一轮）。
+        $appRootLineMax = 1200    # 组合根 App.xaml.cs（2026-12-13 从 1500 降）
         $appFileLineMax = 600    # App 层其它单文件
         $violations = @()
 

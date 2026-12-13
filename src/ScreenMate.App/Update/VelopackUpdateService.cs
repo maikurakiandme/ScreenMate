@@ -1,4 +1,5 @@
 using ScreenMate.Core.Diagnostics;
+using ScreenMate.Core.Startup;
 using ScreenMate.Core.Update;
 using Velopack;
 using Velopack.Logging;
@@ -56,6 +57,24 @@ public sealed class VelopackUpdateService : IUpdateService
             () => new UpdateManager(urlOrPath),
             $"自定义更新源 {urlOrPath}",
             TimeSpan.Zero);
+
+    /// <summary>
+    /// 按命令行参数创建更新服务（2026-12-13 从组合根抽出）。
+    /// 默认走 GitHub 仓库；<c>--update-source &lt;路径或URL&gt;</c> 可临时指向本地目录 / 自建源，
+    /// 用于不依赖 GitHub 的联调（见 docs/design/11-auto-update.md）。
+    /// </summary>
+    public static VelopackUpdateService FromOptions(CommandLineOptions options, IAppLog? log)
+    {
+        var appLog = log ?? (IAppLog)new ConsoleAppLog();
+        var source = options.UpdateSource;
+        if (!string.IsNullOrWhiteSpace(source))
+        {
+            appLog.Info($"使用自定义更新源：{source}");
+            return ForFeed(source, appLog);
+        }
+
+        return ForGitHubRepository(UpdateConfiguration.Repository, appLog);
+    }
 
     public string CurrentVersion => UpdateConfiguration.CurrentVersion;
 

@@ -78,8 +78,13 @@
 （2026-12-13 更新：前三项已做——组合根又拆了三个 Coordinator（热键/紧急恢复、z 序守护、插件清单/目录），
 预算降到 1500；设置窗口保存改走 `SettingsMutator.SaveAndCommit`；`--gdi-probe` 进 CI，判据改两轮增量。）
 
-- **组合根继续拆分**：下一步候选是启动编排（单实例互斥体 + 显示请求监听）与
-  `BuildApplication` 的接线大块；拆完可以把上限降到 1200。
+- **组合根继续拆分**（2026-12-13 同日做掉）：启动编排 → `Coordinators/SingleInstanceCoordinator`，
+  命令行自更新 → `Update/UpdateCommandRunner`（+ `VelopackUpdateService.FromOptions`），
+  开发模式 → `Coordinators/DevModeCoordinator`，`BuildApplication` 尾部抽成 `RunStartupSequence`；
+  顺手把 `DpiAt`（纯逻辑）下沉 Core `DisplayDpiLookup`（带单测）、环境错误弹窗抽成 `Windows/EnvironmentErrorDialog`。
+  组合根 1427 → 1184 行，**上限已降到 1200**。
+  下一批候选：`BuildApplication` 主体仍是 ~380 行装配（插件栈 / 接管引擎 / 托盘三块），
+  拆它们要把字段所有权一起搬，比已拆的几块风险高，单独一轮。
 - **dist/vp 的产物**（2026-12-13 决定）：Setup.exe 清掉不留本地（GitHub Release 有原件），
   基包（full.nupkg）40 份全留当 delta 基、留在仓库目录里不搬（用户决定）；体积 6.2GB → 3.0GB。
 - **代码签名 / 演示动图**：按 2026-12-03 的决定继续暂缓。

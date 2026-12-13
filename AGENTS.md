@@ -40,8 +40,14 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
 - **下一轮待办（2026-12-13 交接，按优先级）**：
-  1. **组合根拆到 1200**：启动编排（单实例互斥体 + 显示请求监听）+ `BuildApplication` 接线大块
-     （现在的拆分路线与已拆清单见 docs/design/32 §六；动启动链路，单独一轮 + 单独验证）；
+  1. ~~组合根拆到 1200~~ **已完成（2026-12-13 同日晚）**：启动编排 → `SingleInstanceCoordinator`、
+     命令行自更新 → `UpdateCommandRunner`（+ `VelopackUpdateService.FromOptions`）、
+     开发模式 → `DevModeCoordinator`，`BuildApplication` 尾部抽成 `RunStartupSequence`，
+     `DpiAt`（纯逻辑）下沉 Core `DisplayDpiLookup`（带单测）、环境错误弹窗抽成 `Windows/EnvironmentErrorDialog`；
+     组合根 1427 → 1184 行，**门禁预算已降到 1200**（check.ps1 / 本文档 / docs/design/32 同步改）。
+     启动链路冒烟全过：主实例启动+自动接管 / 二次实例交接两侧 / `--update-now` 退出红线 / `--dev-sim` /
+     设置窗口逐页（`tools/smoke/settings-pages.ps1`）。下一批拆分候选见 docs/design/32 §六
+     （BuildApplication 主体的插件栈 / 接管引擎 / 托盘装配 —— 要搬字段所有权，风险高，单独一轮）；
   2. （可选）托盘图标在**真实任务栏 / 溢出区**的目检 —— 形状与配色已用
      `--tray-icon-preview` 看过，剩下的是「真实托盘里的像素对齐与 DPI」。
   已完成（2026-12-13 同日）：**补测**（原 #3）—— CursorClipDepth / WindowGuardRunner / IPeriodicTimer 拉到 100%，
@@ -654,12 +660,12 @@ ScreenMate/
   SDK 版本**钉死**：仓库根 `global.json`（`10.0.404` + `rollForward: disable`）+ ci.yml 的 `setup-dotnet`。
   升级 SDK 时两处一起改并本地跑一遍 check.ps1（dotnet format 的行为随 SDK 变，浮动版本会让门禁忽红忽绿）；
   仓库根的 `.gitattributes`（`eol=lf`）是格式检查能成立的前提（否则 Windows runner 检出成 CRLF → 全量报错）
-- **架构预算门禁**（check.ps1）：App 层单文件 > 600 行、组合根 `App.xaml.cs` > 1500 行就红
-  （2026-12-13 从 1600 降下来：组合根又拆了 HotkeyCoordinator / ZOrderCoordinator / PluginCatalogCoordinator；
-  下一步拆启动编排（单实例 + 显示请求）与 BuildApplication 接线后可降到 1200）。
+- **架构预算门禁**（check.ps1）：App 层单文件 > 600 行、组合根 `App.xaml.cs` > 1200 行就红
+  （2026-12-13 从 1500 降下来：拆了启动编排 `SingleInstanceCoordinator` / 命令行更新 `UpdateCommandRunner` /
+  开发模式 `DevModeCoordinator`，顺手把 `DpiAt` 纯逻辑下沉 Core、环境错误弹窗抽成 `Windows/EnvironmentErrorDialog`）。
   超了要么拆、要么在 PR 里明说为什么不动 —— **不要默默调大上限**。现状与下一批拆分候选见 docs/design/32。
 - **诊断探针的分流只写在 `App/Diagnostics/ProbeDispatcher.cs`**：新增探针往那里加一条，
-  **不要**再往 `App.xaml.cs` 里塞早退分支（组合根有 1600 行预算，探针与组合根无关）
+  **不要**再往 `App.xaml.cs` 里塞早退分支（组合根有 1200 行预算，探针与组合根无关）
 - **界面冒烟（需本机真实桌面，不入 CI）**：`tools\smoke\*.ps1` —— 设置窗口页面构造 / 内容预设的校验弹窗 / 逐页截图；
   说明见 `tools/smoke/README.md`。**前提：没有 ScreenMate 实例在跑**（单实例互斥体）
 - 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
