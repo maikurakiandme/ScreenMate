@@ -37,6 +37,13 @@ internal static class GdiProbe
     /// <returns>全部通过（每段的第二轮增量 ≈ 0，无线性泄漏）。</returns>
     public static bool Run(Action<string>? log = null)
     {
+        // 输出统一 UTF-8（默认按系统 ANSI 编，CI 日志里中文会花）。
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
+
+        // 硬崩兑底：managed 未处理异常至少留下一行痕迹（无栈硬崩则靠每段的 run 行定位）。
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            Write(log, $"[probe] ★未处理异常（进程即将退出）：{e.ExceptionObject}");
+
         Write(log, $"[probe] baseline gdi={Gdi()} user={User()}");
         var ok = true;
 
@@ -103,52 +110,108 @@ internal static class GdiProbe
         Write(log, $"[probe] 接缝裁剪换图结果：{swapResult}（Applied = 读回校验通过 = 裁剪位图确实生效）");
 
         // 托盘菜单「每次打开重建」（托盘右键的实际路径）。
-        ok &= Measure(log, "ContextMenuStrip 重建 + 打开 x20", 20, () =>
+        // ⚠️ CI（GitHub Actions）的无 shell 服务会话里这一段会硬崩（无异常栈，2026-12-13 实测），
+        // 而它是「受害者演示」而非防泄漏判据本体（本体是上面的 GetIconInfo 热路径）→ CI 跳过，本地自检照跑。
+        if (IsCiSession)
         {
-            var menu = new System.Windows.Forms.ContextMenuStrip();
-            for (var i = 0; i < 20; i++)
+            Write(log, "[probe] ContextMenuStrip 重建 + 打开 x20：CI 会话跳过（无 shell 服务会话硬崩；本地自检照跑）");
+        }
+        else
+        {
+            ok &= Measure(log, "ContextMenuStrip 重建 + 打开 x20", 20, () =>
             {
-                menu.Items.Clear();
-                menu.Items.Add(new System.Windows.Forms.ToolStripMenuItem("项"));
-                menu.Show(new System.Drawing.Point(200, 200));
-                Pump();
-                menu.Close();
-            }
+                var menu = new System.Windows.Forms.ContextMenuStrip();
+                for (var i = 0; i < 20; i++)
+                {
+                    menu.Items.Clear();
+                    menu.Items.Add(new System.Windows.Forms.ToolStripMenuItem("项"));
+                    menu.Show(new System.Drawing.Point(200, 200));
+                    Pump();
+                    menu.Close();
+                }
 
-            menu.Dispose();
-        });
+                menu.Dispose();
+            });
+        }
 
         Write(log, $"[probe] final gdi={Gdi()} user={User()}");
         Write(log, ok ? "[probe] GDI 增量检查：通过（无线性泄漏）" : "[probe] GDI 增量检查：**失败**（第二轮增量未收敛，见上）");
         return ok;
     }
 
+    /// <summary>是否 GitHub Actions 会话（无 shell 服务会话，个别 WinForms 路径会硬崩）。</summary>
+    private static bool IsCiSession
+        => string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.Ordinal);
+
     /// <summary>
     /// 跑两轮同样的热路径，比较两轮的 GDI 增量：
     /// 一次性分配 / 懒缓存只在第一轮出现（第二轮 ≈ 0）；**真泄漏每轮都涨**（第二轮不收敛）。
     /// 判据是「第二轮增量 ≤ 2」——单看一轮的 Δ 会把一次性分配误判成泄漏（真机踩过）。
+    /// 第二轮不收敛先**复测一轮**再判：瞬时抖动（后台进程换光标 / 句柄在途释放）实测造出过
+    /// Δ3 的假信号（2026-12-13）；真泄漏每轮都涨，复测照样不收敛。
+    /// 段内异常不再连坐整个探针：打印后该段判 FAIL，其余段照跑。
     /// </summary>
     private static bool Measure(Action<string>? log, string name, int iterations, Action action)
     {
-        var before = Gdi();
-        for (var i = 0; i < iterations; i++)
+        Write(log, $"[probe] run: {name}");
+
+        if (!TryMeasure(iterations, action, out var first, out var second, out var error))
         {
-            action();
+            Write(log, $"[probe] {name}: ★段内异常 {error}（未完成，判 FAIL）");
+            return false;
         }
 
-        var mid = Gdi();
-        for (var i = 0; i < iterations; i++)
+        if (second <= 2)
         {
-            action();
+            Write(log, Describe(name, first, second, iterations, retry: false, ok: true));
+            return true;
         }
 
-        var after = Gdi();
-        var first = (long)mid - before;
-        var second = (long)after - mid;
-        var ok = second <= 2;
-        Write(log, $"[probe] {name}: 第一轮 Δ{first}，第二轮 Δ{second}（{(double)second / iterations:F2}/次）{(ok ? "通过" : "★泄漏嫌疑")}");
+        Write(log, $"[probe] {name}: ★第二轮 Δ{second} 未收敛，复测一轮排除瞬时抖动");
+        if (!TryMeasure(iterations, action, out var retryFirst, out var retrySecond, out error))
+        {
+            Write(log, $"[probe] {name}: ★段内异常 {error}（复测未完成，判 FAIL）");
+            return false;
+        }
+
+        var ok = retrySecond <= 2;
+        Write(log, Describe(name, retryFirst, retrySecond, iterations, retry: true, ok));
         return ok;
     }
+
+    private static bool TryMeasure(int iterations, Action action, out long first, out long second, out string error)
+    {
+        first = 0;
+        second = 0;
+        error = string.Empty;
+        try
+        {
+            var before = Gdi();
+            for (var i = 0; i < iterations; i++)
+            {
+                action();
+            }
+
+            var mid = Gdi();
+            for (var i = 0; i < iterations; i++)
+            {
+                action();
+            }
+
+            var after = Gdi();
+            first = (long)mid - before;
+            second = (long)after - mid;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"{ex.GetType().Name}: {ex.Message}";
+            return false;
+        }
+    }
+
+    private static string Describe(string name, long first, long second, int iterations, bool retry, bool ok)
+        => $"[probe] {name}{(retry ? "（复测）" : string.Empty)}: 第一轮 Δ{first}，第二轮 Δ{second}（{(double)second / iterations:F2}/次）{(ok ? "通过" : "★泄漏嫌疑")}";
 
     private static void Write(Action<string>? log, string message)
     {
