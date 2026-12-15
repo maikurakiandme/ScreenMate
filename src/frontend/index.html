@@ -12,12 +12,13 @@
 
     各条指令为什么这么写（都是按实际用到的资源推出来的，别随手收紧）：
       default-src  四个虚拟主机（内置 web / 用户插件 / 运行时数据 / 壁纸素材）
-      script-src   只允许两个插件主机 → 远程脚本注入直接失效（没用到内联脚本，所以不加 'unsafe-inline'）
+      script-src   只允许两个插件主机 + blob:（插件源码由宿主包一层后经 blob URL 执行，
+                   不用 'unsafe-eval'）→ 远程脚本注入直接失效（没用内联脚本，所以不加 'unsafe-inline'）
       style-src    必须带 'unsafe-inline'：token-usage 插件用 innerHTML 拼 style="width:…"（用量条）
       img-src / media-src  壁纸图片与视频走 screenmate.wall.local；留 data:/blob: 以防插件自绘
       frame-src *  网页壁纸是任意站点的 <iframe>（沙箱 + 跨源，碰不到父页面的桥）
-      connect-src  页面只 fetch screenmate.data.local 的 plugins.json / layout.json；
-                   插件的远程请求全部走宿主桥（net.fetch / net.fetchSecret），不直连
+      connect-src  页面只 fetch screenmate.data.local 的 plugins.json / layout.json 与插件自己的
+                   js/css（blob: 用于压测卡片）；插件的远程请求全部走宿主桥，不直连
       object-src / base-uri / form-action  用不到，直接关掉
 
     出问题时的排查：诊断模式（--diagnostics）下页面自检会输出 `csp` 字段，
@@ -26,7 +27,7 @@
   -->
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self' https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; script-src 'self' https://screenmate.local https://screenmate.user.local; style-src 'self' 'unsafe-inline' https://screenmate.local https://screenmate.user.local; img-src 'self' data: blob: https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; media-src 'self' data: blob: https://screenmate.local https://screenmate.wall.local; frame-src *; connect-src 'self' https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; object-src 'none'; base-uri 'none'; form-action 'none'"
+    content="default-src 'self' https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; script-src 'self' blob: https://screenmate.local https://screenmate.user.local; style-src 'self' 'unsafe-inline' https://screenmate.local https://screenmate.user.local; img-src 'self' data: blob: https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; media-src 'self' data: blob: https://screenmate.local https://screenmate.wall.local; frame-src *; connect-src 'self' blob: https://screenmate.local https://screenmate.user.local https://screenmate.data.local https://screenmate.wall.local; object-src 'none'; base-uri 'none'; form-action 'none'"
   />
   <!-- 设计 token（颜色 / 圆角 / 间距 / 字阶）：必须排在 dashboard.css 之前。 -->
   <link rel="stylesheet" href="css/tokens.css" />
@@ -40,10 +41,18 @@
 
     <!-- 插件网格（默认固定列数；自由布局下卡片绝对定位，见 docs/design/13） -->
     <main id="grid" class="grid"></main>
+
+    <!-- 光效层（氛围光近似，docs/research/10）：只画光，不吃指针 -->
+    <canvas id="effects-layer" aria-hidden="true"></canvas>
   </div>
 
   <script src="js/screenmate.js"></script>
   <script src="js/layout-engine.js"></script>
+  <script src="js/watchdog-logic.js"></script>
+  <script src="js/effects.js"></script>
+  <script src="js/backdrop.js"></script>
+  <script src="js/plugin-host.js"></script>
+  <script src="js/perf.js"></script>
   <script src="js/dashboard.js"></script>
 </body>
 </html>

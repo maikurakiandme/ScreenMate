@@ -37,6 +37,10 @@ public partial class AppearancePage : UserControl, ISettingsPage
         AccentModeBox.Items.Add(new AccentChoice("跟随系统", AccentMode.System));
         AccentModeBox.Items.Add(new AccentChoice("自定义", AccentMode.Custom));
 
+        PerformanceBox.Items.Add(new PerformanceChoice("性能优先", PerformanceTiers.Performance));
+        PerformanceBox.Items.Add(new PerformanceChoice("平衡", PerformanceTiers.Balanced));
+        PerformanceBox.Items.Add(new PerformanceChoice("省电", PerformanceTiers.Saver));
+
         foreach (var preset in ThemeAccentPresets.All)
         {
             AccentSwatchList.Items.Add(new SwatchItem(
@@ -77,6 +81,19 @@ public partial class AppearancePage : UserControl, ISettingsPage
 
             BlurBox.IsChecked = settings.DashboardBlur;
             FluentMenuBox.IsChecked = settings.UseFluentTrayMenu;
+
+            var tier = PerformanceTiers.Normalize(settings.PerformanceTier);
+            var tierIndex = 0;
+            for (var i = 0; i < PerformanceBox.Items.Count; i++)
+            {
+                if (PerformanceBox.Items[i] is PerformanceChoice choice && choice.Tier == tier)
+                {
+                    tierIndex = i;
+                    break;
+                }
+            }
+
+            PerformanceBox.SelectedIndex = tierIndex;
         }
         finally
         {
@@ -102,6 +119,9 @@ public partial class AppearancePage : UserControl, ISettingsPage
 
         settings.DashboardBlur = BlurBox.IsChecked == true;
         settings.UseFluentTrayMenu = FluentMenuBox.IsChecked == true;
+        settings.PerformanceTier = PerformanceBox.SelectedItem is PerformanceChoice performanceChoice
+            ? performanceChoice.Tier
+            : PerformanceTiers.Balanced;
     }
 
     /// <inheritdoc />
@@ -109,6 +129,17 @@ public partial class AppearancePage : UserControl, ISettingsPage
     {
         // 系统主题可能在我们打开设置的这段时间里变过 → 重新读一次。
         _context.Theme?.Refresh();
+        RefreshHints();
+    }
+
+    private void OnPerformanceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSelection)
+        {
+            return;
+        }
+
+        // 只刷新提示；真正生效在点「保存」之后（草稿机制，docs/design/31）。
         RefreshHints();
     }
 
@@ -210,6 +241,9 @@ public partial class AppearancePage : UserControl, ISettingsPage
 
     private void RefreshHints()
     {
+        PerformanceHint.Text = PerformanceBox.SelectedItem is PerformanceChoice { Tier: PerformanceTiers.Saver }
+            ? "当前：省电。动画与光效暂停，卡片不再模糊背景。"
+            : "改动后点「保存」生效：动画卡片数与光效按档位重新分配。";
         var theme = _context.Theme;
         var systemLight = ThemeSystemProbe.IsSystemLight();
 
@@ -278,6 +312,23 @@ public partial class AppearancePage : UserControl, ISettingsPage
         public string Label { get; }
 
         public AccentMode Mode { get; }
+
+        /// <inheritdoc />
+        public override string ToString() => Label;
+    }
+
+    /// <summary>性能档位下拉项。</summary>
+    private sealed class PerformanceChoice
+    {
+        public PerformanceChoice(string label, string tier)
+        {
+            Label = label;
+            Tier = tier;
+        }
+
+        public string Label { get; }
+
+        public string Tier { get; }
 
         /// <inheritdoc />
         public override string ToString() => Label;

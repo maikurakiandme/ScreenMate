@@ -1,7 +1,6 @@
 // 天气插件（内置）：走宿主数据桥 net.fetch（open-meteo 公开接口，无需密钥）。
 // 注意：插件脚本要自包含——用 IIFE 包起来，避免顶层 let/const 与其他插件重名冲突。
 (function () {
-let timer = null;
 let inFlight = false;
 
 const CODES = {
@@ -173,7 +172,7 @@ ScreenMate.register({
 
   start: function () {
     update(this.ctx, this.el);
-    timer = setInterval(function () { update(this.ctx, this.el); }, 900000);
+    this.timer = this.ctx.setInterval(function () { update(this.ctx, this.el); }.bind(this), 900000);
   },
 
   onSettingsChanged: function (settings) {
@@ -181,19 +180,10 @@ ScreenMate.register({
     update(this.ctx, this.el);
   },
 
-  onVisibilityChanged: function (visible) {
-    if (visible && !timer) {
-      timer = setInterval(function () { update(this.ctx, this.el); }, 900000);
-    } else if (!visible && timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-  },
-
   dispose: function () {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
+    if (this.timer) {
+      this.ctx.clearInterval(this.timer);
+      this.timer = null;
     }
   },
 });

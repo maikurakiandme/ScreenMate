@@ -44,3 +44,24 @@
   color: var(--text-secondary);
   margin-top: var(--space-2);
 }
+
+/* 自适应（docs/research/10）：窄卡片里先收起说明文字与图标，保住温度读数。 */
+@container (max-width: 10em) {
+  .wx-desc {
+    display: none;
+  }
+
+  .wx-city {
+    margin-bottom: 0;
+  }
+}
+
+@container (max-width: 8em) {
+  .wx-icon {
+    display: none;
+  }
+
+  .wx-main {
+    gap: 0;
+  }
+}

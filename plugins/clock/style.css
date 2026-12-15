@@ -11,3 +11,20 @@
   text-align: center;
   color: var(--text-primary);
 }
+
+/* 自适应（docs/research/10）：容器 = 宿主内容区（inline-size）。
+   卡片变窄时字阶降档，避免 68px 的读数被裁切。 */
+@container (max-width: 12em) {
+  .clock {
+    font-size: var(--font-size-large-title);
+    line-height: var(--line-height-large-title);
+  }
+}
+
+@container (max-width: 8em) {
+  .clock {
+    font-size: var(--font-size-title);
+    line-height: var(--line-height-title);
+    letter-spacing: 0;
+  }
+}

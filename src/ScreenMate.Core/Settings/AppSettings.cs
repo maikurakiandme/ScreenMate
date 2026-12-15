@@ -183,6 +183,13 @@ public sealed class AppSettings
     /// </summary>
     public bool DashboardBlur { get; set; } = true;
 
+    /// <summary>
+    /// 副屏渲染性能档位（<c>performance</c> / <c>balanced</c> / <c>saver</c>，见
+    /// <see cref="PerformanceTiers" /> 与 docs/research/10-scale-to-100-plugins.md）。
+    /// 档位决定同时动画卡片数、光效层与背景模糊；未知值按平衡处理。
+    /// </summary>
+    public string PerformanceTier { get; set; } = PerformanceTiers.Balanced;
+
     /// <summary>托盘右键菜单用 Fluent（WPF）菜单；关掉则回到系统（WinForms）菜单。</summary>
     public bool UseFluentTrayMenu { get; set; } = true;
 

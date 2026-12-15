@@ -1,7 +1,6 @@
 // 月历插件（内置）：当前月日历，今日高亮，跨月自动翻页。
 // 注意：插件脚本要自包含——用 IIFE 包起来，避免顶层 let/const 与其他插件重名冲突。
 (function () {
-let timer = null;
 let lastKey = "";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
@@ -52,25 +51,13 @@ ScreenMate.register({
 
   start: function () {
     tick(this.el);
-    timer = setInterval(function () { tick(this.el); }, 60000);
-  },
-
-  onVisibilityChanged: function (visible) {
-    if (visible) {
-      tick(this.el);
-      if (!timer) {
-        timer = setInterval(function () { tick(this.el); }, 60000);
-      }
-    } else if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
+    this.timer = this.ctx.setInterval(function () { tick(this.el); }.bind(this), 60000);
   },
 
   dispose: function () {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
+    if (this.timer) {
+      this.ctx.clearInterval(this.timer);
+      this.timer = null;
     }
   },
 });

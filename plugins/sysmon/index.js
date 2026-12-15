@@ -3,6 +3,7 @@
 // 注意：插件脚本要自包含——用 IIFE 包起来，避免顶层 let/const 与其他插件重名冲突。
 (function () {
 let timer = null;
+let timerCtx = null;
 let gpuNodes = [];
 
 function settingOf(ctx, key, fallback) {
@@ -219,13 +220,23 @@ async function tick(ctx, els) {
 function startTimer(ctx, els) {
   if (timer) return;
   tick(ctx, els);
-  timer = setInterval(function () { tick(ctx, els); }, intervalOf(ctx));
+  timerCtx = ctx;
+  timer = ctx.setInterval(function () { tick(ctx, els); }, intervalOf(ctx));
 }
 
 function stopTimer() {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
+  if (timer && timerCtx) {
+    timerCtx.clearInterval(timer);
+  }
+  timer = null;
+  timerCtx = null;
+}
+
+// 自适应（docs/research/10）：卡片很窄时收起「备注 / 来源」等次要信息，保住主读数。
+function syncCompact(ctx, width) {
+  var root = ctx.root.querySelector(".sysmon");
+  if (root) {
+    root.classList.toggle("compact", width > 0 && width < 200);
   }
 }
 
@@ -274,20 +285,17 @@ ScreenMate.register({
 
   start: function () {
     startTimer(this.ctx, this.els);
+    syncCompact(this.ctx, this.ctx.size && this.ctx.size.w);
+  },
+
+  onSizeChanged: function (size) {
+    syncCompact(this.ctx, size && size.w);
   },
 
   onSettingsChanged: function (settings) {
     this.ctx.settings = settings;
     stopTimer();
     startTimer(this.ctx, this.els);
-  },
-
-  onVisibilityChanged: function (visible) {
-    if (visible) {
-      startTimer(this.ctx, this.els);
-    } else {
-      stopTimer();
-    }
   },
 
   dispose: function () {

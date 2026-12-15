@@ -66,7 +66,9 @@ public sealed record PluginManifest(
     string? Description = null,
     string? Icon = null,
     IReadOnlyDictionary<string, TrayProviderTheme>? Theme = null,
-    string? IconGlyph = null);
+    string? IconGlyph = null,
+    int MinWidth = 0,
+    int MinHeight = 0);
 public sealed class PluginManifestException(string message) : Exception(message);
 
 public static class PluginManifestParser
@@ -106,6 +108,22 @@ public static class PluginManifestParser
             if (size.TryGetProperty("h", out var h) && h.ValueKind == JsonValueKind.Number)
             {
                 height = h.GetInt32();
+            }
+        }
+
+        // 可选：最小尺寸（CSS 像素，自由布局缩放时不得小于它；0 = 不声明）。
+        var minWidth = 0;
+        var minHeight = 0;
+        if (root.TryGetProperty("minSize", out var minSize) && minSize.ValueKind == JsonValueKind.Object)
+        {
+            if (minSize.TryGetProperty("w", out var mw) && mw.ValueKind == JsonValueKind.Number)
+            {
+                minWidth = Math.Clamp(mw.GetInt32(), 0, 2000);
+            }
+
+            if (minSize.TryGetProperty("h", out var mh) && mh.ValueKind == JsonValueKind.Number)
+            {
+                minHeight = Math.Clamp(mh.GetInt32(), 0, 2000);
             }
         }
 
@@ -266,7 +284,9 @@ public static class PluginManifestParser
             description,
             icon,
             theme,
-            iconGlyphHex);
+            iconGlyphHex,
+            minWidth,
+            minHeight);
     }
 
     /// <summary>

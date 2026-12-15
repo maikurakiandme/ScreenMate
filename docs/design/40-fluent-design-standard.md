@@ -96,6 +96,9 @@ whiteAlpha / blackAlpha    …                                …               
 
 - 玻璃层：`GlassFill`（rgba(26,26,26,0.90)）+ `GlassStroke`（whiteAlpha20）+ `GlassStrokeHover`（whiteAlpha40）
   + `GlassHighlight`（whiteAlpha10）+ 模糊 `GlassBlur`（30px）+ 饱和度 `GlassSaturation`（×1.4）。
+  **模糊只在换壁纸时烘焙一次**（`--card-backdrop` + `background-attachment: fixed`，docs/research/10 §1）：
+  卡片**不许再写 `backdrop-filter`** —— 每卡一次模糊在 100 卡规模下会打满 GPU；
+  关闭模糊 / `prefers-reduced-transparency` / 省电档 / 高对比度 时退化为半透明纯色。
   **为什么是 0.90 而不是更透**：实测 0.72 时次要文字压在纯白壁纸上只有 3.07:1（不达 4.5）；
   玻璃感靠**模糊 + 描边 + 高光**，不靠透明度。
 - 数据色板（语义 =「哪一路指标」，不随主题变）：`DataCpu`（blue tint30）/ `DataMem`（marigold tint30）/
@@ -135,7 +138,7 @@ whiteAlpha / blackAlpha    …                                …               
    `IconSizeLarge` 20 / `IconSizeXLarge` 24。**不画 Path、不写 `✓` / `×` / `＋` 这类字符当图标。**
 2. **码位必须渲染验证后登记**到 `tools/design/icon-glyphs.json`（豆腐块只有肉眼能发现）。
    已验证清单（2026-12）：`E70D` `E70F` `E710` `E711` `E713` `E71D` `E739` `E73A` `E73E` `E74D` `E762` `E76B` `E76C` `E787` `E790`
-   `E7BA` `E7F4` `E80F` `E814` `E823` `E897` `E8A9` `E8B9` `E8BD` `E8F1` `E916` `E917` `E946` `E9D2` `E9D9` `E706` `E708`。
+   `E7BA` `E7F4` `E80F` `E814` `E823` `E897` `E8A9` `E8B9` `E8BD` `E8F1` `E916` `E917` `E946` `E9D2` `E9D9` `E706` `E708` `E82F`（灯泡，台灯插件，2026-12-13 渲染验证）。
 3. **插件图标**：manifest 的 `iconGlyph`（四位十六进制码位）是宿主 chrome 的首选；
    `icon`（emoji）只作为老插件的兼容回退。**宿主 chrome 里不混排 emoji**。
    插件**内容区**可以用 emoji（如天气状况），但那属于插件自己的表达。
@@ -200,7 +203,7 @@ whiteAlpha / blackAlpha    …                                …               
 | 卡片 | `SurfaceCard` + 1px 描边；**Windows 用描边代替 key shadow 抬起卡片** |
 | 浮层（下拉 / 提示） | `SurfaceRaised` + 描边 + 阴影（`Shadow16` / `Shadow8` 的近似：WPF 只有单层 `DropShadowEffect`） |
 | 对话框 | 独立窗口（DWM 阴影 / 圆角自动有） |
-| 副屏卡片 | 深色玻璃层：模糊 + 饱和度 + 描边 + 顶部高光；设置项「卡片背景模糊」可关；`prefers-reduced-transparency` 自动关 |
+| 副屏卡片 | 深色玻璃层：**预烤模糊纹理**（非每卡 `backdrop-filter`，docs/research/10）+ 描边 + 顶部高光；设置项「卡片背景模糊」可关；`prefers-reduced-transparency` / 省电档自动关；`::after` 承接光效（`--sm-light-*`）；卡片是 `inline-size` 容器，紧凑卡片（< 10em = 160px）隐藏卡片头 |
 
 **阴影只留给浮层**；卡片靠描边。官方阴影是 key + ambient 双层（`Shadow2/4/8/16/28/64`），
 WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色走 token `Shadow`**（产物额外给一份

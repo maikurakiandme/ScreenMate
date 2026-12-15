@@ -1,17 +1,10 @@
 // 时钟插件（内置示例，契约见 docs/design/02-plugin-api-v1.md）
 // 注意：插件脚本要自包含——用 IIFE 包起来，避免顶层 let/const 与其他插件重名冲突。
 (function () {
-let timer = null;
-
 function render(ctx, el) {
   el.textContent = new Date().toLocaleTimeString([], {
     hour12: !(ctx.settings && ctx.settings.format24h),
   });
-}
-
-function startTimer(ctx, el) {
-  render(ctx, el);
-  timer = setInterval(function () { render(ctx, el); }, 1000);
 }
 
 ScreenMate.register({
@@ -22,7 +15,9 @@ ScreenMate.register({
   },
 
   start: function () {
-    startTimer(this.ctx, this.el);
+    render(this.ctx, this.el);
+    // 托管定时器：宿主统一调度，页面被遮挡时自动暂停（docs/research/10）。
+    this.timer = this.ctx.setInterval(function () { render(this.ctx, this.el); }.bind(this), 1000);
   },
 
   onSettingsChanged: function (settings) {
@@ -30,19 +25,10 @@ ScreenMate.register({
     render(this.ctx, this.el);
   },
 
-  onVisibilityChanged: function (visible) {
-    if (!visible && timer) {
-      clearInterval(timer);
-      timer = null;
-    } else if (visible && !timer) {
-      startTimer(this.ctx, this.el);
-    }
-  },
-
   dispose: function () {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
+    if (this.timer) {
+      this.ctx.clearInterval(this.timer);
+      this.timer = null;
     }
   },
 });

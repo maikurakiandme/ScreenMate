@@ -15,8 +15,7 @@
   const grid = document.getElementById("grid");
   const wallpaperEl = document.getElementById("wallpaper-layer");
   const engine = window.LayoutEngine;
-  const instances = [];
-  const cards = new Map(); // pluginId -> 卡片元素
+  const cards = new Map(); // pluginId -> 卡片元素（与 PluginHost 共享同一个 Map）
 
   // 壁纸层也参与布局（默认铺满副屏；自由布局下可拖动/缩放）。
   const WALLPAPER_ID = "wallpaper";
@@ -60,8 +59,28 @@
   // 列数由宿主以 URL 参数传入（?columns=4；**0 = 自动**，按卡片数量与窗口尺寸算，
   // 算法在 js/layout-engine.js 的 autoColumns（有单测））。
   const params = new URLSearchParams(window.location.search);
-  const columnsParam = parseInt(params.get("columns") || "4", 10);
+  let columnsParam = parseInt(params.get("columns") || "4", 10);
   let lastCardCount = 0;
+  const minSizeById = new Map(); // pluginId -> { w, h }（manifest 声明的自由布局最小尺寸，CSS px）
+
+  // 运行时（docs/research/10）：插件挂载 / 托管定时器 / 光效 / 动画预算。
+  // onCardAdded 可能早于 enterEditMode（插件先挂好、编辑模式后开）——两条路径都接上。
+  window.PluginHost.configure({
+    grid: grid,
+    cards: cards,
+    onCardAdded: function (card) {
+      if (editMode) makeEditable(card);
+    },
+    onCardRemoved: function (id) {
+      selection.delete(id);
+      refreshSelectionUI();
+    },
+  });
+  window.ScreenEffects.configure({
+    canvas: document.getElementById("effects-layer"),
+    cards: cards,
+    tier: "balanced",
+  });
 
   function applyGridColumns(cardCount) {
     lastCardCount = cardCount || lastCardCount;
@@ -117,76 +136,40 @@
 
   window.ScreenMate.on("theme", applyHostTheme);
 
-  function loadPlugin(meta) {
-    const card = document.createElement("section");
-    card.className = "plugin";
-    card.id = "plugin-" + meta.id;
-    // 无障碍：卡片是一个有名字的分组；卡片头的图标是装饰性的，名字由标题承担（docs/design/40 §9）。
-    card.setAttribute("role", "group");
-    card.setAttribute("aria-label", meta.name || meta.id);
-    card.style.gridColumn = "span " + Math.min((meta.size && meta.size.w) || 2, 4);
-    grid.appendChild(card);
-    cards.set(meta.id, card);
+  // ---- 插件挂载（SDK v2 运行时在 plugin-host.js）---------------------------------
+  // 插件清单由宿主写到 web-data/plugins.json；变化时宿主推 pluginsChanged 事件，
+  // 这里重新拉清单后由 PluginHost.sync 做增量 mount / unmount / update（不整页重载）。
 
-    // 卡片头由宿主渲染（图标 + 标题）：插件只填内容，不自己画外壳（docs/design/40 §7）。
-    // 图标优先用 manifest 的 iconGlyph（Segoe Fluent Icons 单色字形），老插件回退到 emoji / 首字。
-    const head = document.createElement("header");
-    head.className = "plugin-head";
-    const icon = document.createElement("span");
-    icon.className = "plugin-icon";
-    icon.textContent = meta.iconGlyph || meta.icon || (meta.name || meta.id || "?").slice(0, 1);
-    icon.setAttribute("aria-hidden", "true");
-    const title = document.createElement("span");
-    title.className = "plugin-title";
-    title.textContent = meta.name || meta.id;
-    head.appendChild(icon);
-    head.appendChild(title);
-
-    const body = document.createElement("div");
-    body.className = "plugin-body";
-    card.appendChild(head);
-    card.appendChild(body);
-
-    if (meta.style) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = meta.style;
-      document.head.appendChild(link);
-    }
-
-    const script = document.createElement("script");
-    script.src = meta.entry;
-    script.onload = function () {
-      const def = window.ScreenMate.plugins.find(function (p) { return p.__script === script; });
-      loadedPlugins++;
-      if (!def) return;
-      const ctx = {
-        root: body,
-        settings: meta.settings || {},
-        size: meta.size || { w: 2, h: 1 },
-        bridge: window.ScreenMate.bridge.scoped(meta.id),
-
-        // 品牌主题（颜色单一来源）：manifest 的 theme.providers → { id: {name, accent, accentTo} }。
-        // 副屏卡片与托盘信息区用同一份颜色（docs/archive/25）。
-        theme: meta.theme || null,
-      };
-      if (def.init) def.init(ctx);
-      if (def.start) def.start();
-      instances.push({ id: meta.id, def: def, ctx: ctx });
-      applyCardLayout(meta.id);
-      if (editMode) makeEditable(card);
+  function applyManifest(manifest) {
+    const list = Array.isArray(manifest) ? manifest : [];
+    minSizeById.clear();
+    list.forEach(function (meta) {
+      if (meta && meta.id && meta.minSize) {
+        minSizeById.set(meta.id, {
+          w: Math.max(0, Number(meta.minSize.w) || 0),
+          h: Math.max(0, Number(meta.minSize.h) || 0),
+        });
+      }
+    });
+    expectedPlugins = list.length;
+    applyGridColumns(list.length);
+    return window.PluginHost.sync(list).then(function () {
+      loadedPlugins = expectedPlugins;
+      applyLayout();
       maybeFinishMeasure();
-    };
-    script.onerror = function () {
-      loadedPlugins++;
-      const state = document.createElement("div");
-      state.className = "plugin-state error";
-      state.setAttribute("role", "status");
-      state.textContent = "插件加载失败：" + meta.id;
-      body.appendChild(state);
-      maybeFinishMeasure();
-    };
-    document.body.appendChild(script);
+      if (window.ScreenEffects) window.ScreenEffects.refresh();
+    });
+  }
+
+  function refreshPlugins() {
+    return fetch(MANIFEST_URL, { cache: "no-store" })
+      .then(function (r) {
+        return r.json();
+      })
+      .then(applyManifest)
+      .catch(function (err) {
+        console.error("插件清单加载失败", err);
+      });
   }
 
   // ---- 布局基础（拖拽 / 缩放 / 保存）------------------------------------------
@@ -236,8 +219,10 @@
         + parseFloat(headStyle.marginTop || 0) + parseFloat(headStyle.marginBottom || 0);
     }
 
+    // 插件内容在 Shadow DOM 里：子元素从 .sm-content 取（旧实现直接读 body.children）。
+    const content = body.shadowRoot ? body.shadowRoot.querySelector(".sm-content") : body;
     let natural = 0;
-    for (const child of body.children) {
+    for (const child of (content ? content.children : body.children)) {
       const childStyle = getComputedStyle(child);
       natural += child.offsetHeight
         + parseFloat(childStyle.marginTop || 0) + parseFloat(childStyle.marginBottom || 0);
@@ -272,13 +257,17 @@
   }
 
   /// 吸附求解的画布参数（密度档位决定网格线；网格隐藏时网格线不参与吸附）。
-  /// 传入 el 时，最小高度按**该元素的内容**算（缩放不允许把内容压没）。
+  /// 传入 el 时，最小尺寸取「默认下限 / manifest 声明的 minSize / 内容自然高度」三者的最大值
+  /// （插件可用 minSize 声明「再小就不好看」——docs/research/10）。
   function snapOptions(noSnap, el) {
+    const declared = el ? minSizeById.get(idForEl(el)) : null;
     return {
       width: surfaceWidth(),
       height: surfaceHeight(),
-      minWidth: MIN_CARD_WIDTH,
-      minHeight: el ? contentMinHeight(el) : MIN_CARD_HEIGHT,
+      minWidth: Math.max(MIN_CARD_WIDTH, declared ? declared.w : 0),
+      minHeight: el
+        ? Math.max(contentMinHeight(el), declared ? declared.h : 0)
+        : MIN_CARD_HEIGHT,
       snapEnabled: prefs.snapEnabled && !noSnap,
     };
   }
@@ -355,6 +344,7 @@
       applyCardLayout(id);
     });
     updateOverflowHints();
+    if (window.ScreenEffects) window.ScreenEffects.refresh();
   }
 
   /// 量出当前网格里每张卡片（与壁纸）的实际矩形，转成比例（进编辑模式时的初始布局）。
@@ -1295,19 +1285,52 @@
   window.addEventListener("resize", function () {
     if (!editMode) applyLayout();
     else updateOverflowHints();
+    if (window.ScreenEffects) window.ScreenEffects.refresh();
   });
 
   // 输入模式变化（过界手势）转发给插件
   window.ScreenMate.on("inputModeChanged", function (mode) {
-    instances.forEach(function (inst) {
+    window.PluginHost.instances().forEach(function (inst) {
       if (inst.def.onInputModeChanged) inst.def.onInputModeChanged(mode);
     });
   });
 
-  // 可见性变化（壁纸/内容切换遮挡）转发给插件，配合后台降频策略
+  // 可见性变化：转发给插件 + 暂停托管定时器与动画预算（页面被遮挡时不白烧）。
   window.ScreenMate.on("visibilityChanged", function (visible) {
-    instances.forEach(function (inst) {
+    window.PluginHost.setPaused(!visible);
+    if (window.ScreenEffects) window.ScreenEffects.setPaused(!visible);
+    window.PluginHost.instances().forEach(function (inst) {
       if (inst.def.onVisibilityChanged) inst.def.onVisibilityChanged(visible);
+    });
+  });
+
+  // 电源状态（宿主：电池 / 接通电源切换）：电池供电时动画预算减半。
+  window.ScreenMate.on("powerState", function (payload) {
+    if (payload && window.ScreenEffects) window.ScreenEffects.setBatteryMode(!!payload.onBattery);
+  });
+
+  // 运行时配置（宿主：页面就绪 / 设置保存后推）：列数 + 性能档位。
+  window.ScreenMate.on("runtimeConfig", function (payload) {
+    if (!payload) return;
+    if (typeof payload.columns === "number") {
+      columnsParam = payload.columns;
+      applyGridColumns(lastCardCount);
+    }
+    if (payload.performanceTier && window.ScreenEffects) {
+      window.ScreenEffects.setTier(payload.performanceTier);
+    }
+  });
+
+  // 插件清单变化（宿主：插件增删 / 排序 / 设置保存后推）：增量同步，不整页重载。
+  window.ScreenMate.on("pluginsChanged", function () {
+    refreshPlugins();
+  });
+
+  // 布局文件被宿主重写（场景切换 / 重置 / 设置保存）：重新读 layout.json。
+  window.ScreenMate.on("layoutChanged", function () {
+    if (editMode) return;
+    loadLayoutData().then(function () {
+      applyLayout();
     });
   });
 
@@ -1319,30 +1342,80 @@
     if (!payload || !payload.url) return;
     wallpaper.style.backgroundImage = 'url("' + payload.url + '")';
     wallpaper.style.backgroundSize = payload.fit === "contain" ? "contain" : "cover";
+    // 预烤模糊纹理（--card-backdrop）：100 张卡共用一张图，不再每卡 backdrop-filter。
+    if (window.CardBackdrop) window.CardBackdrop.apply(payload.url);
   });
   window.ScreenMate.on("wallpaperCleared", function () {
     wallpaper.style.backgroundImage = "";
+    if (window.CardBackdrop) window.CardBackdrop.clear();
   });
 
   // 设置变更：宿主推 { pluginId, settings }，只通知对应插件
   window.ScreenMate.on("settingsChanged", function (payload) {
     if (!payload) return;
-    instances.forEach(function (inst) {
-      if (payload.pluginId && payload.pluginId !== inst.id) return;
-      inst.ctx.settings = payload.settings || inst.ctx.settings;
-      if (inst.def.onSettingsChanged) inst.def.onSettingsChanged(inst.ctx.settings);
-    });
+    if (payload.pluginId) {
+      window.PluginHost.updateSettings(payload.pluginId, payload.settings || {});
+    }
   });
 
+  // 压测模式（?stress=N）：用合成插件走完整加载路径（实时卡数较多时测帧时间）。
+  function readStressCount() {
+    const value = parseInt(params.get("stress") || "0", 10);
+    return isFinite(value) && value > 0 ? Math.min(value, 200) : 0;
+  }
+
+  function buildStressManifest(count) {
+    const css = [
+      ".stress-body { display: flex; flex-direction: column; justify-content: center; gap: var(--space-8); height: 100%; }",
+      ".stress-bar { height: var(--space-4); width: 70%; border-radius: var(--radius-small);",
+      "  background: var(--accent-base); animation: stress-pulse 2s ease-in-out infinite; }",
+      ".stress-label { font-size: var(--font-size-caption); color: var(--text-secondary); }",
+      "@keyframes stress-pulse { 0% { opacity: 0.35; transform: scaleX(0.5); } 50% { opacity: 1; transform: scaleX(1); } 100% { opacity: 0.35; transform: scaleX(0.5); } }",
+    ].join("\n");
+    const js = [
+      "(function () {",
+      "  ScreenMate.register({",
+      "    init: function (ctx) {",
+      "      this.ctx = ctx;",
+      "      var label = (ctx.settings && ctx.settings.label) || \"stress\";",
+      "      ctx.root.innerHTML = '<div class=\"stress-body\"><div class=\"stress-bar\"></div><span class=\"stress-label\">' + label + '</span></div>';",
+      "      if (ctx.settings && ctx.settings.light) {",
+      "        ctx.light.set({ color: \"#ffb060\", intensity: 0.9, radius: 480, falloff: 2 });",
+      "      }",
+      "      this.el = ctx.root.querySelector('.stress-label');",
+      "    },",
+      "    start: function () {",
+      "      var self = this;",
+      "      this.ctx.setInterval(function () { if (self.el) self.el.textContent = 'card ' + (Date.now() % 100000); }, 1000);",
+      "    },",
+      "  });",
+      "})();",
+    ].join("\n");
+    const styleUrl = URL.createObjectURL(new Blob([css], { type: "text/css" }));
+    const entryUrl = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
+    const list = [];
+    for (let i = 0; i < count; i++) {
+      list.push({
+        id: "stress-" + i,
+        name: "压测卡 " + (i + 1),
+        version: "1.0.0",
+        entry: entryUrl,
+        style: styleUrl,
+        size: { w: 2, h: 1 },
+        settings: { label: "card " + (i + 1), light: i === 0 },
+      });
+    }
+    return list;
+  }
+
   // 先把布局读回来，再加载插件（卡片创建时才能直接按布局落位）。
+  const stressCount = readStressCount();
   loadLayoutData()
     .then(function () {
-      return fetch(MANIFEST_URL).then(function (r) { return r.json(); });
-    })
-    .then(function (manifest) {
-      expectedPlugins = manifest.length;
-      applyGridColumns(manifest.length);
-      manifest.forEach(loadPlugin);
+      if (stressCount > 0) {
+        return applyManifest(buildStressManifest(stressCount));
+      }
+      return refreshPlugins();
     })
     .catch(function (err) {
       console.error("插件清单加载失败", err);

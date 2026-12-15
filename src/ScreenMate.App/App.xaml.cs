@@ -67,6 +67,7 @@ public partial class App : Application
     /// </summary>
     private SettingsMutator? _settingsMutator;
     private WallpaperHost? _wallpaper;
+    private Coordinators.RuntimeStateCoordinator? _runtimeState;
     private Coordinators.NetworkWallpaperCoordinator? _networkWallpaper;
     private InputModeWatcher? _inputWatcher;
     private StartupService? _startup;
@@ -285,6 +286,7 @@ public partial class App : Application
     private void WireContainerEvents(Windows.ScreenContainerWindow container)
     {
         container.DisplayConfigurationChanged += (_, _) => _topology?.Refresh();
+        _runtimeState?.AttachContainer(container);
         container.PowerResumed += (_, _) => _topologyCoordinator?.HandlePowerResumed();
     }
 
@@ -545,7 +547,7 @@ public partial class App : Application
             () => _dashboard,
             () => _pluginService,
             _pluginSettings,
-            () => _container?.ReloadDashboard(),
+            () => _dashboard?.RefreshContent(),
             _log);
 
         _pluginService = new PluginService(
@@ -586,6 +588,7 @@ public partial class App : Application
             .Register();
 
         _dashboard = new DashboardHost(_paths, _pluginCatalogCoordinator.CreatePluginLoader, _bridge, _log, Dispatcher, _pluginCatalogCoordinator.PluginSources, options.Diagnostics);
+        _runtimeState = new Coordinators.RuntimeStateCoordinator(() => _dashboard, _log);
         _wallpaper = new WallpaperHost(_dashboard, _log);
         _networkWallpaper = new Coordinators.NetworkWallpaperCoordinator(
             _paths.WallpaperCacheRoot,
@@ -714,7 +717,9 @@ public partial class App : Application
         {
             _wallpaper?.StartRotation();
 
-            // 页面刚就绪：若此刻已在布局编辑模式，补发一次状态（页面可能错过了早先的事件）。
+            // 页面刚就绪：运行时配置（列数 / 性能档位）+ 若此刻已在布局编辑模式，补发一次状态。
+            _dashboard.SendRuntimeConfig(_appSettings.DashboardColumns, _appSettings.PerformanceTier);
+            _runtimeState?.Resend();
             _layoutCoordinator?.ResendStateIfActive();
         };
 
@@ -734,7 +739,7 @@ public partial class App : Application
             Path.Combine(AppContext.BaseDirectory, "tray.ico"),
             _trayInfo,
             () => _controller!.ToggleAsync(),
-            () => _container!.ReloadDashboard(),
+            () => _dashboard?.RefreshContent(),
             ShowSettingsWindow,
             Shutdown,
             onToggleHosting: () => _ = ToggleHostingAsync(),
@@ -1096,8 +1101,7 @@ public partial class App : Application
         _tokenTray?.Kick();
         _pluginCatalogCoordinator?.WriteManifest();
         _layoutCoordinator?.WriteLayoutFile();
-        _dashboard?.ApplyColumns(settings.DashboardColumns);
-        _container?.ReloadDashboard();
+        _dashboard?.RefreshContent(settings.DashboardColumns, settings.PerformanceTier);
 
         if (plan.RequiresTakeoverRestart)
         {

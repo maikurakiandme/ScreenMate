@@ -3,11 +3,16 @@ namespace ScreenMate.App;
 /// <summary>应用用到的目录与文件位置。</summary>
 public sealed class AppPaths
 {
-    public AppPaths()
+    /// <param name="appDataRoot">
+    /// 可选的 AppData 根目录覆盖（诊断探针用临时目录，不碰用户正在用的 web-data / 设置）。
+    /// 为空 = <c>%APPDATA%\ScreenMate</c>。
+    /// </param>
+    public AppPaths(string? appDataRoot = null)
     {
-        AppDataRoot = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "ScreenMate");
+        AppDataRoot = appDataRoot
+            ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "ScreenMate");
 
         WebRoot = Path.Combine(AppContext.BaseDirectory, "web");
         UserPluginsRoot = Path.Combine(AppDataRoot, "user-plugins");

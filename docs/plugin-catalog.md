@@ -22,6 +22,7 @@
 | ⏳ 倒数日 | 距离某个日子还有几天 | 不用 |
 | 📈 系统监控 | CPU / 内存 / 温度 / 风扇 / 每块 GPU（占用率·显存·温度·功耗） | 不用 |
 | 🌤 天气 | 天气与温度 | 填城市（走公开接口，无需密钥） |
+| 💡 台灯 | 开灯后照亮附近卡片（氛围光示例，演示 `ctx.light`） | 在插件设置里开关 / 选光色·亮度·范围 |
 | 💰 Token 用量 | MiniMax / MiMo 额度与重置倒计时；悬停托盘图标也能看用量 | 填订阅 Key（由本机 DPAPI 代持）；托盘里的用量提示可在插件设置里关 |
 
 ## 自己写一个插件发出去
@@ -42,7 +43,7 @@ my-plugin/
 
 - 脚本必须用 `(function () { ... })();` 包起来——所有插件共用同一个页面作用域，
   顶层 `let/const` 重名会让后加载的插件**静默失效**（不报错，就是不工作）；
-- 定时器要在 `onVisibilityChanged(false)` 时停掉，别让副屏看不见时还在空转；
+- 定时器用托管版 `ctx.setInterval` / `ctx.clearInterval`（页面被遮挡时宿主自动暂停，docs/research/10）；
 - 需要密钥时**不要**把 Key 写进插件设置（那是明文 JSON），
   也不要在插件里直接带 Key 请求（别的插件能伪造你的 pluginId）——
   正确做法见 [docs/design/12-token-usage-plugin.md](design/12-token-usage-plugin.md)。

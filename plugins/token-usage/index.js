@@ -29,6 +29,7 @@
   }
 
   let timer = null;
+  let timerCtx = null;
   let inFlight = false;
   let lastState = { providers: [], error: null };
 
@@ -552,16 +553,18 @@
 
   function startTimer(ctx, el) {
     stopTimer();
-    timer = setInterval(function () {
+    timerCtx = ctx;
+    timer = ctx.setInterval(function () {
       update(ctx, el);
     }, refreshIntervalMs(ctx));
   }
 
   function stopTimer() {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
+    if (timer && timerCtx) {
+      timerCtx.clearInterval(timer);
     }
+    timer = null;
+    timerCtx = null;
   }
 
   ScreenMate.register({
@@ -580,15 +583,6 @@
       this.ctx.settings = settings;
       update(this.ctx, this.el);
       startTimer(this.ctx, this.el);
-    },
-
-    onVisibilityChanged: function (visible) {
-      if (visible) {
-        update(this.ctx, this.el);
-        startTimer(this.ctx, this.el);
-      } else {
-        stopTimer();
-      }
     },
 
     dispose: function () {

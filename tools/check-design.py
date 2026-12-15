@@ -167,6 +167,8 @@ RUNTIME_CSS_VARS = {
     "accent-foreground-on-glass",  # 宿主按「玻璃压纯白壁纸」算出来的强调色文字
     "columns",                     # 宿主以 URL 参数传入的网格列数
     "grid-cols", "grid-rows",      # 编辑器网格密度
+    "card-backdrop",               # 预烤的模糊壁纸纹理（js/backdrop.js 写入，docs/research/10）
+    "sm-light-color", "sm-light-x", "sm-light-y", "sm-light-strength",  # 光效层写入的每卡光强（js/effects.js）
 }
 
 

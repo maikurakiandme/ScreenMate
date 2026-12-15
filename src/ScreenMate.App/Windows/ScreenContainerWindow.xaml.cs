@@ -41,7 +41,11 @@ public partial class ScreenContainerWindow : Window
     /// <summary>系统从睡眠/息屏恢复（需要重新定位容器、重申裁剪）。</summary>
     public event EventHandler? PowerResumed;
 
+    /// <summary>容器表面显隐变化（true = 已显示）。运行时状态协调器据此暂停/恢复页面（docs/research/10）。</summary>
+    public event EventHandler<bool>? SurfaceVisibilityChanged;
+
     private ScreenRect _lastTarget;
+    private bool _surfaceVisible;
 
     public async Task ShowOnScreenAsync(ScreenRect target, int columns = 4, string? wallpaperFolder = null)
     {
@@ -50,6 +54,8 @@ public partial class ScreenContainerWindow : Window
         {
             Show();
         }
+
+        SetSurfaceVisible(IsVisible);
 
         if (_previewMode)
         {
@@ -120,7 +126,23 @@ public partial class ScreenContainerWindow : Window
         }
     }
 
-    public void HideSurface() => Hide();
+    public void HideSurface()
+    {
+        Hide();
+        SetSurfaceVisible(false);
+    }
+
+    /// <summary>只给「真正从显示变隐藏 / 从隐藏变显示」时发事件（避免重入重复发）。</summary>
+    private void SetSurfaceVisible(bool visible)
+    {
+        if (_surfaceVisible == visible)
+        {
+            return;
+        }
+
+        _surfaceVisible = visible;
+        SurfaceVisibilityChanged?.Invoke(this, visible);
+    }
 
     /// <summary>当前摆位快照（重建窗口时迁移用，见 docs/design/26）。</summary>
     public ContainerPlacement CapturePlacement() => new(
@@ -140,6 +162,8 @@ public partial class ScreenContainerWindow : Window
             {
                 Hide();
             }
+
+            SetSurfaceVisible(false);
 
             // WebView2 要显式释放，否则浏览器进程会赖着不走（换窗口 = 换渲染目标，也换浏览器实例）。
             Browser.Dispose();
@@ -167,8 +191,6 @@ public partial class ScreenContainerWindow : Window
             }
         }
     }
-
-    public void ReloadDashboard() => _dashboard.Reload();
 
     /// <summary>
     /// z 序守护：容器被别的窗口盖住时重新置顶。

@@ -202,3 +202,101 @@ public class BridgeDispatcherTests
         Assert.Contains("宿主未实现方法", doc.RootElement.GetProperty("error").GetString());
     }
 }
+
+public class BridgeBatchTests
+{
+    private sealed class SilentLog : IAppLog
+    {
+        public void Info(string message)
+        {
+        }
+
+        public void Warn(string message)
+        {
+        }
+
+        public void Error(string message, Exception? exception = null)
+        {
+        }
+    }
+
+    [Fact]
+    public async Task Batch_ReturnsAllResults()
+    {
+        var dispatcher = new BridgeDispatcher(new SilentLog());
+        dispatcher.Register("time.now", _ => "now");
+
+        string? response = null;
+        await dispatcher.HandleAsync(
+            """
+            { "type": "bridge.batch", "calls": [
+              { "id": "a", "method": "time.now", "params": {} },
+              { "id": "b", "method": "nope", "params": {} }
+            ] }
+            """,
+            json => response = json);
+
+        Assert.NotNull(response);
+        using var doc = JsonDocument.Parse(response!);
+        Assert.Equal("bridge.results", doc.RootElement.GetProperty("type").GetString());
+        var results = doc.RootElement.GetProperty("results");
+        Assert.Equal(2, results.GetArrayLength());
+        Assert.Equal("now", results[0].GetProperty("payload").GetString());
+        Assert.Contains("宿主未实现方法", results[1].GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Batch_DedupesIdenticalCallsIgnoringPluginId()
+    {
+        var dispatcher = new BridgeDispatcher(new SilentLog());
+        var calls = 0;
+        dispatcher.Register("system.stats", _ =>
+        {
+            calls++;
+            return new { cpu = 42 };
+        }, "system-stats");
+        dispatcher.PermissionResolver = _ => new[] { "system-stats" };
+
+        string? response = null;
+        await dispatcher.HandleAsync(
+            """
+            { "type": "bridge.batch", "calls": [
+              { "id": "a", "method": "system.stats", "params": { "pluginId": "sysmon" } },
+              { "id": "b", "method": "system.stats", "params": { "pluginId": "other" } }
+            ] }
+            """,
+            json => response = json);
+
+        Assert.NotNull(response);
+        Assert.Equal(1, calls);
+        using var doc = JsonDocument.Parse(response!);
+        var results = doc.RootElement.GetProperty("results");
+        Assert.Equal(42, results[0].GetProperty("payload").GetProperty("cpu").GetInt32());
+        Assert.Equal(42, results[1].GetProperty("payload").GetProperty("cpu").GetInt32());
+    }
+
+    [Fact]
+    public async Task Batch_StillChecksPermissionPerCall()
+    {
+        var dispatcher = new BridgeDispatcher(new SilentLog());
+        dispatcher.Register("system.stats", _ => new { cpu = 1 }, "system-stats");
+        dispatcher.PermissionResolver = pluginId => pluginId == "sysmon"
+            ? new[] { "system-stats" }
+            : Array.Empty<string>();
+
+        string? response = null;
+        await dispatcher.HandleAsync(
+            """
+            { "type": "bridge.batch", "calls": [
+              { "id": "a", "method": "system.stats", "params": { "pluginId": "sysmon" } },
+              { "id": "b", "method": "system.stats", "params": { "pluginId": "evil" } }
+            ] }
+            """,
+            json => response = json);
+
+        using var doc = JsonDocument.Parse(response!);
+        var results = doc.RootElement.GetProperty("results");
+        Assert.Equal(1, results[0].GetProperty("payload").GetProperty("cpu").GetInt32());
+        Assert.Contains("缺少权限", results[1].GetProperty("error").GetString());
+    }
+}

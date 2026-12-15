@@ -21,7 +21,9 @@ public sealed record PluginDescriptor(
     string? Description = null,
     string? Icon = null,
     IReadOnlyDictionary<string, TrayProviderTheme>? Theme = null,
-    string? IconGlyph = null)
+    string? IconGlyph = null,
+    int MinWidth = 0,
+    int MinHeight = 0)
 {
     /// <summary>列表里显示的标识（emoji 图标优先，否则用名字首字）。</summary>
     public string Badge => string.IsNullOrWhiteSpace(Icon)
@@ -171,6 +173,8 @@ public sealed class PluginLoader
             manifest.Description,
             manifest.Icon,
             manifest.Theme,
-            PluginManifestParser.GlyphFromHex(manifest.IconGlyph));
+            PluginManifestParser.GlyphFromHex(manifest.IconGlyph),
+            manifest.MinWidth,
+            manifest.MinHeight);
     }
 }

@@ -36,6 +36,20 @@ internal static class ProbeDispatcher
             return true;
         }
 
+        // 100 卡压测探针（docs/research/10 §6）：起窗口 + WebView2 加载 stress 卡片并采样帧时间。
+        if (Has(args, "--perf-probe"))
+        {
+            PerfProbe.Run(args, sink);
+            return true;
+        }
+
+        // 内置插件冒烟探针：不接管、不进托盘，验证 Shadow DOM / blob 脚本 / 托管定时器链路。
+        if (Has(args, "--plugins-probe"))
+        {
+            PerfProbe.RunPlugins(sink);
+            return true;
+        }
+
         // 接缝几何探针：只读，不改任何显示配置。
         if (Has(args, "--display-probe"))
         {

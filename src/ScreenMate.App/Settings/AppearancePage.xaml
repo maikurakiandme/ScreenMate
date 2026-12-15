@@ -82,6 +82,19 @@
                                Text="副屏卡片始终是深色玻璃层 —— 在任何壁纸上文字都看得清。" />
                 </StackPanel>
             </Border>
+
+            <TextBlock Text="性能" Style="{DynamicResource SectionHeaderStyle}" />
+
+            <Border Style="{DynamicResource SettingCardStyle}">
+                <StackPanel>
+                    <settings:SettingRow Header="性能档位"
+                                         Description="卡片多、特效重时用省电档降低渲染开销；动画与光效会重新分配。">
+                        <ComboBox x:Name="PerformanceBox" Width="{DynamicResource InputWidthValue}"
+                                  SelectionChanged="OnPerformanceChanged" />
+                    </settings:SettingRow>
+                    <TextBlock x:Name="PerformanceHint" Style="{DynamicResource HintTextStyle}" />
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

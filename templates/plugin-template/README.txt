@@ -13,12 +13,12 @@ ScreenMate 插件模板（4 步变成你自己的插件）
 
 第 3 步：打开 index.js，把里面的内容换成你要显示的东西。
         注意三点：
-          · 整个脚本必须用 (function () { ... })(); 包起来
-            （所有插件共用同一个页面作用域，顶层变量重名会让插件悄悄不工作）
-          · 用 setInterval 做定时刷新时，要在 onVisibilityChanged(false) 时 clearInterval
+          · 脚本由宿主包在独立作用域里执行（不用再套 IIFE，样式也只作用在自己的卡片里）
+          · 定时刷新用托管版 ctx.setInterval / ctx.clearInterval（页面被遮挡时宿主自动暂停）
           · 用户在 ScreenMate 设置界面改的选项，从 ctx.settings 里取
 
-第 4 步：回到 ScreenMate → 托盘右键「设置…」→「插件」→ 选中你的插件 →「从目录安装…」→ 选中你改好的文件夹 → 完成。
+第 4 步：把插件文件夹用 tools/package-plugin.ps1 打成 .ScreenMate 包，双击安装（或在
+        ScreenMate → 设置 →「插件」→「导入插件…」里选包）。
 
 装好后插件会出现在副屏仪表盘上；想调整位置用托盘「编辑副屏布局…」（直接在副屏上拖卡片），
 不想用了在设置里点「卸载」。
@@ -29,3 +29,6 @@ ScreenMate 插件模板（4 步变成你自己的插件）
   ctx.bridge.call("net.fetch", {url})  联网取数据（需要 "permissions": ["net"]）
   ctx.bridge.call("settings.get")     读本插件的设置
   ctx.bridge.call("settings.set", {values: {...}}) 写本插件的设置
+  ctx.light.set({color,intensity,radius,falloff})  注册自己的氛围光源（参考 plugins/lamp）
+  ctx.setInterval(fn, ms) / ctx.clearInterval(h)   托管定时器
+  ctx.onSizeChanged / @container 查询             卡片尺寸自适应（见 plugins/clock、weather）

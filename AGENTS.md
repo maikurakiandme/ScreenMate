@@ -253,6 +253,40 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     复选框 / 开关 / 下拉项 / 列表项 / 导航项都补齐了，别再删。
   - **副屏卡片外壳由宿主渲染**（2026-12-10）：卡片头（图标 + 标题）与空 / 加载 / 错误态都是宿主的，
     插件拿到的是**内容区**（`ctx.root`），插件不要自己画标题栏或外框。
+  - **规模化约束（2026-12-13，docs/research/10-scale-to-100-plugins.md）**——目标 100 张卡 + 4K@60：
+    - **卡片玻璃质感是预烤的模糊纹理**（`--card-backdrop` + `background-attachment: fixed`，`js/backdrop.js`）；
+      **禁止再给 `.plugin` 写 `backdrop-filter`**（每卡一次模糊，100 卡会打满 GPU）；换壁纸时只烘焙一次。
+    - **每张卡的插件内容在 Shadow DOM 里**：样式走 `adoptedStyleSheets`（构造样式表），脚本经 blob URL +
+      注入的 facade 执行（`script-src` 必须保留 `blob:`，**不要开 `unsafe-eval`**）；插件不得依赖全局样式/变量泄漏。
+    - **插件定时器一律用 `ctx.setInterval` / `ctx.clearInterval`**（宿主统一调度，页面遮挡自动暂停）；
+      插件里不要裸调 `setInterval`（`onVisibilityChanged` 仍转发，但不再靠它暂停）。
+    - **设置保存 / 插件变更后不许 `Navigate` / `Reload` 整页重载**：走 `DashboardHost.RefreshContent` /
+      `SendRuntimeConfig` / `NotifyPluginsChanged` 事件，页面 `PluginHost.sync` 增量 mount / unmount / update。
+    - **数据桥**：SDK 单监听 + 微任务批量（`bridge.batch`）；宿主 `BridgeDispatcher` 支持批次、同批同方法去重
+      （权限**逐条**校验）；`PluginSettingsStore` 读缓存 + 文件戳校验（UI 线程不做每插件同步读盘）。
+    - **光效只有一个全屏低分辨率 canvas + 每卡 CSS 变量**（`--sm-light-*`，`js/effects.js`）；插件只能
+      `ctx.light.set/clear` 自己的光源（≤4 个）；不要用 `mix-blend-mode` 叠在卡片上（会触发回读）。
+      参考实现见内置插件 `plugins/lamp`（台灯，设置里可开关 / 调光色亮度范围）。
+    - **暂停状态机**：宿主 `Coordinators/RuntimeStateCoordinator`（容器 `SurfaceVisibilityChanged` +
+      `SystemStateWatcher` 的休眠/锁屏/电池信号）是 `visibilityChanged` / `powerState` 的**唯一发送方**，
+      页面收到后暂停托管定时器 / 动画 / 光效、电池供电把动画预算减半。`DashboardReady` 要 `Resend()` 补发
+      当前状态。不要在别处另发这两个事件。
+    - **自适应布局**：`autoColumns` 上限 16 且按「单元格比例 + 最小可读尺寸（96×64）」打分
+      （100 卡在 1440×900 逻辑屏 → 11 列）；卡片是 `container-type: inline-size` 容器，紧凑卡片
+      （`@container (max-width: 10em)`）隐藏卡片头；插件用 `@container`（宽度）与 `onSizeChanged`
+      （高度/紧凑态）自适应（clock / weather / sysmon 已示范）；manifest 可选 `minSize: {w,h}`（CSS px）
+      约束自由布局缩小下限。改 `autoColumns` 要同步更新 `tests/frontend/layout-engine.test.mjs`。
+    - **性能档位 `PerformanceTier`**（`performance` / `balanced` / `saver`，设置 → 外观）：页面按档位限制同时
+      播放动画的卡片数（16 / 6 / 0）并开关光效与模糊（`ScreenEffects`）。改阈值时同步本文档与 docs/research/10。
+    - **性能验证**：`ScreenMate.App.exe --perf-probe [n] [--size WxH]`（`--size` 是目标**物理像素**，
+      带 CDP 指标；实际物理视口看报告 `viewport × dpr`）；批量对比用 `tools/perf-probe.ps1`
+      （默认 1080p / 1440p / 3840×2160 / 4540×2160 四档，打印 `Vs4K` 面积比）；页面参数
+      `?stress=N&perf=1` 暴露 `window.ScreenPerf.report()`；脚本同时汇总进程树内存（工作集 / 专用峰值）。
+      实测与判据见 docs/research/10。
+    - **自适应降级看门狗**：帧时间判定是纯逻辑 `src/frontend/js/watchdog-logic.js`（有 node 单测），
+      `effects.js` 执行 —— 每 2s 窗口 p95 超 `max(22ms, 名义×1.75)` 连续 2 窗自动降一级（0→3：
+      动画预算减半 → 停全部动画 → 关光效），连续 8 窗好帧回升一级；写 `data-perf-degrade` 并记日志。
+      调阈值/加档位要同步改纯逻辑与单测，不要在 effects.js 里内联魔法数。
 
   - **设置窗口的界面基元**（2026-12，docs/design/39）：
     ① 页面**不许再拼 Grid 排标签**：用 `SettingRow`（标题 / 说明在左、控件在右）+ `SettingCardStyle` 卡片 +
@@ -596,7 +630,7 @@ ScreenMate/
 │   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理（Content/Hosting）
 │   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、安装器（导入/卸载/排序）、JS 桥
 │   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
-├── plugins/                   # 内置插件（clock、calendar、countdown、sysmon、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
+├── plugins/                   # 内置插件（clock、calendar、countdown、lamp、sysmon、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
 ├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
 ├── tests/                     # 单元测试（ScreenMate.Tests，覆盖 Core / Content / Plugins 三层；App/WPF 层无自动化测试）
 │   └── fixtures/              # 共享契约 fixture（如 token-usage 孪生解析器：C# 与 node 读同一份）
@@ -694,6 +728,10 @@ ScreenMate/
   ② 接管期间副屏会被挪到无接缝位置，**期望值要在接管后重新枚举显示器**（否则容器覆盖 / 窗口守卫会误报 FAIL）。
 - **托盘悬停回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-hover-check.ps1`（找托盘图标 → 读它的 **UIA 可访问名**（= NotifyIcon.Text 全文）→ 断言内容可读且长度 ≤127；**图标在溢出区时需要人工点开「^」弹层** —— Win11 的 XAML 弹层只认真实指针输入，合成点击打不开，脚本会明确提示；docs/design/29 + 30）
 - **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径**两轮**并打印增量，判据是「第二轮增量 ≤ 2」（一次性分配 / 懒缓存只在第一轮出现，卡 Δ=0 会误报）；**不收敛自动复测一轮再判**（瞬时抖动实测造出过 Δ3 假信号；真泄漏每轮都涨，复测照样不收敛）；退出码 1 = 有泄漏嫌疑；段内异常不连坐其它段；**CI 会话里「菜单重建」「光标换图」两段自动跳过**（无 shell 服务会话里动全局光标 / shell 资源会无规律硬崩、死点会漂移，2026-12-13 三次 CI 实测；防泄漏判据本体照跑，本地自检照跑，真机回归另有覆盖）；改了 Win32 互操作路径必跑，**CI 每次也跑这一步**（docs/design/28）
+- **100 卡压测 / 插件链路探针**（docs/research/10）：`ScreenMate.App.exe --perf-probe [n]`（默认 100 张合成卡片，
+  1920×1080 窗口基线，日志看 `[perf-probe] report`：帧时间 p50/p95、长任务、JS 堆）；
+  `ScreenMate.App.exe --plugins-probe`（不接管、不进托盘，验证 7 个内置插件在 Shadow DOM / blob 脚本 /
+  托管定时器链路下能注册并渲染出内容）。两者都在单实例互斥体之前分流，不影响正在跑的实例。
 - **换副屏迁移回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/secondary-switch-check.ps1`（dev-sim 模拟两块副屏：设置里换副屏 → 接管中的容器要跟着迁；不需要真机）
 - **托盘菜单抓帧**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/grab-tray-menu-frames.ps1`（或双击同目录 `.cmd`；需正式实例在跑）→ 连抓菜单 40 帧到 `.pi/generated-tray/menu-frames/`，排查「菜单边框黑线」类渲染问题
 - **接缝几何探针**：`ScreenMate.App.exe --display-probe`（**只读**，不改显示配置）→ 打印各屏虚拟桌面矩形、接缝方向与当前空洞宽度、**光标可见性**（应用隐藏光标时为“不可见”）、当前光标墨迹与**碎片落点判定**；真机核对死区/碎片时先跑它（docs/design/34 + 35）

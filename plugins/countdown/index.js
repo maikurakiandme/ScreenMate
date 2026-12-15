@@ -1,8 +1,6 @@
 // 倒数日插件（内置）：事件名 + 日期在宿主设置里配置，副屏只显示剩余天数。
 // 注意：插件脚本要自包含——用 IIFE 包起来，避免顶层 let/const 与其他插件重名冲突。
 (function () {
-let timer = null;
-
 function parseDate(text) {
   if (!text) {
     return null;
@@ -71,7 +69,7 @@ ScreenMate.register({
 
   start: function () {
     render(this.ctx, this.el);
-    timer = setInterval(function () { render(this.ctx, this.el); }, 3600000);
+    this.timer = this.ctx.setInterval(function () { render(this.ctx, this.el); }.bind(this), 3600000);
   },
 
   onSettingsChanged: function (settings) {
@@ -79,19 +77,10 @@ ScreenMate.register({
     render(this.ctx, this.el);
   },
 
-  onVisibilityChanged: function (visible) {
-    if (visible && !timer) {
-      timer = setInterval(function () { render(this.ctx, this.el); }, 3600000);
-    } else if (!visible && timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-  },
-
   dispose: function () {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
+    if (this.timer) {
+      this.ctx.clearInterval(this.timer);
+      this.timer = null;
     }
   },
 });

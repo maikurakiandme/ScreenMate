@@ -61,6 +61,16 @@ body {
   pointer-events: none;
 }
 
+/* 光效层（氛围光近似，docs/research/10）：只画光，不吃指针 */
+#effects-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+}
+
 /* 自由布局：卡片绝对定位（位置尺寸由 layout.json 给出，见 docs/design/13）。 */
 .grid.free {
   display: block;
@@ -156,13 +166,24 @@ body {
   white-space: nowrap;
 }
 
-/* ---- 插件卡片：深色玻璃层（Acrylic 观感）---- */
+/* ---- 插件卡片：深色玻璃层（Acrylic 观感）----
+   玻璃质感来自**预烤的模糊壁纸纹理**（--card-backdrop，见 js/backdrop.js），
+   不再每张卡做 backdrop-filter：100 张卡 = 100 个模糊表面会打满 GPU（docs/research/10 §1）。
+   第二层用 background-attachment: fixed 采样整屏纹理 → 卡片与壁纸对齐。 */
 
+/* 卡片自身是 inline-size 容器（宽度由网格/自由布局定，不影响自动高度）：
+   紧凑卡片（< 10em ≈ 160px）隐藏卡片头，把空间让给内容（docs/research/10 自适应布局）。 */
 .plugin {
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
-  background: var(--glass-fill);
+  background-color: transparent;
+  background-image: linear-gradient(var(--glass-fill), var(--glass-fill)), var(--card-backdrop, none);
+  background-size: auto, cover;
+  background-position: center, center;
+  background-repeat: no-repeat, no-repeat;
+  background-attachment: scroll, fixed;
   border: var(--stroke-width-thin) solid var(--glass-stroke);
   border-radius: var(--radius-card);
   padding: var(--space-16);
@@ -170,10 +191,40 @@ body {
   overflow: hidden;
   /* 描边抬起卡片（Windows 的做法），阴影只给贴地的一层 ambient */
   box-shadow: var(--shadow-2);
-  /* Acrylic：模糊 + 饱和度提升（不支持时自动退化为半透明纯色） */
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   transition: border-color var(--duration-normal) var(--easing-standard);
+}
+
+/* 光效承接（氛围光近似）：插件通过 ctx.light 注册光源，宿主写这四个 CSS 变量。 */
+.plugin::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at var(--sm-light-x, 50%) var(--sm-light-y, 50%),
+    var(--sm-light-color, transparent) 0%,
+    transparent 70%
+  );
+  opacity: var(--sm-light-strength, 0);
+  transition: opacity var(--duration-normal) var(--easing-standard);
+}
+
+/* 省电档：不烘烤背景模糊（纯色半透明玻璃） */
+[data-perf="saver"] .plugin {
+  background-image: linear-gradient(var(--glass-fill), var(--glass-fill));
+}
+
+/* 高对比度下光效层没有意义 */
+@media (forced-colors: active) {
+  #effects-layer {
+    display: none;
+  }
+
+  .plugin::after {
+    display: none;
+  }
 }
 
 .plugin:hover {
@@ -213,6 +264,13 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 紧凑卡片（自动密度下 100 张卡每格约 110~140px 宽）：隐藏卡片头，内容区拿满高度。 */
+@container (max-width: 10em) {
+  .plugin-head {
+    display: none;
+  }
 }
 
 .plugin-body {
@@ -539,6 +597,7 @@ body.sm-editing #wallpaper-layer img {
 
 @media (prefers-reduced-motion: reduce) {
   .plugin,
+  .plugin::after,
   .sm-layout-bar button,
   .sm-fill,
   .tu-fill {
@@ -549,14 +608,12 @@ body.sm-editing #wallpaper-layer img {
 /* 用户要求「减少透明度」或宿主关掉模糊时：退化为半透明纯色（不模糊） */
 @media (prefers-reduced-transparency: reduce) {
   .plugin {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    background-image: linear-gradient(var(--glass-fill), var(--glass-fill));
   }
 }
 
 body.sm-no-blur .plugin {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  background-image: linear-gradient(var(--glass-fill), var(--glass-fill));
 }
 
 /* ---- 高对比度（docs/design/40 §9）---- */
@@ -571,8 +628,6 @@ body.sm-no-blur .plugin {
     color: CanvasText;
     border-color: CanvasText;
     box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 
   .plugin-title,

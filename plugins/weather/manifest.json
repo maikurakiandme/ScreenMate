@@ -12,6 +12,10 @@
     "w": 2,
     "h": 1
   },
+  "minSize": {
+    "w": 120,
+    "h": 80
+  },
   "settings": [
     {
       "key": "city",

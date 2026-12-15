@@ -46,6 +46,8 @@ clock/
 
 - `id`：唯一，小写-短横线；`apiVersion`：插件 API 主版本，不匹配拒载并提示。
 - `size`：网格占用（见「布局」）。`settings`：宿主据此渲染设置表单并持久化。
+- `minSize`（可选，2026-12-13 新增）：`{ "w": 120, "h": 80 }`（**CSS 像素**）。自由布局里缩小这张卡片时
+  不得小于它（与内容自然高度取较大值）；缺省只按内容尺寸下限。
 - `permissions` v1 能力白名单：`time` / `system-stats` / `net`（网络代理）/ `none`。
   宿主按此校验桥调用：无权调用直接返回错误（`插件缺少权限：xxx`）。
 - `secrets`（可选）：插件需要的密钥声明（详见「密钥与宿主代持」）。老 manifest 没有这个字段照常加载。
@@ -64,14 +66,24 @@ ScreenMate.register({
   init(ctx) {},                 // 构建 DOM 到 ctx.root；只做构建，不做定时器
   start() {},                   // 挂载到仪表盘后
   onSettingsChanged(settings) {},
+  onSizeChanged({ w, h }) {},   // 卡片尺寸变化（自适应布局）
   onInputModeChanged(mode) {},  // 'locked' | 'unlocked'
   onVisibilityChanged(visible) {}, // 壁纸/内容页切换导致模块被盖住时（后台暂停策略配合用）
   dispose() {}                  // 清理定时器/监听
 });
 ```
 
-- `ctx.root`：宿主提供的容器元素，插件把 DOM 放进去；宿主负责网格定位与尺寸。
-- `ctx.settings`：当前设置快照；`ctx.size`：当前格子像素尺寸。
+- `ctx.root`：宿主提供的容器元素（在卡片自己的 **Shadow DOM** 里），插件把 DOM 放进去；宿主负责网格定位与尺寸。
+- `ctx.settings`：当前设置快照；`ctx.size`：当前格子像素尺寸（**会随卡片缩放 / 自由布局拖动实时更新**，变化时调 `onSizeChanged`）。
+- `ctx.setInterval(fn, ms)` / `ctx.clearInterval(handle)`：**托管定时器**（全页一个调度器；页面被遮挡时宿主自动暂停，恢复后不补跑）。
+  新插件一律用它，不要在插件里裸调 `setInterval`。
+- `ctx.light.set({ color, intensity, radius, falloff })` / `ctx.light.clear()`：注册 / 清掉**自己的氛围光源**
+  （宿主画光场并照亮附近卡片；同时最多 4 个光源；省电档自动关闭）。不能改别的卡片。
+  参考实现：内置插件 `plugins/lamp`（台灯：设置里开关 / 选光色 / 亮度 / 照射范围）。
+- **隔离**：插件样式只作用在自己的 Shadow DOM 里（不再进页面全局样式表）；脚本在独立作用域里执行
+  （顶层声明不会泄漏到页面全局）。设计 token（`var(--space-16)` 等）用 CSS 自定义属性从宿主继承，照旧可用。
+- **自适应**：内容容器带 `container-type: inline-size` → 插件 CSS 可用 `@container (max-width: …)`；
+  高度方向用 `ctx.size` / `onSizeChanged`。
 
 ## 数据桥
 
@@ -235,8 +247,9 @@ ScreenMate.register({
 
 三条硬规矩（踩过的坑）：
 
-- **必须 IIFE 包裹**：所有插件脚本共用同一个页面作用域，顶层 `let/const` 重名会让后加载的插件静默失效；
-- **定时器要收尾**：`setInterval` 必须在 `onVisibilityChanged(false)` 时 `clearInterval`，否则副屏看不见时还在空转；
+- **可继续用 IIFE 包裹**（脚本已由宿主包在独立作用域里执行，顶层声明不会互相污染；IIFE 是兼容习慣）；
+- **定时器用托管版**：`ctx.setInterval` / `ctx.clearInterval`（宿主统一暂停/恢复）；裸 `setInterval` 仍能用，但不会被宿主暂停；
+- **样式自包含**：插件 CSS 只在自己的 Shadow DOM 内生效（不会漏到页面，也拿不到页面的全局样式）；
 - **不要把关键信息藏在交互后面**：默认锁定态光标到不了副屏，需要点击的控件要在解锁（按住 Alt）时才有意义。
 
 ## 限制（v1 不提供）
@@ -249,8 +262,6 @@ ScreenMate.register({
 ```js
 // manifest.json 见上
 // index.js
-let timer = null;
-
 function render(ctx, el) {
   el.textContent = new Date().toLocaleTimeString([], {
     hour12: !(ctx.settings && ctx.settings.format24h),
@@ -265,13 +276,14 @@ ScreenMate.register({
   },
   start() {
     render(this.ctx, this.el);
-    timer = setInterval(() => render(this.ctx, this.el), 1000);
+    // 托管定时器：页面被遮挡时宿主自动暂停，恢复后不补跑（docs/research/10）。
+    this.timer = this.ctx.setInterval(() => render(this.ctx, this.el), 1000);
   },
-  onVisibilityChanged(visible) {
-    if (!visible && timer) { clearInterval(timer); timer = null; }
-    else if (visible && !timer) { timer = setInterval(() => render(this.ctx, this.el), 1000); }
+  onSettingsChanged(settings) {
+    this.ctx.settings = settings;
+    render(this.ctx, this.el);
   },
-  dispose() { if (timer) clearInterval(timer); }
+  dispose() { if (this.timer) this.ctx.clearInterval(this.timer); }
 });
 ```
 

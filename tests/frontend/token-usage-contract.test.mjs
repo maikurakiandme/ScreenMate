@@ -69,6 +69,9 @@ async function renderWith(bodyText, provider) {
   const ctx = {
     root,
     settings: { minimaxRegion: "国内", mimoRegion: "中国", refreshMinutes: 5 },
+    // 托管定时器（docs/research/10）：测试里只需要占位。
+    setInterval: () => 0,
+    clearInterval: () => {},
     theme: {
       providers: {
         minimax: { name: "MiniMax", accent: "#FF6452", accentTo: "#9A0010" },

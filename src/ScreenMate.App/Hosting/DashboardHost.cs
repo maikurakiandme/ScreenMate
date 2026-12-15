@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using ScreenMate.Core.Bridge;
 using ScreenMate.Core.Diagnostics;
+using ScreenMate.Core.Settings;
 using ScreenMate.Plugins;
 
 namespace ScreenMate.App.Hosting;
@@ -16,6 +17,9 @@ public sealed class DashboardHost
     public const string BuiltInHost = "screenmate.local";
     public const string UserHost = "screenmate.user.local";
     public const string DataHost = "screenmate.data.local";
+
+    /// <summary>固定列数的上限（与 layout-engine.js 的 autoColumns 上限一致；100 卡需要更密的自动网格）。</summary>
+    public const int MaxColumns = 16;
 
     private readonly AppPaths _paths;
     private readonly Func<PluginLoader> _loaderFactory;
@@ -52,7 +56,11 @@ public sealed class DashboardHost
         _diagnostics = diagnostics;
     }
 
-    public async Task EnsureReadyAsync(Microsoft.Web.WebView2.Wpf.WebView2 view, int columns = 4, string? wallpaperFolder = null)
+    public async Task EnsureReadyAsync(
+        Microsoft.Web.WebView2.Wpf.WebView2 view,
+        int columns = 4,
+        string? wallpaperFolder = null,
+        int stress = 0)
     {
         if (_core is not null && ReferenceEquals(_core, view.CoreWebView2))
         {
@@ -75,10 +83,12 @@ public sealed class DashboardHost
             BuiltInHost,
             _paths.WebRoot,
             CoreWebView2HostResourceAccessKind.DenyCors);
+        // 用户插件主机改为 Allow Cors：页面要 fetch 插件源码文本（包一层后经 blob URL 执行）
+        // 与 style.css 文本（注入 shadow root 的构造样式表）→ 跨源读取必需（docs/research/10 §2）。
         core.SetVirtualHostNameToFolderMapping(
             UserHost,
             _paths.UserPluginsRoot,
-            CoreWebView2HostResourceAccessKind.DenyCors);
+            CoreWebView2HostResourceAccessKind.Allow);
 
         // 宿主运行时数据（插件清单）：跨源读取，需要允许 CORS。
         core.SetVirtualHostNameToFolderMapping(
@@ -162,7 +172,7 @@ public sealed class DashboardHost
         };
         core.ProcessFailed += (_, e) => _log.Error($"WebView2 进程崩溃：{e.ProcessFailedKind} / {e.ExitCode}");
 
-        core.Navigate(BuildUrl(columns));
+        core.Navigate(BuildUrl(columns, stress));
     }
 
     /// <summary>
@@ -186,6 +196,9 @@ public sealed class DashboardHost
             description = d.Description,
             icon = d.Icon,
             iconGlyph = d.IconGlyph,
+
+            // 最小尺寸（CSS 像素；自由布局缩放不得小于它；null = 用默认下限）。
+            minSize = d.MinWidth > 0 || d.MinHeight > 0 ? new { w = d.MinWidth, h = d.MinHeight } : null,
 
             // 品牌主题（颜色单一来源）：插件从 ctx.theme 读它，副屏与托盘用同一份颜色。
             theme = d.Theme is null
@@ -270,26 +283,33 @@ public sealed class DashboardHost
     }
 
     /// <summary>页面自检脚本：插件数量、时钟内容、壁纸背景、各内置插件的关键值。</summary>
+    /// <remarks>插件内容在 Shadow DOM 里（docs/research/10）：用 __smDeep 穿透 shadow root 查。</remarks>
     private const string SelfCheckScript =
-        "JSON.stringify({plugins: document.querySelectorAll('.plugin').length, " +
+        "(function(){function deep(root,sel){var hit=root.querySelector(sel);if(hit)return hit;" +
+        "var all=root.querySelectorAll('*');for(var i=0;i<all.length;i++){if(all[i].shadowRoot){var f=deep(all[i].shadowRoot,sel);if(f)return f;}}return null;}" +
+        "function deepAll(root,sel){var out=Array.prototype.slice.call(root.querySelectorAll(sel));" +
+        "var all=root.querySelectorAll('*');for(var i=0;i<all.length;i++){if(all[i].shadowRoot){out=out.concat(deepAll(all[i].shadowRoot,sel));}}return out;}" +
+        "function text(sel){var n=deep(document,sel);return n?(n.textContent||''):'';}" +
+        "return JSON.stringify({plugins: document.querySelectorAll('.plugin').length, " +
         "layout: (function(){var g=document.getElementById('grid');" +
         "var first=document.querySelector('.plugin');" +
         "return {mode: g ? g.className : '', editable: document.querySelectorAll('.plugin.sm-editable').length, " +
         "bar: !!document.querySelector('.sm-layout-bar'), " +
         "grid: !!document.querySelector('.sm-grid-overlay'), selected: document.querySelectorAll('.plugin.sm-selected').length, " +
         "first: first ? (Math.round(first.getBoundingClientRect().left) + ',' + Math.round(first.getBoundingClientRect().top) + ' ' + Math.round(first.getBoundingClientRect().width) + 'x' + Math.round(first.getBoundingClientRect().height)) : ''};})(), " +
-        "clock: (document.querySelector('.clock') || {}).textContent || '', " +
-        "cpu: (document.querySelector('.cpu-value') || {}).textContent || '', " +
-        "mem: (document.querySelector('.mem-value') || {}).textContent || '', " +
-        "weather: (document.querySelector('.wx-temp') || {}).textContent || '', " +
-        "weatherCity: (document.querySelector('.wx-city') || {}).textContent || '', " +
-        "countdown: (document.querySelector('.cd-days') || {}).textContent || '', " +
-        "calendarCells: document.querySelectorAll('.cal-grid .cell:not(.blank)').length, " +
-        "tokenUsage: (document.querySelector('.tu') || {}).textContent || '', " +
+        "clock: text('.clock'), " +
+        "cpu: text('.sm-cpu-pct'), " +
+        "mem: text('.sm-mem-pct'), " +
+        "weather: text('.wx-temp'), " +
+        "weatherCity: text('.wx-city'), " +
+        "countdown: text('.cd-days'), " +
+        "calendarCells: deepAll(document,'.cal-grid .cell:not(.blank)').length, " +
+        "tokenUsage: text('.tu'), " +
         "wallpaper: (function(){var l=document.getElementById('wallpaper-layer');" +
         "return (getComputedStyle(l).backgroundImage || '').slice(0, 120);})(), " +
+        "backdrop: (getComputedStyle(document.documentElement).getPropertyValue('--card-backdrop') || '').trim().slice(0, 40), " +
         "title: document.title, " +
-        "csp: JSON.stringify(window.__smCspViolations || [])})";
+        "csp: JSON.stringify(window.__smCspViolations || [])});})()";
 
     /// <summary>页面自检脚本：插件注册数与数据桥往返（验证插件确实能调到宿主）。</summary>
     private const string BridgeSelfCheckStart =
@@ -374,16 +394,53 @@ public sealed class DashboardHost
             "重映射虚拟目录"));
     }
 
-    /// <summary>按当前设置重新导航（列数等配置随 URL 传入，页面状态保持无服务端依赖）。</summary>
-    public void ApplyColumns(int columns)
-        => _dispatcher.InvokeAsync(() => TryUseCore(core => core.Navigate(BuildUrl(columns)), "重新导航"));
+    /// <summary>
+    /// 按当前设置把运行时配置（列数、性能档位）推给页面。
+    /// 页面就绪时与设置保存后调用；**不重新导航**（旧实现 Navigate 会重建 100 张卡）。
+    /// </summary>
+    public void SendRuntimeConfig(int columns, string? performanceTier)
+    {
+        SendEvent("runtimeConfig", new
+        {
+            columns = columns <= 0 ? 0 : Math.Clamp(columns, 1, MaxColumns),
+            performanceTier = PerformanceTiers.Normalize(performanceTier),
+        });
+    }
 
-    private static string BuildUrl(int columns)
+    /// <summary>
+    /// 插件增删 / 排序 / 设置变更后的**增量**刷新：通知页面重拉 plugins.json，
+    /// 由页面按 id 差异 mount / unmount / update（不再整页 Reload）。
+    /// </summary>
+    public void NotifyPluginsChanged() => SendEvent("pluginsChanged", new { });
+
+    /// <summary>
+    /// 设置 / 内容变更后的页面刷新：插件清单增量同步 + 布局重读 + 运行时配置。
+    /// 替代旧的「Navigate / Reload 整页重载」（docs/research/10-scale-to-100-plugins.md）。
+    /// </summary>
+    public void RefreshContent(int? columns = null, string? performanceTier = null)
+    {
+        NotifyPluginsChanged();
+        SendEvent("layoutChanged", new { });
+        if (columns.HasValue)
+        {
+            SendRuntimeConfig(columns.Value, performanceTier);
+        }
+    }
+
+    // 说明：旧的 ApplyColumns（Navigate 整页重载）已删除——会重建全部插件卡片；
+    // 列数变更现在走 SendRuntimeConfig（页面收到 runtimeConfig 后只改 CSS 列数）。
+    private static string BuildUrl(int columns, int stress = 0)
+    {
         // 0 = 自动（前端按卡片数量与窗口尺寸算，layout-engine.js 的 autoColumns）。
-        => $"https://{BuiltInHost}/index.html?columns={(columns <= 0 ? 0 : Math.Clamp(columns, 1, 6))}";
+        var url = $"https://{BuiltInHost}/index.html?columns={(columns <= 0 ? 0 : Math.Clamp(columns, 1, MaxColumns))}";
+        if (stress > 0)
+        {
+            // 压测（docs/research/10 §6）：页面生成 stress 张合成卡片并开启性能度量。
+            url += $"&stress={Math.Clamp(stress, 1, 200)}&perf=1";
+        }
 
-    /// <summary>重新加载仪表盘（插件变更后调用）。</summary>
-    public void Reload() => _dispatcher.InvokeAsync(() => TryUseCore(core => core.Reload(), "重新加载"));
+        return url;
+    }
 
     /// <summary>向页面推送宿主事件（settingsChanged / inputModeChanged / visibilityChanged / wallpaperChanged）。</summary>
     public void SendEvent(string type, object payload)

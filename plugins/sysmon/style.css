@@ -164,3 +164,14 @@
   font-size: var(--font-size-caption);
   color: var(--text-tertiary);
 }
+
+/* 紧凑态（onSizeChanged 切换，docs/research/10）：收起备注 / 来源，行模板收成三列。 */
+.sysmon.compact .sm-note,
+.sysmon.compact .sm-src {
+  display: none;
+}
+
+.sysmon.compact .sm-row {
+  grid-template-columns: var(--space-32) minmax(var(--space-40), 1fr) var(--space-40);
+  gap: var(--space-8);
+}

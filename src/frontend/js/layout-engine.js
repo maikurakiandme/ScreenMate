@@ -405,11 +405,19 @@
     return this.index >= 0 && this.index < this.entries.length - 1;
   };
 
-  // 网格列数「自动」（2026-12-12）：按卡片数量与副屏尺寸挑列数，
-  // 让单元格尽量接近 4:3 ~ 16:10 的「卡片感」比例。上限 6（与宿主 URL 参数的鉗制一致）。
-  // 纯函数：dashboard.js 只负责把结果写进 --columns。
+  // 网格列数「自动」：按卡片数量与副屏尺寸挑列数（docs/research/10 的「网格自动密度」）。
+  // 目标：单元格比例接近 3:2 的「卡片感」，同时**装得下**（每格不小于最小可读尺寸，
+  // 否则 100 张卡在 4 列下会拉成一条条细带 / 溢出屏幕）。
+  // 上限 16（与宿主 URL 参数的钳制一致）。纯函数：dashboard.js 只负责把结果写进 --columns。
+  var AUTO_MAX_COLUMNS = 16;
+  var AUTO_GAP = 16;        // 与 dashboard.css 的 .grid gap 一致
+  var AUTO_PADDING = 24;    // 与 .grid padding 一致
+  var AUTO_MIN_WIDTH = 96;  // 迷你卡片最小可读宽度（CSS px）
+  var AUTO_MIN_HEIGHT = 64; // 迷你卡片最小可读高度（CSS px，含紧凑外壳）
+  var AUTO_IDEAL_ASPECT = 1.5;
+
   function autoColumns(count, width, height, maxColumns) {
-    var max = clamp(Math.floor(maxColumns || 6), 1, 6);
+    var max = clamp(Math.floor(maxColumns || AUTO_MAX_COLUMNS), 1, AUTO_MAX_COLUMNS);
     var n = Math.floor(count || 0);
     if (n <= 0) return 1;
     if (!(width > 0) || !(height > 0)) return clamp(n, 1, max);
@@ -418,8 +426,18 @@
     var bestScore = Infinity;
     for (var c = 1; c <= Math.min(max, n); c++) {
       var rows = Math.ceil(n / c);
-      var ratio = width / c / (height / rows);
-      var score = Math.abs(Math.log(ratio / 1.6));
+      var cellW = (width - AUTO_PADDING * 2 - AUTO_GAP * (c - 1)) / c;
+      var cellH = (height - AUTO_PADDING * 2 - AUTO_GAP * (rows - 1)) / rows;
+      if (cellW <= 1 || cellH <= 1) continue;
+
+      var score = Math.abs(Math.log((cellW / cellH) / AUTO_IDEAL_ASPECT));
+      if (cellW < AUTO_MIN_WIDTH) {
+        score += ((AUTO_MIN_WIDTH - cellW) / AUTO_MIN_WIDTH) * 2;
+      }
+      if (cellH < AUTO_MIN_HEIGHT) {
+        score += ((AUTO_MIN_HEIGHT - cellH) / AUTO_MIN_HEIGHT) * 2;
+      }
+
       if (score < bestScore - 1e-9) {
         best = c;
         bestScore = score;

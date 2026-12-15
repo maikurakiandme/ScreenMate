@@ -51,6 +51,37 @@ public class PluginLoaderTests
     }
 
     [Fact]
+    public void Manifest_ParsesOptionalMinSize()
+    {
+        const string json = """
+        {
+          "id": "weather",
+          "name": "天气",
+          "version": "1.0.0",
+          "apiVersion": 1,
+          "entry": "index.js",
+          "minSize": { "w": 160, "h": 96 }
+        }
+        """;
+
+        var manifest = PluginManifestParser.Parse(json);
+
+        Assert.Equal(160, manifest.MinWidth);
+        Assert.Equal(96, manifest.MinHeight);
+    }
+
+    [Fact]
+    public void Manifest_MinSizeDefaultsToZeroWhenAbsent()
+    {
+        const string json = """{ "id": "x", "name": "x", "version": "1.0.0", "apiVersion": 1, "entry": "index.js" }""";
+
+        var manifest = PluginManifestParser.Parse(json);
+
+        Assert.Equal(0, manifest.MinWidth);
+        Assert.Equal(0, manifest.MinHeight);
+    }
+
+    [Fact]
     public void Manifest_WithUnsupportedApiVersion_IsRejected()
     {
         const string json = """

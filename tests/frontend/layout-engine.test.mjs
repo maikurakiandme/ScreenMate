@@ -419,10 +419,15 @@ test("autoColumns：4 张卡 16:9 → 2 列（2×2 最顺眼）", () => {
   assert.equal(engine.autoColumns(4, 1920, 1080), 2);
 });
 
-test("autoColumns：卡片多时列数变多，但不超过上限", () => {
+test("autoColumns：卡片多时列数变多，且每格不小于最小可读尺寸", () => {
   assert.equal(engine.autoColumns(12, 1920, 1080), 4); // 4 列 × 3 行
-  assert.equal(engine.autoColumns(20, 3840, 1080), 6);
-  assert.equal(engine.autoColumns(64, 1920, 1080), 6);
+  assert.equal(engine.autoColumns(20, 3840, 1080), 7); // 7 列 × 3 行（比旧的 6 列更接近卡片比例）
+  assert.equal(engine.autoColumns(64, 1920, 1080), 9);
+
+  // 100 张卡：自动密度让卡片装得下（1440×900 逻辑屏 → 11 列 × 10 行，格约 112×71）。
+  assert.equal(engine.autoColumns(100, 1440, 900), 11);
+  assert.equal(engine.autoColumns(100, 1920, 1080), 12);
+  assert.ok(engine.autoColumns(200, 3840, 2160) <= 16);
 });
 
 test("autoColumns：竖屏副屏倾向更少的列", () => {
