@@ -13,11 +13,12 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能已完成，进入维护期；**当前已发布版本 v1.17.1**（2026-12-13 发布：
-  托盘菜单精简（设置紧挨退出）、壁纸轮播间隔预设 + 自定义、本地壁纸一键清除、
-  网络壁纸缓存自动清理、检查更新失败给 GitHub 手动下载出路；
-  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.17.1.md`），
-  **开发中的版本号 `1.17.2-dev`**（csproj 里的 `<Version>`）。
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.18.0**（2026-12-15 发布：100 卡规模化改造 ——
+  渲染分层（预烤模糊纹理 / 光效层）、插件运行时 v2（Shadow DOM + 批量桥 + 托管定时器 + 增量挂载）、
+  性能档位与帧时间看门狗、台灯插件与氛围光、自适应布局、暂停/能耗状态机；
+  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.18.0.md`，设计/实测见
+  [docs/research/10](docs/research/10-scale-to-100-plugins.md)），
+  **开发中的版本号 `1.18.1-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -28,7 +29,8 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
   内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
-  系统监控（CPU/内存/GPU/温度/风扇，docs/design/33）。
+  系统监控（CPU/内存/GPU/温度/风扇，docs/design/33）、
+  规模化插件运行时（100 卡：容量/自适应/光效/性能档位/暂停状态机，docs/research/10；内置插件 7 个含台灯）。
 - **架构里程碑**：M1–M16 已落地并实测通过（里程碑索引见 docs/design/01「实现进度（里程碑索引）」）。
 - 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤~~宿主应用窗口保留在 v1~~（**2026-12-12 重做为「托管模式」**：按应用「钉」副屏、与接管互斥、不建容器不抢 z 序；见 docs/design/41）；⑥~~视频壁纸~~（**2026-12-12 删除视频与网页壁纸**，壁纸只留图片 / 文件夹轮播，用户要求「更清亮」；当时的选型实测存档在 docs/archive/04-video-decode-pipeline.md）；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）
 - **改引擎 / 控制器 / 导航 / 设置写入前必读 docs/design/32**（2026-12-04 加固的不变式与回归网）。
@@ -39,7 +41,22 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 - 已结案：「智能光标边界退化」疑点——**不是回归**，是 `GetClipCursor` 读数依赖光标位置
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
-- **下一轮待办（2026-12-13 交接，按优先级）**：
+- **下一轮待办（2026-12-16 交接，按优先级）**：
+  1. ~~100 卡规模化改造~~ **已完成并发布 v1.18.0（2026-12-15）**：单次模糊 / Shadow DOM + blob 脚本隔离 /
+     SDK v2 批量桥 / 托管定时器 / 增量生命周期 / 性能档位 + 看门狗 / 光效层 + 台灯插件 / 自适应网格
+     （autoColumns 上限 16、紧凑卡片隐藏头、manifest `minSize`、clock/weather/sysmon 自适应）/
+     暂停状态机（可见性 + 休眠/锁屏/电池）/ `--perf-probe` + 进程树内存度量；4K 等效面积实测 100 卡
+     p95 13.1ms、JS 堆 2MB。发版增量实测通过（1.17.1→1.18.0 delta 5.94s）；CI/门禁全绿；
+     开发版号 `1.18.1-dev` 已推送，git 工作区干净。
+  2. **可选后续（都不阻塞）**：
+     - 真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）；
+       没有 4K 屏时用 `tools\perf-probe.ps1` 测 4K 等效面积（`--size` 是物理像素）。
+     - 全屏应用盖住副屏时的「遮挡暂停」检测（当时评估易误报，未做）。
+     - 可选性能优化（当前不是瓶颈）：`system.stats` 宿主推送代替每卡轮询、桥处理移出 UI 线程。
+     - 组合根下一批拆分（docs/design/32 §六）仍为可选；插件市场开放前先做 R8 隔离。
+  3. **旧一轮备忘记事（2026-12-13，均已了结）**：组合根拆分 / PR #5 / 托盘图标目检 / 覆盖补测 /
+     CI `--gdi-probe` 全过上收；其余 dependabot 分支（checkout-7 / setup-dotnet-6 / NuGet 五支）未动，下次盘点。
+
   1. ~~组合根拆到 1200~~ **已完成（2026-12-13 同日晚）**：启动编排 → `SingleInstanceCoordinator`、
      命令行自更新 → `UpdateCommandRunner`（+ `VelopackUpdateService.FromOptions`）、
      开发模式 → `DevModeCoordinator`，`BuildApplication` 尾部抽成 `RunStartupSequence`，
