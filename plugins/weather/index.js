@@ -603,7 +603,7 @@
   /// 日月位置：沿日弧（8%..92% 横向、竖向抛物线）。
   function arcPos(frac) {
     var f = Math.max(0, Math.min(1, frac));
-    return { x: 8 + 84 * f, y: 76 - 58 * Math.sin(Math.PI * f) };
+    return { x: 8 + 84 * f, y: 26 - 18 * Math.sin(Math.PI * f) };
   }
 
   function applyScene(self) {
@@ -855,76 +855,173 @@
       var entry = self.entries[i];
       var label = (entry.place && entry.place.label) || entry.query;
       var temp = entry.model ? fmtTemp(entry.model.now.temp, unit) + "°" : "--°";
-      var icon = entry.model ? (CODES[entry.model.now.code] || { e: "🌡️" }).e : "…";
       html.push(
         '<button class="wx-place" type="button" role="tab" data-key="' + escapeHtml(entry.key) + '"' +
         ' aria-selected="' + (entry.key === self.active ? "true" : "false") + '"' +
         ' title="切换到 ' + escapeHtml(label) + '">' +
-        '<span class="wx-place-name">' + escapeHtml(icon) + " " + escapeHtml(label) + "</span>" +
+        '<span class="wx-place-name">' + escapeHtml(label) + "</span>" +
         '<span class="wx-place-temp">' + escapeHtml(temp) + "</span></button>");
     }
     container.innerHTML = html.join("");
   }
 
+  /// 天气字形（自绘 SVG 线性图标，单色 currentColor）：emoji 是廉价感的头号来源，不再用。
+  var GLYPHS = {
+    sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/>',
+    moon: '<path d="M20 14.7A8.5 8.5 0 0 1 9.3 4 8.5 8.5 0 1 0 20 14.7z"/>',
+    cloud: '<path d="M7.2 18.6h9.6a3.9 3.9 0 0 0 .5-7.8 5.9 5.9 0 0 0-11.2 1.5 3.4 3.4 0 0 0 1.1 6.3z"/>',
+    suncloud: '<circle cx="8.8" cy="7.4" r="3"/><path d="M8.8 2.2v1.4M8.8 11.2v1.4M3.6 7.4h1.4M12.6 7.4h1.4"/><path d="M8.4 19.6h8a3.6 3.6 0 0 0 .4-7.1 5.5 5.5 0 0 0-10.2 1.3 3.2 3.2 0 0 0 1.8 5.8z"/>',
+    rain: '<path d="M7.2 15.2h9.6a3.9 3.9 0 0 0 .5-7.8 5.9 5.9 0 0 0-11.2 1.5 3.4 3.4 0 0 0 1.1 6.3z"/><path d="M8.7 18.2l-1.1 2.6M12.6 18.2l-1.1 2.6M16.5 18.2l-1.1 2.6"/>',
+    snow: '<path d="M7.2 15.2h9.6a3.9 3.9 0 0 0 .5-7.8 5.9 5.9 0 0 0-11.2 1.5 3.4 3.4 0 0 0 1.1 6.3z"/><circle cx="8.7" cy="19.3" r="0.9"/><circle cx="12.6" cy="20.7" r="0.9"/><circle cx="16.5" cy="19.3" r="0.9"/>',
+    storm: '<path d="M7.2 15.2h9.6a3.9 3.9 0 0 0 .5-7.8 5.9 5.9 0 0 0-11.2 1.5 3.4 3.4 0 0 0 1.1 6.3z"/><path d="M13.2 17.4l-2.7 3.9h3.1l-2.1 3.2"/>',
+    fog: '<path d="M4.6 9.2c2-1.2 4 .9 6 0s4-1.1 6 0M5.6 13c2-1.2 4 .9 6 0s4-1.1 6 0M4.6 16.8c2-1.2 4 .9 6 0s4-1.1 6 0"/>',
+  };
+
+  function glyph(name) {
+    return '<span class="wx-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + (GLYPHS[name] || GLYPHS.cloud) + "</svg></span>";
+  }
+
+  function glyphFor(code, isDay) {
+    if (code === 0) {
+      return isDay ? "sun" : "moon";
+    }
+    if (code === 1 || code === 2) {
+      return isDay ? "suncloud" : "cloud";
+    }
+    if (code === 3) {
+      return "cloud";
+    }
+    if (code === 45 || code === 48) {
+      return "fog";
+    }
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+      return "snow";
+    }
+    if (code >= 95) {
+      return "storm";
+    }
+    return "rain";
+  }
+
+  /// 温度曲线的平滑路径（中点二次贝塞尔）：数据变成形状，一眼感受到冷暖起伏。
+  function smoothPath(pts) {
+    if (!pts.length) {
+      return "";
+    }
+    if (pts.length === 1) {
+      return "M" + pts[0][0] + "," + pts[0][1];
+    }
+    var d = "M" + pts[0][0] + "," + pts[0][1];
+    for (var i = 1; i < pts.length - 1; i++) {
+      var mx = (pts[i][0] + pts[i + 1][0]) / 2;
+      var my = (pts[i][1] + pts[i + 1][1]) / 2;
+      d += " Q" + pts[i][0] + "," + pts[i][1] + " " + mx + "," + my;
+    }
+    var last = pts[pts.length - 1];
+    d += " L" + last[0] + "," + last[1];
+    return d;
+  }
+
   function renderNow(self, entry) {
     var model = entry.model;
     var unit = unitOf(self.ctx);
-    var info = CODES[model.now.code] || { t: "未知", e: "🌡️" };
+    var info = CODES[model.now.code] || { t: "未知" };
     var day = model.days.length ? model.days[0] : null;
-    var wind = compass(model.now.dir);
-    var level = windLevel(model.now.wind);
 
-    var meta = [];
-    if (day) {
-      meta.push(
-        "<span>高 <b>" + escapeHtml(fmtTemp(day.tmax, unit)) + "°</b> 低 <b>" +
-        escapeHtml(fmtTemp(day.tmin, unit)) + "°</b></span>");
-      meta.push('<span class="wx-sep">·</span>');
-    }
-    meta.push(
-      "<span>风 " + escapeHtml(dash(level === null ? null : level + " 级")) + " " +
-      '<span style="display:inline-block;transform:rotate(' + (wind.turn || 0) + 'deg)">↑</span> ' +
-      escapeHtml(wind.name) + "</span>");
-    meta.push('<span class="wx-sep">·</span>');
-    meta.push("<span>湿度 " + escapeHtml(dash(round(model.now.hum) === null ? null : round(model.now.hum) + "%")) + "</span>");
-    if (model.now.precip !== null && model.now.precip > 0) {
-      meta.push('<span class="wx-sep wx-hide-tight">·</span>');
-      meta.push('<span class="wx-hide-tight">降水 ' + escapeHtml(model.now.precip.toFixed(1)) + "mm</span>");
-    }
+    var hilo = day
+      ? '<div class="wx-now-hilo"><span class="wx-hilo-label">高</span> <b>' + escapeHtml(fmtTemp(day.tmax, unit)) +
+        '\u00b0</b><span class="wx-hilo-gap"></span><span class="wx-hilo-label">低</span> <b>' + escapeHtml(fmtTemp(day.tmin, unit)) + '\u00b0</b></div>'
+      : "";
 
     q(self, ".wx-now").innerHTML = [
-      '<div class="wx-now-icon" aria-hidden="true">' + info.e + "</div>",
       '<div class="wx-now-main">',
-      '  <div class="wx-now-temp"><span>' + escapeHtml(fmtTemp(model.now.temp, unit)) + '</span><span class="wx-now-unit">°' + unit + "</span></div>",
-      '  <div class="wx-now-desc">' + escapeHtml(info.t) + " · 体感 " + escapeHtml(fmtTemp(model.now.feels, unit)) + "°</div>",
-      '  <div class="wx-now-meta">' + meta.join("") + "</div>",
+      '  <div class="wx-now-temp"><span>' + escapeHtml(fmtTemp(model.now.temp, unit)) + '</span><span class="wx-now-unit">\u00b0' + unit + "</span></div>",
+      '  <div class="wx-now-desc">' + escapeHtml(info.t) + " \u00b7 \u4f53\u611f " + escapeHtml(fmtTemp(model.now.feels, unit)) + "\u00b0</div>",
       "</div>",
+      hilo,
     ].join("");
     q(self, ".wx-now").setAttribute(
       "aria-label",
-      "当前天气：" + info.t + " " + fmtTemp(model.now.temp, unit) + " 度");
+      "\u5f53\u524d\u5929\u6c14\uff1a" + info.t + " " + fmtTemp(model.now.temp, unit) + " \u5ea6\uff0c\u4f53\u611f " + fmtTemp(model.now.feels, unit) + " \u5ea6" +
+      (day ? "\uff0c\u6700\u9ad8 " + fmtTemp(day.tmax, unit) + " \u6700\u4f4e " + fmtTemp(day.tmin, unit) : ""));
   }
 
+  /// 24 \u5c0f\u65f6 = \u6e29\u5ea6\u66f2\u7ebf + \u964d\u6c34\u67f1 + \u300c\u73b0\u5728\u300d\u6807\u8bb0\u3002
   function renderHours(self, entry) {
     var model = entry.model;
     var unit = unitOf(self.ctx);
-    var rainColor = themeColor(self.ctx, "rain", "accentTo", "var(--accent-foreground)");
-    var html = [];
-    for (var i = 0; i < model.hours.length; i++) {
-      var h = model.hours[i];
-      var info = CODES[h.code] || { e: "🌡️" };
-      var pop = h.pop === null ? 0 : Math.max(0, Math.min(100, h.pop));
-      html.push(
-        '<div class="wx-hour"><div class="wx-hour-label">' + escapeHtml(i === 0 ? "现在" : h.label) + "</div>" +
-        '<div class="wx-hour-icon" aria-hidden="true">' + info.e + "</div>" +
-        '<div class="wx-hour-temp">' + escapeHtml(fmtTemp(h.temp, unit)) + "°</div>" +
-        '<div class="wx-hour-pop" aria-hidden="true"><i style="width:' + (pop < 10 ? 0 : pop) + "%;background:" + rainColor + '"></i></div></div>');
+    var hours = model.hours;
+    if (!hours.length) {
+      q(self, ".wx-hours").innerHTML = "";
+      return;
     }
-    q(self, ".wx-hours").innerHTML = html.join("");
-    q(self, ".wx-hours").setAttribute("aria-label", "24 小时预报，降水概率 " +
-      model.hours.slice(0, 6).map(function (h) {
-        return (h.label) + " " + (h.pop === null ? "—" : Math.round(h.pop) + "%");
-      }).join("，") + "，后续省略");
+
+    var lo = Infinity;
+    var hi = -Infinity;
+    hours.forEach(function (h) {
+      var t = toUnit(h.temp, unit);
+      if (t === null) {
+        return;
+      }
+      lo = Math.min(lo, t);
+      hi = Math.max(hi, t);
+    });
+    if (!isFinite(lo) || !isFinite(hi) || hi - lo < 1) {
+      hi = lo + 1;
+    }
+
+    var n = hours.length;
+    var span = Math.max(1, n - 1);
+    var pts = [];
+    for (var i = 0; i < n; i++) {
+      var t = toUnit(hours[i].temp, unit);
+      var y = t === null ? 46 : 78 - ((t - lo) / (hi - lo)) * 64;
+      pts.push([Math.round(((i * 230) / span + 5) * 10) / 10, Math.round(y * 10) / 10]);
+    }
+    var line = smoothPath(pts);
+    var area = line + " L" + pts[n - 1][0] + ",100 L" + pts[0][0] + ",100 Z";
+
+    var rainColor = themeColor(self.ctx, "rain", "accentTo", "var(--accent-foreground)");
+    var bars = [];
+    for (var k = 0; k < n; k++) {
+      var pop = hours[k].pop === null ? 0 : Math.max(0, Math.min(100, hours[k].pop));
+      if (pop < 10) {
+        continue;
+      }
+      var barH = Math.max(3, (pop / 100) * 34);
+      bars.push('<rect x="' + ((k * 230) / span).toFixed(1) + '" y="' + (98 - barH).toFixed(1) +
+        '" width="5" height="' + barH.toFixed(1) + '" rx="2" fill="' + rainColor + '"/>');
+    }
+
+    var ticks = [];
+    for (var j = 0; j < n; j += 3) {
+      var left = (((j * 230) / span + 5) / 240) * 100;
+      ticks.push(
+        '<span class="wx-tick t' + ticks.length + (j === 0 ? " is-now" : "") + '" style="left:' + left.toFixed(1) + '%">' +
+        escapeHtml(j === 0 ? "\u73b0\u5728" : hours[j].label) + "<i>" + escapeHtml(fmtTemp(hours[j].temp, unit)) + "\u00b0</i></span>");
+    }
+
+    q(self, ".wx-hours").innerHTML = [
+      '<div class="wx-chart" aria-hidden="true">',
+      '  <svg class="wx-chart-svg" viewBox="0 0 240 100" preserveAspectRatio="none">',
+      '    <defs><linearGradient id="wx-area-fade" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop class="wx-area-stop" offset="0"/>',
+      '      <stop class="wx-area-stop-end" offset="1"/>',
+      "    </linearGradient></defs>",
+      '    <path class="wx-chart-area" d="' + area + '"/>',
+      '    <path class="wx-chart-line" d="' + line + '" vector-effect="non-scaling-stroke"/>',
+      bars.join(""),
+      "  </svg>",
+      '  <div class="wx-now-dot" style="left:' + ((pts[0][0] / 240) * 100).toFixed(1) + "%;top:" + pts[0][1] + '%"></div>',
+      "</div>",
+      '<div class="wx-chart-axis">' + ticks.join("") + "</div>",
+    ].join("");
+
+    q(self, ".wx-hours").setAttribute("aria-label", "24 \u5c0f\u65f6\u9884\u62a5\uff1a" +
+      hours.slice(0, 6).map(function (h) {
+        return h.label + " " + fmtTemp(h.temp, unit) + " \u5ea6";
+      }).join("\uff0c") + "\uff0c\u540e\u7eed\u7701\u7565");
   }
 
   function renderDays(self, entry) {
@@ -949,54 +1046,64 @@
     var html = [];
     for (var i = 0; i < model.days.length; i++) {
       var d = model.days[i];
-      var info = CODES[d.code] || { e: "🌡️" };
       var low = toUnit(d.tmin, unit);
       var high = toUnit(d.tmax, unit);
       var left = low === null ? 0 : ((low - lo) / (hi - lo)) * 100;
       var width = low === null || high === null ? 40 : Math.max(6, ((high - low) / (hi - lo)) * 100);
+      var nowT = i === 0 ? toUnit(model.now.temp, unit) : null;
+      var dot = nowT === null
+        ? ""
+        : '<b class="wx-day-now" style="left:' + (((nowT - lo) / (hi - lo)) * 100).toFixed(1) + '%"></b>';
       html.push(
         '<div class="wx-day">' +
-        '<div class="wx-day-name">' + escapeHtml(i === 0 ? "今天" : weekDayOf(d.date)) + "</div>" +
-        '<div aria-hidden="true">' + info.e + "</div>" +
-        '<div class="wx-day-temps"><span>' + escapeHtml(fmtTemp(d.tmax, unit)) + '°</span> <span class="wx-day-low">' +
-        escapeHtml(fmtTemp(d.tmin, unit)) + "°</span></div>" +
-        '<div class="wx-day-pop">' + (d.pop === null ? "—" : Math.round(d.pop) + "%") + "</div>" +
-        '<div class="wx-day-range" aria-hidden="true"><i style="left:' + left.toFixed(1) + "%;width:" + width.toFixed(1) +
-        "%;background:linear-gradient(90deg, " + cool + ", " + warm + ')"></i></div>' +
+        '<div class="wx-day-name">' + escapeHtml(i === 0 ? "\u4eca\u5929" : weekDayOf(d.date)) + "</div>" +
+        glyph(glyphFor(d.code, true)) +
+        '<div class="wx-day-min">' + escapeHtml(fmtTemp(d.tmin, unit)) + "\u00b0</div>" +
+        '<div class="wx-day-bar"><i style="left:' + left.toFixed(1) + "%;width:" + width.toFixed(1) +
+        "%;background:linear-gradient(90deg, " + cool + ", " + warm + ')"></i>' + dot + "</div>" +
+        '<div class="wx-day-max">' + escapeHtml(fmtTemp(d.tmax, unit)) + "\u00b0</div>" +
+        '<div class="wx-day-pop">' + (d.pop === null || d.pop < 20 ? "" : Math.round(d.pop) + "%") + "</div>" +
         "</div>");
     }
     q(self, ".wx-days").innerHTML = html.join("");
-    q(self, ".wx-days").setAttribute("aria-label", "7 天预报");
+    q(self, ".wx-days").setAttribute("aria-label", "7 \u5929\u9884\u62a5");
   }
 
+  /// \u8be6\u60c5 = \u65e0\u76d2\u74f7\u7816\uff08\u6807\u7b7e + \u6570\u503c\u7684\u6392\u7248\u5bf9\u9f50\uff0c\u4e0d\u9760\u7070\u5e95 chip\uff09\u3002
   function renderDetails(self, entry) {
     var model = entry.model;
     var air = entry.air;
     var unit = unitOf(self.ctx);
     var vis = model.hours.length ? model.hours[0].vis : null;
-    var visText = vis === null ? "—" : vis >= 10000 ? "10km+" : (vis / 1000).toFixed(1) + "km";
+    var visText = vis === null ? "\u2014" : vis >= 10000 ? "10km+" : (vis / 1000).toFixed(1) + "km";
     var dew = model.hours.length ? model.hours[0].dew : null;
     var uv = model.days.length ? model.days[0].uv : null;
     var info = moonPhase(new Date());
+    var wind = compass(model.now.dir);
+    var level = windLevel(model.now.wind);
 
-    function chip(label, valueHtml) {
-      return '<div class="wx-chip">' + escapeHtml(label) + " <b>" + valueHtml + "</b></div>";
+    function tile(label, value) {
+      return '<div class="wx-tile"><div class="wx-tile-label">' + escapeHtml(label) + '</div><div class="wx-tile-value">' + value + "</div></div>";
     }
+
+    var ARROWS = ["\u2191", "\u2197", "\u2192", "\u2198", "\u2193", "\u2199", "\u2190", "\u2196"];
+    var toDir = model.now.dir === null ? 0 : (Math.round(model.now.dir / 45) + 4) % 8;
+    var windValue = escapeHtml(dash(level === null ? null : level + " \u7ea7")) +
+      " " + ARROWS[toDir] + " " + escapeHtml(wind.name);
 
     var html = [];
-    if (air) {
-      html.push(chip("AQI", escapeHtml(air.aqi === null ? "—" : Math.round(air.aqi) + " " + aqiWord(air.aqi))));
-      html.push(chip("PM2.5", escapeHtml(air.pm25 === null ? "—" : Math.round(air.pm25)) + '<span class="wx-chip-unit">μg/m³</span>'));
-    }
-    html.push(chip("UV", escapeHtml(uv === null ? "—" : Math.round(uv) + " " + uvWord(uv))));
-    html.push(chip("露点", escapeHtml(dash(round(dew) === null ? null : round(dew) + "°"))));
-    html.push(chip("气压", escapeHtml(dash(round(model.now.pressure) === null ? null : round(model.now.pressure) + "hPa"))));
-    html.push(chip("能见度", escapeHtml(visText)));
-    html.push(chip("云量", escapeHtml(dash(round(model.now.cloud) === null ? null : round(model.now.cloud) + "%"))));
-    html.push(chip("阵风", escapeHtml(dash(round(model.now.gust) === null ? null : round(model.now.gust) + "km/h"))));
-    html.push(chip("日出", escapeHtml(fmtClock(model.sun.rise))));
-    html.push(chip("日落", escapeHtml(fmtClock(model.sun.set))));
-    html.push(chip("月相", escapeHtml(info.name + " " + Math.round(info.illum * 100) + "%")));
+    html.push(tile("AQI", escapeHtml(air && air.aqi !== null ? Math.round(air.aqi) + " " + aqiWord(air.aqi) : "\u2014")));
+    html.push(tile("湿度", escapeHtml(dash(round(model.now.hum) === null ? null : round(model.now.hum) + "%"))));
+    html.push(tile("风", windValue));
+    html.push(tile("能见度", escapeHtml(visText)));
+    html.push(tile("UV", escapeHtml(uv === null ? "\u2014" : Math.round(uv) + " " + uvWord(uv))));
+    html.push(tile("PM2.5", escapeHtml(air && air.pm25 !== null ? String(Math.round(air.pm25)) : "\u2014") + '<span class="wx-tile-unit">\u03bcg/m\u00b3</span>'));
+    html.push(tile("阵风", escapeHtml(dash(round(model.now.gust) === null ? null : round(model.now.gust) + "km/h"))));
+    html.push(tile("气压", escapeHtml(dash(round(model.now.pressure) === null ? null : round(model.now.pressure) + "hPa"))));
+    html.push(tile("露点", escapeHtml(dash(round(dew) === null ? null : round(dew) + "\u00b0"))));
+    html.push(tile("日出", escapeHtml(fmtClock(model.sun.rise))));
+    html.push(tile("日落", escapeHtml(fmtClock(model.sun.set))));
+    html.push(tile("月相", escapeHtml(info.name) + '<span class="wx-tile-unit">' + Math.round(info.illum * 100) + "%</span>"));
     q(self, ".wx-details").innerHTML = html.join("");
   }
 
@@ -1200,7 +1307,8 @@
   function syncSize(self) {
     var size = self.ctx.size || {};
     var h = size.h || 0;
-    self.el.classList.toggle("h-sm", h > 0 && h < 320);
+    self.el.classList.toggle("h-md", h > 0 && h < 560);
+    self.el.classList.toggle("h-sm", h > 0 && h < 420);
     self.el.classList.toggle("h-xs", h > 0 && h < 220);
   }
 

@@ -11,7 +11,12 @@
   "style": "style.css",
   "category": "weather",
   "license": "MIT",
-  "tags": ["天气", "预报", "空气质量", "动画"],
+  "tags": [
+    "天气",
+    "预报",
+    "空气质量",
+    "动画"
+  ],
   "size": {
     "w": 2,
     "h": 2
@@ -97,11 +102,11 @@
       },
       "temp-cool": {
         "name": "低温端",
-        "accent": "#5FA8E0"
+        "accent": "#6E9FD0"
       },
       "temp-warm": {
         "name": "高温端",
-        "accent": "#FFB86B"
+        "accent": "#E8A76B"
       }
     }
   },
