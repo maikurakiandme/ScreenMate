@@ -4,13 +4,20 @@
   "icon": "📅",
   "iconGlyph": "E787",
   "description": "月历：当前月份与今天高亮",
-  "version": "1.0.0",
+  "author": "ScreenMate",
+  "version": "1.1.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
+  "category": "calendar",
+  "license": "MIT",
   "size": {
     "w": 2,
     "h": 2
+  },
+  "minSize": {
+    "w": 160,
+    "h": 160
   },
   "permissions": []
 }

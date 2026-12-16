@@ -8,7 +8,7 @@
 // 宿主那一半在 tests/ScreenMate.Tests/TokenUsageContractTests.cs，两边读同一份 expectations.json。
 //
 // 做法：把 plugins/token-usage/index.js 放进一个 vm 沙箱（假的 ScreenMate.register /
-// localStorage / 定时器），用假的桥把 fixture 响应体喂给它，再断言渲染出来的 HTML。
+// ctx.storage / 定时器），用假的桥把 fixture 响应体喂给它，再断言渲染出来的 HTML。
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -45,11 +45,7 @@ async function renderWith(bodyText, provider) {
         registered = def;
       },
     },
-    localStorage: {
-      getItem: (k) => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v)),
-      removeItem: (k) => store.delete(k),
-    },
+    // 插件已迁到 ctx.storage（docs/design/42）：不再提供 localStorage（回归会直接抛错）。
     // 定时器一律不真的启动（否则测试进程不会退出）。
     setInterval: () => 0,
     clearInterval: () => {},
@@ -72,6 +68,15 @@ async function renderWith(bodyText, provider) {
     // 托管定时器（docs/research/10）：测试里只需要占位。
     setInterval: () => 0,
     clearInterval: () => {},
+    // 宿主私有键值存储（按插件隔离；这里用内存 Map 模拟）。
+    storage: {
+      get: (key) => Promise.resolve(store.has(key) ? store.get(key) : null),
+      set: (key, value) => {
+        store.set(key, value);
+        return Promise.resolve(true);
+      },
+      remove: (key) => Promise.resolve(store.delete(key)),
+    },
     theme: {
       providers: {
         minimax: { name: "MiniMax", accent: "#FF6452", accentTo: "#9A0010" },

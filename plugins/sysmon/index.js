@@ -1,10 +1,7 @@
 // 系统监控插件（内置，数据来自宿主数据桥 system.stats）。
-// 数据结构见 src/ScreenMate.Core/Monitoring/SystemSnapshot.cs。
-// 注意：插件脚本要自包含——用 IIFE 包起来，避免顶层 let/const 与其他插件重名冲突。
+// 数据结构见 src/ScreenMate.Core/Monitoring/SystemSnapshot.cs；规范见 docs/design/42-plugin-standard.md。
+// 状态全部挂在实例上（重挂 = 全新实例）；显卡厂商标识色来自 manifest 的 theme.providers。
 (function () {
-let timer = null;
-let timerCtx = null;
-let gpuNodes = [];
 
 function settingOf(ctx, key, fallback) {
   var raw = ctx.settings ? ctx.settings[key] : undefined;
@@ -49,11 +46,11 @@ function memoryText(usedMb, totalMb) {
   return toGb(usedMb) + " / " + toGb(totalMb) + " GB";
 }
 
-function gpuAccent(vendor) {
-  if (vendor === "NVIDIA") return "#76b900";
-  if (vendor === "AMD") return "#ed1c24";
-  if (vendor === "Intel") return "#0071c5";
-  return "rgba(255,255,255,0.45)";
+// 厂商标识色单一来源 = manifest 的 theme.providers（nvidia / amd / intel）；未知厂商回落 token。
+function gpuAccent(theme, vendor) {
+  var providers = (theme && theme.providers) || {};
+  var hit = providers[String(vendor || "").toLowerCase()];
+  return (hit && hit.accent) || "var(--text-secondary)";
 }
 
 // 温度读数：优先真 CPU 温度（主板传感器），其次 ACPI 热区（笔记本=机身温度）。
@@ -67,11 +64,12 @@ function pickTemperature(snapshot) {
 
 // ---- GPU 列表 -------------------------------------------------------------
 
-function ensureGpuNodes(ctx, gpus) {
+function ensureGpuNodes(ctx, els, gpus) {
   var host = ctx.root.querySelector(".sm-gpus");
   if (!host) return;
 
   // 显卡数量或顺序变了才重建 DOM（每 2 秒重建会闪）。
+  var gpuNodes = els.gpuNodes;
   var same = gpuNodes.length === gpus.length;
   if (same) {
     for (var i = 0; i < gpus.length; i++) {
@@ -82,6 +80,7 @@ function ensureGpuNodes(ctx, gpus) {
 
   host.innerHTML = "";
   gpuNodes = [];
+  els.gpuNodes = gpuNodes;
   for (var j = 0; j < gpus.length; j++) {
     var gpu = gpus[j];
     var block = document.createElement("div");
@@ -101,7 +100,7 @@ function ensureGpuNodes(ctx, gpus) {
       '<div class="sm-gpu-meta"></div>',
     ].join("");
 
-    block.querySelector(".sm-gpu-dot").style.background = gpuAccent(gpu.vendor);
+    block.querySelector(".sm-gpu-dot").style.background = gpuAccent(ctx.theme, gpu.vendor);
     block.querySelector(".sm-gpu-name").textContent = gpu.name;
     block.querySelector(".sm-gpu-vendor").textContent = gpu.vendor || "";
 
@@ -172,7 +171,8 @@ function render(ctx, els, snapshot) {
 
   // GPU
   var gpus = snapshot.gpus || [];
-  ensureGpuNodes(ctx, gpus);
+  ensureGpuNodes(ctx, els, gpus);
+  var gpuNodes = els.gpuNodes;
   els.gpuEmpty.textContent = "未检测到显卡";
   els.gpuEmpty.style.display = gpus.length ? "none" : "";
 
@@ -218,18 +218,21 @@ async function tick(ctx, els) {
 }
 
 function startTimer(ctx, els) {
-  if (timer) return;
+  if (els.timer) return;
   tick(ctx, els);
-  timerCtx = ctx;
-  timer = ctx.setInterval(function () { tick(ctx, els); }, intervalOf(ctx));
+  els.timerCtx = ctx;
+  els.timer = ctx.setInterval(function () { tick(ctx, els); }, intervalOf(ctx));
 }
 
-function stopTimer() {
-  if (timer && timerCtx) {
-    timerCtx.clearInterval(timer);
+function stopTimer(els) {
+  if (els && els.timer && els.timerCtx) {
+    els.timerCtx.clearInterval(els.timer);
   }
-  timer = null;
-  timerCtx = null;
+
+  if (els) {
+    els.timer = null;
+    els.timerCtx = null;
+  }
 }
 
 // 自适应（docs/research/10）：卡片很窄时收起「备注 / 来源」等次要信息，保住主读数。
@@ -280,6 +283,9 @@ ScreenMate.register({
       fanRow: ctx.root.querySelector(".sm-fan-row"),
       fanNote: ctx.root.querySelector(".sm-fan-note"),
       gpuEmpty: ctx.root.querySelector(".sm-empty"),
+      timer: null,
+      timerCtx: null,
+      gpuNodes: [],
     };
   },
 
@@ -294,13 +300,13 @@ ScreenMate.register({
 
   onSettingsChanged: function (settings) {
     this.ctx.settings = settings;
-    stopTimer();
+    stopTimer(this.els);
     startTimer(this.ctx, this.els);
   },
 
   dispose: function () {
-    stopTimer();
-    gpuNodes = [];
+    stopTimer(this.els);
+    this.els.gpuNodes = [];
   },
 });
 })();

@@ -57,6 +57,19 @@ if ($manifest.style) {
     }
 }
 
+# ── 插件规范门禁（docs/design/42：manifest 元信息 / 权限 / 密钥 / JS / CSS）──────
+$python = Get-Command python -ErrorAction SilentlyContinue
+if ($python) {
+    $env:PYTHONIOENCODING = 'utf-8'
+    & python (Join-Path $PSScriptRoot 'check-plugins.py') --path $source
+    if ($LASTEXITCODE -ne 0) {
+        throw '插件规范检查未通过（规范见 docs/design/42-plugin-standard.md），先按上面的提示修正再打包。'
+    }
+}
+else {
+    Write-Host '提示：没装 python，跳过插件规范门禁（manifest 基础校验仍已执行）。' -ForegroundColor Yellow
+}
+
 # ── 收集文件（排除开发杂物）─────────────────────────────────────────────────
 $skipDirs = @('.git', 'node_modules', '.vs', '.vscode', '.idea', 'bin', 'obj')
 $skipFiles = @('Thumbs.db', '.DS_Store', 'desktop.ini')

@@ -1,4 +1,5 @@
 using ScreenMate.App.Hosting;
+using ScreenMate.App.Update;
 using ScreenMate.Core.Diagnostics;
 using ScreenMate.Core.Settings;
 using ScreenMate.Plugins;
@@ -121,7 +122,8 @@ public sealed class PluginCatalogCoordinator
             _pluginSettings,
             _settings().DisabledPlugins,
             message => _log.Info(message),
-            _settings().PluginOrder);
+            _settings().PluginOrder,
+            UpdateConfiguration.CurrentVersion);
 
     /// <summary>当前启用的插件 id（按副屏显示顺序；场景快照用）。</summary>
     /// <remarks>排序规则只有一份实现：<see cref="PluginOrderResolver"/>（Plugins 层，有单测）。</remarks>

@@ -15,7 +15,8 @@
 #   6. 架构预算（App 层文件行数上限 —— App 层没有自动化测试，文件越长越难回归）
 #   7. Markdown 链接检查（docs/ 与根 README 的内部链接不得断）
 #   8. 设计门禁（主题产物是否被手改 + 颜色 / 尺寸 / 图标码位是否越界，docs/design/40）
-#   9. 覆盖率（可选，-Coverage）
+#   9. 插件规范门禁（manifest 元信息 / 权限 / 密钥 / 设置 + 插件 JS / CSS 规则，docs/design/42）
+#  10. 覆盖率（可选，-Coverage）
 #
 # 退出码：0 = 全过；非 0 = 有步骤失败（脚本会指出是哪一步）。
 param(
@@ -26,6 +27,7 @@ param(
     [switch]$SkipLinks,
     [switch]$SkipArchitecture,
     [switch]$SkipDesign,
+    [switch]$SkipPlugins,
     # 覆盖率（coverlet）：本地按需开；CI 常开并上传报表。
     [switch]$Coverage,
     # 严格模式：缺工具（node / python）算失败而不是跳过。CI 用它保证门禁不会因为环境缺件而"假绿"。
@@ -202,6 +204,27 @@ if (-not $SkipDesign) {
 }
 else {
     Write-Host '（跳过设计门禁）'
+}
+
+# 插件规范门禁（docs/design/42）：仓库内插件与模板必须符合规范（manifest 元信息 / 能力白名单 /
+# 密钥白名单 / 设置 schema / IIFE / 禁用 Web API / 颜色字面量 / reduced-motion）。
+if (-not $SkipPlugins) {
+    Invoke-Step '插件规范门禁（docs/design/42）' {
+        $python = (Get-Command python -ErrorAction SilentlyContinue)
+        if (-not $python) {
+            if ($Strict) { throw '没装 python（严格模式下不能跳过）' }
+            Write-Host '   没装 python → 跳过插件规范门禁'
+            return
+        }
+        $env:PYTHONIOENCODING = 'utf-8'
+        python tools\check-plugins.py
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host '   修法：按上面的提示改插件目录（规范见 docs\design\42-plugin-standard.md）'
+        }
+    }
+}
+else {
+    Write-Host '（跳过插件规范门禁）'
 }
 
 if (-not $SkipLinks) {

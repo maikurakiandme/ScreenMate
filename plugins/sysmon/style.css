@@ -175,3 +175,10 @@
   grid-template-columns: var(--space-32) minmax(var(--space-40), 1fr) var(--space-40);
   gap: var(--space-8);
 }
+
+/* 无障碍：系统「减少动态效果」时关掉进度条宽度过渡。 */
+@media (prefers-reduced-motion: reduce) {
+  .sm-fill {
+    transition: none;
+  }
+}

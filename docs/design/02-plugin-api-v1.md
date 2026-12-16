@@ -1,6 +1,8 @@
 # 02 插件 API v1（契约草案）
 
 > 状态：**已确认**（v1 信任模型 = 本地即信任、无沙箱，随 01-v1-architecture 决议）。本文是契约文档，视角是插件开发者。
+> **插件规范唯一权威 = [42-plugin-standard.md](42-plugin-standard.md)**（2026-12-17）：manifest 必填项、能力白名单、
+> 动态响应 / 弹性布局、深浅色与主题、安全边界、市场准备都以 42 为准；本文补充事件、桥方法表与示例。
 > 形态决策依据调研报告 02：Web 模块（JS/HTML/CSS），照 MagicMirror² 成熟形态；不暴露引擎细节（双引擎解耦）。
 
 ## 插件形态
@@ -51,7 +53,10 @@ clock/
 - `permissions` v1 能力白名单：`time` / `system-stats` / `net`（网络代理）/ `none`。
   宿主按此校验桥调用：无权调用直接返回错误（`插件缺少权限：xxx`）。
 - `secrets`（可选）：插件需要的密钥声明（详见「密钥与宿主代持」）。老 manifest 没有这个字段照常加载。
-- `iconGlyph`（可选，2026-12-10 新增，**推荐**）：Segoe Fluent Icons 的四位十六进制码位（如 `"E787"`）。
+- **规范元信息（文档 42 门禁要求必填，解析层向后兼容可缺省）**：`author` / `license` / `category` /
+  `tags?` / `homepage?` / `minAppVersion?` / `minSize`（必填）与 `permissions`（必填，没有写 `[]`）。
+  `version` 必须是三段式 semver；`entry` / `style` 必须是插件根内安全相对路径。
+- `iconGlyph`（必填，2026-12-10 新增，**推荐**）：Segoe Fluent Icons 的四位十六进制码位（如 `"E787"`）。
   宿主 chrome（设置窗口导航、插件页、插件列表）与副屏卡片头都用它渲染**单色图标**；
   码位必须先渲染验证并登记到 `tools/design/icon-glyphs.json`（规范见 docs/design/40 §4）。
 - `icon` / `description`（可选，2026-11-28 新增）：一个图标文字（建议 emoji）与一句话说明，
@@ -63,18 +68,25 @@ clock/
 
 ```js
 ScreenMate.register({
-  init(ctx) {},                 // 构建 DOM 到 ctx.root；只做构建，不做定时器
+  init(ctx) {},                 // 必须：构建 DOM 到 ctx.root；只做构建，不做定时器
   start() {},                   // 挂载到仪表盘后
   onSettingsChanged(settings) {},
   onSizeChanged({ w, h }) {},   // 卡片尺寸变化（自适应布局）
   onInputModeChanged(mode) {},  // 'locked' | 'unlocked'
   onVisibilityChanged(visible) {}, // 壁纸/内容页切换导致模块被盖住时（后台暂停策略配合用）
+  onAppearanceChanged(a) {},    // 外观快照变化（性能档位 / 减少动效 / 高对比度 / 配色）
   dispose() {}                  // 清理定时器/监听
 });
 ```
 
+- `init(ctx)` 必须提供；**状态放注册对象实例上**（重挂 = 全新实例，不要用文件顶层可变状态）。
+  `start()` 之后宿主会把当前状态补发一遍（尺寸 / 外观 / 输入模式 / 可见性），回调要能任意时刻被调用。
 - `ctx.root`：宿主提供的容器元素（在卡片自己的 **Shadow DOM** 里），插件把 DOM 放进去；宿主负责网格定位与尺寸。
 - `ctx.settings`：当前设置快照；`ctx.size`：当前格子像素尺寸（**会随卡片缩放 / 自由布局拖动实时更新**，变化时调 `onSizeChanged`）。
+- `ctx.plugin`：`{ id, name, version }`；`ctx.appearance`：`{ performanceTier, reducedMotion, highContrast, colorScheme }`
+  （`colorScheme` 恒为 `'dark'`：副屏是恒定深色玻璃层，详见文档 42 §五）。
+- `ctx.storage`：`get(key)` / `set(key, value)` / `remove(key)`（Promise，JSON 值；按插件分文件、
+  单值 ≤16KB / 总量 ≤128KB），**不要用 `localStorage`**（全插件共享）。
 - `ctx.setInterval(fn, ms)` / `ctx.clearInterval(handle)`：**托管定时器**（全页一个调度器；页面被遮挡时宿主自动暂停，恢复后不补跑）。
   新插件一律用它，不要在插件里裸调 `setInterval`。
 - `ctx.light.set({ color, intensity, radius, falloff })` / `ctx.light.clear()`：注册 / 清掉**自己的氛围光源**
@@ -104,6 +116,7 @@ v1 方法表（宿主实现）：
 | `secrets.list()` | net | 本插件声明的密钥的**元信息**（是否已配置、更新时间）；**永不含明文** |
 | `net.fetchSecret(opts)` | net | 宿主带密钥发请求（`{secret, url, method?, headers?, body?, timeoutMs?, authHeader?, authPrefix?}`）；插件拿不到密钥本身 |
 | `settings.get()` / `settings.set(patch)` | 无 | 读写本插件设置（触发 onSettingsChanged） |
+| `storage.get({key})` / `storage.set({key,value})` / `storage.remove({key})` | 无 | 插件私有键值存储（`ctx.storage` 封装；按插件隔离、容量上限） |
 | `ui.setSize(w, h)` | 无 | 运行时申请调整网格占用 |
 | `tray.publish({sections})` | tray | 往**托盘提示**发布内容（悬停托盘图标时显示）；宿主强制校验上限，详见 docs/archive/25 + 29 |
 | `tray.clear()` | tray | 清掉本插件在托盘提示里的内容 |
@@ -144,7 +157,9 @@ await ctx.bridge.call("tray.publish", {
 
 `accentTo` 是渐变终点（不写就是纯色）。老 manifest 没有 `theme` 照常加载。
 
-宿主 → 插件事件：`settingsChanged` / `inputModeChanged` / `visibilityChanged` / `tick`（低频心跳，默认 1s）。插件自己的高频刷新用 `setTimer` 自管，但须在 `onVisibilityChanged(false)` 时降频或暂停（后台不空转）。
+宿主 → 插件事件：`settingsChanged` / `inputModeChanged` / `visibilityChanged` / `theme`；
+外观相关状态走 `onAppearanceChanged`（`ctx.appearance`）。插件自己的刷新用 `ctx.setInterval` 托管定时器——
+页面被遮挡时宿主自动暂停，恢复后不补跑；不需要自己再写 `setTimer` 或空转判断。
 
 ## 密钥与宿主代持（v1.1 新增）
 
@@ -245,17 +260,19 @@ ScreenMate.register({
 })();
 ```
 
-三条硬规矩（踩过的坑）：
+三条硬规矩（踩过的坑；完整清单见 [42-plugin-standard.md](42-plugin-standard.md)）：
 
-- **可继续用 IIFE 包裹**（脚本已由宿主包在独立作用域里执行，顶层声明不会互相污染；IIFE 是兼容习慣）；
-- **定时器用托管版**：`ctx.setInterval` / `ctx.clearInterval`（宿主统一暂停/恢复）；裸 `setInterval` 仍能用，但不会被宿主暂停；
-- **样式自包含**：插件 CSS 只在自己的 Shadow DOM 内生效（不会漏到页面，也拿不到页面的全局样式）；
+- **脚本用 IIFE 包裹**并调用 `ScreenMate.register({ init(ctx) {...} })`；状态挂在实例上；
+- **定时器用托管版**：`ctx.setInterval` / `ctx.clearInterval`（宿主统一暂停/恢复）；**门禁禁止裸 `setInterval`**；
+- **样式自包含、颜色只用 token**：插件 CSS 只在自己的 Shadow DOM 内生效；品牌/数据色放 manifest 的 `theme.providers`；
+  JS 与 CSS 里都不写颜色字面量；文本（设置/网络/存储）拼 HTML 前先转义；
 - **不要把关键信息藏在交互后面**：默认锁定态光标到不了副屏，需要点击的控件要在解锁（按住 Alt）时才有意义。
 
 ## 限制（v1 不提供）
 
 - 无文件系统/注册表/进程控制；无原生代码；无插件间直接调用（可后续经宿主事件总线扩展）；
-- 网络仅经 `net.fetch` 代理且可被用户全局禁用；不做插件市场与在线更新。
+- 网络仅经 `net.fetch` 代理且可被用户全局禁用；不做插件市场与在线更新；
+- 安全边界与「开放插件市场前必须完成的 R8 隔离」见 [42 §七 / §十](42-plugin-standard.md)。
 
 ## 示例：时钟插件（骨架）
 

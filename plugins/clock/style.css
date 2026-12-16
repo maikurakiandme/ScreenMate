@@ -8,6 +8,7 @@
   line-height: var(--line-height-display);
   font-weight: var(--font-weight-regular);
   letter-spacing: var(--space-2);
+  font-variant-numeric: tabular-nums;
   text-align: center;
   color: var(--text-primary);
 }

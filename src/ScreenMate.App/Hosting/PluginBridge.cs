@@ -27,6 +27,7 @@ public sealed class PluginBridge
     private readonly BridgeDispatcher _dispatcher;
     private readonly PluginCatalog _catalog;
     private readonly PluginSettingsStore _pluginSettings;
+    private readonly PluginStorageStore? _storage;
     private readonly SecretStore _secrets;
     private readonly Func<bool> _netProxyEnabled;
     private readonly Action<string, object> _sendEvent;
@@ -63,11 +64,13 @@ public sealed class PluginBridge
         SystemStatsProvider systemStats,
         NetProxy? netProxy = null,
         SecretUsageLimiter? secretLimiter = null,
-        TrayInfoService? trayInfo = null)
+        TrayInfoService? trayInfo = null,
+        PluginStorageStore? pluginStorage = null)
     {
         _dispatcher = dispatcher;
         _catalog = catalog;
         _pluginSettings = pluginSettings;
+        _storage = pluginStorage;
         _secrets = secrets;
         _netProxyEnabled = netProxyEnabled;
         _sendEvent = sendEvent;
@@ -136,6 +139,36 @@ public sealed class PluginBridge
         });
 
         _dispatcher.Register("ui.setSize", _ => true);
+
+        // ---- 插件私有存储（ctx.storage，规范 docs/design/42）-------------------------
+        // 按桥调用身份（pluginId）分文件，UTF-8 JSON 值；key 与容量由 PluginStorageStore 强制。
+        _dispatcher.Register("storage.get", parameters =>
+        {
+            var pluginId = RequireStoragePluginId(parameters);
+            var key = BridgeParameters.ReadString(parameters, "key");
+            var value = Storage().Get(pluginId, key);
+            return new { value = value.HasValue ? value.Value.Clone() : (JsonElement?)null };
+        });
+
+        _dispatcher.Register("storage.set", parameters =>
+        {
+            var pluginId = RequireStoragePluginId(parameters);
+            var key = BridgeParameters.ReadString(parameters, "key");
+            if (!parameters.TryGetProperty("value", out var value))
+            {
+                throw new InvalidOperationException("storage.set 缺少 value。");
+            }
+
+            Storage().Set(pluginId, key, value);
+            return true;
+        });
+
+        _dispatcher.Register("storage.remove", parameters =>
+        {
+            var pluginId = RequireStoragePluginId(parameters);
+            var key = BridgeParameters.ReadString(parameters, "key");
+            return Storage().Remove(pluginId, key);
+        });
 
         // ---- 托盘信息区（docs/archive/25）----------------------------------------
         // 托盘是**宿主的能力**：宿主负责渲染、定位、主题、显隐，插件只提供内容。
@@ -363,6 +396,20 @@ public sealed class PluginBridge
                 error = secretResponse.Error,
             };
         }, "net");
+    }
+
+    private PluginStorageStore Storage()
+        => _storage ?? throw new InvalidOperationException("插件存储不可用。");
+
+    private static string RequireStoragePluginId(JsonElement parameters)
+    {
+        var pluginId = BridgeParameters.ReadPluginId(parameters);
+        if (pluginId is null || !PluginStandard.IsValidId(pluginId))
+        {
+            throw new InvalidOperationException("storage 调用缺少合法的 pluginId。");
+        }
+
+        return pluginId;
     }
 
     private static Dictionary<string, string> ReadHeaders(JsonElement parameters)

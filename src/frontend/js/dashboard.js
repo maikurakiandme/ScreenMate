@@ -82,6 +82,30 @@
     tier: "balanced",
   });
 
+  // 外观快照推给插件（规范 docs/design/42）：性能档位 / 减少动效 / 高对比度 / 配色。
+  // ctx.appearance 只读快照；变化时宿主调 onAppearanceChanged 并推给新挂载的插件。
+  const reduceMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  const highContrastQuery = window.matchMedia ? window.matchMedia("(forced-colors: active)") : null;
+
+  function pushAppearance() {
+    window.PluginHost.setAppearance({
+      performanceTier: window.ScreenEffects.currentTier ? window.ScreenEffects.currentTier() : "balanced",
+      reducedMotion: !!(reduceMotionQuery && reduceMotionQuery.matches),
+      highContrast: !!(highContrastQuery && highContrastQuery.matches),
+      colorScheme: document.documentElement.getAttribute("data-theme") || "dark",
+    });
+  }
+
+  function watchMediaQuery(query, handler) {
+    if (!query) return;
+    if (query.addEventListener) query.addEventListener("change", handler);
+    else if (query.addListener) query.addListener(handler);
+  }
+
+  watchMediaQuery(reduceMotionQuery, pushAppearance);
+  watchMediaQuery(highContrastQuery, pushAppearance);
+  pushAppearance();
+
   function applyGridColumns(cardCount) {
     lastCardCount = cardCount || lastCardCount;
     if (columnsParam > 0) {
@@ -122,6 +146,7 @@
     if (accent.foregroundOnGlass) root.style.setProperty("--accent-foreground-on-glass", accent.foregroundOnGlass);
 
     root.setAttribute("data-theme", theme.variant || "dark");
+    pushAppearance();
 
     // 副屏卡片全局外观（宿主设置：不透明度 / 模糊程度 / 外框线，docs/design/40 §2.5）。
     // 旧载荷只有 glassBlur 布尔值 → 兼容。
@@ -1337,20 +1362,16 @@
     if (window.ScreenEffects) window.ScreenEffects.refresh();
   });
 
-  // 输入模式变化（过界手势）转发给插件
+  // 输入模式变化（过界手势）转发给插件（PluginHost 记住状态，新挂载的插件会补发）
   window.ScreenMate.on("inputModeChanged", function (mode) {
-    window.PluginHost.instances().forEach(function (inst) {
-      if (inst.def.onInputModeChanged) inst.def.onInputModeChanged(mode);
-    });
+    window.PluginHost.setInputMode(mode);
   });
 
   // 可见性变化：转发给插件 + 暂停托管定时器与动画预算（页面被遮挡时不白烧）。
   window.ScreenMate.on("visibilityChanged", function (visible) {
     window.PluginHost.setPaused(!visible);
     if (window.ScreenEffects) window.ScreenEffects.setPaused(!visible);
-    window.PluginHost.instances().forEach(function (inst) {
-      if (inst.def.onVisibilityChanged) inst.def.onVisibilityChanged(visible);
-    });
+    window.PluginHost.setVisible(visible);
   });
 
   // 电源状态（宿主：电池 / 接通电源切换）：电池供电时动画预算减半。
@@ -1367,6 +1388,7 @@
     }
     if (payload.performanceTier && window.ScreenEffects) {
       window.ScreenEffects.setTier(payload.performanceTier);
+      pushAppearance();
     }
   });
 

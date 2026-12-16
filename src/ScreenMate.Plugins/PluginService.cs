@@ -18,6 +18,7 @@ public sealed class PluginService
     private readonly Action<string> _log;
     private readonly Action _refresh;
     private readonly Core.Secrets.SecretStore? _secrets;
+    private readonly PluginStorageStore? _storage;
     private readonly string _userPluginsRoot;
 
     public PluginService(
@@ -30,7 +31,8 @@ public sealed class PluginService
         Action<string> log,
         Action refresh,
         Core.Secrets.SecretStore? secrets = null,
-        IEnumerable<string>? reservedPluginIds = null)
+        IEnumerable<string>? reservedPluginIds = null,
+        PluginStorageStore? storage = null)
     {
         _settingsStore = settingsStore;
         _settings = settings;
@@ -39,6 +41,7 @@ public sealed class PluginService
         _log = log;
         _refresh = refresh;
         _secrets = secrets;
+        _storage = storage;
         _userPluginsRoot = userPluginsRoot;
         _installer = new PluginInstaller(userPluginsRoot, tempRoot, log, reservedPluginIds);
     }
@@ -64,6 +67,7 @@ public sealed class PluginService
         }
 
         _pluginStore.Delete(pluginId);
+        _storage?.Delete(pluginId);
         _secrets?.DeletePlugin(pluginId);
         _settings.DisabledPlugins.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));
         _settings.PluginOrder.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));

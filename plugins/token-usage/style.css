@@ -111,3 +111,17 @@
   font-size: var(--font-size-caption);
   color: var(--text-tertiary);
 }
+
+/* 紧凑卡片：窄的时候收起底部时间戳，保住用量条。 */
+@container (max-width: 10em) {
+  .tu-foot {
+    display: none;
+  }
+}
+
+/* 无障碍：系统「减少动态效果」时关掉进度条过渡。 */
+@media (prefers-reduced-motion: reduce) {
+  .tu-fill {
+    transition: none;
+  }
+}

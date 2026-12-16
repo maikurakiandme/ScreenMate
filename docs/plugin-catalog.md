@@ -1,7 +1,8 @@
 # ScreenMate 插件目录
 
 > 能装到副屏上的插件清单，以及「怎么装」「怎么把自己写的插件发出去」。
-> 插件 API 见 [docs/design/02-plugin-api-v1.md](design/02-plugin-api-v1.md)。
+> **插件规范（唯一权威）见 [docs/design/42-plugin-standard.md](design/42-plugin-standard.md)**；
+> API 细节见 [docs/design/02-plugin-api-v1.md](design/02-plugin-api-v1.md)。
 > 供给侧的历史方案见 [docs/archive/16-plugin-supply.md](archive/16-plugin-supply.md)（随包示例插件已退役）。
 
 ## 装插件的方式
@@ -33,20 +34,25 @@
 
 ```
 my-plugin/
-├── manifest.json   # 必填：id / name / version / apiVersion / entry
-├── index.js        # 必填：插件逻辑（必须用 IIFE 包起来）
-└── style.css       # 可选
+├── manifest.json   # 必填：id / name / version / apiVersion / entry / author / license /
+│                   #       description / iconGlyph / category / size / minSize / permissions …（见规范 42）
+├── index.js        # 必填：插件逻辑（用 IIFE 包裹，ScreenMate.register({ init(ctx) {...} })）
+└── style.css       # 可选：只用设计 token，不写颜色字面量
 ```
 
 最快的起点：设置 → 插件 →「打开模板目录」，复制 `plugin-template` 改。
-写的时候注意三件事（模板 README 里也有）：
+写的时候注意这些硬规矩（完整清单与能力表见 [docs/design/42-plugin-standard.md](design/42-plugin-standard.md)）：
 
-- 脚本必须用 `(function () { ... })();` 包起来——所有插件共用同一个页面作用域，
-  顶层 `let/const` 重名会让后加载的插件**静默失效**（不报错，就是不工作）；
-- 定时器用托管版 `ctx.setInterval` / `ctx.clearInterval`（页面被遮挡时宿主自动暂停，docs/research/10）；
+- 脚本用 `(function () { ... })();` 包起来，状态挂在注册对象实例上（重挂 = 全新实例）；
+- 定时器用托管版 `ctx.setInterval` / `ctx.clearInterval`（页面遮挡自动暂停；门禁禁止裸 `setInterval`）；
+- 响应式：声明 `minSize`，宽度用 `@container`、高度/紧凑态用 `onSizeChanged`；
+- 颜色：CSS 用设计 token；品牌/数据色写进 manifest 的 `theme.providers`，用 `ctx.theme` 读（JS/CSS 里不许写颜色）
+- 缓存/轻量状态用 `ctx.storage`（按插件隔离），**不要用 `localStorage`**；
+- 网络只走 `ctx.bridge.call("net.fetch", …)`（manifest 声明 `net`）；
 - 需要密钥时**不要**把 Key 写进插件设置（那是明文 JSON），
   也不要在插件里直接带 Key 请求（别的插件能伪造你的 pluginId）——
-  正确做法见 [docs/design/12-token-usage-plugin.md](design/12-token-usage-plugin.md)。
+  正确做法见 [docs/design/12-token-usage-plugin.md](design/12-token-usage-plugin.md)；
+- 仓库内插件跑 `python tools/check-plugins.py` 自查（已接入 `tools\check.ps1`）。
 
 **② 打包**
 
@@ -55,7 +61,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1 -Pa
 ```
 
 产出 `dist\plugins\<id>_plugin-<version>.ScreenMate`（`manifest.json` 在包根；内容仍是 zip 容器）。
-脚本会校验 id、`apiVersion`、入口文件存在，并排除 `.git` / `node_modules` 等杂物。
+脚本会校验 id、`apiVersion`、入口文件存在、跑一遍插件规范门禁（`tools/check-plugins.py`），并排除 `.git` / `node_modules` 等杂物。
 
 **③ 发**
 

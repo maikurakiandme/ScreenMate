@@ -197,6 +197,13 @@ public sealed class DashboardHost
             icon = d.Icon,
             iconGlyph = d.IconGlyph,
 
+            // 规范元信息（docs/design/42）：插件页 / 插件市场分组与展示用。
+            author = d.Author,
+            homepage = d.Homepage,
+            license = d.License,
+            category = d.Category,
+            tags = d.Tags,
+
             // 最小尺寸（CSS 像素；自由布局缩放不得小于它；null = 用默认下限）。
             minSize = d.MinWidth > 0 || d.MinHeight > 0 ? new { w = d.MinWidth, h = d.MinHeight } : null,
 

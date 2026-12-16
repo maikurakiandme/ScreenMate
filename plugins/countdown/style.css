@@ -37,3 +37,14 @@
   color: var(--text-secondary);
   margin-top: var(--space-4);
 }
+
+/* 紧凑卡片：窄的时候收起提示行，保住「还剩几天」主读数。 */
+@container (max-width: 8em) {
+  .cd-hint {
+    display: none;
+  }
+
+  .cd-title {
+    margin-bottom: var(--space-2);
+  }
+}

@@ -17,6 +17,7 @@ public sealed class AppPaths
         WebRoot = Path.Combine(AppContext.BaseDirectory, "web");
         UserPluginsRoot = Path.Combine(AppDataRoot, "user-plugins");
         PluginSettingsRoot = Path.Combine(AppDataRoot, "plugin-settings");
+        PluginStorageRoot = Path.Combine(AppDataRoot, "plugin-storage");
         SecretsRoot = Path.Combine(AppDataRoot, "secrets");
         WebDataRoot = Path.Combine(AppDataRoot, "web-data");
         TempRoot = Path.Combine(AppDataRoot, "tmp");
@@ -28,6 +29,7 @@ public sealed class AppPaths
         Directory.CreateDirectory(AppDataRoot);
         Directory.CreateDirectory(UserPluginsRoot);
         Directory.CreateDirectory(PluginSettingsRoot);
+        Directory.CreateDirectory(PluginStorageRoot);
         Directory.CreateDirectory(SecretsRoot);
         Directory.CreateDirectory(WebDataRoot);
         Directory.CreateDirectory(TempRoot);
@@ -44,6 +46,9 @@ public sealed class AppPaths
     public string UserPluginsRoot { get; }
 
     public string PluginSettingsRoot { get; }
+
+    /// <summary>插件私有键值存储目录（ctx.storage，按插件分文件；规范 docs/design/42）。</summary>
+    public string PluginStorageRoot { get; }
 
     /// <summary>插件密钥目录（DPAPI 密文，按插件分文件）。</summary>
     public string SecretsRoot { get; }

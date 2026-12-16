@@ -1,23 +1,23 @@
 // Token 用量插件（内置）：显示 MiniMax（M Plan）与小米 MiMo（Token Plan）的用量与余量。
 //
+// 规范（docs/design/42-plugin-standard.md）：状态挂在实例上；缓存走 ctx.storage（不用共享 localStorage）；
+// 品牌色单一来源 = manifest 的 theme.providers（JS 不写颜色字面量）。
+//
 // 安全模型（见 docs/design/12-token-usage-plugin.md）：
 // - 插件**拿不到** API Key 明文；密钥由宿主 DPAPI 加密保存，插件通过 net.fetchSecret
 //   让宿主「带着密钥发请求」，只拿得到响应体；
 // - 请求域名必须在插件 manifest 的 hosts 白名单里，否则宿主直接拒绝。
 (function () {
-  const CACHE_PREFIX = "screenmate-token-usage:";
+  const CACHE_PREFIX = "cache.";
 
   // 品牌色**只有一份来源** = manifest 的 theme.providers（docs/archive/25）。
-  // 下面的常量只是没拿到 manifest 时的回落值（老 manifest / 单独调试）。
-  const FALLBACK_THEME = {
-    minimax: { name: "MiniMax", accent: "#FF6452", accentTo: "#9A0010" },
-    mimo: { name: "MiMo", accent: "#FB8147" },
-  };
+  // 没拿到 manifest 主题时回落到宿主 token（不写死颜色）。
+  const FALLBACK_ACCENT = "var(--text-secondary)";
 
   function providerTheme(ctx, id) {
     const providers = (ctx && ctx.theme && ctx.theme.providers) || null;
     const theme = providers && providers[id] ? providers[id] : null;
-    return theme || FALLBACK_THEME[id] || { name: id, accent: "#7C8794" };
+    return theme || { name: id, accent: FALLBACK_ACCENT };
   }
 
   // 渐变条：theme 声明了 accentTo 才是渐变，否则纯色（与托盘信息区同一套规则）。
@@ -28,10 +28,6 @@
     return "linear-gradient(90deg, " + theme.accent + " 0%, " + theme.accentTo + " 100%)";
   }
 
-  let timer = null;
-  let timerCtx = null;
-  let inFlight = false;
-  let lastState = { providers: [], error: null };
 
   // ---------- 工具 ----------
 
@@ -111,18 +107,18 @@
     return isNaN(ms) ? null : ms;
   }
 
-  function readCache(provider) {
+  async function readCache(ctx, provider) {
     try {
-      const raw = window.localStorage.getItem(CACHE_PREFIX + provider);
-      return raw ? JSON.parse(raw) : null;
+      const cached = await ctx.storage.get(CACHE_PREFIX + provider);
+      return cached || null;
     } catch (err) {
       return null;
     }
   }
 
-  function writeCache(provider, payload) {
+  async function writeCache(ctx, provider, payload) {
     try {
-      window.localStorage.setItem(CACHE_PREFIX + provider, JSON.stringify(payload));
+      await ctx.storage.set(CACHE_PREFIX + provider, payload);
     } catch (err) {
       // 缓存失败无所谓。
     }
@@ -436,12 +432,14 @@
     return parts.join("");
   }
 
-  function render(el) {
-    const providers = lastState.providers || [];
+  function render(self) {
+    const el = self.el;
+    const state = self.state.lastState;
+    const providers = state.providers || [];
 
     if (providers.length === 0) {
-      const hint = lastState.error
-        ? escapeHtml(lastState.error)
+      const hint = state.error
+        ? escapeHtml(state.error)
         : "到设置 → 插件 → Token 用量 里填 MiniMax / MiMo 的 Key";
       el.innerHTML = '<div class="tu-empty">' + hint + "</div>";
       return;
@@ -454,16 +452,16 @@
     }
 
     const footer = [];
-    if (lastState.updatedAt) {
-      footer.push("更新于 " + new Date(lastState.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    if (state.updatedAt) {
+      footer.push("更新于 " + new Date(state.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
     }
 
-    if (lastState.stale) {
+    if (state.stale) {
       footer.push("上次结果");
     }
 
-    if (lastState.error) {
-      footer.push(escapeHtml(lastState.error));
+    if (state.error) {
+      footer.push(escapeHtml(state.error));
     }
 
     if (footer.length > 0) {
@@ -485,12 +483,14 @@
     return Math.min(60, Math.max(1, minutes)) * 60 * 1000;
   }
 
-  async function update(ctx, el) {
-    if (inFlight) {
+  async function update(self) {
+    const state = self.state;
+    if (state.inFlight) {
       return;
     }
 
-    inFlight = true;
+    state.inFlight = true;
+    const ctx = self.ctx;
 
     try {
       const secrets = await ctx.bridge.call("secrets.list");
@@ -507,9 +507,9 @@
         try {
           const provider = await loadMinimax(ctx, settings.minimaxRegion || "国内");
           providers.push(provider);
-          writeCache("minimax", { provider: provider, at: Date.now() });
+          await writeCache(ctx, "minimax", { provider: provider, at: Date.now() });
         } catch (err) {
-          const cached = readCache("minimax");
+          const cached = await readCache(ctx, "minimax");
           if (cached && cached.provider) {
             providers.push(cached.provider);
             errors.push("MiniMax：" + (err.message || "查询失败"));
@@ -523,9 +523,9 @@
         try {
           const provider = await loadMimo(ctx, settings.mimoRegion || "中国");
           providers.push(provider);
-          writeCache("mimo", { provider: provider, at: Date.now() });
+          await writeCache(ctx, "mimo", { provider: provider, at: Date.now() });
         } catch (err) {
-          const cached = readCache("mimo");
+          const cached = await readCache(ctx, "mimo");
           if (cached && cached.provider) {
             providers.push(cached.provider);
           }
@@ -535,58 +535,57 @@
       }
 
       const stale = providers.length > 0 && errors.length > 0;
-      lastState = {
+      state.lastState = {
         providers: providers,
         error: errors.length > 0 ? errors.join("；") : null,
         updatedAt: Date.now(),
         stale: stale,
       };
 
-      render(el);
+      render(self);
     } catch (err) {
-      lastState = { providers: [], error: (err && err.message) || "读取失败", updatedAt: Date.now(), stale: false };
-      render(el);
+      state.lastState = { providers: [], error: (err && err.message) || "读取失败", updatedAt: Date.now(), stale: false };
+      render(self);
     } finally {
-      inFlight = false;
+      state.inFlight = false;
     }
   }
 
-  function startTimer(ctx, el) {
-    stopTimer();
-    timerCtx = ctx;
-    timer = ctx.setInterval(function () {
-      update(ctx, el);
-    }, refreshIntervalMs(ctx));
+  function startTimer(self) {
+    stopTimer(self);
+    self.state.timer = self.ctx.setInterval(function () {
+      update(self);
+    }, refreshIntervalMs(self.ctx));
   }
 
-  function stopTimer() {
-    if (timer && timerCtx) {
-      timerCtx.clearInterval(timer);
+  function stopTimer(self) {
+    if (self.state && self.state.timer) {
+      self.ctx.clearInterval(self.state.timer);
+      self.state.timer = null;
     }
-    timer = null;
-    timerCtx = null;
   }
 
   ScreenMate.register({
     init: function (ctx) {
       this.ctx = ctx;
+      this.state = { inFlight: false, lastState: { providers: [], error: null }, timer: null };
       ctx.root.innerHTML = '<div class="tu"><div class="tu-empty">加载中…</div></div>';
       this.el = ctx.root.querySelector(".tu");
     },
 
     start: function () {
-      update(this.ctx, this.el);
-      startTimer(this.ctx, this.el);
+      update(this);
+      startTimer(this);
     },
 
     onSettingsChanged: function (settings) {
       this.ctx.settings = settings;
-      update(this.ctx, this.el);
-      startTimer(this.ctx, this.el);
+      update(this);
+      startTimer(this);
     },
 
     dispose: function () {
-      stopTimer();
+      stopTimer(this);
     },
   });
 })();

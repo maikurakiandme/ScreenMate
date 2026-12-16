@@ -32,7 +32,8 @@
 
 | 编号 | 文档 | 状态 | 一句话 |
 |---|---|---|---|
-| 02 | [插件 API v1](design/02-plugin-api-v1.md) | 现行 | **契约文档**（插件作者视角）：manifest、生命周期、数据桥、托盘通道、主题 |
+| 42 | [插件规范（v1）](design/42-plugin-standard.md) | 现行 | **插件规范唯一权威**：manifest / 能力白名单 / 动态响应与弹性布局 / 主题与深浅色 / 安全边界 / 门禁 / 市场准备 |
+| 02 | [插件 API v1](design/02-plugin-api-v1.md) | 现行 | **契约文档**（插件作者视角）：manifest、生命周期、数据桥、托盘通道、主题（规范冲突以 42 为准） |
 | 03 | [插件管理](design/03-plugin-management.md) | 现行 | 导入 / 排序 / 卸载 |
 | 04 | [插件生态](design/04-plugin-ecosystem.md) | 现行 | `net.fetch` 补齐、内置插件扩充、模板 |
 | 12 | [Token Plan 用量插件](design/12-token-usage-plugin.md) | 现行 | 宿主代持密钥 + 多 provider 分块 |

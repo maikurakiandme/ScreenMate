@@ -28,10 +28,13 @@ internal static class PluginHeader
         title.SetResourceReference(TextBlock.LineHeightProperty, "LineHeightSubtitleValue");
         info.Children.Add(title);
 
-        var meta = new TextBlock
+        var metaText = $"{plugin.Id} · v{plugin.Version}{(plugin.IsBuiltIn ? " · 内置" : " · 用户安装")}";
+        if (!string.IsNullOrWhiteSpace(plugin.Author))
         {
-            Text = $"{plugin.Id} · v{plugin.Version}{(plugin.IsBuiltIn ? " · 内置" : " · 用户安装")}",
-        };
+            metaText += $" · {plugin.Author}";
+        }
+
+        var meta = new TextBlock { Text = metaText };
         meta.SetResourceReference(TextBlock.FontSizeProperty, "FontSizeCaptionValue");
         meta.SetResourceReference(TextBlock.LineHeightProperty, "LineHeightCaptionValue");
         meta.SetResourceReference(TextBlock.ForegroundProperty, "TextTertiaryBrush");

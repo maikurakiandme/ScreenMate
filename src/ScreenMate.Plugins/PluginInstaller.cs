@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Text.RegularExpressions;
 
 namespace ScreenMate.Plugins;
 
@@ -17,9 +16,6 @@ public sealed class PluginInstaller
 
     /// <summary>单个包解压后的总体积上限（64MB）。</summary>
     public const long MaxTotalBytes = 64L * 1024 * 1024;
-
-    private static readonly Regex IdPattern =
-        new("^[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.Compiled);
 
     private readonly string _userPluginsRoot;
     private readonly string _stagingRoot;
@@ -40,7 +36,7 @@ public sealed class PluginInstaller
 
     /// <summary>插件 id 是否合法（同时用于目录名与卸载路径校验）。</summary>
     public static bool IsValidPluginId(string? id)
-        => !string.IsNullOrEmpty(id) && IdPattern.IsMatch(id);
+        => PluginStandard.IsValidId(id);
 
     /// <summary>从 zip 包安装插件。</summary>
     public PluginInstallResult InstallFromZip(string zipPath)
@@ -177,6 +173,13 @@ public sealed class PluginInstaller
             return Fail(manifest.Id, $"插件入口文件不存在：{manifest.Entry}");
         }
 
+        // 插件是 Web 模块：包里不允许携带原生可执行 / 脚本文件（规范 docs/design/42）。
+        var forbidden = FindForbiddenFile(packageRoot);
+        if (forbidden is not null)
+        {
+            return Fail(manifest.Id, $"插件包包含不允许的文件类型：{forbidden}");
+        }
+
         var target = Path.Combine(_userPluginsRoot, manifest.Id);
         if (Directory.Exists(target))
         {
@@ -187,6 +190,21 @@ public sealed class PluginInstaller
         Directory.Move(packageRoot, target);
         _log?.Invoke($"已安装插件 {manifest.Id} → {target}");
         return new PluginInstallResult(true, manifest.Id, $"已安装插件 {manifest.Name}（{manifest.Id}）。");
+    }
+
+    /// <summary>扫描插件包里的文件类型黑名单（可执行/脚本/链接文件）；返回第一个违规的相对路径。</summary>
+    private static string? FindForbiddenFile(string packageRoot)
+    {
+        foreach (var file in Directory.EnumerateFiles(packageRoot, "*", SearchOption.AllDirectories))
+        {
+            var extension = Path.GetExtension(file);
+            if (!string.IsNullOrEmpty(extension) && PluginStandard.ForbiddenPackageExtensions.Contains(extension))
+            {
+                return Path.GetRelativePath(packageRoot, file);
+            }
+        }
+
+        return null;
     }
 
     private string CreateStaging()

@@ -1,6 +1,7 @@
 using System.Text.Json;
 
 using ScreenMate.Core.Tray;
+using ScreenMate.Core.Update;
 
 namespace ScreenMate.Plugins;
 
@@ -31,7 +32,7 @@ public sealed record PluginSecret(
     public IReadOnlyList<string> EffectiveUrlPrefixes => UrlPrefixes ?? Array.Empty<string>();
 }
 
-/// <summary>manifest 中声明的单个设置项。</summary>
+/// <summary>manifest 中声明的单个设置项（default 已按类型归一化，保证是合法值）。</summary>
 public sealed record PluginSetting(
     string Key,
     string Type,
@@ -46,11 +47,20 @@ public sealed record PluginSetting(
     public bool IsSelect => string.Equals(Type, "select", StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>插件 manifest.json 的强类型视图（契约见 docs/design/02-plugin-api-v1.md）。</summary>
+/// <summary>
+/// 插件 manifest.json 的强类型视图（规范见 docs/design/42-plugin-standard.md，
+/// 契约细节见 docs/design/02-plugin-api-v1.md）。
+/// </summary>
 /// <param name="Theme">
-/// 品牌主题（provider id → 主题）。<b>颜色只有这一份来源</b>：副屏 JS 与宿主托盘都读它，
+/// 品牌 / 数据主题（provider id → 主题）。<b>颜色只有这一份来源</b>：副屏 JS 与宿主托盘都读它，
 /// 避免两边各写一份常量又对不上（docs/archive/25 根因①）。老 manifest 没有这个字段照常加载。
 /// </param>
+/// <param name="Author">作者/发布者（规范建议必填；解析层兼容缺省）。</param>
+/// <param name="Homepage">主页或发布页（https）。</param>
+/// <param name="License">许可证标识（SPDX 风格，如 MIT）。</param>
+/// <param name="Category">分类（插件清单 / 市场分组用，白名单见 <see cref="PluginStandard.SupportedCategories"/>）。</param>
+/// <param name="Tags">标签（≤8 个，每个 ≤24 字）。</param>
+/// <param name="MinAppVersion">要求的最低宿主版本（semver）；宿主低于它时加载器跳过该插件。</param>
 public sealed record PluginManifest(
     string Id,
     string Name,
@@ -68,29 +78,61 @@ public sealed record PluginManifest(
     IReadOnlyDictionary<string, TrayProviderTheme>? Theme = null,
     string? IconGlyph = null,
     int MinWidth = 0,
-    int MinHeight = 0);
+    int MinHeight = 0,
+    string? Author = null,
+    string? Homepage = null,
+    string? License = null,
+    string? Category = null,
+    IReadOnlyList<string>? Tags = null,
+    string? MinAppVersion = null);
+
 public sealed class PluginManifestException(string message) : Exception(message);
 
 public static class PluginManifestParser
 {
-    public const int SupportedApiVersion = 1;
+    public const int SupportedApiVersion = PluginStandard.SupportedApiVersion;
 
     public static PluginManifest Parse(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
-        var id = RequiredString(root, "id");
-        var name = RequiredString(root, "name");
-        var version = RequiredString(root, "version");
-        var entry = RequiredString(root, "entry");
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new PluginManifestException("manifest 必须是一个 JSON 对象。");
+        }
 
-        if (!root.TryGetProperty("apiVersion", out var av) || av.ValueKind != JsonValueKind.Number)
+        var id = RequiredString(root, "id");
+        if (!PluginStandard.IsValidId(id))
+        {
+            throw new PluginManifestException(
+                $"插件 id 非法：{id}（只允许小写字母、数字、点、横线、下划线，以字母或数字开头，≤{PluginStandard.MaxIdLength} 个字符）。");
+        }
+
+        var name = RequiredString(root, "name").Trim();
+        if (name.Length > PluginStandard.MaxNameLength)
+        {
+            throw new PluginManifestException($"插件 {id} 的 name 过长（≤{PluginStandard.MaxNameLength} 字）。");
+        }
+
+        var version = RequiredString(root, "version").Trim();
+        if (!PluginStandard.IsStrictSemVer(version) || !SemanticVersion.TryParse(version, out _))
+        {
+            throw new PluginManifestException($"插件 {id} 的 version 不是合法的语义化版本：{version}（应形如 1.2.0）。");
+        }
+
+        var entry = RequiredString(root, "entry");
+        if (!PluginStandard.IsSafeRelativePath(entry))
+        {
+            throw new PluginManifestException($"插件 {id} 的 entry 路径非法：{entry}（必须是插件根内的相对路径）。");
+        }
+
+        if (!root.TryGetProperty("apiVersion", out var av) || av.ValueKind != JsonValueKind.Number
+            || !av.TryGetInt32(out var apiVersion))
         {
             throw new PluginManifestException($"插件 {id} 的 manifest 缺少 apiVersion，已拒载。");
         }
 
-        var apiVersion = av.GetInt32();
         if (apiVersion != SupportedApiVersion)
         {
             throw new PluginManifestException($"插件 {id} 的 apiVersion={apiVersion}，宿主支持 {SupportedApiVersion}，已拒载。");
@@ -100,14 +142,14 @@ public static class PluginManifestParser
         var height = 1;
         if (root.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.Object)
         {
-            if (size.TryGetProperty("w", out var w) && w.ValueKind == JsonValueKind.Number)
+            if (size.TryGetProperty("w", out var w))
             {
-                width = w.GetInt32();
+                width = ReadGridSpan(id, "size.w", w);
             }
 
-            if (size.TryGetProperty("h", out var h) && h.ValueKind == JsonValueKind.Number)
+            if (size.TryGetProperty("h", out var h))
             {
-                height = h.GetInt32();
+                height = ReadGridSpan(id, "size.h", h);
             }
         }
 
@@ -116,158 +158,30 @@ public static class PluginManifestParser
         var minHeight = 0;
         if (root.TryGetProperty("minSize", out var minSize) && minSize.ValueKind == JsonValueKind.Object)
         {
-            if (minSize.TryGetProperty("w", out var mw) && mw.ValueKind == JsonValueKind.Number)
+            if (minSize.TryGetProperty("w", out var mw))
             {
-                minWidth = Math.Clamp(mw.GetInt32(), 0, 2000);
+                minWidth = ReadMinSize(id, "minSize.w", mw);
             }
 
-            if (minSize.TryGetProperty("h", out var mh) && mh.ValueKind == JsonValueKind.Number)
+            if (minSize.TryGetProperty("h", out var mh))
             {
-                minHeight = Math.Clamp(mh.GetInt32(), 0, 2000);
+                minHeight = ReadMinSize(id, "minSize.h", mh);
             }
         }
 
-        var permissions = new List<string>();
-        if (root.TryGetProperty("permissions", out var perms) && perms.ValueKind == JsonValueKind.Array)
+        var permissions = ParsePermissions(id, root);
+
+        var settings = ParseSettings(id, root);
+        var secrets = ParseSecrets(id, root);
+
+        var style = OptionalString(root, "style");
+        if (style is not null)
         {
-            permissions.AddRange(perms.EnumerateArray().Select(p => p.GetString() ?? string.Empty));
-        }
-
-        var settings = new List<PluginSetting>();
-        if (root.TryGetProperty("settings", out var settingsEl) && settingsEl.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in settingsEl.EnumerateArray())
+            if (!PluginStandard.IsSafeRelativePath(style))
             {
-                if (item.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                var key = item.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String
-                    ? k.GetString()!
-                    : null;
-                if (string.IsNullOrEmpty(key))
-                {
-                    continue;
-                }
-
-                var type = item.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String
-                    ? t.GetString()!
-                    : "string";
-                var label = item.TryGetProperty("label", out var l) && l.ValueKind == JsonValueKind.String
-                    ? l.GetString()!
-                    : key;
-                var def = item.TryGetProperty("default", out var d) ? d.Clone() : default;
-
-                var options = new List<string>();
-                if (item.TryGetProperty("options", out var opts) && opts.ValueKind == JsonValueKind.Array)
-                {
-                    options.AddRange(opts.EnumerateArray().Select(o => o.GetString() ?? string.Empty));
-                }
-
-                settings.Add(new PluginSetting(key, type, label, def, options));
+                throw new PluginManifestException($"插件 {id} 的 style 路径非法：{style}（必须是插件根内的相对路径）。");
             }
         }
-
-        var secrets = new List<PluginSecret>();
-        if (root.TryGetProperty("secrets", out var secretsEl) && secretsEl.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in secretsEl.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                var key = item.TryGetProperty("key", out var sk) && sk.ValueKind == JsonValueKind.String
-                    ? sk.GetString()
-                    : null;
-                if (string.IsNullOrEmpty(key))
-                {
-                    continue;
-                }
-
-                var label = item.TryGetProperty("label", out var sl) && sl.ValueKind == JsonValueKind.String
-                    ? sl.GetString()!
-                    : key;
-                var consoleLinks = new List<PluginConsoleLink>();
-                if (item.TryGetProperty("consoleUrl", out var cu) && cu.ValueKind == JsonValueKind.String)
-                {
-                    var url = cu.GetString();
-                    if (!string.IsNullOrWhiteSpace(url))
-                    {
-                        consoleLinks.Add(new PluginConsoleLink("打开控制台", url));
-                    }
-                }
-
-                if (item.TryGetProperty("consoleUrls", out var cul) && cul.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var link in cul.EnumerateArray())
-                    {
-                        if (link.ValueKind != JsonValueKind.Object)
-                        {
-                            continue;
-                        }
-
-                        var url = link.TryGetProperty("url", out var lu) && lu.ValueKind == JsonValueKind.String
-                            ? lu.GetString()
-                            : null;
-                        if (string.IsNullOrWhiteSpace(url))
-                        {
-                            continue;
-                        }
-
-                        var linkLabel = link.TryGetProperty("label", out var ll) && ll.ValueKind == JsonValueKind.String
-                            ? ll.GetString()!
-                            : "打开控制台";
-                        consoleLinks.Add(new PluginConsoleLink(linkLabel, url));
-                    }
-                }
-
-                var probeUrl = item.TryGetProperty("probeUrl", out var pu) && pu.ValueKind == JsonValueKind.String
-                    ? pu.GetString()
-                    : null;
-
-                var hosts = new List<string>();
-                if (item.TryGetProperty("hosts", out var hostsEl) && hostsEl.ValueKind == JsonValueKind.Array)
-                {
-                    hosts.AddRange(hostsEl.EnumerateArray()
-                        .Select(h => h.GetString() ?? string.Empty)
-                        .Where(h => !string.IsNullOrWhiteSpace(h)));
-                }
-
-                var urlPrefixes = new List<string>();
-                if (root.TryGetProperty("urlPrefixes", out var prefixesEl) && prefixesEl.ValueKind == JsonValueKind.Array)
-                {
-                    urlPrefixes.AddRange(prefixesEl.EnumerateArray()
-                        .Select(p => p.GetString() ?? string.Empty)
-                        .Where(p => !string.IsNullOrWhiteSpace(p)));
-                }
-
-                secrets.Add(new PluginSecret(key, label, consoleLinks, probeUrl, hosts, urlPrefixes));
-            }
-        }
-
-        var style = root.TryGetProperty("style", out var st) && st.ValueKind == JsonValueKind.String
-            ? st.GetString()
-            : null;
-
-        // 可选字段：给插件列表做区分用（没有也能正常加载）。
-        var description = root.TryGetProperty("description", out var desc) && desc.ValueKind == JsonValueKind.String
-            ? desc.GetString()
-            : null;
-        var icon = root.TryGetProperty("icon", out var iconEl) && iconEl.ValueKind == JsonValueKind.String
-            ? iconEl.GetString()
-            : null;
-
-        // 可选字段：Segoe Fluent Icons 的码位（四位十六进制，如 "E787"）。
-        // 宿主 chrome 一律用单色图标字形；emoji 只作为老插件的兼容回退（docs/design/40 §4）。
-        var iconGlyphHex = root.TryGetProperty("iconGlyph", out var glyphEl) && glyphEl.ValueKind == JsonValueKind.String
-            ? glyphEl.GetString()
-            : null;
-
-        // 可选字段：品牌主题（颜色单一来源，副屏 JS 与宿主托盘都读它）。
-        var theme = ParseTheme(root);
 
         return new PluginManifest(
             id,
@@ -281,12 +195,18 @@ public static class PluginManifestParser
             permissions,
             settings,
             secrets,
-            description,
-            icon,
-            theme,
-            iconGlyphHex,
+            ParseDescription(id, root),
+            ParseIcon(root),
+            ParseTheme(root),
+            ParseIconGlyph(id, root),
             minWidth,
-            minHeight);
+            minHeight,
+            ParseAuthor(id, root),
+            ParseHomepage(id, root),
+            ParseLicense(id, root),
+            ParseCategory(id, root),
+            ParseTags(id, root),
+            ParseMinAppVersion(id, root));
     }
 
     /// <summary>
@@ -314,6 +234,511 @@ public static class PluginManifestParser
         }
 
         return ((char)code).ToString();
+    }
+
+    // ---- 字段解析与校验 ---------------------------------------------------------
+
+    private static int ReadGridSpan(string id, string field, JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var span)
+            || span < 1 || span > PluginStandard.MaxGridSpan)
+        {
+            throw new PluginManifestException(
+                $"插件 {id} 的 {field} 必须是 1..{PluginStandard.MaxGridSpan} 的整数。");
+        }
+
+        return span;
+    }
+
+    private static int ReadMinSize(string id, string field, JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var pixels)
+            || pixels < 0 || pixels > PluginStandard.MaxMinSize)
+        {
+            throw new PluginManifestException(
+                $"插件 {id} 的 {field} 必须是 0..{PluginStandard.MaxMinSize} 的整数（CSS 像素）。");
+        }
+
+        return pixels;
+    }
+
+    private static IReadOnlyList<string> ParsePermissions(string id, JsonElement root)
+    {
+        var permissions = new List<string>();
+        if (!root.TryGetProperty("permissions", out var perms) || perms.ValueKind == JsonValueKind.Null)
+        {
+            return permissions;
+        }
+
+        if (perms.ValueKind != JsonValueKind.Array)
+        {
+            throw new PluginManifestException($"插件 {id} 的 permissions 必须是字符串数组。");
+        }
+
+        foreach (var item in perms.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+            {
+                throw new PluginManifestException($"插件 {id} 的 permissions 只能包含字符串。");
+            }
+
+            var permission = (item.GetString() ?? string.Empty).Trim();
+            if (!PluginStandard.IsSupportedPermission(permission))
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 声明了不支持的能力：{permission}（支持：{string.Join(" / ", PluginStandard.SupportedPermissions)}）。");
+            }
+
+            if (!permissions.Contains(permission, StringComparer.OrdinalIgnoreCase))
+            {
+                permissions.Add(permission.ToLowerInvariant());
+            }
+        }
+
+        return permissions;
+    }
+
+    private static IReadOnlyList<PluginSetting> ParseSettings(string id, JsonElement root)
+    {
+        var settings = new List<PluginSetting>();
+        if (!root.TryGetProperty("settings", out var settingsEl) || settingsEl.ValueKind == JsonValueKind.Null)
+        {
+            return settings;
+        }
+
+        if (settingsEl.ValueKind != JsonValueKind.Array)
+        {
+            throw new PluginManifestException($"插件 {id} 的 settings 必须是数组。");
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in settingsEl.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw new PluginManifestException($"插件 {id} 的 settings 里每一项都必须是对象。");
+            }
+
+            var key = OptionalString(item, "key")?.Trim();
+            if (string.IsNullOrEmpty(key) || !PluginStandard.IsValidSettingKey(key))
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 有一个设置项的 key 非法：{key ?? "(缺失)"}（字母开头，字母/数字/横线/下划线，≤{PluginStandard.MaxSettingKeyLength}）。");
+            }
+
+            if (!seen.Add(key))
+            {
+                throw new PluginManifestException($"插件 {id} 的设置项 key 重复：{key}。");
+            }
+
+            var type = (OptionalString(item, "type") ?? "string").Trim().ToLowerInvariant();
+            if (!PluginStandard.IsSupportedSettingType(type))
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的设置项 {key} 类型不支持：{type}（支持：{string.Join(" / ", PluginStandard.SupportedSettingTypes)}）。");
+            }
+
+            var label = OptionalString(item, "label")?.Trim();
+            if (string.IsNullOrEmpty(label))
+            {
+                label = key;
+            }
+
+            var options = new List<string>();
+            if (item.TryGetProperty("options", out var opts) && opts.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var option in opts.EnumerateArray())
+                {
+                    if (option.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(option.GetString()))
+                    {
+                        throw new PluginManifestException($"插件 {id} 的设置项 {key} 的 options 只能包含非空字符串。");
+                    }
+
+                    options.Add(option.GetString()!);
+                }
+            }
+
+            if (type == "select" && options.Count == 0)
+            {
+                throw new PluginManifestException($"插件 {id} 的设置项 {key} 是 select，必须提供非空的 options。");
+            }
+
+            var def = NormalizeSettingDefault(id, key, type, item, options);
+            settings.Add(new PluginSetting(key, type, label, def, options));
+        }
+
+        return settings;
+    }
+
+    /// <summary>按声明类型校验并归一化 default（保证宿主设置界面与插件拿到的值类型一致）。</summary>
+    private static JsonElement NormalizeSettingDefault(
+        string id,
+        string key,
+        string type,
+        JsonElement item,
+        IReadOnlyList<string> options)
+    {
+        var hasDefault = item.TryGetProperty("default", out var raw) && raw.ValueKind != JsonValueKind.Null;
+
+        switch (type)
+        {
+            case "boolean":
+                if (!hasDefault)
+                {
+                    return JsonSerializer.SerializeToElement(false);
+                }
+
+                if (raw.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    throw new PluginManifestException($"插件 {id} 的设置项 {key} 是 boolean，default 必须是 true/false。");
+                }
+
+                return raw.Clone();
+
+            case "number":
+                if (!hasDefault)
+                {
+                    return JsonSerializer.SerializeToElement(0);
+                }
+
+                if (raw.ValueKind != JsonValueKind.Number)
+                {
+                    throw new PluginManifestException($"插件 {id} 的设置项 {key} 是 number，default 必须是数字。");
+                }
+
+                return raw.Clone();
+
+            case "select":
+                if (!hasDefault)
+                {
+                    return JsonSerializer.SerializeToElement(options[0]);
+                }
+
+                if (raw.ValueKind != JsonValueKind.String
+                    || !options.Contains(raw.GetString() ?? string.Empty, StringComparer.Ordinal))
+                {
+                    throw new PluginManifestException(
+                        $"插件 {id} 的设置项 {key} 是 select，default 必须在 options 里：{string.Join(" / ", options)}。");
+                }
+
+                return raw.Clone();
+
+            default:
+                if (!hasDefault)
+                {
+                    return JsonSerializer.SerializeToElement(string.Empty);
+                }
+
+                if (raw.ValueKind != JsonValueKind.String)
+                {
+                    throw new PluginManifestException($"插件 {id} 的设置项 {key} 是 string，default 必须是字符串。");
+                }
+
+                return raw.Clone();
+        }
+    }
+
+    private static IReadOnlyList<PluginSecret> ParseSecrets(string id, JsonElement root)
+    {
+        var secrets = new List<PluginSecret>();
+        if (!root.TryGetProperty("secrets", out var secretsEl) || secretsEl.ValueKind == JsonValueKind.Null)
+        {
+            return secrets;
+        }
+
+        if (secretsEl.ValueKind != JsonValueKind.Array)
+        {
+            throw new PluginManifestException($"插件 {id} 的 secrets 必须是数组。");
+        }
+
+        // 旧解析器把 urlPrefixes 读到了根对象上（bug）；这里兼容根对象上的遗留写法：
+        // 密钥项自己声明的优先，没有时才用根级的。
+        var rootPrefixes = ReadUrlPrefixes(id, root, "urlPrefixes", "根级");
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in secretsEl.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw new PluginManifestException($"插件 {id} 的 secrets 里每一项都必须是对象。");
+            }
+
+            var key = OptionalString(item, "key")?.Trim();
+            if (string.IsNullOrEmpty(key) || !PluginStandard.IsValidSettingKey(key))
+            {
+                throw new PluginManifestException($"插件 {id} 有一个密钥项的 key 非法：{key ?? "(缺失)"}。");
+            }
+
+            if (!seen.Add(key))
+            {
+                throw new PluginManifestException($"插件 {id} 的密钥项 key 重复：{key}。");
+            }
+
+            var label = OptionalString(item, "label")?.Trim();
+            if (string.IsNullOrEmpty(label))
+            {
+                label = key;
+            }
+
+            var consoleLinks = new List<PluginConsoleLink>();
+            var consoleUrl = OptionalString(item, "consoleUrl");
+            if (!string.IsNullOrWhiteSpace(consoleUrl))
+            {
+                RequireHttpsUrl(id, $"secrets.{key}.consoleUrl", consoleUrl!);
+                consoleLinks.Add(new PluginConsoleLink("打开控制台", consoleUrl!.Trim()));
+            }
+
+            if (item.TryGetProperty("consoleUrls", out var cul) && cul.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var link in cul.EnumerateArray())
+                {
+                    if (link.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new PluginManifestException($"插件 {id} 的 secrets.{key}.consoleUrls 每一项都必须是对象。");
+                    }
+
+                    var url = OptionalString(link, "url");
+                    if (string.IsNullOrWhiteSpace(url))
+                    {
+                        continue;
+                    }
+
+                    RequireHttpsUrl(id, $"secrets.{key}.consoleUrls", url!);
+                    var linkLabel = OptionalString(link, "label");
+                    consoleLinks.Add(new PluginConsoleLink(
+                        string.IsNullOrWhiteSpace(linkLabel) ? "打开控制台" : linkLabel!,
+                        url!.Trim()));
+                }
+            }
+
+            var probeUrl = OptionalString(item, "probeUrl");
+            if (!string.IsNullOrWhiteSpace(probeUrl))
+            {
+                RequireHttpsUrl(id, $"secrets.{key}.probeUrl", probeUrl!);
+            }
+
+            var hosts = new List<string>();
+            if (item.TryGetProperty("hosts", out var hostsEl) && hostsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var hostEl in hostsEl.EnumerateArray())
+                {
+                    var host = hostEl.ValueKind == JsonValueKind.String ? (hostEl.GetString() ?? string.Empty).Trim() : string.Empty;
+                    if (!PluginStandard.IsValidHost(host))
+                    {
+                        throw new PluginManifestException($"插件 {id} 的 secrets.{key}.hosts 里有非法域名：{host}。");
+                    }
+
+                    hosts.Add(host.ToLowerInvariant());
+                }
+            }
+
+            var itemPrefixes = ReadUrlPrefixes(id, item, "urlPrefixes", $"secrets.{key}.urlPrefixes");
+            var prefixes = itemPrefixes.Count > 0 ? itemPrefixes : rootPrefixes;
+
+            if (hosts.Count == 0)
+            {
+                // 没有域名白名单的密钥声明等于「Key 可以被发到任何地方」——直接视为非法。
+                throw new PluginManifestException($"插件 {id} 的密钥 {key} 缺少 hosts 域名白名单。");
+            }
+
+            foreach (var prefix in prefixes)
+            {
+                if (!Uri.TryCreate(prefix, UriKind.Absolute, out var prefixUri)
+                    || prefixUri.Scheme != Uri.UriSchemeHttps)
+                {
+                    throw new PluginManifestException($"插件 {id} 的密钥 {key} 的 urlPrefixes 必须是 https 前缀：{prefix}。");
+                }
+
+                if (!hosts.Contains(prefixUri.Host.ToLowerInvariant()))
+                {
+                    throw new PluginManifestException(
+                        $"插件 {id} 的密钥 {key} 的 urlPrefixes 必须落在 hosts 白名单里：{prefix}。");
+                }
+            }
+
+            secrets.Add(new PluginSecret(
+                key,
+                label,
+                consoleLinks,
+                string.IsNullOrWhiteSpace(probeUrl) ? null : probeUrl!.Trim(),
+                hosts,
+                prefixes.Count == 0 ? null : prefixes));
+        }
+
+        return secrets;
+    }
+
+    private static IReadOnlyList<string> ReadUrlPrefixes(string id, JsonElement container, string property, string where)
+    {
+        var result = new List<string>();
+        if (!container.TryGetProperty(property, out var el) || el.ValueKind != JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (var p in el.EnumerateArray())
+        {
+            if (p.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(p.GetString()))
+            {
+                throw new PluginManifestException($"插件 {id} 的 {where} 只能包含非空字符串。");
+            }
+
+            result.Add(p.GetString()!.Trim());
+        }
+
+        return result;
+    }
+
+    private static void RequireHttpsUrl(string id, string field, string url)
+    {
+        if (!PluginStandard.IsValidHttpUrl(url, httpsOnly: true))
+        {
+            throw new PluginManifestException($"插件 {id} 的 {field} 必须是 https 绝对地址：{url}。");
+        }
+    }
+
+    private static string? OptionalString(JsonElement element, string name)
+        => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static string? ParseDescription(string id, JsonElement root)
+    {
+        var description = OptionalString(root, "description")?.Trim();
+        if (description is { Length: > PluginStandard.MaxDescriptionLength })
+        {
+            throw new PluginManifestException(
+                $"插件 {id} 的 description 过长（≤{PluginStandard.MaxDescriptionLength} 字）。");
+        }
+
+        return string.IsNullOrEmpty(description) ? null : description;
+    }
+
+    private static string? ParseIcon(JsonElement root)
+        => string.IsNullOrWhiteSpace(OptionalString(root, "icon")) ? null : OptionalString(root, "icon")!.Trim();
+
+    private static string? ParseIconGlyph(string id, JsonElement root)
+    {
+        var hex = OptionalString(root, "iconGlyph")?.Trim();
+        if (string.IsNullOrEmpty(hex))
+        {
+            return null;
+        }
+
+        if (GlyphFromHex(hex) is null)
+        {
+            throw new PluginManifestException($"插件 {id} 的 iconGlyph 必须是四位十六进制码位（如 E787）：{hex}。");
+        }
+
+        return hex.StartsWith("U+", StringComparison.OrdinalIgnoreCase) ? hex[2..] : hex;
+    }
+
+    private static string? ParseAuthor(string id, JsonElement root)
+    {
+        var author = OptionalString(root, "author")?.Trim();
+        if (author is { Length: > PluginStandard.MaxAuthorLength })
+        {
+            throw new PluginManifestException($"插件 {id} 的 author 过长（≤{PluginStandard.MaxAuthorLength} 字）。");
+        }
+
+        return string.IsNullOrEmpty(author) ? null : author;
+    }
+
+    private static string? ParseHomepage(string id, JsonElement root)
+    {
+        var homepage = OptionalString(root, "homepage")?.Trim();
+        if (string.IsNullOrEmpty(homepage))
+        {
+            return null;
+        }
+
+        RequireHttpsUrl(id, "homepage", homepage);
+        return homepage;
+    }
+
+    private static string? ParseLicense(string id, JsonElement root)
+    {
+        var license = OptionalString(root, "license")?.Trim();
+        if (string.IsNullOrEmpty(license))
+        {
+            return null;
+        }
+
+        if (!PluginStandard.IsValidLicense(license))
+        {
+            throw new PluginManifestException($"插件 {id} 的 license 格式非法：{license}（如 MIT / Apache-2.0）。");
+        }
+
+        return license;
+    }
+
+    private static string? ParseCategory(string id, JsonElement root)
+    {
+        var category = OptionalString(root, "category")?.Trim();
+        if (string.IsNullOrEmpty(category))
+        {
+            return null;
+        }
+
+        if (!PluginStandard.IsSupportedCategory(category))
+        {
+            throw new PluginManifestException(
+                $"插件 {id} 的 category 不受支持：{category}（支持：{string.Join(" / ", PluginStandard.SupportedCategories)}）。");
+        }
+
+        return category.ToLowerInvariant();
+    }
+
+    private static IReadOnlyList<string> ParseTags(string id, JsonElement root)
+    {
+        var tags = new List<string>();
+        if (!root.TryGetProperty("tags", out var el) || el.ValueKind == JsonValueKind.Null)
+        {
+            return tags;
+        }
+
+        if (el.ValueKind != JsonValueKind.Array)
+        {
+            throw new PluginManifestException($"插件 {id} 的 tags 必须是字符串数组。");
+        }
+
+        foreach (var tag in el.EnumerateArray())
+        {
+            var text = tag.ValueKind == JsonValueKind.String ? (tag.GetString() ?? string.Empty).Trim() : string.Empty;
+            if (text.Length == 0 || text.Length > PluginStandard.MaxTagLength)
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的 tags 每项必须是 1..{PluginStandard.MaxTagLength} 字的字符串。");
+            }
+
+            if (!tags.Contains(text, StringComparer.Ordinal))
+            {
+                tags.Add(text);
+            }
+        }
+
+        if (tags.Count > PluginStandard.MaxTags)
+        {
+            throw new PluginManifestException($"插件 {id} 的 tags 最多 {PluginStandard.MaxTags} 个。");
+        }
+
+        return tags;
+    }
+
+    private static string? ParseMinAppVersion(string id, JsonElement root)
+    {
+        var text = OptionalString(root, "minAppVersion")?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return null;
+        }
+
+        if (!PluginStandard.IsStrictSemVer(text) || !SemanticVersion.TryParse(text, out var parsed))
+        {
+            throw new PluginManifestException($"插件 {id} 的 minAppVersion 不是合法的语义化版本：{text}。");
+        }
+
+        return parsed.ToString();
     }
 
     /// <summary>
@@ -376,7 +801,13 @@ public static class PluginManifestParser
     {
         if (root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String)
         {
-            return v.GetString() ?? throw new PluginManifestException($"manifest 字段 {name} 为空。");
+            var text = v.GetString();
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                return text;
+            }
+
+            throw new PluginManifestException($"manifest 字段 {name} 为空。");
         }
 
         throw new PluginManifestException($"manifest 缺少必填字段：{name}");

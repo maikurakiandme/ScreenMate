@@ -40,3 +40,11 @@
     display: none;
   }
 }
+
+/* 无障碍（规范 docs/design/42）：系统「减少动态效果」时关掉过渡。 */
+@media (prefers-reduced-motion: reduce) {
+  .lamp-glow,
+  .lamp-orb {
+    transition: none;
+  }
+}

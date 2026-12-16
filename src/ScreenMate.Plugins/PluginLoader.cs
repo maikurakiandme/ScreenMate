@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ScreenMate.Core.Tray;
+using ScreenMate.Core.Update;
 
 namespace ScreenMate.Plugins;
 
@@ -23,7 +24,13 @@ public sealed record PluginDescriptor(
     IReadOnlyDictionary<string, TrayProviderTheme>? Theme = null,
     string? IconGlyph = null,
     int MinWidth = 0,
-    int MinHeight = 0)
+    int MinHeight = 0,
+    string? Author = null,
+    string? Homepage = null,
+    string? License = null,
+    string? Category = null,
+    IReadOnlyList<string>? Tags = null,
+    string? MinAppVersion = null)
 {
     /// <summary>列表里显示的标识（emoji 图标优先，否则用名字首字）。</summary>
     public string Badge => string.IsNullOrWhiteSpace(Icon)
@@ -48,18 +55,24 @@ public sealed class PluginLoader
     private readonly IReadOnlySet<string> _disabledIds;
     private readonly IReadOnlyList<string> _order;
     private readonly Action<string>? _log;
+    private readonly SemanticVersion? _hostVersion;
 
     /// <param name="order">插件 id 的显示顺序（命中者按此排在前，未列出的按 id 字母序追加）。</param>
+    /// <param name="hostVersion">
+    /// 宿主应用版本（用于校验 manifest 的 <c>minAppVersion</c>；null = 不校验，测试与探针可省）。
+    /// </param>
     public PluginLoader(
         PluginSettingsStore settingsStore,
         IEnumerable<string>? disabledIds = null,
         Action<string>? log = null,
-        IEnumerable<string>? order = null)
+        IEnumerable<string>? order = null,
+        string? hostVersion = null)
     {
         _settingsStore = settingsStore;
         _disabledIds = new HashSet<string>(disabledIds ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         _order = (order ?? Array.Empty<string>()).ToList();
         _log = log;
+        _hostVersion = SemanticVersion.TryParse(hostVersion, out var parsed) ? parsed : null;
     }
 
     public IReadOnlyList<PluginDescriptor> Load(IEnumerable<PluginSource> sources)
@@ -143,6 +156,17 @@ public sealed class PluginLoader
             return null;
         }
 
+        // 规范：minAppVersion 声明了最低宿主版本；宿主更低时跳过并说明原因（不静默降级）。
+        if (manifest.MinAppVersion is not null
+            && _hostVersion is not null
+            && SemanticVersion.TryParse(manifest.MinAppVersion, out var required)
+            && _hostVersion < required)
+        {
+            _log?.Invoke(
+                $"跳过插件 {manifest.Id}：需要 ScreenMate {manifest.MinAppVersion} 或更高（当前 {_hostVersion}）。");
+            return null;
+        }
+
         var settings = new Dictionary<string, JsonElement>();
         foreach (var declared in manifest.Settings)
         {
@@ -175,6 +199,12 @@ public sealed class PluginLoader
             manifest.Theme,
             PluginManifestParser.GlyphFromHex(manifest.IconGlyph),
             manifest.MinWidth,
-            manifest.MinHeight);
+            manifest.MinHeight,
+            manifest.Author,
+            manifest.Homepage,
+            manifest.License,
+            manifest.Category,
+            manifest.Tags,
+            manifest.MinAppVersion);
     }
 }

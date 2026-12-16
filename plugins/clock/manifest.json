@@ -4,14 +4,24 @@
   "icon": "🕒",
   "iconGlyph": "E823",
   "description": "副屏时钟，可切换 12 / 24 小时制",
-  "version": "1.0.0",
+  "author": "ScreenMate",
+  "version": "1.1.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
+  "category": "time",
+  "license": "MIT",
   "size": {
     "w": 2,
     "h": 1
   },
+  "minSize": {
+    "w": 120,
+    "h": 80
+  },
+  "permissions": [
+    "time"
+  ],
   "settings": [
     {
       "key": "format24h",
@@ -19,8 +29,5 @@
       "label": "24 小时制",
       "default": true
     }
-  ],
-  "permissions": [
-    "time"
   ]
 }

@@ -4,10 +4,13 @@
   "icon": "🧩",
   "iconGlyph": "E71D",
   "description": "一句话说明这个插件是干什么的（显示在设置菜单里）",
+  "author": "你的名字",
   "version": "0.1.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
+  "category": "other",
+  "license": "MIT",
   "size": {
     "w": 2,
     "h": 1
@@ -16,6 +19,7 @@
     "w": 120,
     "h": 80
   },
+  "permissions": [],
   "settings": [
     {
       "key": "text",
@@ -23,6 +27,5 @@
       "label": "要显示的文字",
       "default": "你好，ScreenMate"
     }
-  ],
-  "permissions": []
+  ]
 }

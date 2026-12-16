@@ -537,6 +537,15 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     （「场景」并进「显示」页的「内容预设」区；「定时」功能已整体删除）
   - **插件 manifest 可选字段**：`icon`（emoji/图标文字）与 `description`（一句话说明），
     用来在设置菜单里区分插件；缺省也能正常加载（插件 API 版本不变）
+  - **插件规范唯一权威 = `docs/design/42`**（2026-12-16 制定；02 是开发视角细节，冲突以 42 为准）：
+    manifest 必填元信息（`author` / `license` / `category` / `minSize` / `permissions` / `iconGlyph` / 严格 semver）、
+    能力白名单 `time / system-stats / net / tray`、密钥声明必须 `hosts` + `urlPrefixes`；
+    运行时契约新增 `ctx.plugin` / `ctx.storage`（按插件分文件、取代共享 `localStorage`）/ `ctx.appearance`，
+    且 `start()` 后宿主补发当前状态（尺寸 / 外观 / 输入模式 / 可见性）；
+    主题：副屏恒定深色玻璃，**颜色只来自 CSS token 或 manifest `theme.providers`**（JS/CSS 不写颜色字面量）；
+    安全：禁裸 `setInterval` / `fetch` / `localStorage` / `document.cookie` / `eval` 等，插件包禁可执行文件类型；
+    **门禁 `tools/check-plugins.py`（已接入 `tools/check.ps1`）**——改规范先改 42，再改解析/门禁/内置插件/模板。
+    开放第三方插件市场前**必须先做 R8 隔离**（见 docs/research/00；当前 pluginId 自报不可信）
   - **托盘应用不能在任务栏留空白窗口条目**：后台用的 `HwndSource`（热键接收窗口等）默认是普通顶层窗口，
     即使摆在 (-32000,-32000) 也会占一个任务栏位置 → 必须加 `WS_EX_TOOLWINDOW`（工具窗口不进任务栏/Alt+Tab）。
     真窗口（设置/欢迎引导/容器）该出现就出现

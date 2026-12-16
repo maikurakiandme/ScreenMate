@@ -52,3 +52,14 @@
   color: var(--accent-base);
   font-weight: var(--font-weight-semi-bold);
 }
+
+/* 紧凑卡片（minSize 声明 160×160；更窄时先收起「今天」注记与多余内边距，保住日历网格）。 */
+@container (max-width: 12em) {
+  .cal-today {
+    display: none;
+  }
+
+  .cal-grid .cell {
+    padding: 0;
+  }
+}

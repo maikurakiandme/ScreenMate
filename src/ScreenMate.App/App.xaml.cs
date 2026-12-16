@@ -55,6 +55,7 @@ public partial class App : Application
     private DashboardHost? _dashboard;
     private BridgeDispatcher? _bridge;
     private PluginSettingsStore? _pluginSettings;
+    private PluginStorageStore? _pluginStorage;
     private SecretStore? _secrets;
     private SystemStatsProvider? _systemStats;
     private PluginService? _pluginService;
@@ -537,6 +538,7 @@ public partial class App : Application
             options.Diagnostics);
 
         _pluginSettings = new PluginSettingsStore(_paths.PluginSettingsRoot);
+        _pluginStorage = new PluginStorageStore(_paths.PluginStorageRoot);
         _secrets = new SecretStore(_paths.SecretsRoot);
         _startup = new StartupService();
 
@@ -560,7 +562,8 @@ public partial class App : Application
             message => _log?.Info(message),
             _pluginCatalogCoordinator.Refresh,
             _secrets,
-            _pluginCatalogCoordinator.BuiltInPluginIds());
+            _pluginCatalogCoordinator.BuiltInPluginIds(),
+            _pluginStorage);
 
         _bridge = new BridgeDispatcher(_log);
         _bridge.PermissionResolver = pluginId => _pluginCatalogCoordinator.ResolvePermissions(pluginId);
@@ -584,7 +587,8 @@ public partial class App : Application
             () => _topology?.Primary.ToString() ?? string.Empty,
             () => _topology?.SecondaryScreens.Select(s => s.ToString()).ToArray() ?? Array.Empty<string>(),
             _systemStats,
-            trayInfo: _trayInfo)
+            trayInfo: _trayInfo,
+            pluginStorage: _pluginStorage)
             .Register();
 
         _dashboard = new DashboardHost(_paths, _pluginCatalogCoordinator.CreatePluginLoader, _bridge, _log, Dispatcher, _pluginCatalogCoordinator.PluginSources, options.Diagnostics);

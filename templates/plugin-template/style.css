@@ -1,9 +1,27 @@
-/* 插件模板样式：一律走宿主 token（docs/design/40）—— 不写颜色与尺寸字面量。
-   可用变量见 src/frontend/css/tokens.css（由 tools/theme-gen 生成）。 */
+/* 插件模板样式：颜色 / 字号 / 间距一律走宿主 token（docs/design/40 / 42）——
+   不写颜色与尺寸字面量；容器 = 卡片内容区（inline-size），用 @container 做自适应。 */
 .my-plugin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: var(--space-8) 0;
+}
+
+.my-plugin-line {
   font-size: var(--font-size-subtitle);
   line-height: var(--line-height-subtitle);
   color: var(--text-primary);
   text-align: center;
-  padding: var(--space-8) 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 紧凑卡片：窄的时候降低字阶。 */
+@container (max-width: 10em) {
+  .my-plugin-line {
+    font-size: var(--font-size-body);
+    line-height: var(--line-height-body);
+  }
 }

@@ -30,6 +30,28 @@
   let cards = new Map(); // pluginId -> card element（configure 时换成 dashboard 共享的那个 Map）
   let api = null; // { grid, cards, onCardAdded, onCardRemoved }
 
+  // 宿主状态快照（插座 → 插件）：新挂载的插件在 start 之后立刻收到这些状态，
+  // 不依赖「事件恰好发生在挂载之后」（规范 docs/design/42）。
+  let inputMode = "locked";
+  let visible = true;
+  let appearance = {
+    performanceTier: "balanced",
+    reducedMotion: false,
+    highContrast: false,
+    colorScheme: "dark",
+  };
+
+  /// 调用插件的可选生命周期回调：单个插件抛错不拖垮其它插件 / 宿主。
+  function invoke(entry, name, arg) {
+    const fn = entry.def && entry.def[name];
+    if (typeof fn !== "function") return;
+    try {
+      fn.call(entry.def, arg);
+    } catch (err) {
+      console.error("插件 " + name + " 出错：" + entry.id, err);
+    }
+  }
+
   // ---- 托管定时器（单调度器）-------------------------------------------------
 
   const timers = new Map(); // id -> { fn, ms, next, owner }
@@ -200,7 +222,9 @@
         cleanup();
         if (failure) reject(failure);
         else if (!registered) reject(new Error("插件没有调用 ScreenMate.register"));
-        else resolve(registered);
+        else if (typeof registered !== "object" || typeof registered.init !== "function") {
+          reject(new Error("插件必须在 ScreenMate.register({...}) 里提供 init(ctx)"));
+        } else resolve(registered);
       };
       script.onerror = function () {
         cleanup();
@@ -241,12 +265,37 @@
   }
 
   function createCtx(entry) {
+    const scoped = window.ScreenMate.bridge.scoped(entry.id);
     const ctx = {
+      // 插件身份（只读信息；真正的作用域由宿主按桥调用里的 pluginId 决定）。
+      plugin: {
+        id: entry.id,
+        name: entry.meta.name || entry.id,
+        version: entry.meta.version || "",
+      },
       root: entry.content,
       settings: entry.meta.settings || {},
       size: entry.size,
-      bridge: window.ScreenMate.bridge.scoped(entry.id),
+      bridge: scoped,
       theme: entry.meta.theme || null,
+      appearance: appearance,
+
+      // 宿主私有键值存储（JSON 值；按插件分文件，取代共享的 localStorage，规范 docs/design/42）。
+      storage: {
+        get: function (key) {
+          return scoped.call("storage.get", { key: key }).then(function (res) {
+            return res && Object.prototype.hasOwnProperty.call(res, "value") ? res.value : null;
+          });
+        },
+        set: function (key, value) {
+          return scoped.call("storage.set", { key: key, value: value }).then(function () {
+            return true;
+          });
+        },
+        remove: function (key) {
+          return scoped.call("storage.remove", { key: key });
+        },
+      },
 
       // 托管定时器：宿主统一调度，页面隐藏时自动暂停、恢复后不补跑。
       setInterval: function (fn, ms) {
@@ -270,6 +319,28 @@
       },
     };
     return ctx;
+  }
+
+  /// 量一下卡片当前像素尺寸（卡片已进 DOM，脚本加载后量才是准的）。
+  function measure(entry) {
+    const rect = entry.el.getBoundingClientRect();
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
+    if (width > 0 && height > 0) {
+      entry.size.w = width;
+      entry.size.h = height;
+    }
+  }
+
+  /// start() 之后把宿主当前状态补发给插件（尺寸 / 输入模式 / 可见性 / 外观）。
+  function deliverState(entry) {
+    entry.ctx.appearance = appearance;
+    if (entry.size.w > 0 && entry.size.h > 0) {
+      invoke(entry, "onSizeChanged", { w: entry.size.w, h: entry.size.h });
+    }
+    invoke(entry, "onAppearanceChanged", appearance);
+    invoke(entry, "onInputModeChanged", inputMode);
+    invoke(entry, "onVisibilityChanged", visible);
   }
 
   async function mount(meta) {
@@ -329,9 +400,16 @@
       const def = await runPluginScript(meta, source);
       if (!entries.has(meta.id)) return entry; // 加载期间被卸载
       entry.def = def;
+      measure(entry);
       if (def.init) def.init(entry.ctx);
       if (def.start) def.start();
+      deliverState(entry);
     } catch (err) {
+      // 初始化失败：清掉 init 里可能已经挂上的托管定时器（否则残留回调继续跑）。
+      entry.timers.forEach(function (handle) {
+        removeTimer(handle);
+      });
+      entry.timers.clear();
       console.error("插件加载失败：" + meta.id, err);
       window.__smPluginErrors = window.__smPluginErrors || [];
       window.__smPluginErrors.push(meta.id + "：" + String((err && err.message) || err));
@@ -383,7 +461,7 @@
     if (!entry) return false;
 
     // 入口或版本变了 → 重挂（拿不到热替换的语义，重建最稳）。
-    if (entry.meta.version !== meta.version || entry.meta.entryUrl !== meta.entryUrl) {
+    if (entry.meta.version !== meta.version || entry.meta.entry !== meta.entry) {
       unmount(meta.id);
       return false;
     }
@@ -405,13 +483,7 @@
 
     if (before !== after) {
       entry.ctx.settings = meta.settings || {};
-      if (entry.def && entry.def.onSettingsChanged) {
-        try {
-          entry.def.onSettingsChanged(entry.ctx.settings);
-        } catch (err) {
-          console.error("插件 onSettingsChanged 出错：" + meta.id, err);
-        }
-      }
+      invoke(entry, "onSettingsChanged", entry.ctx.settings);
     }
 
     return true;
@@ -423,13 +495,37 @@
     if (!entry) return;
     entry.meta.settings = settings || {};
     entry.ctx.settings = entry.meta.settings;
-    if (entry.def && entry.def.onSettingsChanged) {
-      try {
-        entry.def.onSettingsChanged(entry.ctx.settings);
-      } catch (err) {
-        console.error("插件 onSettingsChanged 出错：" + id, err);
-      }
-    }
+    invoke(entry, "onSettingsChanged", entry.ctx.settings);
+  }
+
+  // ---- 宿主状态推送（输入模式 / 可见性 / 外观）---------------------------------
+
+  function setInputMode(mode) {
+    const next = mode === "unlocked" ? "unlocked" : "locked";
+    if (next === inputMode) return;
+    inputMode = next;
+    entries.forEach(function (entry) {
+      invoke(entry, "onInputModeChanged", inputMode);
+    });
+  }
+
+  function setVisible(value) {
+    const next = !!value;
+    if (next === visible) return;
+    visible = next;
+    entries.forEach(function (entry) {
+      invoke(entry, "onVisibilityChanged", visible);
+    });
+  }
+
+  /// 外观快照（性能档位 / 减少动效 / 高对比度 / 配色）：只推变化了的字段合并结果。
+  function setAppearance(patch) {
+    if (!patch) return;
+    appearance = Object.assign({}, appearance, patch);
+    entries.forEach(function (entry) {
+      entry.ctx.appearance = appearance;
+      invoke(entry, "onAppearanceChanged", appearance);
+    });
   }
 
   /// 与宿主清单同步：缺的挂上、多的卸掉、有的更新、顺序对齐。串行挂载（隔离作用域需要顺序）。
@@ -491,6 +587,9 @@
     sync: sync,
     updateSettings: updateSettings,
     setPaused: setPaused,
+    setInputMode: setInputMode,
+    setVisible: setVisible,
+    setAppearance: setAppearance,
     count: function () {
       return entries.size;
     },

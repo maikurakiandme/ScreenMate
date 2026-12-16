@@ -26,6 +26,10 @@ build/
 # 测试产物
 tests/**/TestResults/
 
+# Python 缓存（tools/*.py 的门禁脚本）
+__pycache__/
+*.pyc
+
 # spike 生成物（测试素材、采样 CSV）
 tools/archive/VideoSpike/media/
 tools/archive/VideoSpike/*.csv
