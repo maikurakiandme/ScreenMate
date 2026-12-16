@@ -175,7 +175,10 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
       `net.fetch` 必须走 `NetProxy`（禁内网、重定向逐跳校验）。
   - **`net.fetch` 的网络边界由宿主强制**（`Core/Net/NetProxy.cs`）：
     仅 http/https、禁内网地址（**含 DNS 解析后的 IP**）、禁自动重定向（宿主手动跟随，≤3 跳，每跳重新校验）、
-    超时 ≤30s、响应 ≤2MB
+    超时 ≤30s、响应 ≤2MB；
+    **内网拦截不拦「代理跳板端点」**（`Core/Net/ProxyEndpoints.cs`）：走系统代理时代理连接的目标是代理本身
+    （本机代理 = 127.0.0.1:端口），当内网目标拒绝会让走本地代理的机器上网全灭（2026-12-16 真机踩过）；
+    内网边界退到「URL 主机名判定 + 代理自身策略」，识别不出来的端点仍严格拒绝
   - **系统状态采样不进 UI 线程、缺数据不写 0**（docs/design/33）：
     数据桥 `system.stats` 返回**上一轮**的快照（采样在后台线程，见 `App/Monitoring/`）；
     快源（DXGI / PDH / Win32）每次采，慢源（nvidia-smi / WMI）**5 秒节流**；
@@ -188,6 +191,10 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **诊断能力不进用户默认路径**：页面自检、数据桥自检、DevTools
     只在 `--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）下开启。
     **因此：打包自检与真机回归脚本启动应用时必须带 `--diagnostics`**（它们的断言依赖自检输出）
+  - **诊断探针只许写临时目录**：内置插件 / 前端等随包目录（`web\`）是真实运行时文件，
+    探针往里写桩会覆盖真插件（`--market-probe` 曾把假 clock 写进 `web\plugins\clock\`，
+    真插件入口被顶掉 → 时钟卡空白，2026-12-16）；探针自己的假数据一律放
+    `Path.GetTempPath()` 下的专属目录，用完删
   - **WPF 对象只能在 UI 线程访问**：启动类 / 后台类任务一律走 `App.RunInBackground`
     （内部是 `Dispatcher.InvokeAsync`，**不能用 `Task.Run`**）；
     跨线程异常会直接变成「某个功能默默不生效」（真机事故：2026-11-29 冒烟）
@@ -326,6 +333,10 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
       动画预算：iframe 内 SDK 上报是否在跑动画，页面 `effects.js` 按档位下发 `allowed`（SDK 负责暂停/恢复）。
     - **插件定时器一律用 `ctx.setInterval` / `ctx.clearInterval`**（宿主统一调度，页面遮挡自动暂停）；
       插件里不要裸调 `setInterval`（`onVisibilityChanged` 仍转发，但不再靠它暂停）。
+      **暂停/恢复只有一条通道**：iframe 内 `syncPaused` 把 `sm.visible` 与 `sm.paused` 合并后走 `setPaused`
+      （恢复时平移 `next` 并重排 wake）；**不许再加第二条直写 `paused` 的路径**——
+      R8 时两条通道各改一半，恢复不排 wake → 定时器（时钟/天气/用量）永久死掉（2026-12-16 修，回归测试
+      `tests/frontend/plugin-frame-sdk.test.mjs`）。
     - **设置保存 / 插件变更后不许 `Navigate` / `Reload` 整页重载**：走 `DashboardHost.RefreshContent` /
       `SendRuntimeConfig` / `NotifyPluginsChanged` 事件，页面 `PluginHost.sync` 增量 mount / unmount / update。
     - **数据桥**：SDK 单监听 + 微任务批量（`bridge.batch`）；宿主 `BridgeDispatcher` 支持批次、同批同方法去重

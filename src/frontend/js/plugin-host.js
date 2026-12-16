@@ -23,7 +23,6 @@
 
   let inputMode = "locked";
   let visible = true;
-  let pausedByHost = false;
   let appearance = Object.assign({}, BASE_APPEARANCE);
   let themeVars = {};
   let layoutMode = "grid"; // "grid"（卡片高度跟内容自然高度）| "free"（布局给定高度，iframe 撑满）
@@ -358,13 +357,10 @@
   }
 
   /// 兼容旧调用：宿主页面被遮挡时暂停插件托管定时器（与可见性同一语义）。
+  /// 只是 setVisible 的别名——暂停/恢复只走 sm.visible 一条通道（2026-12-16 修：
+  /// 两条通道各改一半会让 iframe 内的托管定时器恢复不排 wake、永久死掉）。
   function setPaused(value) {
-    const next = !!value;
-    if (next === pausedByHost) return;
-    pausedByHost = next;
-    entries.forEach(function (entry) {
-      sendToFrame(entry, "sm.paused", { paused: pausedByHost });
-    });
+    setVisible(!value);
   }
 
   function setAppearance(patch) {

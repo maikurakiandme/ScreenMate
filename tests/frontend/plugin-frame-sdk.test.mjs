@@ -1,0 +1,203 @@
+// 插件 iframe 内 SDK（plugin-frame-sdk.js）的托管定时器暂停/恢复回归测试。
+//
+// 背景（2026-12-16 真机回归）：R8 隔离后托管定时器有两条暂停通道——sm.paused 直改 paused
+// 但恢复时不重排 wake，随后 sm.visible 走的 setPaused 又因「状态没变」提前返回
+// → scheduleWake 永不再调用，定时器（时钟/天气/用量的刷新）全部死掉，只有重启进程才复活。
+// 本测试直接加载真实的 sdk 文件，模拟宿主消息序列，断言「暂停→恢复」后定时器继续走。
+//
+// 环境是 vm 里的最小 window/DOM 垫片；定时器句柄全部登记，收尾清干净（不然 node --test 不退出）。
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const sdkSource = fs.readFileSync(path.join(root, "src/frontend/js/plugin-frame-sdk.js"), "utf8");
+const PARENT_ORIGIN = "https://screenmate.local";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function boot() {
+  const parentMessages = [];
+  const windowListeners = new Map();
+  const liveTimers = new Set();
+
+  const parent = {
+    postMessage(msg) {
+      parentMessages.push(msg);
+    },
+  };
+
+  const scopeEl = { getBoundingClientRect: () => ({ height: 42 }) };
+  const rootEl = { parentElement: scopeEl };
+  const document = {
+    getElementById: (id) => (id === "sm-root" ? rootEl : null),
+    documentElement: { dataset: {}, style: { setProperty() {} } },
+  };
+
+  const sandbox = {
+    console: { error() {}, warn() {}, log() {} },
+    document,
+    parent,
+    location: { origin: "https://p-test.screenmate.local" },
+    setTimeout(fn, ms) {
+      const handle = setTimeout(fn, ms);
+      liveTimers.add(handle);
+      return handle;
+    },
+    clearTimeout(handle) {
+      liveTimers.delete(handle);
+      clearTimeout(handle);
+    },
+    setInterval(fn, ms) {
+      const handle = setInterval(fn, ms);
+      liveTimers.add(handle);
+      return handle;
+    },
+    clearInterval(handle) {
+      liveTimers.delete(handle);
+      clearInterval(handle);
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.window.addEventListener = (type, fn) => {
+    if (!windowListeners.has(type)) windowListeners.set(type, []);
+    windowListeners.get(type).push(fn);
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(sdkSource, sandbox, { filename: "plugin-frame-sdk.js" });
+
+  return {
+    parentMessages,
+    register: (definition) => sandbox.window.ScreenMate.register(definition),
+    /// 向 iframe 投递宿主页面消息（校验 source/origin 与真实链路一致）。
+    deliver(data) {
+      for (const fn of windowListeners.get("message") || []) {
+        fn({ source: parent, origin: PARENT_ORIGIN, data });
+      }
+    },
+    fire(type) {
+      for (const fn of windowListeners.get(type) || []) {
+        fn({});
+      }
+    },
+    dispose() {
+      for (const handle of liveTimers) {
+        clearTimeout(handle);
+        clearInterval(handle);
+      }
+      liveTimers.clear();
+    },
+  };
+}
+
+/// 挂一个每 100ms 走一拍的插件（时钟的最小化版本），返回 tick 计数器。
+function mountTicker(env) {
+  const counter = { ticks: 0 };
+  env.register({
+    init(ctx) {
+      this.ctx = ctx;
+      ctx.root.innerHTML = "";
+    },
+    start() {
+      this.timer = this.ctx.setInterval(() => {
+        counter.ticks += 1;
+      }, 100);
+    },
+    dispose() {
+      this.ctx.clearInterval(this.timer);
+    },
+  });
+  env.fire("load");
+  env.deliver({ sm: true, type: "sm.state", settings: {}, visible: true });
+  return counter;
+}
+
+const PAUSE_CYCLE = [
+  { sm: true, type: "sm.paused", paused: true },
+  { sm: true, type: "sm.visible", visible: false },
+];
+const RESUME_CYCLE = [
+  { sm: true, type: "sm.paused", paused: false },
+  { sm: true, type: "sm.visible", visible: true },
+];
+
+test("托管定时器在「暂停→恢复」后继续走（回归：双通道曾把定时器永久杀死）", async () => {
+  const env = boot();
+  try {
+    const counter = mountTicker(env);
+    await sleep(400);
+    assert.ok(counter.ticks >= 1, "启动后定时器应开始走");
+
+    PAUSE_CYCLE.forEach(env.deliver, env);
+    await sleep(200); // 等在途回调落定
+    const frozen = counter.ticks;
+    await sleep(400);
+    assert.ok(counter.ticks - frozen <= 1, `暂停期间不应继续走（${frozen} → ${counter.ticks}）`);
+
+    RESUME_CYCLE.forEach(env.deliver, env);
+    await sleep(500);
+    assert.ok(counter.ticks > frozen, `恢复后定时器必须复活（停在 ${frozen}）`);
+  } finally {
+    env.dispose();
+  }
+});
+
+test("连续两轮「暂停→恢复」都不断", async () => {
+  const env = boot();
+  try {
+    const counter = mountTicker(env);
+    await sleep(300);
+
+    for (let round = 0; round < 2; round++) {
+      PAUSE_CYCLE.forEach(env.deliver, env);
+      await sleep(150);
+      const frozen = counter.ticks;
+      RESUME_CYCLE.forEach(env.deliver, env);
+      await sleep(400);
+      assert.ok(counter.ticks > frozen, `第 ${round + 1} 轮恢复后定时器应继续走`);
+    }
+  } finally {
+    env.dispose();
+  }
+});
+
+test("只走 sm.visible 一条通道（旧宿主）也能暂停/恢复", async () => {
+  const env = boot();
+  try {
+    const counter = mountTicker(env);
+    await sleep(300);
+
+    env.deliver({ sm: true, type: "sm.visible", visible: false });
+    await sleep(200);
+    const frozen = counter.ticks;
+    await sleep(300);
+    assert.ok(counter.ticks - frozen <= 1, "暂停期间不应继续走");
+
+    env.deliver({ sm: true, type: "sm.visible", visible: true });
+    await sleep(500);
+    assert.ok(counter.ticks > frozen, "恢复后定时器必须复活");
+  } finally {
+    env.dispose();
+  }
+});
+
+test("恢复不补跑：暂停期欠下的拍不会连环补发", async () => {
+  const env = boot();
+  try {
+    const counter = mountTicker(env);
+    await sleep(300);
+
+    PAUSE_CYCLE.forEach(env.deliver, env);
+    await sleep(1000); // 欠 10 拍
+    const base = counter.ticks;
+    RESUME_CYCLE.forEach(env.deliver, env);
+    await sleep(250); // 只够走 1~2 拍
+    assert.ok(counter.ticks - base <= 3, `恢复瞬间不应连环补跑（补了 ${counter.ticks - base} 拍）`);
+  } finally {
+    env.dispose();
+  }
+});

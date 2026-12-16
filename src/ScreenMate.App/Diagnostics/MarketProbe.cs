@@ -46,7 +46,11 @@ internal static class MarketProbe
         try
         {
             var paths = new AppPaths(tempRoot);
-            WriteBuiltIn(paths.BuiltInPluginsRoot);
+
+            // 假内置插件写在探针自己的临时目录里，**不许碰随包的 web\plugins**
+            // （内置插件目录是真实运行时文件：曾把假 clock 写进去覆盖真插件，2026-12-16）。
+            var builtInRoot = Path.Combine(tempRoot, "builtin-plugins");
+            WriteBuiltIn(builtInRoot);
 
             PluginService? pluginService = null;
             var coordinator = new Coordinators.PluginMarketCoordinator(
@@ -62,7 +66,7 @@ internal static class MarketProbe
                 settingsStore,
                 settings,
                 new PluginSettingsStore(paths.PluginSettingsRoot),
-                () => Sources(paths),
+                () => Sources(paths, builtInRoot),
                 message => Report(message),
                 () => { },
                 reservedPluginIds: new[] { "clock" },
@@ -178,9 +182,9 @@ internal static class MarketProbe
         File.WriteAllText(Path.Combine(dir, "index.js"), "// builtin");
     }
 
-    private static IEnumerable<PluginSource> Sources(AppPaths paths)
+    private static IEnumerable<PluginSource> Sources(AppPaths paths, string builtInRoot)
     {
-        yield return new PluginSource("https://screenmate.local/plugins", paths.BuiltInPluginsRoot, IsBuiltIn: true);
+        yield return new PluginSource("https://screenmate.local/plugins", builtInRoot, IsBuiltIn: true);
         yield return new PluginSource("https://screenmate.user.local", paths.UserPluginsRoot);
     }
 

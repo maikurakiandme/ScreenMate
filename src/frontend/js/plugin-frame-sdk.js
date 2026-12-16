@@ -117,7 +117,14 @@
   var timerSeq = 0;
   var wake = null;
   var paused = false;
+  var pausedByHost = false; // sm.paused（宿主页面被遮挡）；与可见性合并成一个暂停状态
   var pauseStartedAt = 0;
+
+  /// 暂停状态只有一条通道：可见性与宿主暂停合并后走 setPaused——
+  /// 不许直改 paused（曾经两条路各改一半，恢复时不重排 wake → 定时器永久死掉，2026-12-16 修）。
+  function syncPaused() {
+    setPaused(pausedByHost || !state.visible);
+  }
 
   function scheduleWake() {
     if (wake) {
@@ -432,7 +439,7 @@
         state.visible = msg.visible !== false;
         themeVars = msg.themeVars || {};
         applyThemeVars();
-        setPaused(!state.visible);
+        syncPaused();
         startPlugin();
         break;
 
@@ -470,14 +477,14 @@
 
       case "sm.visible":
         state.visible = msg.visible !== false;
-        setPaused(!state.visible);
+        syncPaused();
         invoke("onVisibilityChanged", state.visible);
         enforceAnimations(true);
         break;
 
       case "sm.paused":
-        paused = !!msg.paused;
-        if (paused) pauseStartedAt = Date.now();
+        pausedByHost = !!msg.paused;
+        syncPaused();
         enforceAnimations(true);
         break;
 

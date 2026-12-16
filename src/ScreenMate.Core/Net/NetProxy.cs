@@ -289,20 +289,22 @@ public sealed class NetProxy
     }
 
     /// <summary>
-    /// 内置的加固客户端：
-    /// - 关闭自动重定向（由本类逐跳校验）；
-    /// - 连接时自己解析 DNS 并校验目标 IP（防「域名解析到内网」与 DNS 重绑定）。
+    /// 可复用的加固 HttpClient（插件市场下载器共用同一套边界）：
+    /// 关闭自动重定向（调用方自行逐跳校验）+ 连接层 DNS 内网校验。
     ///
     /// <para>注意：默认仍使用系统代理（企业网络里插件要能走代理才能联网）。
     /// 走代理时目标域名由代理服务器解析，本机的 IP 校验会失效——
     /// 此时内网边界只能靠「主机名判定 + 代理自身的策略」兜底。</para>
+    ///
+    /// <para><b>代理跳板端点不受内网拦截</b>（<see cref="ProxyEndpoints" />）：走代理时代理连接的目标是
+    /// 代理本身（本机代理就是 127.0.0.1:端口），把它当内网目标拒绝会让所有走本地代理的机器上网全灭
+    /// （2026-12-16 真机踩过）。内网拦截只针对请求目标；识别不出来的端点仍严格拒绝。</para>
     /// </summary>
-    /// <summary>
-    /// 可复用的加固 HttpClient（插件市场下载器共用同一套边界）：
-    /// 关闭自动重定向（调用方自行逐跳校验）+ 连接层 DNS 内网校验。
-    /// </summary>
-    public static HttpClient CreateHardenedClient(bool allowPrivateHosts)
+    /// <param name="allowPrivateHosts">是否允许访问内网地址（仅内部开发用，默认禁止）。</param>
+    /// <param name="proxy">自定义代理（测试用）；默认跟随系统代理。</param>
+    public static HttpClient CreateHardenedClient(bool allowPrivateHosts, IWebProxy? proxy = null)
     {
+        var effectiveProxy = proxy ?? HttpClient.DefaultProxy;
         var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
@@ -310,6 +312,10 @@ public sealed class NetProxy
             {
                 var host = context.DnsEndPoint.Host;
                 var port = context.DnsEndPoint.Port;
+
+                // 走代理时代理连接的目标是代理端点（可能在本机回环上），
+                // 不是「请求目标解析到内网」——放行代理跳板，其余照旧严格。
+                var isProxyHop = ProxyEndpoints.IsConfiguredProxy(effectiveProxy, host, port);
 
                 IPAddress[] addresses;
                 try
@@ -324,7 +330,7 @@ public sealed class NetProxy
                 Exception? lastError = null;
                 foreach (var address in addresses)
                 {
-                    if (!allowPrivateHosts && IsPrivateAddress(address))
+                    if (!isProxyHop && !allowPrivateHosts && IsPrivateAddress(address))
                     {
                         lastError = new HttpRequestException($"目标地址解析到内网，已拒绝：{host}（{address}）");
                         continue;
@@ -348,10 +354,17 @@ public sealed class NetProxy
                 }
 
                 throw new HttpRequestException(
-                    $"无法连接到 {host}:{port}。",
+                    isProxyHop
+                        ? $"无法连接到代理 {host}:{port}（系统代理可能没在运行）。"
+                        : $"无法连接到 {host}:{port}。",
                     lastError);
             },
         };
+
+        if (proxy is not null)
+        {
+            handler.Proxy = proxy;
+        }
 
         return new HttpClient(handler)
         {
