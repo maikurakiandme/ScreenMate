@@ -211,6 +211,8 @@ M1~M4 全部落地：构建 ✅；.NET 487 项 + 前端 38 项单测全过；CI 
 | 等距吸附的适用范围 | 仅移动；缩放只做线吸附（右/下被拖边） | 等距是位置关系，对尺寸无意义 |
 | 撤销栈合并规则 | 连续方向键微调 500ms 内合并为一步（coalesceKey = "nudge"） | 一次意图 = 一步撤销 |
 | 修饰键手势的点击/拖动分流 | **3px 位移阈值**：Ctrl/Shift+点击（无位移）= 增/减选；有位移 = 拖动（Shift 同时禁吸附）。选择变更推迟到确认是点击才生效 | 无阈值时 pointerdown 立即起拖 → 点选瞬间卡片跟手，多选做不了（真机验证第 5 条暴露，2026-12-0… 修） |
+| 缩放的内容高度下限怎么量（2026-12-16 修） | 临时把卡片 `height` 设 auto（并取消网格 stretch）量整张卡的自然高度、同一任务内恢复；一次手势只量一次 | 旧实现累加内容子元素的 `offsetHeight`——但 `.sm-content > *` / `.plugin-body > *` 是 `flex: 1 1 auto` 会随卡片被拉高 → 量出的「内容高度」≈ 当前高度 → 最小高度只涨不跌 → 缩放只能拖大、拖不回去（真机：只能往下拖） |
+| 卡片自成层叠上下文（2026-12-16 修） | `.plugin` 加 `isolation: isolate` | 新规范已去掉 `container-type` 因 layout containment 顺带建层叠上下文的效应 → 卡内 `.sm-resize` 的 `z-index: 3` 逃到根层叠上下文，两张卡重叠时下层卡的手柄画到上层卡上面 |
 | 拖拽监听器只挂一次 + 手势收尾幂等多路触发 | `editableWired`（WeakSet）保证每元素只 addEventListener 一次，进出编辑模式只切类/重建手柄；onUp 幂等，且 window 捕获段 pointerup/pointercancel + blur + lostpointercapture 都能收尾 | 旧实现每次进编辑模式重复挂监听 → 重进后一次按下触发两次 beginDrag → 两个遮罩抢指针捕获，pointerup 只收一个，漏掉的把卡片永久粘在鼠标上（悬停跟手，点哪张哪张跟手）——v1.3.1 埋的暗雷，真机验证第 2 条暴露（2026-11-29 修） |
 
 单测覆盖（`tests/frontend/layout-engine.test.mjs` 38 项）：网格线端点、候选去重与优先级、

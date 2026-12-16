@@ -42,6 +42,12 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
 - **下一轮待办（2026-12-16 交接，按优先级）**：
+  - **2026-12-16 已修（未发版，随下一补丁版一起出）**：布局编辑器的两个缩放 bug ——
+    ① 缩放只能拖大、拖不回去（内容高度下限误用了被 flex 拉伸的子元素 `offsetHeight`，
+    改为临时 `height: auto` 量自然高度、一次手势只量一次）；
+    ② 两张卡重叠时下层卡的缩放手柄画到上层卡上（`container-type` 不再顺带建层叠上下文，
+    `.plugin` 加 `isolation: isolate`）。改动在 `src/frontend/js/dashboard.js` + `css/dashboard.css`，
+    记录见 docs/design/23 与 40；check.ps1 全绿。
   1. ~~100 卡规模化改造~~ **已完成并发布 v1.18.0（2026-12-15）**：单次模糊 / Shadow DOM + blob 脚本隔离 /
      SDK v2 批量桥 / 托管定时器 / 增量生命周期 / 性能档位 + 看门狗 / 光效层 + 台灯插件 / 自适应网格
      （autoColumns 上限 16、紧凑卡片隐藏头、manifest `minSize`、clock/weather/sysmon 自适应）/

@@ -175,6 +175,11 @@ body {
    紧凑卡片（< 10em ≈ 160px）隐藏卡片头，把空间让给内容（docs/research/10 自适应布局）。 */
 .plugin {
   container-type: inline-size;
+  /* 卡片必须自成层叠上下文：`container-type` 以前因 layout containment 顺带建了
+     层叠上下文，新规范已去掉这一效应 → 不显式建上下文时卡片内部的 `.sm-resize`
+     （z-index: 3）/ 光效层（z-index: 1）/ 角标会逃到根层叠上下文，压到别的卡片上面
+     （2026-12-16 真机：两张卡重叠时，下层卡的缩放手柄画在上层卡上）。 */
+  isolation: isolate;
   position: relative;
   display: flex;
   flex-direction: column;

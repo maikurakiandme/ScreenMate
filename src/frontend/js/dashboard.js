@@ -195,43 +195,30 @@
   ///
   /// 拖拽缩放 / 数值输入 / 等高都不允许小于它 —— 否则内容被裁掉或只剩滚动条
   /// （2026-12-10 真机目检：现有自由布局里卡片普遍比内容矮）。
-  /// 量法：内容不溢出时用**子元素自然高度之和**（scrollHeight 此时等于被拉伸的高度，不能用）；
-  /// 溢出时 scrollHeight 才是真实内容高度。
+  /// 量法：临时把卡片高度设为 auto（并取消网格 stretch），内容按自然高度排版，
+  /// 读回整张卡片的高度再恢复样式。
+  /// 2026-12-16 真机修：旧实现累加子元素 offsetHeight —— 但 `.sm-content > *` /
+  /// `.plugin-body > *` 是 `flex: 1 1 auto`，卡片被拉高时它们跟着被拉高 → 量出的
+  /// 「内容高度」≈ 当前高度 → 最小高度随时间只涨不跌 → 缩放只能拖大、拖不回去。
+  /// 同一任务内就恢复样式，不触发绘制；ResizeObserver 只观察渲染步的最终尺寸，
+  /// 看不到这个中间值。
   function contentMinHeight(el) {
     if (!el || !el.classList || !el.classList.contains("plugin")) {
       return MIN_CARD_HEIGHT;
     }
-
-    const body = el.querySelector(".plugin-body");
-    if (!body) {
+    if (!el.querySelector(".plugin-body")) {
       return MIN_CARD_HEIGHT;
     }
 
-    const cardStyle = getComputedStyle(el);
-    const chrome = parseFloat(cardStyle.paddingTop) + parseFloat(cardStyle.paddingBottom)
-      + parseFloat(cardStyle.borderTopWidth) + parseFloat(cardStyle.borderBottomWidth);
+    const prevHeight = el.style.height;
+    const prevAlignSelf = el.style.alignSelf;
+    el.style.height = "auto";
+    el.style.alignSelf = "start";
+    const natural = el.getBoundingClientRect().height;
+    el.style.height = prevHeight;
+    el.style.alignSelf = prevAlignSelf;
 
-    const head = el.querySelector(".plugin-head");
-    let headHeight = 0;
-    if (head) {
-      const headStyle = getComputedStyle(head);
-      headHeight = head.offsetHeight
-        + parseFloat(headStyle.marginTop || 0) + parseFloat(headStyle.marginBottom || 0);
-    }
-
-    // 插件内容在 Shadow DOM 里：子元素从 .sm-content 取（旧实现直接读 body.children）。
-    const content = body.shadowRoot ? body.shadowRoot.querySelector(".sm-content") : body;
-    let natural = 0;
-    for (const child of (content ? content.children : body.children)) {
-      const childStyle = getComputedStyle(child);
-      natural += child.offsetHeight
-        + parseFloat(childStyle.marginTop || 0) + parseFloat(childStyle.marginBottom || 0);
-    }
-
-    const overflowing = body.scrollHeight > body.clientHeight + 1;
-    const needed = Math.max(natural, overflowing ? body.scrollHeight : 0);
-
-    return Math.max(MIN_CARD_HEIGHT, Math.ceil(headHeight + needed + chrome));
+    return Math.max(MIN_CARD_HEIGHT, Math.ceil(natural));
   }
 
   /// 「内容装不下」角标（编辑模式）：卡片比内容矮时唯一的信号本来只有滚动条，
@@ -259,14 +246,15 @@
   /// 吸附求解的画布参数（密度档位决定网格线；网格隐藏时网格线不参与吸附）。
   /// 传入 el 时，最小尺寸取「默认下限 / manifest 声明的 minSize / 内容自然高度」三者的最大值
   /// （插件可用 minSize 声明「再小就不好看」——docs/research/10）。
-  function snapOptions(noSnap, el) {
+  /// minHeight：调用方预先量好的内容高度下限（拖拽每帧都要用，量一次比每帧量省回流）。
+  function snapOptions(noSnap, el, minHeight) {
     const declared = el ? minSizeById.get(idForEl(el)) : null;
     return {
       width: surfaceWidth(),
       height: surfaceHeight(),
       minWidth: Math.max(MIN_CARD_WIDTH, declared ? declared.w : 0),
       minHeight: el
-        ? Math.max(contentMinHeight(el), declared ? declared.h : 0)
+        ? Math.max(minHeight == null ? contentMinHeight(el) : minHeight, declared ? declared.h : 0)
         : MIN_CARD_HEIGHT,
       snapEnabled: prefs.snapEnabled && !noSnap,
     };
@@ -567,6 +555,9 @@
 
     const startX = event.clientX;
     const startY = event.clientY;
+    // 缩放的内容高度下限：手势开始时量一次（量法要临时改样式读布局，不能每帧做；
+    // 它只取决于内容与当前宽度，拖拽中不会变）。
+    const resizeMinHeight = mode === "resize" ? contentMinHeight(el) : null;
     const overlay = createDragOverlay();
     const badge = mode === "resize" ? createSizeBadge(el) : null;
     let dragging = false;
@@ -580,7 +571,7 @@
       dragging = true;
       // Shift 按住 = 临时禁用吸附（拖动过程中实时判定，松开就恢复）。
       const noSnap = ev.shiftKey;
-      const options = snapOptions(noSnap, mode === "resize" ? el : null);
+      const options = snapOptions(noSnap, mode === "resize" ? el : null, resizeMinHeight);
       const candidates = engine.collectCandidates(otherRects, {
         width: options.width,
         height: options.height,
