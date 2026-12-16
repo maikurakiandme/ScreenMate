@@ -234,6 +234,6 @@ research/00 R8）：所有插件共享同一页面，`pluginId` 由插件自报�
      `PluginMarketService.InstallVersionAsync` / `PluginVersionPickerWindow`）、
      展示页 `site/` + `pages.yml`、作者模板 `templates/plugin-ci.yml`；
      `build-market-index.py` 改成确定性打包（固定时间戳）+ 历史合并 + `--raw-base`；
-     待用户：仓库 Settings → Pages 选 GitHub Actions；
+     Pages 已启用（2026-12-16，`pages #2` 通过）；
      首个第三方插件进市场时走一遍完整链路（PR → 门禁 → Release → 客户端安装 / 版本回滚）；
      规则变更时 Sync：改主仓库 `tools/check-plugins.py` / `build-market-index.py` 后把 workflow 的 ref 改成新 commit/tag。
