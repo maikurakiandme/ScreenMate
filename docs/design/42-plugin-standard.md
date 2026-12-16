@@ -311,7 +311,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 > **P1 市场 MVP 已随 v1.20.0 发布（2026-12-16）**：索引解析/过滤/客户端缓存/升级替换与回滚/
 > 来源记录/设置 → 插件页市场区/下架名单禁用（`ScreenMate.Plugins` 的 `PluginMarket*` + `InstalledPluginStore`）；
 > 索引仓库 `ScreenMate-Plugins` 已上线（`publish.yml` 门禁 + 打包 + 滚动 Release + `index.json`）；
-> **P2 体验（2026-12-16）**：可选 `screenshot` 字段（规范已加，见 §二 字段表）、索引 `history` 与客户端
+> **P2 体验（2026-12-16 已随 v1.21.0 发布）**：可选 `screenshot` 字段（见 §二 字段表）、索引 `history` 与客户端
 > 历史版本 / 重装入口、展示页（Pages）、作者 CI 模板。剩余 2/3/5 项（签名 / 审核清单 / API 兼容承诺）仍在开放后评估。
 
 **已就绪（本次规范 + 工程化）**：

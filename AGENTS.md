@@ -13,12 +13,15 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.20.0**（2026-12-16 发布：**插件市场 P1**——设置 → 插件页两段（已安装 / 插件市场：搜索、分类、安装、更新、来源徽标、下架保护；索引仓库 `ScreenMate-Plugins` + 滚动 Release + 静态 `index.json`）；方案与实测见 [docs/research/11](docs/research/11-plugin-market.md) §四/§五/§十一；
-  上一版 v1.19.1 为 **R8 插件隔离**（每插件独立源 iframe，宿主按消息来源判定 pluginId、宿主页面桥白名单，见 research/11 §6.2）；
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.21.0**（2026-12-16 发布：**插件市场 P2**——历史版本回滚 / 重装（「版本…」入口 + 索引 `history`）、
+  插件截图（可选 manifest `screenshot` + 索引 `screenshotUrl`）、网页版插件目录（GitHub Pages `site/`）、
+  作者 CI 模板 `templates/plugin-ci.yml`；方案见 [docs/research/11](docs/research/11-plugin-market.md) §三/§四/§五/§十一；
+  上一版 v1.20.0 为 **插件市场 P1**（设置 → 插件页两段 + 索引仓库 `ScreenMate-Plugins` + 滚动 Release + 静态 `index.json`）；
+  v1.19.1 为 **R8 插件隔离**（每插件独立源 iframe，宿主按消息来源判定 pluginId、宿主页面桥白名单）；
   v1.19.0 为插件规范 v1（权威 = docs/design/42）+ 工程化门禁 + 内置插件迁移；
   v1.18.x 为卡片外观微调 / 全局外观 + 自动整理 / 100 卡规模化改造，见 [docs/research/10](docs/research/10-scale-to-100-plugins.md)；
-  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.20.0.md`），
-  **开发中的版本号 `1.20.1-dev`**（csproj 里的 `<Version>`）。
+  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.21.0.md`），
+  **开发中的版本号 `1.21.1-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -55,7 +58,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
      `--market-source` / `--market-probe`）+ 索引仓库 **`ScreenMate-Plugins`**（公开仓库，init `39280ee`；
      workflow `publish.yml` 的门禁/打包脚本钉在 ScreenMate `4bdafd59fb427d605e4f6592dc3574ab42ae04bc`；
      首次运行已生成空市场 `index.json` 与滚动 Release `plugins-latest`）。本机增量升级实测通过（delta 5.94s，1.19.1→1.20.0）。
-     **P2 体验（2026-12-16 已实装，待发版 v1.21.0）**：manifest 可选 `screenshot`（42 §二 + 门禁
+     **P2 体验（2026-12-16 已随 v1.21.0 发布）**：manifest 可选 `screenshot`（42 §二 + 门禁
      `check-plugins.py` + `PluginManifestParser`）→ 索引 `screenshotUrl`；索引 `history`（`build-market-index.py`
      读旧 index.json 自动合并，确定性打包固定时间戳）→ 客户端「已安装」里的「版本…」入口
      （`PluginVersionPickerWindow` + `PluginMarketRules.AvailableVersions` /

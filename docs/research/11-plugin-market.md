@@ -1,7 +1,7 @@
 # 11 插件市场：GitHub 当后端（集中索引 + 自动门禁）
 
 > 状态：**现行 · 方案已拍板；P0 = R8 隔离随 v1.19.1 发布；P1 市场 MVP 随 v1.20.0 发布；
-> P2 体验（历史版本回滚 / 截图 / Pages 展示页 / 作者 CI 模板）已实装（2026-12-16，待发版 v1.21.0）**。
+> P2 体验（历史版本回滚 / 截图 / Pages 展示页 / 作者 CI 模板）已随 v1.21.0 发布（2026-12-16）**。
 > 结论先行：**不搭服务器、不做后台**——一个公开的索引仓库 + 一条 GitHub Actions 流水线 + 一份静态
 > `index.json` 就是全部后端；你只维护「准入规则 + 一个 CI 脚本」。客户端只拉 `index.json`
 > 与包直链（**不碰 GitHub API**，避开 60 次/时/IP 的限流），在设置 → 插件页里完成浏览 / 安装 / 更新。
@@ -196,7 +196,7 @@ research/00 R8）：所有插件共享同一页面，`pluginId` 由插件自报�
 |---|---|---|
 | **P0 安全前置（✅ 2026-12-16 已完成）** | R8 隔离（每插件 iframe + 消息来源反推 `pluginId`，见 §6.2）+ 宿主页面桥白名单 + 内置插件迁移 + 100 卡性能回归（`--perf-probe`） | 已验证：`BridgeCallerTests`（伪造 id 被覆盖 / 插件不能调 layout / 页面白名单）；`--plugins-probe` 7/7 ready；`--isolation-probe` PASS；`--perf-probe 100` p95 8.5ms、0 错误；`check.ps1` 全绿 |
 | **P1 市场 MVP（✅ 2026-12-16 已发布 v1.20.0）** | 索引仓库 + `publish.yml` + `index.json` + 客户端市场页（浏览 / 安装 / 更新 / 撤下）+ 安装器升级替换 + 单测（索引解析 / 版本比较 / sha 校验 / 升级回滚 / 断网缓存） | 用本地假索引（目录 / 本地 HTTP）跑通安装 → 更新 → 撤下；真机 `--dev-preview` 操作一次；无索引时降级正常 |
-| **P2 体验（✅ 2026-12-16 实装，待发版 v1.21.0）** | 历史版本回滚入口（索引 `history` + `PluginVersionPickerWindow` + `PluginMarketService.InstallVersionAsync`）、截图（manifest 可选 `screenshot` + 索引 `screenshotUrl` + 展示页显示）、Pages 展示页（`site/` + `pages.yml`）、作者 GitHub Action 模板（`templates/plugin-ci.yml`） | `check.ps1` 全绿 + 用新版本号走一次完整发版 |
+| **P2 体验（✅ 2026-12-16 已发布 v1.21.0）** | 历史版本回滚入口（索引 `history` + `PluginVersionPickerWindow` + `PluginMarketService.InstallVersionAsync`）、截图（manifest 可选 `screenshot` + 索引 `screenshotUrl` + 展示页显示）、Pages 展示页（`site/` + `pages.yml`）、作者 GitHub Action 模板（`templates/plugin-ci.yml`） | `check.ps1` 全绿 + 用新版本号走一次完整发版 |
 
 ## 十一、待确认 / 待办
 
@@ -228,7 +228,7 @@ research/00 R8）：所有插件共享同一页面，`pluginId` 由插件自报�
    - **发布（2026-12-16）**：已随 **v1.20.0** 发布（本机增量实测 delta 5.94s，1.19.1→1.20.0）；
      索引仓库 `ScreenMate-Plugins`（公开）已上线，workflow 已固定在一安装了构建脚本的 commit
      （`4bdafd59fb427d605e4f6592dc3574ab42ae04bc`），首次运行成功生成空市场 `index.json` 与滚动 Release `plugins-latest`。
-   - **后续可选**：P2 体验（2026-12-16 已实装，随下一个小版本发布）——
+   - **后续可选**：P2 体验已随 **v1.21.0** 发布（2026-12-16；本机增量实测 delta 4.62s，1.20.0→1.21.0）——
      `screenshot` 可选字段（42 §二 + `check-plugins.py` + `PluginManifestParser` + 索引 `screenshotUrl`）、
      索引 `history` 与客户端「版本…」回滚 / 重装（`PluginMarketRules.AvailableVersions` /
      `PluginMarketService.InstallVersionAsync` / `PluginVersionPickerWindow`）、
