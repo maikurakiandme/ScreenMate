@@ -81,7 +81,9 @@
                                     Width="{DynamicResource InputWidthValue}"
                                     Minimum="40"
                                     Maximum="100"
-                                    TickFrequency="5"
+                                    TickFrequency="1"
+                                    SmallChange="1"
+                                    LargeChange="10"
                                     IsSnapToTickEnabled="True"
                                     VerticalAlignment="Center"
                                     ValueChanged="OnCardOpacityChanged" />
@@ -99,7 +101,9 @@
                                     Width="{DynamicResource InputWidthValue}"
                                     Minimum="0"
                                     Maximum="60"
-                                    TickFrequency="5"
+                                    TickFrequency="1"
+                                    SmallChange="1"
+                                    LargeChange="10"
                                     IsSnapToTickEnabled="True"
                                     VerticalAlignment="Center"
                                     ValueChanged="OnCardBlurChanged" />
@@ -113,6 +117,10 @@
                     <settings:SettingRow Header="卡片外框线"
                                          Description="给每张卡片保留一圈细描边，边界更清楚。">
                         <CheckBox x:Name="CardBorderBox" Style="{DynamicResource ToggleSwitchStyle}" />
+                    </settings:SettingRow>
+                    <settings:SettingRow Header="恢复默认外观"
+                                         Description="把不透明度、模糊与外框线恢复成默认值（90% / 30px / 显示）。">
+                        <Button Content="恢复默认" Click="OnResetCardAppearance" />
                     </settings:SettingRow>
                     <settings:DetailsExpander Header="技术细节">
                         <TextBlock Style="{DynamicResource SettingDescriptionStyle}"

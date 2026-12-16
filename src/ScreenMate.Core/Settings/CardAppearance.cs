@@ -34,6 +34,15 @@ public static class CardAppearance
     /// <summary>默认模糊半径（与官方 token GlassBlur 的 30px 对齐）。</summary>
     public const int DefaultBlurPx = 30;
 
+    /// <summary>默认显示卡片外框线。</summary>
+    public const bool DefaultBorder = true;
+
+    /// <summary>默认卡片外观（设置页「恢复默认」用这份唯一来源）。</summary>
+    public static readonly CardAppearanceValues Defaults = new(
+        DefaultOpacityPercent,
+        DefaultBlurPx,
+        DefaultBorder);
+
     /// <summary>把不透明度钳到合法范围（未知 / 越界按默认或边界处理）。</summary>
     public static int NormalizeOpacity(int? percent)
         => Math.Clamp(percent ?? DefaultOpacityPercent, MinOpacityPercent, MaxOpacityPercent);

@@ -163,6 +163,26 @@ public partial class AppearancePage : UserControl, ISettingsPage
         UpdateCardLabels();
     }
 
+    /// <summary>把卡片外观三项拨回默认值（只改草稿，点「保存」后生效）。</summary>
+    private void OnResetCardAppearance(object sender, RoutedEventArgs e)
+    {
+        var defaults = CardAppearance.Defaults;
+        _suppressSelection = true;
+        try
+        {
+            CardOpacitySlider.Value = defaults.OpacityPercent;
+            CardBlurSlider.Value = defaults.BlurPx;
+            CardBorderBox.IsChecked = defaults.Border;
+        }
+        finally
+        {
+            _suppressSelection = false;
+        }
+
+        UpdateCardLabels();
+        RefreshHints();
+    }
+
     /// <summary>滑块右侧的数值文本（控件构造完成前的事件直接忽略）。</summary>
     private void UpdateCardLabels()
     {

@@ -621,10 +621,17 @@ body.sm-no-blur .plugin {
   background-image: linear-gradient(var(--glass-fill), var(--glass-fill));
 }
 
-/* 宿主设置「卡片外框线」关掉：去掉描边（保留盒尺寸，避免挤压内容）。 */
+/* 宿主设置「卡片外框线」关掉：去掉描边（保留盒尺寸，避免挤压内容），
+   连顶部高光与投影一起收掉 —— 只留背景填充才是真正「无框」观感
+   （只透明描边时，投影 + 顶部高光仍会画出边缘，肉眼看不出开关区别）。 */
 body.sm-no-card-border .plugin,
 body.sm-no-card-border .plugin:hover {
   border-color: transparent;
+  box-shadow: none;
+}
+
+body.sm-no-card-border .plugin::before {
+  background: transparent;
 }
 
 /* ---- 高对比度（docs/design/40 §9）---- */

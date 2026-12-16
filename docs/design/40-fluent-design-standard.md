@@ -106,6 +106,9 @@ whiteAlpha / blackAlpha    …                                …               
   由宿主 `ThemeService` 随 `theme.json` 下发（`card.fill` 取 `GlassFillValue` 的 RGB + 用户不透明度），
   页面写 `--glass-fill` / `--glass-blur` 并切换 `body.sm-no-card-border`；
   模糊改动后 `CardBackdrop` 用新半径重烤一次（仍是一张图，不回到每卡模糊）。
+  两个滑块最小调整量都是 1（1% / 1px）；卡片区提供「恢复默认」一键拨回 90% / 30px / 显示（默认值唯一来源
+  `CardAppearance.Defaults`，页面只读它）。关掉外框线时除透明描边外，还去掉顶部高光与投影
+  （只去描边时投影 + 高光仍会画出边缘，肉眼看不出开关差别）。
   默认值仍须通过「玻璃压纯白壁纸」对比度单测；用户主动调低不透明度是用户的选择（滑块下限 40%）。
 - 数据色板（语义 =「哪一路指标」，不随主题变）：`DataCpu`（blue tint30）/ `DataMem`（marigold tint30）/
   `DataGpu`（seafoam tint30）/ `DataHot`（red tint30）。

@@ -193,7 +193,7 @@ public sealed class AppSettings
     public int? DashboardCardBlur { get; set; }
 
     /// <summary>全部副屏卡片是否显示外框线（默认显示）。</summary>
-    public bool DashboardCardBorder { get; set; } = true;
+    public bool DashboardCardBorder { get; set; } = CardAppearance.DefaultBorder;
 
     /// <summary>
     /// 副屏渲染性能档位（<c>performance</c> / <c>balanced</c> / <c>saver</c>，见
