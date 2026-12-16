@@ -22,6 +22,7 @@ public sealed class PluginInstallCoordinator
 
     private readonly Func<PluginService?> _pluginService;
     private readonly Action<string> _notify;
+    private readonly Action<string> _notifyProblem;
     private readonly Action<string>? _log;
     private readonly IAppLog? _appLog;
     private readonly AppPaths _paths;
@@ -29,19 +30,22 @@ public sealed class PluginInstallCoordinator
 
     /// <param name="paths">应用路径（待装包转交文件在 AppDataRoot 下）。</param>
     /// <param name="pluginService">插件服务（组合根建好之前可能为 null）。</param>
-    /// <param name="notify">托盘提示。</param>
+    /// <param name="notify">托盘提示（顺利类状态播报；静默启动会话里不弹）。</param>
+    /// <param name="notifyProblem">问题类提示（任何模式都弹）。</param>
     /// <param name="log">日志。</param>
     /// <param name="appLog">异常日志（可空）。</param>
     public PluginInstallCoordinator(
         AppPaths paths,
         Func<PluginService?> pluginService,
         Action<string> notify,
+        Action<string> notifyProblem,
         Action<string>? log = null,
         IAppLog? appLog = null)
     {
         _paths = paths ?? throw new ArgumentNullException(nameof(paths));
         _pluginService = pluginService ?? throw new ArgumentNullException(nameof(pluginService));
         _notify = notify;
+        _notifyProblem = notifyProblem;
         _log = log;
         _appLog = appLog;
     }
@@ -144,12 +148,19 @@ public sealed class PluginInstallCoordinator
         try
         {
             var result = service.ImportZip(packagePath);
-            _notify(result.Success ? result.Message : $"导入失败：{result.Message}");
+            if (result.Success)
+            {
+                _notify(result.Message);
+            }
+            else
+            {
+                _notifyProblem($"导入失败：{result.Message}");
+            }
         }
         catch (Exception ex)
         {
             _appLog?.Error("安装插件包失败。", ex);
-            _notify($"导入失败：{ex.Message}");
+            _notifyProblem($"导入失败：{ex.Message}");
         }
     }
 }

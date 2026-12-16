@@ -610,8 +610,15 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     **门禁 `tools/check-plugins.py`（已接入 `tools/check.ps1`）**——改规范先改 42，再改解析/门禁/内置插件/模板。
     R8 隔离已落地（2026-12-16，每插件独立源 iframe + 宿主按消息来源反推 pluginId；见 docs/research/11 §6.2）；
     开放第三方插件市场前还剩 P1 分发/更新链路（docs/research/11 §十）
+  - **开机自启 = 静默启动（`--silent`）**（2026-12-16）：`StartupService` 写 Run 值自动带 `--silent`
+    （旧值启动时 `EnsureSilentFlag` 幂等补上，保留原有参数）。静默会话里不弹欢迎引导、
+    顺利类状态播报不弹托盘气泡 —— 气泡分两类（出口只有 `App/Tray/TrayNotifier` 一处）：
+    `Status`（顺利/状态播报，静默时吞）与 `Always`（问题 / 异常 /「必须有回应」的应答，任何模式都弹）；
+    新增气泡先想清楚归哪类。
   - **托盘应用不能在任务栏留空白窗口条目**：后台用的 `HwndSource`（热键接收窗口等）默认是普通顶层窗口，
-    即使摆在 (-32000,-32000) 也会占一个任务栏位置 → 必须加 `WS_EX_TOOLWINDOW`（工具窗口不进任务栏/Alt+Tab）。
+    即使摆在 (-32000,-32000) 也会占一个任务栏位置 → 必须加 `WS_EX_TOOLWINDOW`（工具窗口不进任务栏/Alt+Tab），
+    且**创建时就带**（`HwndSourceParameters.ExtendedWindowStyle`；默认 `WindowStyle` 含 `WS_VISIBLE`，
+    「先建普通窗口、事后补样式」会让任务栏按钮闪一下，开机自启时最明显）。
     真窗口（设置/欢迎引导/容器）该出现就出现
   - **托盘信息区是宿主的能力，插件只提供内容**（docs/archive/25 + **29**，v1.8.0 → v1.9.0 回退）：
     - **宿主拥有**：排版、预算、内容分组顺序；
@@ -807,7 +814,8 @@ ScreenMate/
   **不要**再往 `App.xaml.cs` 里塞早退分支（组合根有 1200 行预算，探针与组合根无关）
 - **界面冒烟（需本机真实桌面，不入 CI）**：`tools\smoke\*.ps1` —— 设置窗口页面构造 / 内容预设的校验弹窗 / 逐页截图；
   说明见 `tools/smoke/README.md`。**前提：没有 ScreenMate 实例在跑**（单实例互斥体）
-- 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）
+- 运行自测：`ScreenMate.App.exe --takeover`（启动即接管）、`--settings`（启动即开设置窗口）、
+  `--silent`（静默启动，开机自启项自带：不闪窗口、不弹欢迎引导与状态气泡）
 - 打包：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -Version x.y.z` → `dist\ScreenMate\`（发布目录）+ `dist\vp\`（Setup.exe / nupkg / releases.win-x64.json）；需全局工具 `vpk`（`dotnet tool install -g vpk --version 1.2.161`，版本须与 Velopack 包一致）。
   **发版说明写在 `docs\releases\release-notes-<版本>.md`（要入库）**，打包与建 Release 用同一份文件；见 docs/design/30
 - 验证自动更新（不碰 GitHub）：装 `dist\vp\ScreenMate-<版本>-win-x64-Setup.exe`（静默参数是 `--silent`，**`/quiet` 无效** —— 会弹 GUI 向导并卡住；Setup 不留本地 → 用当次 `pack.ps1` 刚产出的，或去 GitHub Release 下载），再对本地目录跑 `ScreenMate.App.exe --update-now --update-source <dist\vp 绝对路径>`，看日志里的「[自更新]」与 `%LOCALAPPDATA%\ScreenMate\current\version.json`；方案见 docs/design/11-auto-update.md

@@ -10,7 +10,8 @@ namespace ScreenMate.App.Coordinators;
 /// 引它要新增依赖（ThemeService 同样理由，见 docs/design/38）→ 用一个隐藏的 <see cref="HwndSource" />
 /// 收 <c>WM_POWERBROADCAST</c> / <c>WM_WTSSESSION_CHANGE</c>。</para>
 ///
-/// <para>隐藏窗口必须是工具窗口（<c>WS_EX_TOOLWINDOW</c>），否则任务栏会多一个空白条目。</para>
+/// <para>隐藏窗口必须是工具窗口（<c>WS_EX_TOOLWINDOW</c>），否则任务栏会多一个空白条目；
+/// 且必须<b>创建时</b>就带上（默认 WindowStyle 含 <c>WS_VISIBLE</c>，事后补样式会让任务栏按钮闪一下）。</para>
 /// </summary>
 public sealed class SystemStateWatcher : IDisposable
 {
@@ -24,7 +25,6 @@ public sealed class SystemStateWatcher : IDisposable
     private const int WTS_SESSION_LOCK = 0x7;
     private const int WTS_SESSION_UNLOCK = 0x8;
     private const int NOTIFY_FOR_THIS_SESSION = 0;
-    private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
 
     private readonly HwndSource _source;
@@ -55,14 +55,13 @@ public sealed class SystemStateWatcher : IDisposable
             Height = 0,
             PositionX = -32000,
             PositionY = -32000,
+
+            // 创建时就带 WS_EX_TOOLWINDOW：事后补样式会让任务栏按钮闪一下（开机自启时最明显）。
+            ExtendedWindowStyle = WS_EX_TOOLWINDOW,
         };
 
         _source = new HwndSource(parameters);
         _source.AddHook(OnWindowMessage);
-        SetWindowLongPtr(
-            _source.Handle,
-            GWL_EXSTYLE,
-            new IntPtr(GetWindowLongPtr(_source.Handle, GWL_EXSTYLE).ToInt64() | WS_EX_TOOLWINDOW));
 
         try
         {
@@ -175,12 +174,6 @@ public sealed class SystemStateWatcher : IDisposable
 
         return IntPtr.Zero;
     }
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
-    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-    private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
     [DllImport("wtsapi32.dll", SetLastError = true)]
     private static extern bool WTSRegisterSessionNotification(IntPtr hWnd, int dwFlags);

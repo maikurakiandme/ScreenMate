@@ -115,6 +115,9 @@ public partial class App : Application
     /// <summary>命令行参数（解析一次，全局复用）。</summary>
     private CommandLineOptions? _commandLine;
 
+    /// <summary>托盘气泡出口（顺利播报 / 问题提示两类 + 静默启动策略；见 <see cref="Tray.TrayNotifier" />）。</summary>
+    private Tray.TrayNotifier _notifier = null!;
+
     /// <summary>入口阶段就建好的日志（Velopack 启动钩子需要，早于 App 实例）。</summary>
     private static FileAppLog? _bootstrapLog;
 
@@ -203,6 +206,9 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // 托盘气泡出口（构造要拿 Dispatcher，放字段初始化器会踩 CS0236）。
+        _notifier = new Tray.TrayNotifier(() => _tray, Dispatcher);
+
         // UI 线程的未处理异常不再直接带崩进程：接管模式死掉 = 光标被裁在主屏里出不来，
         // 比带着一个 UI 小毛病继续跑更糟糕。记日志 + 托盘提示，然后继续。
         DispatcherUnhandledException += OnDispatcherUnhandledException;
@@ -210,7 +216,10 @@ public partial class App : Application
         // 单实例：用「带超时的等待」而不是「构造时判定是不是第一个」（语义见 SingleInstanceCoordinator）。
         _singleInstance = new Coordinators.SingleInstanceCoordinator(
             _bootstrapLog,
-            message => _tray?.Notify("ScreenMate", message));
+
+            // 「已经开着 —— 托盘图标就是我。」是对用户手动启动的应答，走 Always（不静音）：
+            // 静默启动 ≠ 点了没反应（「点击后无反应」是有过真机事故的类别）。
+            _notifier.Always);
         if (!_singleInstance.TryAcquire())
         {
             // 真的已有实例在跑 → 交接待办（插件包转交 + 显示请求）后退出，绝不静默退出。
@@ -276,7 +285,7 @@ public partial class App : Application
 
         if (decision.ShouldAlert)
         {
-            _tray?.Notify("ScreenMate", renderFailure
+            _notifier.Always(renderFailure
                 ? "界面渲染出错了，正在自动重建窗口（详情见日志）。"
                 : $"出了个错，已记到日志：{exception.Message}");
         }
@@ -361,27 +370,6 @@ public partial class App : Application
         });
     }
 
-    /// <summary>
-    /// 后台线程 → UI 线程的托盘提示（托盘是 WinForms 对象，只能在 UI 线程碰）。
-    /// 退出过程中调度器可能已经关了 → 那就不提示了，不能因此抛异常。
-    /// </summary>
-    private void NotifyFromBackground(string message)
-    {
-        try
-        {
-            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
-            {
-                return;
-            }
-
-            Dispatcher.Invoke(() => _tray?.Notify("ScreenMate", message));
-        }
-        catch (Exception)
-        {
-            // 提示失败不影响主流程。
-        }
-    }
-
     /// 退出前的清理：把托管窗口还原到原位置（否则用户找不到那个窗口）、停掉后台定时器。
     /// 更新重启走的是进程直接退出（不经过 OnExit），所以那里也要显式调一次。
     /// </summary>
@@ -417,7 +405,8 @@ public partial class App : Application
         _pluginInstall = new Coordinators.PluginInstallCoordinator(
             new AppPaths(),
             () => _pluginService,
-            message => _tray?.Notify("ScreenMate", message),
+            _notifier.Status,
+            _notifier.Always,
             message => _log?.Info(message),
             _bootstrapLog);
         _pluginInstall.StartListener(action => Dispatcher.Invoke(action));
@@ -432,6 +421,11 @@ public partial class App : Application
         // 命令行参数集中解析（Core/Startup/CommandLineOptions.cs：纯逻辑，可单测）。
         var options = CommandLineOptions.Parse(args);
         _commandLine = options;
+        _notifier.Silent = options.Silent;
+        if (options.Silent)
+        {
+            _log.Info("静默启动：不弹欢迎引导与状态播报气泡（问题 / 异常照常提示）。");
+        }
         if (options.Diagnostics)
         {
             _log.Info("诊断模式已开启：页面自检、数据桥自检与 DevTools 会执行。");
@@ -495,7 +489,8 @@ public partial class App : Application
             () => _controller,
             _secondaryProvider,
             _log,
-            message => _tray?.Notify("ScreenMate", message),
+            _notifier.Status,
+            _notifier.Always,
             RunInBackground,
             () => _container?.ReapplyPlacement(),
             () => _controller?.ReassertCursorClip(),
@@ -534,7 +529,9 @@ public partial class App : Application
             () => _dashboard,
             (type, payload) => _dashboard?.SendEvent(type, payload),
             enabled => _tray?.SetLayoutEditModeState(enabled),
-            message => _tray?.Notify("ScreenMate", message),
+
+            // 唯一的提示是「先开启接管模式，再编辑布局。」= 动作没生效的说明，任何模式都要看见。
+            _notifier.Always,
             _log,
             options.Diagnostics);
 
@@ -542,6 +539,9 @@ public partial class App : Application
         _pluginStorage = new PluginStorageStore(_paths.PluginStorageRoot);
         _secrets = new SecretStore(_paths.SecretsRoot);
         _startup = new StartupService();
+
+        // 开机自启项自带 --silent（静默启动）；旧值（没带的）幂等补上，保留原有参数。
+        _startup.EnsureSilentFlag(message => _log?.Info(message));
 
         // 插件清单 / 目录缓存的接线层（2026-12-13 从组合根抽出）。
         _pluginCatalogCoordinator = new Coordinators.PluginCatalogCoordinator(
@@ -600,7 +600,7 @@ public partial class App : Application
             _paths.WallpaperCacheRoot,
             options => _wallpaper?.Apply(options),
             message => _log?.Info(message),
-            message => NotifyFromBackground(message));
+            message => _notifier.FromBackground(message));
         ApplyWallpaper(_appSettings);
 
         _container = new ScreenContainerWindow(_dashboard, () => _topology?.Primary ?? default);
@@ -660,7 +660,8 @@ public partial class App : Application
             _hostedApps,
             () => _controller?.IsActive == true,
             () => _controller?.ExitAsync() ?? Task.CompletedTask,
-            message => _tray?.Notify("ScreenMate", message));
+            _notifier.Status,
+            _notifier.Always);
 
         var guard = new WindowGuard(
             _topology,
@@ -707,7 +708,7 @@ public partial class App : Application
             {
                 _settingsMutator?.Mutate(s => s.HostedApp.Enabled = false);
                 _hostedApps?.Stop();
-                _tray?.Notify("ScreenMate", "接管接管了副屏，托管先关了（应用回主屏）。");
+                _notifier.Status("接管接管了副屏，托管先关了（应用回主屏）。");
             }
         };
 
@@ -760,7 +761,8 @@ public partial class App : Application
 
         _hotkeyCoordinator = new Coordinators.HotkeyCoordinator(
             () => _controller,
-            (title, message) => _tray?.Notify(title, message),
+            _notifier.Status,
+            _notifier.Always,
             _log);
         _hotkeyCoordinator.Register(_appSettings.EmergencyHotkey);
 
@@ -796,7 +798,7 @@ public partial class App : Application
         // 窗口会变白板、最后进程崩（docs/design/28）。这里提前发现并告警。
         _gdiWatcher = new Diagnostics.GdiUsageWatcher(
             message => _log?.Warn(message),
-            NotifyFromBackground);
+            _notifier.FromBackground);
 
         _pluginCatalogCoordinator?.WriteManifest();
         _layoutCoordinator?.WriteLayoutFile();
@@ -834,7 +836,8 @@ public partial class App : Application
         _zOrderCoordinator = new Coordinators.ZOrderCoordinator(() => _controller, () => _container, _log!);
 
         // 首次运行：没有 settings.json = 全新安装，弹欢迎引导（只出现一次）。
-        if (firstRun)
+        // 静默启动（--silent，开机自启）不弹：开机不是引导的时机，下次手动启动再弹。
+        if (firstRun && !_notifier.Silent)
         {
             _log?.Info("首次运行：显示欢迎引导。");
             ShowWelcome();
@@ -912,7 +915,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             _log?.Error("打开日志目录失败。", ex);
-            _tray?.Notify("ScreenMate", $"打开日志目录失败：{ex.Message}");
+            _notifier.Always($"打开日志目录失败：{ex.Message}");
         }
     }
 
@@ -937,7 +940,7 @@ public partial class App : Application
 
         if (_controller.IsActive)
         {
-            _tray?.Notify("ScreenMate", "已经在接管模式了。");
+            _notifier.Status("已经在接管模式了。");
             return;
         }
 
@@ -945,12 +948,12 @@ public partial class App : Application
         var entered = await _controller.EnterAsync();
         if (entered)
         {
-            _tray?.Notify("ScreenMate", "接管好了，副屏交给我。");
+            _notifier.Status("接管好了，副屏交给我。");
             return;
         }
 
         var reason = _controller.LastError ?? "未知原因";
-        _tray?.Notify("ScreenMate", $"接管没能启动：{reason}");
+        _notifier.Always($"接管没能启动：{reason}");
         ShowEnvironmentError(reason);
     }
 
@@ -975,7 +978,7 @@ public partial class App : Application
         var (before, after) = _settingsMutator!.SaveAndCommit(s => scene.ApplyTo(s, installed));
         ApplySettingsEffects(SettingsChangePlanner.Compare(before, after));
         _log?.Info($"已切换场景：{scene.Name}（插件 {string.Join(", ", _appSettings.PluginOrder)}）。");
-        _tray?.Notify("ScreenMate", $"场景换成「{scene.Name}」了。");
+        _notifier.Status($"场景换成「{scene.Name}」了。");
     }
 
     private void UpdateTrayState(TakeoverState state)
@@ -1054,7 +1057,7 @@ public partial class App : Application
         }
 
         _log?.Info($"已选择接管副屏：{id}。");
-        _tray?.Notify("ScreenMate", "换到另一块副屏了。");
+        _notifier.Status("换到另一块副屏了。");
         RestartTakeoverForScreenChange();
     }
 
@@ -1151,7 +1154,7 @@ public partial class App : Application
     /// 引擎侧已自动恢复裁剪，并做了节流）。
     ///
     /// <para><b>可能从 16ms 硬约束线程（ThreadPool）调进来</b>，而托盘是 WinForms 对象，只能在 UI 线程碰
-    /// → 走 <see cref="NotifyFromBackground"/>（Dispatcher.Invoke）。引擎那边已经保证
+    /// → 走 <see cref="Tray.TrayNotifier.FromBackground"/>（Dispatcher.Invoke）。引擎那边已经保证
     /// 「回调在锁外发」，所以这里的阻塞等待不会与引擎锁互锁（见 CompatDisplayEngine._gate）。</para>
     /// </summary>
     private void NotifyClipTampered(string message)
@@ -1162,7 +1165,7 @@ public partial class App : Application
             return;
         }
 
-        NotifyFromBackground($"{message}（若频繁发生，可能是某个程序在接管鼠标）");
+        _notifier.FromBackground($"{message}（若频繁发生，可能是某个程序在接管鼠标）");
     }
 
     /// <summary>

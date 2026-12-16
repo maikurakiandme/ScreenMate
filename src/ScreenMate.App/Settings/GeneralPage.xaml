@@ -9,7 +9,7 @@
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="开机自启"
-                                         Description="登录 Windows 后自动运行 ScreenMate。">
+                                         Description="登录 Windows 后自动运行 ScreenMate，静默启动。">
                         <CheckBox x:Name="StartupBox" Style="{DynamicResource ToggleSwitchStyle}" />
                     </settings:SettingRow>
                     <settings:SettingRow Header="允许插件联网"

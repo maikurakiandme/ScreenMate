@@ -30,7 +30,6 @@ namespace ScreenMate.App.Themes;
 public sealed class ThemeService : IDisposable
 {
     private const int WM_SETTINGCHANGE = 0x001A;
-    private const int GWL_EXSTYLE = -20;
 
     /// <summary>WS_EX_TOOLWINDOW：工具窗口不进任务栏、也不进 Alt+Tab。</summary>
     private const int WS_EX_TOOLWINDOW = 0x00000080;
@@ -76,14 +75,14 @@ public sealed class ThemeService : IDisposable
             Height = 0,
             PositionX = -32000,
             PositionY = -32000,
+
+            // 创建时就带 WS_EX_TOOLWINDOW：默认 WindowStyle 含 WS_VISIBLE，事后补样式
+            // 会让任务栏按钮闪一下（开机自启时最明显）。
+            ExtendedWindowStyle = WS_EX_TOOLWINDOW,
         };
 
         _watcher = new HwndSource(parameters);
         _watcher.AddHook(OnWindowMessage);
-        SetWindowLongPtr(
-            _watcher.Handle,
-            GWL_EXSTYLE,
-            new IntPtr(GetWindowLongPtr(_watcher.Handle, GWL_EXSTYLE).ToInt64() | WS_EX_TOOLWINDOW));
     }
 
     /// <summary>当前生效的变体。</summary>
@@ -386,9 +385,4 @@ public sealed class ThemeService : IDisposable
         _watcher.Dispose();
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
-    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-    private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 }

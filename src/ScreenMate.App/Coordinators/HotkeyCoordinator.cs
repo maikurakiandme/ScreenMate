@@ -19,6 +19,7 @@ public sealed class HotkeyCoordinator : IDisposable
 {
     private readonly Func<TakeoverController?> _controller;
     private readonly Action<string, string> _notify;
+    private readonly Action<string, string> _notifyProblem;
     private readonly IAppLog _log;
 
     private HotkeyService? _hotkey;
@@ -26,12 +27,18 @@ public sealed class HotkeyCoordinator : IDisposable
     private DateTime _lastEmergencyReset = DateTime.MinValue;
 
     /// <param name="controller">接管控制器（热键只在接管中有意义）。</param>
-    /// <param name="notify">托盘提示（title, message）。</param>
+    /// <param name="notify">托盘提示（title, message；顺利类状态播报，静默启动会话里不弹）。</param>
+    /// <param name="notifyProblem">问题类提示（title, message；任何模式都弹）。</param>
     /// <param name="log">日志。</param>
-    public HotkeyCoordinator(Func<TakeoverController?> controller, Action<string, string> notify, IAppLog log)
+    public HotkeyCoordinator(
+        Func<TakeoverController?> controller,
+        Action<string, string> notify,
+        Action<string, string> notifyProblem,
+        IAppLog log)
     {
         _controller = controller;
         _notify = notify;
+        _notifyProblem = notifyProblem;
         _log = log;
     }
 
@@ -59,7 +66,7 @@ public sealed class HotkeyCoordinator : IDisposable
         {
             _log.Error($"注册紧急恢复热键失败（{gesture}）。", ex);
             // 安全相关，必须让用户看见：还有按键轮询兜底，但要提示去换组合键。
-            _notify(
+            _notifyProblem(
                 "ScreenMate",
                 $"紧急恢复热键 {gesture} 被别的程序占用了；已改用按键轮询兜底，可在设置里换个组合键。");
         }

@@ -19,6 +19,7 @@ public sealed class HostingActionsCoordinator
     private readonly Func<bool> _takeoverActive;
     private readonly Func<Task> _exitTakeover;
     private readonly Action<string> _notify;
+    private readonly Action<string> _notifyProblem;
 
     /// <summary>上次同步时的托管列表（差量：移出列表的应用要立即回主屏）。</summary>
     private List<string> _lastNames = new();
@@ -28,14 +29,16 @@ public sealed class HostingActionsCoordinator
     /// <param name="hosting">托管维持协调器。</param>
     /// <param name="takeoverActive">接管当前是否活动。</param>
     /// <param name="exitTakeover">退出接管（开托管前先退，互斥）。</param>
-    /// <param name="notify">托盘提示。</param>
+    /// <param name="notify">托盘提示（顺利类状态播报；静默启动会话里不弹）。</param>
+    /// <param name="notifyProblem">问题类提示（任何模式都弹）。</param>
     public HostingActionsCoordinator(
         Func<AppSettings> settings,
         SettingsMutator? mutator,
         HostedAppsCoordinator? hosting,
         Func<bool> takeoverActive,
         Func<Task> exitTakeover,
-        Action<string> notify)
+        Action<string> notify,
+        Action<string> notifyProblem)
     {
         _settings = settings;
         _mutator = mutator;
@@ -43,6 +46,7 @@ public sealed class HostingActionsCoordinator
         _takeoverActive = takeoverActive;
         _exitTakeover = exitTakeover;
         _notify = notify;
+        _notifyProblem = notifyProblem;
     }
 
     /// <summary>
@@ -62,7 +66,7 @@ public sealed class HostingActionsCoordinator
 
         if (hosting.ProcessNames.Count == 0)
         {
-            _notify("还没选托管应用 —— 设置 → 副屏 里选好再来。");
+            _notifyProblem("还没选托管应用 —— 设置 → 副屏 里选好再来。");
             return;
         }
 

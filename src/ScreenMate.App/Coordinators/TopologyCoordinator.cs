@@ -22,6 +22,7 @@ public sealed class TopologyCoordinator
     private readonly ISecondaryScreenProvider? _secondary;
     private readonly IAppLog _log;
     private readonly Action<string> _notify;
+    private readonly Action<string> _notifyProblem;
     private readonly Action<Func<Task>, string> _runInBackground;
     private readonly Action _reapplyContainerPlacement;
     private readonly Action _reassertCursorClip;
@@ -55,6 +56,7 @@ public sealed class TopologyCoordinator
         ISecondaryScreenProvider? secondary,
         IAppLog log,
         Action<string> notify,
+        Action<string> notifyProblem,
         Action<Func<Task>, string> runInBackground,
         Action reapplyContainerPlacement,
         Action reassertCursorClip,
@@ -65,6 +67,7 @@ public sealed class TopologyCoordinator
         _secondary = secondary;
         _log = log;
         _notify = notify;
+        _notifyProblem = notifyProblem;
         _runInBackground = runInBackground;
         _reapplyContainerPlacement = reapplyContainerPlacement;
         _reassertCursorClip = reassertCursorClip;
@@ -144,7 +147,7 @@ public sealed class TopologyCoordinator
         }
         else if (!result.Success)
         {
-            _notify($"接管中断了：{result.Error}");
+            _notifyProblem($"接管中断了：{result.Error}");
         }
 
         // --dev-preview 的预览窗会被「无条件清理」撤掉，这里补回来（开发工具，非用户路径）。

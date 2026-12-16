@@ -11,6 +11,7 @@ namespace ScreenMate.Core.Startup;
 /// <c>--update-now</c> 跑一遍完整更新流程、<c>--update-source &lt;路径或URL&gt;</c> 指定更新源、
 /// <c>--market-source &lt;目录或URL&gt;</c> 指定插件市场源（本地假索引 / 镜像）、
 /// <c>--install-plugin &lt;包路径&gt;</c> 安装插件包（<c>.ScreenMate</c> 文件关联的双击入口）、
+/// <c>--silent</c> 静默启动（开机自启用：<c>StartupService</c> 写自启项时自动带上）、
 /// <c>--diagnostics</c> 打开诊断模式（页面自检、数据桥自检、DevTools）。</para>
 /// </summary>
 public sealed class CommandLineOptions
@@ -52,6 +53,13 @@ public sealed class CommandLineOptions
     /// <summary>启动即打开设置窗口。</summary>
     public bool OpenSettings { get; init; }
 
+    /// <summary>
+    /// 静默启动（开机自启用）：不弹首次运行欢迎引导；顺利类状态播报不弹托盘气泡
+    /// （图标两态已表明状态）；问题 / 异常与「对用户显式动作的应答」照弹。
+    /// 任务栏图标闪烁的根因（隐藏消息窗口先建普通窗口再补样式）已无条件修掉，与本开关无关。
+    /// </summary>
+    public bool Silent { get; init; }
+
     /// <summary>启动即进入「编辑副屏布局」模式。</summary>
     public bool EditLayout { get; init; }
 
@@ -89,6 +97,7 @@ public sealed class CommandLineOptions
         var usagePreview = false;
         var takeover = false;
         var openSettings = false;
+        var silent = false;
         var editLayout = false;
         string? scene = null;
         string? installPlugin = null;
@@ -155,6 +164,10 @@ public sealed class CommandLineOptions
             {
                 openSettings = true;
             }
+            else if (Is(arg, "--silent"))
+            {
+                silent = true;
+            }
             else if (Is(arg, "--edit-layout"))
             {
                 editLayout = true;
@@ -181,6 +194,7 @@ public sealed class CommandLineOptions
             UsagePreview = usagePreview,
             Takeover = takeover,
             OpenSettings = openSettings,
+            Silent = silent,
             EditLayout = editLayout,
             Scene = scene,
             InstallPlugin = installPlugin,
