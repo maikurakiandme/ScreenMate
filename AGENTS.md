@@ -13,11 +13,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.18.1**（2026-12-16 发布：副屏卡片全局外观 ——
-  不透明度 / 模糊程度 / 外框线；布局编辑器「自动整理」；卡片缩放两处修复；
-  上一版 v1.18.0 为 100 卡规模化改造，见 [docs/research/10](docs/research/10-scale-to-100-plugins.md)；
-  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.18.1.md`），
-  **开发中的版本号 `1.18.2-dev`**（csproj 里的 `<Version>`）。
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.18.2**（2026-12-16 发布：卡片外观滑块 1 级微调、
+  「恢复默认外观」、关掉外框线时去掉高光与阴影；v1.18.1 为副屏卡片全局外观 + 布局编辑器「自动整理」；
+  v1.18.0 为 100 卡规模化改造，见 [docs/research/10](docs/research/10-scale-to-100-plugins.md)；
+  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.18.2.md`），
+  **开发中的版本号 `1.18.3-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -52,7 +52,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
      （autoColumns 上限 16、紧凑卡片隐藏头、manifest `minSize`、clock/weather/sysmon 自适应）/
      暂停状态机（可见性 + 休眠/锁屏/电池）/ `--perf-probe` + 进程树内存度量；4K 等效面积实测 100 卡
      p95 13.1ms、JS 堆 2MB。发版增量实测通过（1.17.1→1.18.0 delta 5.94s）；CI/门禁全绿；
-     开发版号 `1.18.2-dev` 已推送，git 工作区干净。
+     开发版号 `1.18.3-dev` 已推送，git 工作区干净。
   2. **可选后续（都不阻塞）**：
      - 真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）；
        没有 4K 屏时用 `tools\perf-probe.ps1` 测 4K 等效面积（`--size` 是物理像素）。
