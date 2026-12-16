@@ -94,6 +94,22 @@ public class CommandLineOptionsTests
     }
 
     [Fact]
+    public void Parse_MarketSource_TakesValue()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--market-source", @"D:\fake-market" });
+
+        Assert.Equal(@"D:\fake-market", options.MarketSource);
+    }
+
+    [Fact]
+    public void Parse_MarketSource_WithoutValue_IsNull()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--market-source" });
+
+        Assert.Null(options.MarketSource);
+    }
+
+    [Fact]
     public void Parse_UnknownArguments_AreIgnored()
     {
         var options = CommandLineOptions.Parse(new[] { "--nope", "value", "--takeover" });

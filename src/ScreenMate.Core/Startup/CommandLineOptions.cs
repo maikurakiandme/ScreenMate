@@ -9,6 +9,7 @@ namespace ScreenMate.Core.Startup;
 /// <c>--tray-preview</c> 把最终托盘提示文字打到日志（排版调试用，旧名 <c>--usage-preview</c> 仍可用）、
 /// <c>--edit-layout</c> 启动后进入布局编辑、<c>--scene &lt;名称或id&gt;</c> 按场景拉起、
 /// <c>--update-now</c> 跑一遍完整更新流程、<c>--update-source &lt;路径或URL&gt;</c> 指定更新源、
+/// <c>--market-source &lt;目录或URL&gt;</c> 指定插件市场源（本地假索引 / 镜像）、
 /// <c>--install-plugin &lt;包路径&gt;</c> 安装插件包（<c>.ScreenMate</c> 文件关联的双击入口）、
 /// <c>--diagnostics</c> 打开诊断模式（页面自检、数据桥自检、DevTools）。</para>
 /// </summary>
@@ -19,6 +20,12 @@ public sealed class CommandLineOptions
 
     /// <summary>自定义更新源（本地目录 / 自建源 URL）；为空表示用 GitHub Releases。</summary>
     public string? UpdateSource { get; init; }
+
+    /// <summary>
+    /// 自定义插件市场源：本地目录（自备假索引/镜像）或 URL；为空表示用内置的 ScreenMate-Plugins 索引。
+    /// 本地目录就是该目录下的 <c>index.json</c> / <c>blocklist.json</c>（docs/research/11 §三）。
+    /// </summary>
+    public string? MarketSource { get; init; }
 
     /// <summary>开启开发模拟副屏。</summary>
     public bool DevSimulation { get; init; }
@@ -74,6 +81,7 @@ public sealed class CommandLineOptions
 
         var updateNow = false;
         string? updateSource = null;
+        string? marketSource = null;
         var devSimulation = false;
         var devSimulationCount = 1;
         var devSimulationSide = Display.SimulatedDisplayTopology.DefaultSide;
@@ -101,6 +109,10 @@ public sealed class CommandLineOptions
             else if (Is(arg, "--update-source") && i + 1 < args.Length)
             {
                 updateSource = args[++i];
+            }
+            else if (Is(arg, "--market-source") && i + 1 < args.Length)
+            {
+                marketSource = args[++i];
             }
             else if (Is(arg, "--install-plugin") && i + 1 < args.Length)
             {
@@ -161,6 +173,7 @@ public sealed class CommandLineOptions
         {
             UpdateNow = updateNow,
             UpdateSource = updateSource,
+            MarketSource = marketSource,
             DevSimulation = devSimulation,
             DevSimulationCount = devSimulationCount,
             DevSimulationSide = devSimulationSide,

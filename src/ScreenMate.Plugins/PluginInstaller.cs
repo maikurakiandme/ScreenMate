@@ -3,7 +3,37 @@ using System.IO.Compression;
 namespace ScreenMate.Plugins;
 
 /// <summary>插件安装结果。</summary>
-public sealed record PluginInstallResult(bool Success, string PluginId, string Message);
+/// <param name="Version">装上的插件版本（成功时有值）。</param>
+/// <param name="Name">插件显示名（成功时有值）。</param>
+public sealed record PluginInstallResult(
+    bool Success,
+    string PluginId,
+    string Message,
+    string? Version = null,
+    string? Name = null);
+
+/// <summary>安装选项（市场安装 / 升级用；普通导入用默认值）。</summary>
+/// <param name="ReplaceExisting">目标已存在时替换（升级）；false 时跟以前一样拒绝。</param>
+/// <param name="ExpectedPluginId">期望的插件 id（市场索引里写的那个；装到别的 id 就拒绝）。</param>
+/// <param name="ExpectedVersion">期望的版本号（换上去之后要能读回同一个版本，否则回滚）。</param>
+/// <param name="ExpectedSha256">期望的包 sha256（先校验再解压）。</param>
+public sealed record PluginInstallOptions(
+    bool ReplaceExisting = false,
+    string? ExpectedPluginId = null,
+    string? ExpectedVersion = null,
+    string? ExpectedSha256 = null);
+
+/// <summary>插件包哈希（市场索引 <c>sha256</c> 校验用）。</summary>
+public static class PluginPackageHash
+{
+    /// <summary>文件的 SHA-256（小写十六进制）。</summary>
+    public static string ComputeSha256(string filePath)
+    {
+        using var stream = File.OpenRead(filePath);
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        return Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant();
+    }
+}
 
 /// <summary>
 /// 插件安装器：把 zip 包 / 本地目录安装成用户插件（%APPDATA%\ScreenMate\user-plugins\&lt;id&gt;\）。
@@ -34,23 +64,51 @@ public sealed class PluginInstaller
         _reservedIds = new HashSet<string>(reservedIds ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>测试注入：换上新目录后、读回校验前调用（抛异常模拟升级中途失败 → 验证回滚）。</summary>
+    internal Action<string>? AfterSwapForTest { get; set; }
+
     /// <summary>插件 id 是否合法（同时用于目录名与卸载路径校验）。</summary>
     public static bool IsValidPluginId(string? id)
         => PluginStandard.IsValidId(id);
 
     /// <summary>从 zip 包安装插件。</summary>
-    public PluginInstallResult InstallFromZip(string zipPath)
+    public PluginInstallResult InstallFromZip(string zipPath) => InstallFromZip(zipPath, new PluginInstallOptions());
+
+    /// <summary>
+    /// 从 zip 包安装 / 升级插件（市场安装与更新走这里）：
+    /// 可选先用 sha256 验包，目标已存在时 <see cref="PluginInstallOptions.ReplaceExisting"/> 会走
+    /// 「备份旧目录 → 换新 → 校验 → 失败回滚」的升级路径（docs/research/11 §四）。
+    /// </summary>
+    public PluginInstallResult InstallFromZip(string zipPath, PluginInstallOptions options)
     {
         if (!File.Exists(zipPath))
         {
             return Fail(string.Empty, $"找不到压缩包：{zipPath}");
         }
 
+        if (!string.IsNullOrEmpty(options.ExpectedSha256))
+        {
+            string actual;
+            try
+            {
+                actual = PluginPackageHash.ComputeSha256(zipPath);
+            }
+            catch (IOException ex)
+            {
+                return Fail(options.ExpectedPluginId ?? string.Empty, $"读取压缩包失败：{ex.Message}");
+            }
+
+            if (!string.Equals(actual, options.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                return Fail(options.ExpectedPluginId ?? string.Empty, "插件包校验失败（sha256 不符），已取消安装。");
+            }
+        }
+
         var staging = CreateStaging();
         try
         {
             ExtractZip(zipPath, Path.Combine(staging, "package"));
-            return InstallFromStaging(staging);
+            return InstallFromStaging(staging, options);
         }
         catch (Exception ex)
         {
@@ -74,7 +132,7 @@ public sealed class PluginInstaller
         try
         {
             CopyDirectory(directory, Path.Combine(staging, "package"));
-            return InstallFromStaging(staging);
+            return InstallFromStaging(staging, new PluginInstallOptions());
         }
         catch (Exception ex)
         {
@@ -117,7 +175,7 @@ public sealed class PluginInstaller
         return true;
     }
 
-    private PluginInstallResult InstallFromStaging(string staging)
+    private PluginInstallResult InstallFromStaging(string staging, PluginInstallOptions options)
     {
         var packageRoot = Path.Combine(staging, "package");
         var manifestPath = Path.Combine(packageRoot, "manifest.json");
@@ -181,15 +239,100 @@ public sealed class PluginInstaller
         }
 
         var target = Path.Combine(_userPluginsRoot, manifest.Id);
-        if (Directory.Exists(target))
+
+        if (!string.IsNullOrEmpty(options.ExpectedPluginId)
+            && !string.Equals(options.ExpectedPluginId, manifest.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return Fail(manifest.Id, $"插件包里的 id（{manifest.Id}）与市场索引（{options.ExpectedPluginId}）不一致，已拒绝安装。");
+        }
+
+        if (!string.IsNullOrEmpty(options.ExpectedVersion)
+            && !string.Equals(options.ExpectedVersion, manifest.Version, StringComparison.OrdinalIgnoreCase))
+        {
+            return Fail(manifest.Id, $"插件包里的版本（{manifest.Version}）与市场索引（{options.ExpectedVersion}）不一致，已拒绝安装。");
+        }
+
+        var existed = Directory.Exists(target);
+        if (existed && !options.ReplaceExisting)
         {
             return Fail(manifest.Id, $"插件 {manifest.Id} 已存在，请先卸载再安装。");
         }
 
         Directory.CreateDirectory(_userPluginsRoot);
-        Directory.Move(packageRoot, target);
-        _log?.Invoke($"已安装插件 {manifest.Id} → {target}");
-        return new PluginInstallResult(true, manifest.Id, $"已安装插件 {manifest.Name}（{manifest.Id}）。");
+
+        if (!existed)
+        {
+            Directory.Move(packageRoot, target);
+            _log?.Invoke($"已安装插件 {manifest.Id} → {target}");
+            return new PluginInstallResult(true, manifest.Id, $"已安装插件 {manifest.Name}（{manifest.Id}）。", manifest.Version, manifest.Name);
+        }
+
+        // 升级路径：备份旧目录 → 换新 → 读回校验 → 失败把旧目录搬回去（docs/research/11 §四）。
+        var backup = Path.Combine(_stagingRoot, $"backup-{manifest.Id}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_stagingRoot);
+        try
+        {
+            Directory.Move(target, backup);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Fail(manifest.Id, $"升级失败（无法备份旧版本，旧版本保持原样）：{ex.Message}");
+        }
+
+        try
+        {
+            Directory.Move(packageRoot, target);
+            AfterSwapForTest?.Invoke(target);
+
+            // 读回校验：换上去的目录必须能读出同一个 id 与版本。
+            var installed = PluginManifestParser.Parse(File.ReadAllText(Path.Combine(target, "manifest.json")));
+            if (!string.Equals(installed.Id, manifest.Id, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(installed.Version, manifest.Version, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("换上新版本后读回的 manifest 不一致。");
+            }
+
+            _log?.Invoke($"已升级插件 {manifest.Id} → {target}（v{manifest.Version}）");
+            TryDeleteDirectory(backup);
+            return new PluginInstallResult(
+                true,
+                manifest.Id,
+                $"已更新插件 {manifest.Name} 到 v{manifest.Version}。",
+                manifest.Version,
+                manifest.Name);
+        }
+        catch (Exception ex)
+        {
+            // 回滚：删掉半成品新目录，把备份搬回去。
+            TryDeleteDirectory(target);
+            try
+            {
+                Directory.Move(backup, target);
+            }
+            catch (Exception rollbackError) when (rollbackError is IOException or UnauthorizedAccessException)
+            {
+                _log?.Invoke($"回滚旧版本失败（{manifest.Id}）：{rollbackError.Message}（备份在 {backup}）");
+                return Fail(manifest.Id, $"升级失败且回滚失败：{ex.Message}（旧版本备份留在 {backup}）");
+            }
+
+            _log?.Invoke($"插件 {manifest.Id} 升级失败，已回滚到旧版本：{ex.Message}");
+            return Fail(manifest.Id, $"升级失败，已回滚到旧版本：{ex.Message}");
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (Exception)
+        {
+            // 备份 / 半成品删不掉不影响安装结果（都在暂存目录里）。
+        }
     }
 
     /// <summary>扫描插件包里的文件类型黑名单（可执行/脚本/链接文件）；返回第一个违规的相对路径。</summary>

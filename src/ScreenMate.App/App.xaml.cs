@@ -59,6 +59,7 @@ public partial class App : Application
     private SecretStore? _secrets;
     private SystemStatsProvider? _systemStats;
     private PluginService? _pluginService;
+    private Coordinators.PluginMarketCoordinator? _pluginMarket;
     private SettingsStore? _settingsStore;
 
     /// <summary>
@@ -552,6 +553,7 @@ public partial class App : Application
             () => _dashboard?.RefreshContent(),
             _log);
 
+        _pluginMarket = new Coordinators.PluginMarketCoordinator(_paths, options.MarketSource, () => _pluginService, _log);
         _pluginService = new PluginService(
             _paths.UserPluginsRoot,
             _paths.TempRoot,
@@ -563,7 +565,7 @@ public partial class App : Application
             _pluginCatalogCoordinator.Refresh,
             _secrets,
             _pluginCatalogCoordinator.BuiltInPluginIds(),
-            _pluginStorage);
+            _pluginStorage, _pluginMarket.InstalledStore);
 
         _bridge = new BridgeDispatcher(_log);
         _bridge.PermissionResolver = pluginId => _pluginCatalogCoordinator.ResolvePermissions(pluginId);
@@ -1025,6 +1027,7 @@ public partial class App : Application
                 SettingsMutator = _settingsMutator!,
                 EditLayout = () => _layoutCoordinator?.SetEditMode(true),
                 EnabledPluginIds = () => _pluginCatalogCoordinator?.EnabledInUiOrder() ?? new List<string>(),
+                Market = _pluginMarket?.Service,
             };
 
             _settingsWindow = new SettingsWindow(context);

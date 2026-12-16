@@ -49,16 +49,21 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - ~~2026-12-16 布局编辑器两个缩放 bug~~ **已修并随 v1.18.1 发布**：① 缩放只能拖大、拖不回去
     （内容高度下限改为临时 `height: auto` 量自然高度）；② 两张卡重叠时下层缩放手柄画到上层卡上
     （`.plugin` 加 `isolation: isolate`）；记录见 docs/design/23 与 40。
-  0. **下轮起点：插件市场 P1 市场 MVP（P0 = R8 隔离已随 v1.19.1 发布，2026-12-16）**：
-     P0 已发版：每插件独立 iframe（`https://p-<label>-<hash>.screenmate.local`，请求全由
-     `WebResourceRequested` 提供）+ 宿主按消息来源 `e.Source` 反推真实 pluginId + 宿主页面桥白名单；
-     方案 + 实测见 [docs/research/11](docs/research/11-plugin-market.md) §6.2 / §十。
-     **下一步 = P1 市场 MVP**（集中索引仓库 PR + GitHub Actions 跑 `check-plugins.py` 打包 →
-     滚动 Release + 静态 `index.json`；客户端设置 → 插件页市场区：浏览 / 安装 / 更新 / 撤下；
-     安装器升级替换 + sha256 + 回滚；单测）。**开工前需用户拍板**（见 research/11 §十一）：
-     ① 索引仓库归属与名字（`ScreenMate-Plugins`，公开？）与是否开 Pages（P2）；
-     ② `CONTRIBUTING.md` / `blocklist.json` 初稿谁起（我起稿 or 用户写）；
-     ③ 发布边界确认（首次准入人工扫一眼 = 用户自己）。
+  0. **下轮起点：P1 插件市场 MVP 已实装（2026-12-16，开发版 `1.19.2-dev`，待建索引仓库 + 发版）**：
+     P0 = R8 隔离已随 v1.19.1 发布。P1 客户端侧已实现（docs/research/11 §四/§五/§十一）：
+     `ScreenMate.Plugins` 新增 `PluginMarketIndex`（index.json 强校验 + `PluginBlocklist`）/ `PluginMarketRules`
+     （过滤、版本规则、人话权限/分类）/ `PluginMarketClient`（ETag 缓存、断网退缓存、sha256 校验、本地目录源）/
+     `InstalledPluginStore`（installed-plugins.json：来源/版本/sha256）/ `PluginMarketService`（检查/安装/更新/下架禁用）；
+     `PluginInstaller` 升级替代（备份→换新→读回校验→失败回滚）+ `PluginService.ImportMarketPackage` / `Disable`；
+     设置 → 插件页两段（已安装含来源徽标+更新按钮 / 插件市场含搜索、分类、确认框、断网降级、打开即静默检查）；
+     `--market-source <目录或URL>` 可指向假索引；探针 `--market-probe <目录>`；单测 `PluginMarketTests`。
+     索引仓库文件初稿已生成在 `dist/ScreenMate-Plugins/`（README / CONTRIBUTING / blocklist.json / plugins/README.md /
+     `.github/workflows/publish.yml`）+ 构建脚本 `tools/build-market-index.py`。
+     **用户拍板（2026-12-16）**：索引仓库 `ScreenMate-Plugins`（公开、maikurakiandme 名下、Pages 留 P2）；
+     CONTRIBUTING / blocklist 我起稿用户审；首次准入人工扫一眼 = 用户自己。
+     **待做**：① 用户在 GitHub 建公开仓库并把 `dist/ScreenMate-Plugins/` 内容 push（首次 push 后可把
+     workflow 的 `SCREENMATE_TOOLS_REF` 固定到发布 tag/commit）；② 发版（功能版 v1.20.0，须先问用户）；
+     ③ 真机 `--dev-preview` 走一遍 设置 → 插件页 市场区（用本地假索引或真实仓库）。
      其它可选：真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）/
      自由布局拖拽与编辑模式真机目检（P0 改了 iframe 承载，建议下次开应用时顺手看）。
   1. ~~100 卡规模化改造~~ **已完成并发布 v1.18.0（2026-12-15）**：单次模糊 / Shadow DOM + blob 脚本隔离 /
@@ -802,6 +807,7 @@ ScreenMate/
   iframe 隔离链路下能注册并渲染出内容——插件文本由宿主 `CollectFrameReportAsync` 代读）。
   两者都在单实例互斥体之前分流，不影响正在跑的实例。
 - **插件隔离探针**：`ScreenMate.App.exe --isolation-probe [n]`（在单实例互斥体之前分流）→ 自己起窗口建 n 个插件虚拟主机（`p-<id>.screenmate.local`，全部请求由 `WebResourceRequested` 返回）+ iframe，验证独立 origin / `e.Source` 归属 / 跨源隔离 / `CoreWebView2Frame.PostWebMessageAsJson` 推送；最后一行 `verdict PASS|FAIL`（退出码 1 = FAIL）。**R8 隔离实装与开放插件市场都以它为准**（方案与实测数据见 docs/research/11 §六）
+- **插件市场探针**：`ScreenMate.App.exe --market-probe <本地假索引目录>`（在单实例互斥体之前分流）→ 用该目录的 `index.json` / `blocklist.json` / `*.ScreenMate` 跑一遍 检查 → 安装（sha256 + 来源记录 + 加载器可见）→ 无索引降级；输出进日志（前缀 `[market-probe]`），最后一行 `verdict PASS|FAIL`（退出码 1 = FAIL）。本地假索引的运行期开关：`--market-source <目录或URL>`（默认用 ScreenMate-Plugins 仓库 raw 地址）
 - **换副屏迁移回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/secondary-switch-check.ps1`（dev-sim 模拟两块副屏：设置里换副屏 → 接管中的容器要跟着迁；不需要真机）
 - **托盘菜单抓帧**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/grab-tray-menu-frames.ps1`（或双击同目录 `.cmd`；需正式实例在跑）→ 连抓菜单 40 帧到 `.pi/generated-tray/menu-frames/`，排查「菜单边框黑线」类渲染问题
 - **接缝几何探针**：`ScreenMate.App.exe --display-probe`（**只读**，不改显示配置）→ 打印各屏虚拟桌面矩形、接缝方向与当前空洞宽度、**光标可见性**（应用隐藏光标时为“不可见”）、当前光标墨迹与**碎片落点判定**；真机核对死区/碎片时先跑它（docs/design/34 + 35）

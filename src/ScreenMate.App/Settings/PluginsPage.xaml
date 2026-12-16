@@ -15,14 +15,44 @@
         </WrapPanel>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="PluginsPanel" />
+            <StackPanel>
+                <TextBlock Text="已安装" Style="{DynamicResource SectionHeaderStyle}" />
+                <StackPanel x:Name="PluginsPanel" />
+
+                <StackPanel x:Name="MarketSection">
+                    <TextBlock Text="插件市场" Style="{DynamicResource SectionHeaderStyle}" />
+                    <Border Style="{DynamicResource SettingCardStyle}">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="MarketSearchBox" Grid.Column="0"
+                                         ToolTip="按名称、id 或标签搜索"
+                                         TextChanged="OnMarketFilterChanged" />
+                                <ComboBox x:Name="MarketCategoryBox" Grid.Column="1"
+                                          Width="{DynamicResource InputWidthNarrowValue}"
+                                          Margin="8,0,0,0"
+                                          SelectionChanged="OnMarketFilterChanged" />
+                                <Button x:Name="CheckUpdatesButton" Grid.Column="2"
+                                        Content="检查更新" Margin="8,0,0,0"
+                                        Click="OnCheckUpdates" />
+                            </Grid>
+                            <TextBlock x:Name="MarketStatus" Style="{DynamicResource HintTextStyle}" />
+                        </StackPanel>
+                    </Border>
+                    <StackPanel x:Name="MarketList" />
+                </StackPanel>
+            </StackPanel>
         </ScrollViewer>
 
         <StackPanel Grid.Row="2">
             <TextBlock x:Name="PluginHint" Style="{DynamicResource HintTextStyle}" />
             <settings:DetailsExpander x:Name="PluginDetails" Header="技术细节" Margin="0,8,0,0">
                 <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
-                           Text="上移 / 下移决定插件卡片的先后：副屏默认的网格排列按这个顺序排卡片；用布局编辑器拖过之后，位置以布局为准。需要 API Key 的插件在各自页面里填写：Key 由本机加密保存，插件拿不到明文。" />
+                           Text="上移 / 下移决定插件卡片的先后：副屏默认的网格排列按这个顺序排卡片；用布局编辑器拖过之后，位置以布局为准。需要 API Key 的插件在各自页面里填写：Key 由本机加密保存，插件拿不到明文。市场里的插件由社区作者提交，安装前请看一眼它要求的权限；不想用时可以在上面卸载。" />
             </settings:DetailsExpander>
         </StackPanel>
     </Grid>

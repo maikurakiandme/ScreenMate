@@ -57,6 +57,13 @@ internal static class ProbeDispatcher
             return true;
         }
 
+        // 插件市场探针：本地假索引跑一遍 检查 → 安装 → 无索引降级（docs/research/11 §十）。
+        if (Has(args, "--market-probe"))
+        {
+            MarketProbe.Run(args, sink);
+            return true;
+        }
+
         // 接缝几何探针：只读，不改任何显示配置。
         if (Has(args, "--display-probe"))
         {

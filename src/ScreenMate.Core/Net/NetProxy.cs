@@ -297,7 +297,11 @@ public sealed class NetProxy
     /// 走代理时目标域名由代理服务器解析，本机的 IP 校验会失效——
     /// 此时内网边界只能靠「主机名判定 + 代理自身的策略」兜底。</para>
     /// </summary>
-    private static HttpClient CreateHardenedClient(bool allowPrivateHosts)
+    /// <summary>
+    /// 可复用的加固 HttpClient（插件市场下载器共用同一套边界）：
+    /// 关闭自动重定向（调用方自行逐跳校验）+ 连接层 DNS 内网校验。
+    /// </summary>
+    public static HttpClient CreateHardenedClient(bool allowPrivateHosts)
     {
         var handler = new SocketsHttpHandler
         {

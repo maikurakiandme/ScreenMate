@@ -11,6 +11,17 @@ public static class UpdateConfiguration
     /// </summary>
     public const string Repository = "https://github.com/maikurakiandme/ScreenMate";
 
+    /// <summary>
+    /// 插件市场索引地址（公开仓库 <c>ScreenMate-Plugins</c> 的 main 分支 raw 直链）。
+    /// 客户端只读静态文件 + Release 直链，不碰 GitHub API（docs/research/11 §一）。
+    /// </summary>
+    public const string PluginMarketIndexUrl =
+        "https://raw.githubusercontent.com/maikurakiandme/ScreenMate-Plugins/main/index.json";
+
+    /// <summary>插件市场下架名单（同仓库，与 index.json 同目录）。</summary>
+    public const string PluginMarketBlocklistUrl =
+        "https://raw.githubusercontent.com/maikurakiandme/ScreenMate-Plugins/main/blocklist.json";
+
     /// <summary>两次检查之间的最小间隔（GitHub API 未认证限流 60 次/小时/IP）。</summary>
     public static readonly TimeSpan MinimumCheckInterval = TimeSpan.FromMinutes(10);
 

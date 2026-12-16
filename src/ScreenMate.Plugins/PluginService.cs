@@ -19,6 +19,7 @@ public sealed class PluginService
     private readonly Action _refresh;
     private readonly Core.Secrets.SecretStore? _secrets;
     private readonly PluginStorageStore? _storage;
+    private readonly InstalledPluginStore? _installedStore;
     private readonly string _userPluginsRoot;
 
     public PluginService(
@@ -32,7 +33,8 @@ public sealed class PluginService
         Action refresh,
         Core.Secrets.SecretStore? secrets = null,
         IEnumerable<string>? reservedPluginIds = null,
-        PluginStorageStore? storage = null)
+        PluginStorageStore? storage = null,
+        InstalledPluginStore? installedStore = null)
     {
         _settingsStore = settingsStore;
         _settings = settings;
@@ -42,6 +44,7 @@ public sealed class PluginService
         _refresh = refresh;
         _secrets = secrets;
         _storage = storage;
+        _installedStore = installedStore;
         _userPluginsRoot = userPluginsRoot;
         _installer = new PluginInstaller(userPluginsRoot, tempRoot, log, reservedPluginIds);
     }
@@ -54,8 +57,64 @@ public sealed class PluginService
     public PluginInstallResult ImportZip(string zipPath)
     {
         var result = _installer.InstallFromZip(zipPath);
+        if (result.Success)
+        {
+            RecordInstalled(result.PluginId, InstalledPluginSources.Local, result.Version, null);
+        }
+
         AfterInstall(result);
         return result;
+    }
+
+    /// <summary>
+    /// 从市场安装 / 更新插件（docs/research/11 §四）：带 id / 版本 / sha256 校验，
+    /// 目标已存在时走升级替换 + 失败回滚；成功后记录来源为「市场」。
+    /// </summary>
+    public PluginInstallResult ImportMarketPackage(string zipPath, MarketPlugin plugin)
+    {
+        var result = _installer.InstallFromZip(
+            zipPath,
+            new PluginInstallOptions(
+                ReplaceExisting: true,
+                ExpectedPluginId: plugin.Id,
+                ExpectedVersion: plugin.Version,
+                ExpectedSha256: plugin.Sha256));
+
+        if (result.Success)
+        {
+            RecordInstalled(plugin.Id, InstalledPluginSources.Market, result.Version ?? plugin.Version, plugin.Sha256);
+        }
+
+        AfterInstall(result);
+        return result;
+    }
+
+    /// <summary>已安装插件记录（来源 / 版本 / sha256）；没有记录返回 null。</summary>
+    public InstalledPluginRecord? InstalledRecord(string pluginId) => _installedStore?.Find(pluginId);
+
+    /// <summary>禁用插件（下架名单命中时用）。返回是否真的改了状态。</summary>
+    public bool Disable(string pluginId)
+    {
+        if (string.IsNullOrWhiteSpace(pluginId)
+            || _settings.DisabledPlugins.Contains(pluginId, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        _settings.DisabledPlugins.Add(pluginId);
+        _settingsStore.Save(_settings);
+        _refresh();
+        return true;
+    }
+
+    private void RecordInstalled(string pluginId, string source, string? version, string? sha256)
+    {
+        _installedStore?.Record(new InstalledPluginRecord(
+            pluginId,
+            source,
+            version ?? string.Empty,
+            sha256,
+            DateTimeOffset.UtcNow));
     }
 
     /// <summary>卸载用户插件（内置插件不在用户插件目录内，不会被误删）。</summary>
@@ -69,6 +128,7 @@ public sealed class PluginService
         _pluginStore.Delete(pluginId);
         _storage?.Delete(pluginId);
         _secrets?.DeletePlugin(pluginId);
+        _installedStore?.Remove(pluginId);
         _settings.DisabledPlugins.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));
         _settings.PluginOrder.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));
         _settingsStore.Save(_settings);

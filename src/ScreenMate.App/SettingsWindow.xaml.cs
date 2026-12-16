@@ -21,6 +21,9 @@ public sealed class SettingsContext
     /// <summary>插件管理服务（导入 / 卸载 / 列表）。</summary>
     public required PluginService PluginService { get; init; }
 
+    /// <summary>插件市场服务（浏览 / 安装 / 更新 / 下架；docs/research/11 §四）。null = 未启用（探针等）。</summary>
+    public PluginMarketService? Market { get; init; }
+
     /// <summary>插件模板目录（供「打开模板目录」按钮用）。</summary>
     public required string PluginTemplatePath { get; init; }
 

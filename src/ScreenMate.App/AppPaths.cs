@@ -25,6 +25,8 @@ public sealed class AppPaths
         SettingsFile = Path.Combine(AppDataRoot, "settings.json");
         PendingPluginInstallFile = Path.Combine(AppDataRoot, "pending-plugin-install.txt");
         WallpaperCacheRoot = Path.Combine(AppDataRoot, "wallpaper-cache");
+        PluginMarketRoot = Path.Combine(AppDataRoot, "plugin-market");
+        InstalledPluginsFile = Path.Combine(AppDataRoot, "installed-plugins.json");
 
         Directory.CreateDirectory(AppDataRoot);
         Directory.CreateDirectory(UserPluginsRoot);
@@ -34,6 +36,7 @@ public sealed class AppPaths
         Directory.CreateDirectory(WebDataRoot);
         Directory.CreateDirectory(TempRoot);
         Directory.CreateDirectory(LogDirectory);
+        Directory.CreateDirectory(PluginMarketRoot);
     }
 
     /// <summary>%APPDATA%\ScreenMate</summary>
@@ -70,6 +73,12 @@ public sealed class AppPaths
 
     /// <summary>网络壁纸的本地缓存目录（下载后当文件夹壁纸轮播）。</summary>
     public string WallpaperCacheRoot { get; }
+
+    /// <summary>插件市场缓存（index.json / blocklist.json / 下载的包；docs/research/11 §三）。</summary>
+    public string PluginMarketRoot { get; }
+
+    /// <summary>已安装插件的来源记录（installed-plugins.json：来源 / 版本 / sha256）。</summary>
+    public string InstalledPluginsFile { get; }
 
     /// <summary>内置插件目录（随包，位于 WebRoot\plugins）。</summary>
     public string BuiltInPluginsRoot => Path.Combine(WebRoot, "plugins");

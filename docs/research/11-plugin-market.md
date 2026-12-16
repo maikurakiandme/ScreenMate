@@ -1,6 +1,6 @@
 # 11 插件市场：GitHub 当后端（集中索引 + 自动门禁）
 
-> 状态：**现行 · 方案已拍板；P0 = R8 插件隔离已随 v1.19.1 发布（2026-12-16），P1 市场 MVP 未开工**。
+> 状态：**现行 · 方案已拍板；P0 = R8 插件隔离已随 v1.19.1 发布（2026-12-16）；P1 市场 MVP 客户端侧已实装（2026-12-16，开发版 1.19.2-dev，待建索引仓库 + 发版）**。
 > 结论先行：**不搭服务器、不做后台**——一个公开的索引仓库 + 一条 GitHub Actions 流水线 + 一份静态
 > `index.json` 就是全部后端；你只维护「准入规则 + 一个 CI 脚本」。客户端只拉 `index.json`
 > 与包直链（**不碰 GitHub API**，避开 60 次/时/IP 的限流），在设置 → 插件页里完成浏览 / 安装 / 更新。
@@ -186,7 +186,30 @@ research/00 R8）：所有插件共享同一页面，`pluginId` 由插件自报�
 
 1. ~~WebView2 虚拟主机按插件动态映射方案是否可行~~ → **已落地**（见 §6.1 / §6.2）。
    剩余：真 4K 目检 / 自由布局拖拽与编辑模式手测（建议发版前做）。
-2. 索引仓库的仓库归属与名（`ScreenMate-Plugins`，公开）以及是否开 Pages（P2 再定）。
-3. `CONTRIBUTING.md` 与 `blocklist.json` 由你写初版还是我先起稿。
+2. ~~索引仓库的仓库归属与名~~ → **用户拍板（2026-12-16）**：公开仓库 `ScreenMate-Plugins`
+   （maikurakiandme 名下）；Pages 留到 P2 再定。
+3. ~~`CONTRIBUTING.md` 与 `blocklist.json` 初稿~~ → **我起稿、用户审**（初稿已生成在 `dist/ScreenMate-Plugins/`）。
 4. ~~P0 改动未发版~~ → **已随 v1.19.1 发布（2026-12-16）**，本机增量升级实测通过（delta 4.5s，1.19.0→1.19.1）；开发版号推进到 `1.19.2-dev`。
 5. 真机目检遗留：网格模式卡片高度（改由插件内容自然高度驱动）与自由布局拖拽 / 编辑模式手测——下次开应用时顺手看一眼。
+6. **P1 市场 MVP 实装（2026-12-16，客户端侧完成）**：
+   - 核心层（`ScreenMate.Plugins`）：`PluginMarketIndex`（`index.json` 强校验 + `PluginBlocklist`）、
+     `PluginMarketRules`（过滤 / 版本比较 / 人话权限与分类 / 搜索筛选）、`PluginMarketClient`
+     （ETag 缓存 + 断网退缓存 + sha256 校验 + 本地目录源）、`InstalledPluginStore`
+     （`installed-plugins.json`：来源 / 版本 / sha256）、`PluginMarketService`（检查 / 安装 / 更新 /
+     下架名单禁用）；`PluginInstaller` 升级替代（备份→换新→读回校验→失败回滚）+ sha256 / id / 版本校验；
+     `PluginService.ImportMarketPackage` / `Disable` / `InstalledRecord`。
+   - App 层：`Coordinators.PluginMarketCoordinator`（市场源解析：默认 raw 地址 / `--market-source` 本地目录或镜像 URL）、
+     `AppPaths.PluginMarketRoot` / `InstalledPluginsFile`、`UpdateConfiguration.PluginMarketIndexUrl` /
+     `PluginMarketBlocklistUrl`、设置 → 插件页两段（已安装：来源徽标 + 「更新到 vX」；插件市场：
+     搜索 / 分类 / 确认框展示人话权限 / 打开即静默检查 + 「检查更新」/ 断网降级文案）；
+     探针 `--market-probe <本地假索引目录>`；`CommandLineOptions.MarketSource`（`--market-source`）。
+   - 索引仓库文件初稿：`dist/ScreenMate-Plugins/`（README / CONTRIBUTING / blocklist.json / plugins/README.md /
+     `.github/workflows/publish.yml`）；构建脚本 `tools/build-market-index.py`（打包 + 生成 index.json +
+     校验 blocklist；与 `check-plugins.py` 一起由 workflow 从主仓库拉取，固定 `SCREENMATE_TOOLS_REF`）。
+   - 实测：`PluginMarketTests` + `PluginInstallerTests` 升级/回滚 + `CommandLineOptionsTests` 全绿；
+     `tools/build-market-index.py` 真目录试跑（模板改 id 的示例插件打包 + index 生成）；
+     `ScreenMate.App.exe --market-probe <假索引目录>` → 检查 / 安装 / 无索引降级 全 PASS（退出码 0）。
+   - **待做**：① 用户在 GitHub 建公开仓库 `ScreenMate-Plugins`，把 `dist/ScreenMate-Plugins/` 内容 push 上去
+     （首次 push 后建议把 workflow 的 `SCREENMATE_TOOLS_REF` 固定到主仓库某个发布 tag/commit）；
+     ② 发版 v1.20.0（功能版，需用户点头）；③ 真机 `--dev-preview` 走一遍 设置 → 插件页：
+     浏览 / 安装 / 更新 / 撤下 / 断网降级。
