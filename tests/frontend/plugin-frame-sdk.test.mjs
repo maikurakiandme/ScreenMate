@@ -185,6 +185,33 @@ test("只走 sm.visible 一条通道（旧宿主）也能暂停/恢复", async (
   }
 });
 
+test("托管定时器回调以注册对象为 this（42 §4.2 契约）", async () => {
+  const env = boot();
+  try {
+    // 时钟/倒数日/模板的写法：裸 this 回调，状态挂在注册对象上。
+    const def = {
+      ticks: 0,
+      init(ctx) {
+        this.ctx = ctx;
+        this.el = { text: "" };
+      },
+      start() {
+        this.timer = this.ctx.setInterval(function () {
+          this.el.text = "t" + this.ticks; // this 必须是注册对象，否则抛 TypeError 被吞、卡片停在首帧
+          this.ticks += 1;
+        }, 100);
+      },
+    };
+    env.register(def);
+    env.fire("load");
+    env.deliver({ sm: true, type: "sm.state", settings: {}, visible: true });
+    await sleep(450);
+    assert.ok(def.ticks >= 1, `回调 this 应是注册对象（ticks=${def.ticks}）`);
+  } finally {
+    env.dispose();
+  }
+});
+
 test("恢复不补跑：暂停期欠下的拍不会连环补发", async () => {
   const env = boot();
   try {

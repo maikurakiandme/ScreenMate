@@ -30,7 +30,7 @@
       render(this.ctx, this.el);
       this.timer = this.ctx.setInterval(function () {
         render(this.ctx, this.el);
-      }, 60000);
+      }.bind(this), 60000);
     },
 
     onSettingsChanged: function (settings) {

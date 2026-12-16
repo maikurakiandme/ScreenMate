@@ -335,6 +335,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
       动画预算：iframe 内 SDK 上报是否在跑动画，页面 `effects.js` 按档位下发 `allowed`（SDK 负责暂停/恢复）。
     - **插件定时器一律用 `ctx.setInterval` / `ctx.clearInterval`**（宿主统一调度，页面遮挡自动暂停）；
       插件里不要裸调 `setInterval`（`onVisibilityChanged` 仍转发，但不再靠它暂停）。
+      **回调的 `this` = 注册对象**（42 §4.2 契约，SDK 用 `fn.call(def)` 调）；内置插件一律再 `.bind(this)` 双保险
+      —— 裸 `this` 回调曾在旧调度器下每拍抛 TypeError 被静默吞掉、时钟停在首帧（2026-12-16 真凶）；
+      回归测试盯着「回调 this 必须是注册对象」与「时钟真的在走」（探针 `--plugins-probe` 会比对两帧文本）。
       **暂停/恢复只有一条通道**：iframe 内 `syncPaused` 把 `sm.visible` 与 `sm.paused` 合并后走 `setPaused`
       （恢复时平移 `next` 并重排 wake）；**不许再加第二条直写 `paused` 的路径**——
       R8 时两条通道各改一半，恢复不排 wake → 定时器（时钟/天气/用量）永久死掉（2026-12-16 修，回归测试
@@ -821,7 +824,8 @@ ScreenMate/
 - **100 卡压测 / 插件链路探针**（docs/research/10）：`ScreenMate.App.exe --perf-probe [n]`（默认 100 张合成卡片；
   R8 后在临时目录生成 n 个真实插件目录走完整 iframe 链路，1920×1080 窗口基线，日志看 `[perf-probe] report`：
   帧时间 p50/p95、长任务、JS 堆）；`ScreenMate.App.exe --plugins-probe`（不接管、不进托盘，验证 7 个内置插件在
-  iframe 隔离链路下能注册并渲染出内容——插件文本由宿主 `CollectFrameReportAsync` 代读）。
+  iframe 隔离链路下能注册并渲染出内容——插件文本由宿主 `CollectFrameReportAsync` 代读；
+  并隔 2.5 秒比对两帧时钟文本，`clock ticks: True` 才算托管定时器真的在走）。
   两者都在单实例互斥体之前分流，不影响正在跑的实例。
 - **插件隔离探针**：`ScreenMate.App.exe --isolation-probe [n]`（在单实例互斥体之前分流）→ 自己起窗口建 n 个插件虚拟主机（`p-<id>.screenmate.local`，全部请求由 `WebResourceRequested` 返回）+ iframe，验证独立 origin / `e.Source` 归属 / 跨源隔离 / `CoreWebView2Frame.PostWebMessageAsJson` 推送；最后一行 `verdict PASS|FAIL`（退出码 1 = FAIL）。**R8 隔离实装与开放插件市场都以它为准**（方案与实测数据见 docs/research/11 §六）
 - **插件市场探针**：`ScreenMate.App.exe --market-probe <本地假索引目录>`（在单实例互斥体之前分流）→ 用该目录的 `index.json` / `blocklist.json` / `*.ScreenMate` 跑一遍 检查 → 安装（sha256 + 来源记录 + 加载器可见）→ 无索引降级；输出进日志（前缀 `[market-probe]`），最后一行 `verdict PASS|FAIL`（退出码 1 = FAIL）。本地假索引的运行期开关：`--market-source <目录或URL>`（默认用 ScreenMate-Plugins 仓库 raw 地址）

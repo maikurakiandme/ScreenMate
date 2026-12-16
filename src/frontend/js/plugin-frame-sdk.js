@@ -150,7 +150,11 @@
       if (t.next <= now) {
         t.next = now + t.ms;
         try {
-          t.fn();
+          // 回调以注册对象为 this 调用（规范 docs/design/42 §4.2）：插件把状态挂在实例上
+          // （render(this.ctx, this.el)）；裸调 t.fn() 会让 this 指向定时器记录 →
+          // 每拍抛 TypeError 被这里吞掉、卡片停在首帧（2026-12-16 时钟不走的真凶）。
+          if (def) t.fn.call(def);
+          else t.fn();
         } catch (err) {
           console.error("插件定时器出错", err);
         }

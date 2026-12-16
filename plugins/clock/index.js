@@ -18,7 +18,7 @@
       render(this.ctx, this.el);
       this.timer = this.ctx.setInterval(function () {
         render(this.ctx, this.el);
-      }, 1000);
+      }.bind(this), 1000);
     },
 
     onSettingsChanged: function (settings) {

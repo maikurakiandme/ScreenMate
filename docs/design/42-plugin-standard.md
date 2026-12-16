@@ -191,7 +191,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | `ctx.appearance` | 运行时外观快照：`{ performanceTier: 'performance'\|'balanced'\|'saver', reducedMotion, highContrast, colorScheme }`（`colorScheme` 当前恒为 `'dark'`，见第五节） |
 | `ctx.bridge` | 已按插件 id 作用域化的桥：`ctx.bridge.call(method, params)`（自动带 `pluginId`；SDK 会把同一微任务里的多次调用合并成一批） |
 | `ctx.storage` | 私有存储：`get(key)` / `set(key, value)` / `remove(key)`（均返回 Promise；值必须可 JSON 序列化） |
-| `ctx.setInterval(fn, ms)` / `ctx.clearInterval(handle)` | **托管定时器**：全页一个调度器；页面遮挡自动暂停、恢复不补跑；间隔下限 100ms |
+| `ctx.setInterval(fn, ms)` / `ctx.clearInterval(handle)` | **托管定时器**：全页一个调度器；页面遮挡自动暂停、恢复不补跑；间隔下限 100ms；**回调以注册对象（`ScreenMate.register` 的对象）为 `this` 调用**（回调里可以直接写 `this.ctx` / `this.el`；建议再 `.bind(this)` 双保险） |
 | `ctx.light.set({ color, intensity, radius, falloff })` / `ctx.light.clear()` | 自己的氛围光源（全页最多 4 个；省电档关闭；参考 `plugins/lamp`） |
 
 ### 4.3 `ctx.storage` 边界（宿主强制）

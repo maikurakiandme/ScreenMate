@@ -146,8 +146,9 @@ internal static class PerfProbe
 
     /// <summary>
     /// 内置插件冒烟探针（<c>--plugins-probe</c>）：不接管、不进托盘，只在临时窗口里
-    /// 用真实 WebRoot 加载 6 个内置插件，验证 Shadow DOM / blob 脚本 / 托管定时器链路是否跑通，
-    /// 并把每张卡渲染出的文字前 40 字打到日志。
+    /// 用真实 WebRoot 加载 7 个内置插件，验证隔离 iframe / 托管定时器链路是否跑通，
+    /// 把每张卡渲染出的文字打到日志，并**隔 2.5 秒比对两帧时钟文本**（时钟不走 = 托管定时器断了；
+    /// 2026-12-16 踩过：只看首帧渲染的探针看不见「停在首帧」的时钟）。
     /// </summary>
     public static void RunPlugins(Action<string>? log = null)
     {
@@ -217,8 +218,18 @@ internal static class PerfProbe
                     "errors: window.__smPluginErrors || [] })");
                 var report = JsonSerializer.Deserialize<string>(raw);
                 log?.Invoke($"[plugins-probe] report {report ?? "null"}");
-                log?.Invoke($"[plugins-probe] frames {await host.CollectFrameReportAsync()}");
+                var frames1 = await host.CollectFrameReportAsync();
+                log?.Invoke($"[plugins-probe] frames {frames1}");
 
+                // 时钟在不在走：隔 2.5 秒（1s 定时器必过 2 拍）再读一次，文本没变 = 托管定时器没在跑。
+                await Task.Delay(2500);
+                var frames2 = await host.CollectFrameReportAsync();
+                var clockTicks = ClockTicked(frames1, frames2);
+                log?.Invoke($"[plugins-probe] clock ticks: {clockTicks}");
+                if (!clockTicks)
+                {
+                    exitCode = 1;
+                }
             }
             catch (Exception ex)
             {
@@ -235,6 +246,39 @@ internal static class PerfProbe
         timer.Start();
 
         app.Run(window);
+    }
+
+    /// <summary>两帧报告里的时钟文本有没有前进（相等 = 时钟冻结 / 托管定时器断了）。</summary>
+    private static bool ClockTicked(string frames1, string frames2)
+    {
+        var first = ExtractFrameText(frames1, "clock");
+        var second = ExtractFrameText(frames2, "clock");
+        return first.Length > 0 && second.Length > 0
+            && !string.Equals(first, second, StringComparison.Ordinal);
+    }
+
+    /// <summary>从 CollectFrameReportAsync 的 JSON 里取某个插件的文本（取不到返回空串）。</summary>
+    private static string ExtractFrameText(string framesJson, string id)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(framesJson);
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                if (item.TryGetProperty("id", out var itemId)
+                    && string.Equals(itemId.GetString(), id, StringComparison.Ordinal)
+                    && item.TryGetProperty("text", out var text))
+                {
+                    return text.GetString() ?? string.Empty;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // 报告格式不对：按「取不到」处理，让判据落在「时钟没走」上。
+        }
+
+        return string.Empty;
     }
 
     /// <summary>读 CDP Performance.getMetrics 的关键项（布局 / 样式重算 / 脚本 / 任务耗时 / JS 堆）。</summary>
