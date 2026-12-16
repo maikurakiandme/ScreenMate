@@ -24,8 +24,8 @@
     1: { t: "大致晴朗", e: "🌤️", f: "partly" },
     2: { t: "局部多云", e: "⛅", f: "partly" },
     3: { t: "阴", e: "☁️", f: "cloudy" },
-    45: { t: "有雾", e: "🌫️", f: "fog" },
-    48: { t: "雾凇", e: "🌫️", f: "fog" },
+    45: { t: "有雾", e: "☁️", f: "fog" },
+    48: { t: "雾凇", e: "☁️", f: "fog" },
     51: { t: "小毛毛雨", e: "🌦️", f: "rain" },
     53: { t: "毛毛雨", e: "🌦️", f: "rain" },
     55: { t: "大毛毛雨", e: "🌧️", f: "rain" },
@@ -696,7 +696,8 @@
     var sunTo = themeColor(ctx, "sun", "accentTo", sunColor);
     var sunEl = q(self, ".wx-sun");
     sunEl.style.backgroundImage =
-      "radial-gradient(circle, " + withAlpha(sunColor, "f2") + " 0%, " + withAlpha(sunTo, "99") + " 38%, transparent 72%)";
+      "radial-gradient(circle, " + withAlpha(sunColor, "ee") + " 0%, " + withAlpha(sunTo, "99") + " 22%, " +
+      withAlpha(sunTo, "44") + " 44%, transparent 68%)";
 
     var rayStops = [];
     for (var r = 0; r < 8; r++) {
@@ -723,8 +724,8 @@
     var cloudTo = themeColor(ctx, "cloud", "accentTo", cloudColor);
     var cloudA = q(self, ".wx-clouds-a");
     cloudA.style.backgroundImage = [
-      "radial-gradient(ellipse 62% 36% at 50% 30%, " + withAlpha(cloudColor, "b8") + ", transparent 72%)",
-      "radial-gradient(ellipse 44% 26% at 26% 64%, " + withAlpha(cloudTo, "96") + ", transparent 74%)",
+      "radial-gradient(ellipse 62% 36% at 50% 30%, " + withAlpha(cloudColor, "c4") + ", transparent 72%)",
+      "radial-gradient(ellipse 44% 26% at 26% 64%, " + withAlpha(cloudTo, "a8") + ", transparent 74%)",
     ].join(", ");
     cloudA.style.backgroundSize = "50% 100%";
     cloudA.style.backgroundRepeat = "repeat-x";
@@ -742,22 +743,23 @@
     var gust = (activeEntry(self) && activeEntry(self).model && activeEntry(self).model.now.gust) || 0;
     var slant = Math.min(14, Math.round(gust / 5));
     var angle = 96 + slant;
-    rainLayer(q(self, ".wx-rain-a"), angle, 48, 8, 2, rainColor, "55");
-    rainLayer(q(self, ".wx-rain-b"), angle - 5, 32, 6, 2, rainColor, "44");
-    rainLayer(q(self, ".wx-rain-c"), angle + 4, 56, 12, 3, rainColor, "33");
+    rainLayer(q(self, ".wx-rain-a"), angle, 48, 8, 2, rainColor, "44");
+    rainLayer(q(self, ".wx-rain-b"), angle - 5, 32, 6, 2, rainColor, "36");
+    rainLayer(q(self, ".wx-rain-c"), angle + 4, 56, 12, 3, rainColor, "2a");
 
-    // 雪花（tile 周期 28 / 48，与 keyframes 的 56 / 48 对齐）。
+    // 雪花（tile 周期 28 / 48，与 keyframes 的 56 / 48 对齐；粒径小、透明度低，
+    // 文字区由 scrim 压暗顺带把雪淡出，不遮读数）。
     var snowColor = themeColor(ctx, "snow", "accent", "var(--text-primary)");
-    snowLayer(q(self, ".wx-snow-a"), 28, 2, snowColor, "dd");
-    snowLayer(q(self, ".wx-snow-b"), 48, 3, snowColor, "aa");
+    snowLayer(q(self, ".wx-snow-a"), 28, 2, snowColor, "99");
+    snowLayer(q(self, ".wx-snow-b"), 48, 2, snowColor, "77");
 
     // 雾带。
     var fogColor = themeColor(ctx, "fog", "accent", "var(--text-tertiary)");
     var fogTo = themeColor(ctx, "fog", "accentTo", fogColor);
     var fogEl = q(self, ".wx-fog");
     fogEl.style.backgroundImage = [
-      "radial-gradient(ellipse 58% 28% at 50% 42%, " + withAlpha(fogColor, "66") + ", transparent 76%)",
-      "radial-gradient(ellipse 48% 24% at 30% 70%, " + withAlpha(fogTo, "55") + ", transparent 78%)",
+      "radial-gradient(ellipse 58% 28% at 50% 42%, " + withAlpha(fogColor, "4a") + ", transparent 76%)",
+      "radial-gradient(ellipse 48% 24% at 30% 70%, " + withAlpha(fogTo, "3c") + ", transparent 78%)",
     ].join(", ");
     fogEl.style.backgroundSize = "50% 100%";
     fogEl.style.backgroundRepeat = "repeat-x";
@@ -874,7 +876,9 @@
 
     var meta = [];
     if (day) {
-      meta.push("<span>↑" + escapeHtml(fmtTemp(day.tmax, unit)) + "° ↓" + escapeHtml(fmtTemp(day.tmin, unit)) + "°</span>");
+      meta.push(
+        "<span>高 <b>" + escapeHtml(fmtTemp(day.tmax, unit)) + "°</b> 低 <b>" +
+        escapeHtml(fmtTemp(day.tmin, unit)) + "°</b></span>");
       meta.push('<span class="wx-sep">·</span>');
     }
     meta.push(
@@ -911,23 +915,23 @@
       var info = CODES[h.code] || { e: "🌡️" };
       var pop = h.pop === null ? 0 : Math.max(0, Math.min(100, h.pop));
       html.push(
-        '<div class="wx-hour"><div class="wx-hour-label">' + escapeHtml(h.label) + "</div>" +
+        '<div class="wx-hour"><div class="wx-hour-label">' + escapeHtml(i === 0 ? "现在" : h.label) + "</div>" +
         '<div class="wx-hour-icon" aria-hidden="true">' + info.e + "</div>" +
         '<div class="wx-hour-temp">' + escapeHtml(fmtTemp(h.temp, unit)) + "°</div>" +
-        '<div class="wx-hour-pop" aria-hidden="true"><i style="width:' + pop + "%;background:" + rainColor + '"></i></div></div>');
+        '<div class="wx-hour-pop" aria-hidden="true"><i style="width:' + (pop < 10 ? 0 : pop) + "%;background:" + rainColor + '"></i></div></div>');
     }
     q(self, ".wx-hours").innerHTML = html.join("");
     q(self, ".wx-hours").setAttribute("aria-label", "24 小时预报，降水概率 " +
-      model.hours.map(function (h) {
-        return h.label + " " + (h.pop === null ? "—" : Math.round(h.pop) + "%");
-      }).join("，"));
+      model.hours.slice(0, 6).map(function (h) {
+        return (h.label) + " " + (h.pop === null ? "—" : Math.round(h.pop) + "%");
+      }).join("，") + "，后续省略");
   }
 
   function renderDays(self, entry) {
     var model = entry.model;
     var unit = unitOf(self.ctx);
-    var warm = themeColor(self.ctx, "sun", "accent", "var(--text-primary)");
-    var cool = themeColor(self.ctx, "rain", "accentTo", "var(--text-secondary)");
+    var warm = themeColor(self.ctx, "temp-warm", "accent", themeColor(self.ctx, "sun", "accent", "var(--text-primary)"));
+    var cool = themeColor(self.ctx, "temp-cool", "accent", themeColor(self.ctx, "rain", "accentTo", "var(--text-secondary)"));
     var lo = Infinity;
     var hi = -Infinity;
     model.days.forEach(function (d) {
@@ -975,25 +979,24 @@
     var uv = model.days.length ? model.days[0].uv : null;
     var info = moonPhase(new Date());
 
-    function chip(icon, label, value) {
-      return '<div class="wx-chip"><span class="wx-chip-icon" aria-hidden="true">' + icon + "</span>" +
-        escapeHtml(label) + " <b>" + escapeHtml(dash(value)) + "</b></div>";
+    function chip(label, valueHtml) {
+      return '<div class="wx-chip">' + escapeHtml(label) + " <b>" + valueHtml + "</b></div>";
     }
 
     var html = [];
     if (air) {
-      html.push(chip("🍃", "AQI", air.aqi === null ? "—" : Math.round(air.aqi) + " " + aqiWord(air.aqi)));
-      html.push(chip("🌫️", "PM2.5", air.pm25 === null ? "—" : Math.round(air.pm25)));
+      html.push(chip("AQI", escapeHtml(air.aqi === null ? "—" : Math.round(air.aqi) + " " + aqiWord(air.aqi))));
+      html.push(chip("PM2.5", escapeHtml(air.pm25 === null ? "—" : Math.round(air.pm25)) + '<span class="wx-chip-unit">μg/m³</span>'));
     }
-    html.push(chip("☀️", "UV", uv === null ? "—" : Math.round(uv) + " " + uvWord(uv)));
-    html.push(chip("💧", "露点", dash(round(dew) === null ? null : round(dew) + "°")));
-    html.push(chip("🎈", "气压", dash(round(model.now.pressure) === null ? null : round(model.now.pressure) + "hPa")));
-    html.push(chip("👁", "能见度", visText));
-    html.push(chip("☁️", "云量", dash(round(model.now.cloud) === null ? null : round(model.now.cloud) + "%")));
-    html.push(chip("💨", "阵风", dash(round(model.now.gust) === null ? null : round(model.now.gust) + "km/h")));
-    html.push(chip("🌅", "日出", fmtClock(model.sun.rise)));
-    html.push(chip("🌇", "日落", fmtClock(model.sun.set)));
-    html.push(chip(info.icon, "月相", info.name + " " + Math.round(info.illum * 100) + "%"));
+    html.push(chip("UV", escapeHtml(uv === null ? "—" : Math.round(uv) + " " + uvWord(uv))));
+    html.push(chip("露点", escapeHtml(dash(round(dew) === null ? null : round(dew) + "°"))));
+    html.push(chip("气压", escapeHtml(dash(round(model.now.pressure) === null ? null : round(model.now.pressure) + "hPa"))));
+    html.push(chip("能见度", escapeHtml(visText)));
+    html.push(chip("云量", escapeHtml(dash(round(model.now.cloud) === null ? null : round(model.now.cloud) + "%"))));
+    html.push(chip("阵风", escapeHtml(dash(round(model.now.gust) === null ? null : round(model.now.gust) + "km/h"))));
+    html.push(chip("日出", escapeHtml(fmtClock(model.sun.rise))));
+    html.push(chip("日落", escapeHtml(fmtClock(model.sun.set))));
+    html.push(chip("月相", escapeHtml(info.name + " " + Math.round(info.illum * 100) + "%")));
     q(self, ".wx-details").innerHTML = html.join("");
   }
 

@@ -27,8 +27,8 @@
     "providers": {
       "sky-day": {
         "name": "白日天空",
-        "accent": "#6FB2E8",
-        "accentTo": "#C8E6FA"
+        "accent": "#3A6FA8",
+        "accentTo": "#86B4DF"
       },
       "sky-dusk": {
         "name": "暮色天空",
@@ -42,8 +42,8 @@
       },
       "sky-overcast": {
         "name": "阴天",
-        "accent": "#4E5B6B",
-        "accentTo": "#8C9AAB"
+        "accent": "#39444F",
+        "accentTo": "#63727F"
       },
       "sky-rain": {
         "name": "雨天",
@@ -52,8 +52,8 @@
       },
       "sky-snow": {
         "name": "雪天",
-        "accent": "#5F7086",
-        "accentTo": "#C0CFDF"
+        "accent": "#445E7A",
+        "accentTo": "#8AA2B8"
       },
       "sky-storm": {
         "name": "雷暴",
@@ -94,6 +94,14 @@
         "name": "闪电",
         "accent": "#FFF6CC",
         "accentTo": "#BFD9FF"
+      },
+      "temp-cool": {
+        "name": "低温端",
+        "accent": "#5FA8E0"
+      },
+      "temp-warm": {
+        "name": "高温端",
+        "accent": "#FFB86B"
       }
     }
   },

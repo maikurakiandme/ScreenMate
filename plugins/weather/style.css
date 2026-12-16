@@ -67,7 +67,7 @@
    尺寸用百分比 + aspect-ratio 随卡片缩放（em 会在小卡上过大）；
    不给尺寸会场成 0×0 永远不可见。 */
 .wx-sun {
-  width: 22%;
+  width: 17%;
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
 }
@@ -159,7 +159,17 @@
 .wx-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, transparent 0%, transparent 32%, var(--surface-overlay) 64%, var(--glass-fill) 100%);
+  /* 顶/底双压暗带、中段留天窗：天窗只给大字（temp / 描述），
+     小字区（地点条 / meta / 逐时以下）一律压到深底（对比度硬线 docs/design/40 §九.1）。 */
+  background: linear-gradient(
+    180deg,
+    var(--glass-fill) 0%,
+    var(--surface-overlay) 10%,
+    transparent 22%,
+    transparent 28%,
+    var(--surface-overlay) 36%,
+    var(--glass-fill) 48%
+  );
 }
 
 /* 各层按场景属性显隐（JS 写 data-*，CSS 不做数值判断）。 */
@@ -512,6 +522,11 @@
   height: 100%;
   padding: var(--space-12);
   overflow: hidden;
+}
+
+/* 文字阴影只给天窗里的 hero 区（暗带上的小字带阴影会发虚）。 */
+.wx-now-temp,
+.wx-now-desc {
   text-shadow: 0 var(--stroke-width-thick) var(--space-8) var(--surface-overlay);
 }
 
@@ -531,7 +546,7 @@
   padding: var(--space-2) var(--space-8);
   border: var(--stroke-width-thin) solid var(--stroke-alpha);
   border-radius: var(--radius-x-large);
-  background: transparent;
+  background: var(--surface-overlay);
   color: var(--text-secondary);
   font-family: inherit;
   font-size: var(--font-size-caption);
@@ -539,19 +554,22 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-shadow: 0 var(--stroke-width-thick) var(--space-8) var(--surface-overlay);
+  transition: background var(--duration-fast) var(--easing-standard);
 }
 
 .wx-place:hover {
-  background: var(--glass-highlight);
+  background: var(--surface-card-hover);
 }
 
 .wx-place:focus-visible {
-  outline: var(--stroke-width-thick) solid var(--accent-foreground);
+  outline: var(--focus-stroke-width) solid var(--accent-foreground);
   outline-offset: var(--stroke-width-thick);
+  box-shadow: 0 0 0 var(--stroke-width-thin) var(--focus-inner);
 }
 
 .wx-place[aria-selected="true"] {
-  background: var(--glass-highlight);
+  background: var(--surface-card);
   border-color: var(--stroke-divider);
   color: var(--text-primary);
 }
@@ -602,7 +620,8 @@
 }
 
 .wx-now-desc {
-  font-size: var(--font-size-body-large);
+  font-size: var(--font-size-subtitle);
+  font-weight: var(--font-weight-semi-bold);
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -657,7 +676,7 @@
 
 .wx-hour-pop {
   width: 60%;
-  height: var(--stroke-width-thick);
+  height: var(--stroke-width-thicker);
   border-radius: var(--radius-circular);
   background: var(--stroke-subtle);
   overflow: hidden;
@@ -691,6 +710,12 @@
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
+}
+
+/* 今天：层级靠字重（规范 §三），不靠颜色。 */
+.wx-day:first-child .wx-day-name {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semi-bold);
 }
 
 .wx-day-temps {
@@ -746,13 +771,14 @@
   text-overflow: ellipsis;
 }
 
-.wx-chip-icon {
-  flex: none;
-}
-
 .wx-chip b {
   color: var(--text-primary);
   font-weight: var(--font-weight-semi-bold);
+}
+
+.wx-chip-unit {
+  margin-left: var(--space-2);
+  color: var(--text-tertiary);
 }
 
 /* 脚注。 */
