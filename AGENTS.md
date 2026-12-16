@@ -13,12 +13,12 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.19.0**（2026-12-16 发布：**插件规范 v1**（唯一权威 = docs/design/42）+
-  工程化门禁 + 内置插件/模板迁移：插件私有存储 `ctx.storage`、外观状态 `ctx.appearance`、状态补发、
-  manifest 元信息与严格校验、密钥前缀白名单修复；上一版 v1.18.2 为卡片外观微调；
-  v1.18.1 为副屏卡片全局外观 + 布局编辑器「自动整理」；v1.18.0 为 100 卡规模化改造，见 [docs/research/10](docs/research/10-scale-to-100-plugins.md)；
-  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.19.0.md`），
-  **开发中的版本号 `1.19.1-dev`**（csproj 里的 `<Version>`）。
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.19.1**（2026-12-16 发布：**R8 插件隔离**——每插件独立源 iframe，
+  宿主按消息来源判定 pluginId、宿主页面桥白名单；方案见 [docs/research/11](docs/research/11-plugin-market.md) §6.2；
+  上一版 v1.19.0 为插件规范 v1（权威 = docs/design/42）+ 工程化门禁 + 内置插件迁移；
+  v1.18.x 为卡片外观微调 / 全局外观 + 自动整理 / 100 卡规模化改造，见 [docs/research/10](docs/research/10-scale-to-100-plugins.md)；
+  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.19.1.md`），
+  **开发中的版本号 `1.19.2-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -26,7 +26,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   三道门禁（`ThemeTokensTests` / `ThemeArtifactTests` / `tools/check-design.py`）。
   **不做**：文本缩放（Win11 文字大小）——要做等于重排所有行基元，收益低。
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
-  插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
+  插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`；**每插件独立源 iframe 隔离**）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
   内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
   系统监控（CPU/内存/GPU/温度/风扇，docs/design/33）、
@@ -49,12 +49,18 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - ~~2026-12-16 布局编辑器两个缩放 bug~~ **已修并随 v1.18.1 发布**：① 缩放只能拖大、拖不回去
     （内容高度下限改为临时 `height: auto` 量自然高度）；② 两张卡重叠时下层缩放手柄画到上层卡上
     （`.plugin` 加 `isolation: isolate`）；记录见 docs/design/23 与 40。
-  0. **下轮起点：插件市场 P1（P0 = R8 隔离已落地，2026-12-16，未发版）**：
-     P0 已做：每插件独立 iframe（`https://p-<label>-<hash>.screenmate.local`，请求全由
+  0. **下轮起点：插件市场 P1 市场 MVP（P0 = R8 隔离已随 v1.19.1 发布，2026-12-16）**：
+     P0 已发版：每插件独立 iframe（`https://p-<label>-<hash>.screenmate.local`，请求全由
      `WebResourceRequested` 提供）+ 宿主按消息来源 `e.Source` 反推真实 pluginId + 宿主页面桥白名单；
-     详见 docs/research/11 §6.2 / §十。**下一步 = P1 市场 MVP**（索引仓库 + CI 打包 + 客户端市场页 +
-     安装器升级替换），方案见 docs/research/11；或先发版让 P0 进正式版。
-     其它可选：真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）。
+     方案 + 实测见 [docs/research/11](docs/research/11-plugin-market.md) §6.2 / §十。
+     **下一步 = P1 市场 MVP**（集中索引仓库 PR + GitHub Actions 跑 `check-plugins.py` 打包 →
+     滚动 Release + 静态 `index.json`；客户端设置 → 插件页市场区：浏览 / 安装 / 更新 / 撤下；
+     安装器升级替换 + sha256 + 回滚；单测）。**开工前需用户拍板**（见 research/11 §十一）：
+     ① 索引仓库归属与名字（`ScreenMate-Plugins`，公开？）与是否开 Pages（P2）；
+     ② `CONTRIBUTING.md` / `blocklist.json` 初稿谁起（我起稿 or 用户写）；
+     ③ 发布边界确认（首次准入人工扫一眼 = 用户自己）。
+     其它可选：真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）/
+     自由布局拖拽与编辑模式真机目检（P0 改了 iframe 承载，建议下次开应用时顺手看）。
   1. ~~100 卡规模化改造~~ **已完成并发布 v1.18.0（2026-12-15）**：单次模糊 / Shadow DOM + blob 脚本隔离 /
      SDK v2 批量桥 / 托管定时器 / 增量生命周期 / 性能档位 + 看门狗 / 光效层 + 台灯插件 / 自适应网格
      （autoColumns 上限 16、紧凑卡片隐藏头、manifest `minSize`、clock/weather/sysmon 自适应）/
@@ -66,7 +72,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
        没有 4K 屏时用 `tools\perf-probe.ps1` 测 4K 等效面积（`--size` 是物理像素）。
      - 全屏应用盖住副屏时的「遮挡暂停」检测（当时评估易误报，未做）。
      - 可选性能优化（当前不是瓶颈）：`system.stats` 宿主推送代替每卡轮询、桥处理移出 UI 线程。
-     - 组合根下一批拆分（docs/design/32 §六）仍为可选；插件市场开放前先做 R8 隔离。
+     - 组合根下一批拆分（docs/design/32 §六）仍为可选（R8 隔离已做，见 research/11）。
   3. **旧一轮备忘记事（2026-12-13，均已了结）**：组合根拆分 / PR #5 / 托盘图标目检 / 覆盖补测 /
      CI `--gdi-probe` 全过上收；其余 dependabot 分支（checkout-7 / setup-dotnet-6 / NuGet 五支）未动，下次盘点。
 
