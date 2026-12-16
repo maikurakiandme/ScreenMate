@@ -13,8 +13,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.21.1**（2026-12-16 发布：**补丁修复**——本地代理联网被内网拦截误杀 /
-  插件托管定时器暂停恢复后死掉 / market-probe 污染内置插件，三处修复见 CHANGELOG；
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.21.2**（2026-12-16 发布：**补丁修复**——时钟停在首帧
+  （托管定时器回调 `this` 绑定，v1.19.0 插件迁移引入）；v1.21.1 同日修：本地代理联网被误杀 /
+  暂停恢复后定时器死掉 / market-probe 污染内置插件；
   上一版 v1.21.0 为**插件市场 P2**——历史版本回滚 / 重装（「版本…」入口 + 索引 `history`）、
   插件截图（可选 manifest `screenshot` + 索引 `screenshotUrl`）、网页版插件目录（GitHub Pages `site/`）、
   作者 CI 模板 `templates/plugin-ci.yml`；方案见 [docs/research/11](docs/research/11-plugin-market.md) §三/§四/§五/§十一；
@@ -23,7 +24,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   v1.19.0 为插件规范 v1（权威 = docs/design/42）+ 工程化门禁 + 内置插件迁移；
   v1.18.x 为卡片外观微调 / 全局外观 + 自动整理 / 100 卡规模化改造，见 [docs/research/10](docs/research/10-scale-to-100-plugins.md)；
   见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.21.0.md`），
-  **开发中的版本号 `1.21.2-dev`**（csproj 里的 `<Version>`）。
+  **开发中的版本号 `1.21.3-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
