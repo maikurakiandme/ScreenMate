@@ -13,11 +13,12 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.18.2**（2026-12-16 发布：卡片外观滑块 1 级微调、
-  「恢复默认外观」、关掉外框线时去掉高光与阴影；v1.18.1 为副屏卡片全局外观 + 布局编辑器「自动整理」；
-  v1.18.0 为 100 卡规模化改造，见 [docs/research/10](docs/research/10-scale-to-100-plugins.md)；
-  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.18.2.md`），
-  **开发中的版本号 `1.18.3-dev`**（csproj 里的 `<Version>`）。
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.19.0**（2026-12-16 发布：**插件规范 v1**（唯一权威 = docs/design/42）+
+  工程化门禁 + 内置插件/模板迁移：插件私有存储 `ctx.storage`、外观状态 `ctx.appearance`、状态补发、
+  manifest 元信息与严格校验、密钥前缀白名单修复；上一版 v1.18.2 为卡片外观微调；
+  v1.18.1 为副屏卡片全局外观 + 布局编辑器「自动整理」；v1.18.0 为 100 卡规模化改造，见 [docs/research/10](docs/research/10-scale-to-100-plugins.md)；
+  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.19.0.md`），
+  **开发中的版本号 `1.19.1-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
