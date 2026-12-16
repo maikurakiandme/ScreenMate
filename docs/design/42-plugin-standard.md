@@ -216,6 +216,9 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
   - 文字/线条/表面一律用 `tokens.css` 的语义 token（`--text-primary`、`--text-secondary`、
     `--surface-tertiary`、`--stroke-divider`、`--glass-*`、`--data-*` 等）——token 变了自动跟随；
   - **不得写死颜色**（门禁：CSS 颜色字面量由 `check-design.py` 拦；JS 颜色字面量由 `check-plugins.py` 拦）；
+  - **插件 CSS 里 `var(--x)` 只能引用 `tokens.css` 已有 token**（`check-design.py` 会查「不存在的 CSS 变量」）——
+    插件专属的动态色（如天气场景调色板）放 `theme.providers`、由 JS 读 `ctx.theme` 写**内联样式**
+    （透明度变体 = hex + 两位 alpha 后缀；参考 `plugins/weather`，见 [43](43-weather-plugin.md)）；
   - 不得假设浅色背景（不要用黑色文字、白色纯底块）。
 - **设置页**由宿主 WPF 渲染，自动跟随系统深浅色与强调色——插件不负责绘制设置界面，
   只通过 `settings` schema 描述字段。
@@ -341,6 +344,6 @@ description / iconGlyph）、宿主版本要求（`minAppVersion`）、能力白
 | 倒数日 | `countdown` | 1.1.0 | productivity | — | 设置文本转义；紧凑态收提示 |
 | 台灯 | `lamp` | 1.1.0 | ambient | — | 光色来自 manifest `theme.providers`；`ctx.light`；reduced-motion |
 | 系统监控 | `sysmon` | 1.2.0 | system | `system-stats` | 实例级定时器/GPU 节点；厂商标识色来自 `theme.providers`；`onSizeChanged` 紧凑态 |
-| 天气 | `weather` | 1.1.0 | weather | `net` | 缓存迁到 `ctx.storage`（单 key 多城市映射，上限 8）；文本转义 |
+| 天气 | `weather` | 2.0.0 | weather | `net` | 完整天气面板（实况/逐时/7 天/空气/天文）+ 天气场景动画（纯 CSS 分层场景，颜色来自 14 项 `theme.providers` 调色板）；IP 自动定位 + 多地点（区县级地理编码）；设计记录见 [43](43-weather-plugin.md) |
 | Token 用量 | `token-usage` | 1.3.0 | finance | `net` | 缓存迁到 `ctx.storage`；品牌色来自 `theme.providers`（去掉 JS 颜色常量）；实例级状态 |
 | 模板 | `my-plugin` | 0.1.0 | other | — | 完整规范示例（元信息 / 生命周期 / 容器查询 / 转义 / README 清单） |

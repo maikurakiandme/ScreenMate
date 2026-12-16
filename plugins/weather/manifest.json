@@ -3,17 +3,18 @@
   "name": "天气",
   "icon": "🌤",
   "iconGlyph": "E706",
-  "description": "天气与温度",
+  "description": "完整天气面板：实况、逐时、7 天、空气质量，天气场景动画随真实天气变化",
   "author": "ScreenMate",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
   "category": "weather",
   "license": "MIT",
+  "tags": ["天气", "预报", "空气质量", "动画"],
   "size": {
     "w": 2,
-    "h": 1
+    "h": 2
   },
   "minSize": {
     "w": 120,
@@ -22,12 +23,86 @@
   "permissions": [
     "net"
   ],
+  "theme": {
+    "providers": {
+      "sky-day": {
+        "name": "白日天空",
+        "accent": "#6FB2E8",
+        "accentTo": "#C8E6FA"
+      },
+      "sky-dusk": {
+        "name": "暮色天空",
+        "accent": "#3D4E82",
+        "accentTo": "#E98A5B"
+      },
+      "sky-night": {
+        "name": "夜空",
+        "accent": "#0D1730",
+        "accentTo": "#2A4270"
+      },
+      "sky-overcast": {
+        "name": "阴天",
+        "accent": "#4E5B6B",
+        "accentTo": "#8C9AAB"
+      },
+      "sky-rain": {
+        "name": "雨天",
+        "accent": "#3E4C5E",
+        "accentTo": "#728CA3"
+      },
+      "sky-snow": {
+        "name": "雪天",
+        "accent": "#5F7086",
+        "accentTo": "#C0CFDF"
+      },
+      "sky-storm": {
+        "name": "雷暴",
+        "accent": "#1C2436",
+        "accentTo": "#44506B"
+      },
+      "sun": {
+        "name": "日光",
+        "accent": "#FFD27D",
+        "accentTo": "#FF9E4F"
+      },
+      "moon": {
+        "name": "月光",
+        "accent": "#E4ECFA",
+        "accentTo": "#98AED9"
+      },
+      "cloud": {
+        "name": "云层",
+        "accent": "#A8B8C9",
+        "accentTo": "#64768C"
+      },
+      "rain": {
+        "name": "雨丝",
+        "accent": "#A7D3F5",
+        "accentTo": "#5FA8E0"
+      },
+      "snow": {
+        "name": "雪花",
+        "accent": "#FFFFFF",
+        "accentTo": "#D8E6F5"
+      },
+      "fog": {
+        "name": "雾带",
+        "accent": "#CBD6E2",
+        "accentTo": "#8496AA"
+      },
+      "bolt": {
+        "name": "闪电",
+        "accent": "#FFF6CC",
+        "accentTo": "#BFD9FF"
+      }
+    }
+  },
   "settings": [
     {
-      "key": "city",
+      "key": "locations",
       "type": "string",
-      "label": "城市",
-      "default": "北京"
+      "label": "地点（逗号分隔，支持「自动定位」）",
+      "default": "自动定位"
     },
     {
       "key": "unit",
@@ -38,6 +113,12 @@
         "C",
         "F"
       ]
+    },
+    {
+      "key": "animations",
+      "type": "boolean",
+      "label": "天气动画",
+      "default": true
     }
   ]
 }

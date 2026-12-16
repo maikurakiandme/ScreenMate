@@ -39,6 +39,7 @@
 | 12 | [Token Plan 用量插件](design/12-token-usage-plugin.md) | 现行 | 宿主代持密钥 + 多 provider 分块 |
 | 29 | [托盘信息区回退到系统 tooltip](design/29-tray-tooltip-fallback.md) | 现行 | 托盘展示层的**当前实现**；内容模型与插件通道沿用 25 的设计 |
 | 33 | [系统监控插件（GPU / 温度 / 风扇）](design/33-system-monitor-plugin.md) | 现行 | 各指标的数据源分工（DXGI / PDH / nvidia-smi / WMI）、LUID 关联键、采样不卡 UI 的约束、已知边界 |
+| 43 | [天气插件 v2（全量信息 + 场景动画）](design/43-weather-plugin.md) | 现行 | 天气 app 级信息面（实况/逐时/7 天/空气/天文）、IP 自动定位 + 多地点（区县级）、纯 CSS 分层天气场景（颜色来自 `theme.providers` 调色板）、响应式降级链与验证清单 |
 
 ### 接管与光标
 
