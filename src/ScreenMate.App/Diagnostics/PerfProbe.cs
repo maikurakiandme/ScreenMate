@@ -39,13 +39,18 @@ internal static class PerfProbe
         var bridge = new BridgeDispatcher(logSink);
         bridge.Register("log", _ => true);
 
+        // 压测插件（docs/research/11）：R8 隔离后插件在独立 iframe 里，页面不能再凭空造 blob 插件 →
+        // 由探针在临时目录生成 N 个真实插件目录走同一条加载 / 隔离主机 / iframe 链路。
+        var stressPluginsRoot = Path.Combine(paths.AppDataRoot, "stress-plugins");
+        PrepareStressPlugins(stressPluginsRoot, count);
+
         var host = new DashboardHost(
             paths,
             () => new PluginLoader(new PluginSettingsStore(paths.PluginSettingsRoot)),
             bridge,
             logSink,
             app.Dispatcher,
-            () => Array.Empty<PluginSource>(),
+            () => new[] { new PluginSource("https://screenmate.local/stress", stressPluginsRoot) },
             diagnostics: false);
 
         var view = new Microsoft.Web.WebView2.Wpf.WebView2();
@@ -197,7 +202,7 @@ internal static class PerfProbe
             }
         };
 
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
         timer.Tick += async (_, _) =>
         {
             timer.Stop();
@@ -205,16 +210,15 @@ internal static class PerfProbe
             {
                 var core = view.CoreWebView2 ?? throw new InvalidOperationException("WebView2 尚未就绪");
                 var raw = await core.ExecuteScriptAsync(
-                    "JSON.stringify({ registered: window.ScreenMate ? window.ScreenMate.plugins.length : -1, " +
+                    "JSON.stringify({ ready: window.PluginHost && window.PluginHost.readyCount ? window.PluginHost.readyCount() : -1, " +
                     "host: window.PluginHost ? window.PluginHost.count() : -1, " +
-                    "cards: Array.from(window.PluginHost ? window.PluginHost.instances() : []).map(function (i) { " +
-                    "var r = i.el.querySelector('.plugin-body').shadowRoot; " +
-                    "var c = r ? r.querySelector('.sm-content') : null; " +
-                    "return { id: i.id, text: (c ? c.textContent : '').trim().replace(/\\s+/g, ' ').slice(0, 40) }; " +
-                    "}), effects: window.ScreenEffects ? window.ScreenEffects.debugInfo() : null, " +
+                    "frames: document.querySelectorAll('iframe.plugin-frame').length, " +
+                    "effects: window.ScreenEffects ? window.ScreenEffects.debugInfo() : null, " +
                     "errors: window.__smPluginErrors || [] })");
                 var report = JsonSerializer.Deserialize<string>(raw);
                 log?.Invoke($"[plugins-probe] report {report ?? "null"}");
+                log?.Invoke($"[plugins-probe] frames {await host.CollectFrameReportAsync()}");
+
             }
             catch (Exception ex)
             {
@@ -273,6 +277,78 @@ internal static class PerfProbe
         catch (Exception ex)
         {
             return JsonSerializer.Serialize(new { error = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// 为压测生成 count 个真实插件目录（manifest 合法、宿主会走完整校验 + 隔离主机 + iframe 加载）。
+    /// 每个插件：时钟样式的文字 + 一个 CSS 脉冲动画（第一张卡额外开 ctx.light，走光源链路）。
+    /// </summary>
+    private static void PrepareStressPlugins(string root, int count)
+    {
+        var manifestTemplate = new
+        {
+            name = "压测卡",
+            version = "1.0.0",
+            apiVersion = 1,
+            entry = "index.js",
+            style = "style.css",
+            description = "性能压测用的合成插件卡片",
+            author = "ScreenMate",
+            license = "MIT",
+            iconGlyph = "E823",
+            category = "other",
+            size = new { w = 2, h = 1 },
+            minSize = new { w = 120, h = 64 },
+            permissions = Array.Empty<string>(),
+        };
+
+        const string script = "(function () {\n"
+            + "  ScreenMate.register({\n"
+            + "    init: function (ctx) {\n"
+            + "      this.ctx = ctx;\n"
+            + "      var label = (ctx.settings && ctx.settings.label) || 'stress';\n"
+            + "      ctx.root.innerHTML = '<div class=\"stress-body\"><div class=\"stress-bar\"></div><span class=\"stress-label\">' + label + '</span></div>';\n"
+            + "      this.el = ctx.root.querySelector('.stress-label');\n"
+            + "    },\n"
+            + "    start: function () {\n"
+            + "      var self = this;\n"
+            + "      this.ctx.setInterval(function () { if (self.el) self.el.textContent = 'card ' + (Date.now() % 100000); }, 1000);\n"
+            + "    },\n"
+            + "  });\n"
+            + "})();\n";
+
+        const string style = ".stress-body { display: flex; flex-direction: column; justify-content: center; gap: var(--space-8); height: 100%; }\n"
+            + ".stress-bar { height: var(--space-4); width: 70%; border-radius: var(--radius-small); background: var(--accent-base); animation: stress-pulse 2s ease-in-out infinite; }\n"
+            + ".stress-label { font-size: var(--font-size-caption); color: var(--text-secondary); }\n"
+            + "@keyframes stress-pulse { 0% { opacity: 0.35; transform: scaleX(0.5); } 50% { opacity: 1; transform: scaleX(1); } 100% { opacity: 0.35; transform: scaleX(0.5); } }\n";
+
+        Directory.CreateDirectory(root);
+        for (var i = 0; i < count; i++)
+        {
+            var id = "stress-" + i;
+            var dir = Path.Combine(root, id);
+            Directory.CreateDirectory(dir);
+            var manifest = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                id,
+                name = "压测卡 " + (i + 1),
+                manifestTemplate.version,
+                manifestTemplate.apiVersion,
+                manifestTemplate.entry,
+                manifestTemplate.style,
+                manifestTemplate.description,
+                manifestTemplate.author,
+                manifestTemplate.license,
+                manifestTemplate.iconGlyph,
+                manifestTemplate.category,
+                manifestTemplate.size,
+                manifestTemplate.minSize,
+                manifestTemplate.permissions,
+            });
+            File.WriteAllText(Path.Combine(dir, "manifest.json"), manifest, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(dir, "index.js"), script, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(dir, "style.css"), style, Encoding.UTF8);
         }
     }
 

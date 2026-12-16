@@ -1,238 +1,44 @@
-// 插件宿主（SDK v2 运行时，docs/research/10-scale-to-100-plugins.md）：
-// - 每张卡片一个 Shadow DOM（插件样式只进自己的 shadow root，100 个插件不再抢全局命名空间）；
-// - 插件脚本包一层后经 blob URL 执行（顶层声明隔离、不需要 document.currentScript、不用 unsafe-eval）；
-// - 托管定时器 ctx.setInterval（全页一个调度器，可统一暂停/恢复）；
-// - ResizeObserver 推 ctx.size 与 def.onSizeChanged；
+// 插件宿主（R8 隔离版，docs/research/11 §6.2）：
+// - 每张卡片的内容区是一个**独立源的 iframe**（https://p-<label>-<hash>.screenmate.local/__sm/frame.html）
+//   → 插件脚本在独立 origin 里运行，读不到宿主页面 DOM / 全局对象 / 别的插件存储；
+// - 页面（本文件）只做：建卡片外壳、摆 iframe、把宿主状态（尺寸 / 设置 / 输入模式 / 可见性 /
+//   外观 / 动画预算）中继给 iframe、把 iframe 上报的 ready / error / 光源 / 动画状态转给页面其余模块；
+// - 桥调用（ctx.bridge）由 iframe 直接发给宿主（CoreWebView2Frame.WebMessageReceived），
+//   宿主按消息来源 host 反查真实 pluginId —— 本文件不参与身份判定；
 // - 增量 mount / unmount / update / sync（宿主推 pluginsChanged 后只改差异，不整页重载）。
 (function () {
   "use strict";
 
-  const BASE_CSS = [
-    ":host { display: flex; flex-direction: column; min-height: 0; }",
-    ".sm-scope { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }",
-    ".sm-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }",
-    ".sm-content > * { flex: 1 1 auto; min-height: 0; min-width: 0; }",
-    ".plugin-state { display: flex; align-items: center; justify-content: center; gap: var(--space-8);",
-    "  height: 100%; color: var(--text-secondary); font-size: var(--font-size-caption); text-align: center; }",
-    ".plugin-state.error { color: var(--danger); }",
-  ].join("\n");
-
-  let baseSheet = null;
-  function baseStyleSheet() {
-    if (!baseSheet) {
-      baseSheet = new CSSStyleSheet();
-      baseSheet.replaceSync(BASE_CSS);
-    }
-    return baseSheet;
-  }
-
-  const entries = new Map(); // pluginId -> entry
-  let cards = new Map(); // pluginId -> card element（configure 时换成 dashboard 共享的那个 Map）
-  let api = null; // { grid, cards, onCardAdded, onCardRemoved }
-
-  // 宿主状态快照（插座 → 插件）：新挂载的插件在 start 之后立刻收到这些状态，
-  // 不依赖「事件恰好发生在挂载之后」（规范 docs/design/42）。
-  let inputMode = "locked";
-  let visible = true;
-  let appearance = {
+  const BASE_APPEARANCE = {
     performanceTier: "balanced",
     reducedMotion: false,
     highContrast: false,
     colorScheme: "dark",
   };
 
-  /// 调用插件的可选生命周期回调：单个插件抛错不拖垮其它插件 / 宿主。
-  function invoke(entry, name, arg) {
-    const fn = entry.def && entry.def[name];
-    if (typeof fn !== "function") return;
+  const entries = new Map(); // pluginId -> entry
+  const frameWindows = new Map(); // iframe.contentWindow -> entry（校验消息来源用）
+  let cards = new Map(); // pluginId -> card element（configure 时换成 dashboard 共享的那个 Map）
+  let api = null;
+
+  let inputMode = "locked";
+  let visible = true;
+  let pausedByHost = false;
+  let appearance = Object.assign({}, BASE_APPEARANCE);
+  let themeVars = {};
+  let layoutMode = "grid"; // "grid"（卡片高度跟内容自然高度）| "free"（布局给定高度，iframe 撑满）
+
+  const LOAD_TIMEOUT_MS = 15000;
+
+  function sendToFrame(entry, type, payload) {
+    const frame = entry.frame;
+    if (!frame || !frame.contentWindow) return;
     try {
-      fn.call(entry.def, arg);
+      const msg = Object.assign({ sm: true, type: type }, payload || {});
+      frame.contentWindow.postMessage(msg, entry.origin);
     } catch (err) {
-      console.error("插件 " + name + " 出错：" + entry.id, err);
+      // iframe 已销毁（卸载 / 重挂中）：忽略
     }
-  }
-
-  // ---- 托管定时器（单调度器）-------------------------------------------------
-
-  const timers = new Map(); // id -> { fn, ms, next, owner }
-  let timerSeq = 0;
-  let wake = null;
-  let paused = false;
-  let pauseStartedAt = 0;
-
-  function scheduleWake() {
-    if (wake) {
-      clearTimeout(wake);
-      wake = null;
-    }
-    if (paused || timers.size === 0) return;
-
-    let soonest = Infinity;
-    timers.forEach(function (t) {
-      if (t.next < soonest) soonest = t.next;
-    });
-    if (!isFinite(soonest)) return;
-    wake = setTimeout(runDueTimers, Math.max(0, soonest - Date.now()));
-  }
-
-  function runDueTimers() {
-    wake = null;
-    const now = Date.now();
-    const snapshot = Array.from(timers.values());
-    for (let i = 0; i < snapshot.length; i++) {
-      const t = snapshot[i];
-      if (t.next <= now) {
-        // 跳过错过的节拍（恢复后不补跑一串）；下一次从当前时间重新对齐。
-        t.next = now + t.ms;
-        try {
-          t.fn();
-        } catch (err) {
-          console.error("插件定时器出错", err);
-        }
-      }
-    }
-    scheduleWake();
-  }
-
-  function addTimer(fn, ms, owner) {
-    const id = ++timerSeq;
-    const step = Math.max(100, Number(ms) || 0);
-    timers.set(id, { fn: fn, ms: step, next: Date.now() + step, owner: owner });
-    scheduleWake();
-    return id;
-  }
-
-  function removeTimer(id) {
-    if (timers.delete(id)) {
-      scheduleWake();
-    }
-  }
-
-  /// 暂停全部托管定时器（页面被遮挡 / 不显示时）；恢复时把到期时间整体后移，不补跑。
-  function setPaused(value) {
-    if (paused === value) return;
-    if (value) {
-      paused = true;
-      pauseStartedAt = Date.now();
-      if (wake) {
-        clearTimeout(wake);
-        wake = null;
-      }
-      return;
-    }
-
-    const delta = Date.now() - pauseStartedAt;
-    paused = false;
-    timers.forEach(function (t) {
-      t.next += delta;
-    });
-    scheduleWake();
-  }
-
-  // ---- 尺寸观测（rAF 合并）-----------------------------------------------------
-
-  const resized = new Set();
-  let resizeScheduled = false;
-
-  function queueSizeCheck(entry) {
-    resized.add(entry);
-    if (resizeScheduled) return;
-    resizeScheduled = true;
-    requestAnimationFrame(flushSizes);
-  }
-
-  function flushSizes() {
-    resizeScheduled = false;
-    const batch = Array.from(resized);
-    resized.clear();
-    batch.forEach(function (entry) {
-      if (!entry.el.isConnected) return;
-      const rect = entry.el.getBoundingClientRect();
-      const width = Math.round(rect.width);
-      const height = Math.round(rect.height);
-      if (width <= 0 || height <= 0) return;
-      if (entry.size.w === width && entry.size.h === height) return;
-      entry.size.w = width;
-      entry.size.h = height;
-      if (entry.def && entry.def.onSizeChanged) {
-        try {
-          entry.def.onSizeChanged({ w: width, h: height });
-        } catch (err) {
-          console.error("插件 onSizeChanged 出错：" + entry.id, err);
-        }
-      }
-    });
-  }
-
-  // ---- 加载 --------------------------------------------------------------------
-
-  function fetchText(url) {
-    return fetch(url).then(function (response) {
-      if (!response.ok) throw new Error("HTTP " + response.status + "：" + url);
-      return response.text();
-    });
-  }
-
-  function showError(entry, message) {
-    const node = document.createElement("div");
-    node.className = "plugin-state error";
-    node.setAttribute("role", "status");
-    node.textContent = message;
-    entry.content.appendChild(node);
-  }
-
-  /// 在隔离作用域里执行插件脚本：源码包一层 IIFE 交给 blob URL 的 <script>，
-  /// 插件只能看到注入的 ScreenMate facade；顶层声明不会泄漏到页面全局。
-  function runPluginScript(meta, source) {
-    return new Promise(function (resolve, reject) {
-      let registered = null;
-      let failure = null;
-
-      const facade = {
-        plugins: window.ScreenMate.plugins,
-        register: function (definition) {
-          registered = definition;
-          window.ScreenMate.plugins.push(definition);
-        },
-      };
-
-      window.__smActiveRegistrar = {
-        facade: facade,
-        fail: function (err) {
-          failure = err;
-        },
-      };
-
-      const wrapped = "(function(ScreenMate){\"use strict\";\ntry {\n"
-        + source
-        + "\n} catch (__smErr) { if (window.__smActiveRegistrar) window.__smActiveRegistrar.fail(__smErr); }\n"
-        + "})(window.__smActiveRegistrar.facade);\n//# sourceURL=" + meta.entry;
-      const url = URL.createObjectURL(new Blob([wrapped], { type: "text/javascript" }));
-      const script = document.createElement("script");
-      script.src = url;
-      script.async = true;
-
-      function cleanup() {
-        URL.revokeObjectURL(url);
-        if (script.parentNode) script.parentNode.removeChild(script);
-        window.__smActiveRegistrar = null;
-      }
-
-      script.onload = function () {
-        cleanup();
-        if (failure) reject(failure);
-        else if (!registered) reject(new Error("插件没有调用 ScreenMate.register"));
-        else if (typeof registered !== "object" || typeof registered.init !== "function") {
-          reject(new Error("插件必须在 ScreenMate.register({...}) 里提供 init(ctx)"));
-        } else resolve(registered);
-      };
-      script.onerror = function () {
-        cleanup();
-        reject(new Error("脚本加载失败：" + meta.entry));
-      };
-
-      document.head.appendChild(script);
-    });
   }
 
   function createCard(meta) {
@@ -264,86 +70,133 @@
     return { card: card, body: body };
   }
 
-  function createCtx(entry) {
-    const scoped = window.ScreenMate.bridge.scoped(entry.id);
-    const ctx = {
-      // 插件身份（只读信息；真正的作用域由宿主按桥调用里的 pluginId 决定）。
-      plugin: {
-        id: entry.id,
-        name: entry.meta.name || entry.id,
-        version: entry.meta.version || "",
-      },
-      root: entry.content,
+  function showState(entry, text, isError) {
+    if (!entry.stateEl) {
+      const node = document.createElement("div");
+      node.className = "plugin-state";
+      node.setAttribute("role", "status");
+      entry.body.appendChild(node);
+      entry.stateEl = node;
+    }
+    entry.stateEl.className = "plugin-state" + (isError ? " error" : "");
+    entry.stateEl.textContent = text;
+  }
+
+  function clearState(entry) {
+    if (entry.stateEl) {
+      if (entry.stateEl.parentNode) entry.stateEl.parentNode.removeChild(entry.stateEl);
+      entry.stateEl = null;
+    }
+  }
+
+  function applyFrameHeight(entry) {
+    if (!entry.frame) return;
+    if (layoutMode === "grid" && entry.contentHeight > 0) {
+      entry.frame.style.height = entry.contentHeight + "px";
+    } else {
+      entry.frame.style.height = "";
+    }
+  }
+
+  function sendState(entry) {
+    sendToFrame(entry, "sm.state", {
+      plugin: { id: entry.id, name: entry.meta.name || entry.id, version: entry.meta.version || "" },
       settings: entry.meta.settings || {},
-      size: entry.size,
-      bridge: scoped,
       theme: entry.meta.theme || null,
+      size: entry.size,
       appearance: appearance,
-
-      // 宿主私有键值存储（JSON 值；按插件分文件，取代共享的 localStorage，规范 docs/design/42）。
-      storage: {
-        get: function (key) {
-          return scoped.call("storage.get", { key: key }).then(function (res) {
-            return res && Object.prototype.hasOwnProperty.call(res, "value") ? res.value : null;
-          });
-        },
-        set: function (key, value) {
-          return scoped.call("storage.set", { key: key, value: value }).then(function () {
-            return true;
-          });
-        },
-        remove: function (key) {
-          return scoped.call("storage.remove", { key: key });
-        },
-      },
-
-      // 托管定时器：宿主统一调度，页面隐藏时自动暂停、恢复后不补跑。
-      setInterval: function (fn, ms) {
-        const handle = addTimer(fn, ms, entry.id);
-        entry.timers.add(handle);
-        return handle;
-      },
-      clearInterval: function (handle) {
-        entry.timers.delete(handle);
-        removeTimer(handle);
-      },
-
-      // 氛围光（docs/research/10 §4）：插件只注册自己的光源，不能碰别的卡片。
-      light: {
-        set: function (options) {
-          if (window.ScreenEffects) window.ScreenEffects.lightSet(entry.id, entry.el, options || {});
-        },
-        clear: function () {
-          if (window.ScreenEffects) window.ScreenEffects.lightClear(entry.id);
-        },
-      },
-    };
-    return ctx;
+      inputMode: inputMode,
+      visible: visible,
+      themeVars: themeVars,
+    });
   }
 
-  /// 量一下卡片当前像素尺寸（卡片已进 DOM，脚本加载后量才是准的）。
-  function measure(entry) {
-    const rect = entry.el.getBoundingClientRect();
-    const width = Math.round(rect.width);
-    const height = Math.round(rect.height);
-    if (width > 0 && height > 0) {
-      entry.size.w = width;
-      entry.size.h = height;
+  function postSize(entry) {
+    if (entry.size.w <= 0 || entry.size.h <= 0) return;
+    sendToFrame(entry, "sm.size", { size: { w: entry.size.w, h: entry.size.h } });
+  }
+
+  function sizeOf(el) {
+    const rect = el.getBoundingClientRect();
+    return { w: Math.round(rect.width), h: Math.round(rect.height) };
+  }
+
+  function queueSizeCheck(entry) {
+    const size = sizeOf(entry.body);
+    if (size.w <= 0 || size.h <= 0) return;
+    if (entry.size.w === size.w && entry.size.h === size.h) return;
+    entry.size = size;
+    if (entry.state === "ready") postSize(entry);
+  }
+
+  // ---- 从 iframe 收到的消息（事件来源 = 该插件的孤立源 iframe）-----------------------
+
+  function entryForSource(source) {
+    if (!source) return null;
+    return frameWindows.get(source) || null;
+  }
+
+  window.addEventListener("message", function (event) {
+    const data = event.data;
+    if (!data || data.sm !== true) return;
+
+    const entry = entryForSource(event.source);
+    if (!entry) return;
+
+    // 只认这个 iframe 的隔离源（防 navigate 后被别的源冒名）。
+    if (event.origin !== entry.origin) return;
+
+    switch (data.type) {
+      case "boot":
+        sendState(entry);
+        break;
+
+      case "ready":
+        entry.state = "ready";
+        clearState(entry);
+        clearTimeout(entry.loadTimer);
+        queueSizeCheck(entry);
+        break;
+
+      case "error":
+        entry.state = "error";
+        clearTimeout(entry.loadTimer);
+        window.__smPluginErrors = window.__smPluginErrors || [];
+        window.__smPluginErrors.push(entry.id + "：" + String(data.message || "未知错误"));
+        console.error("插件加载失败：" + entry.id, data.message);
+        showState(entry, "插件加载失败：" + entry.id, true);
+        break;
+
+      case "light.set":
+        if (window.ScreenEffects) {
+          window.ScreenEffects.lightSet(entry.id, entry.el, data.options || {});
+        }
+        break;
+
+      case "light.clear":
+        if (window.ScreenEffects) window.ScreenEffects.lightClear(entry.id);
+        break;
+
+      case "content.height":
+        entry.contentHeight = Math.max(0, Math.round(Number(data.height) || 0));
+        applyFrameHeight(entry);
+        break;
+
+      case "anim.state":
+        entry.animating = !!data.animating;
+        if (entry.animating && !entry.animAllowed) {
+          sendToFrame(entry, "sm.animBudget", { allowed: false });
+        }
+        break;
+
+      default:
+        break;
     }
-  }
+  });
 
-  /// start() 之后把宿主当前状态补发给插件（尺寸 / 输入模式 / 可见性 / 外观）。
-  function deliverState(entry) {
-    entry.ctx.appearance = appearance;
-    if (entry.size.w > 0 && entry.size.h > 0) {
-      invoke(entry, "onSizeChanged", { w: entry.size.w, h: entry.size.h });
-    }
-    invoke(entry, "onAppearanceChanged", appearance);
-    invoke(entry, "onInputModeChanged", inputMode);
-    invoke(entry, "onVisibilityChanged", visible);
-  }
+  // ---- 挂载 / 卸载 / 更新 ---------------------------------------------------------
 
-  async function mount(meta) {
+  function mount(meta) {
     if (entries.has(meta.id)) {
       unmount(meta.id);
     }
@@ -352,74 +205,63 @@
     const card = parts.card;
     const body = parts.body;
 
-    const shadow = body.attachShadow({ mode: "open" });
-    const scope = document.createElement("div");
-    scope.className = "sm-scope";
-    const content = document.createElement("div");
-    content.className = "sm-content";
-    scope.appendChild(content);
-    shadow.appendChild(scope);
-
-    const rect = card.getBoundingClientRect();
     const entry = {
       id: meta.id,
       meta: meta,
       el: card,
       body: body,
-      shadow: shadow,
-      content: content,
-      def: null,
-      ctx: null,
-      timers: new Set(),
-      size: { w: Math.round(rect.width), h: Math.round(rect.height) },
+      frame: null,
+      origin: meta.host ? "https://" + meta.host : "",
+      state: "loading",
+      stateEl: null,
+      contentHeight: 0,
+      size: { w: 0, h: 0 },
+      animating: false,
+      animAllowed: true,
+      sentAnimAllowed: true,
+      loadTimer: null,
+      observer: null,
     };
-    entry.ctx = createCtx(entry);
 
     api.grid.appendChild(card);
     entries.set(meta.id, entry);
     cards.set(meta.id, card);
     if (api.onCardAdded) api.onCardAdded(card, meta.id);
 
-    // 样式：设计 token 用 CSS 自定义属性从宿主继承（穿透 shadow 边界）。
-    const sheets = [baseStyleSheet()];
-    if (meta.style) {
-      try {
-        const css = await fetchText(meta.style);
-        const sheet = new CSSStyleSheet();
-        sheet.replaceSync(css);
-        sheets.push(sheet);
-      } catch (err) {
-        console.warn("插件样式加载失败：" + meta.id, err);
-      }
+    if (!entry.origin) {
+      entry.state = "error";
+      showState(entry, "插件加载失败：" + meta.id, true);
+      return entry;
     }
-    shadow.adoptedStyleSheets = sheets;
 
-    // 脚本：失败只影响这一张卡，不拖垮其它插件。
-    try {
-      const source = await fetchText(meta.entry);
-      const def = await runPluginScript(meta, source);
-      if (!entries.has(meta.id)) return entry; // 加载期间被卸载
-      entry.def = def;
-      measure(entry);
-      if (def.init) def.init(entry.ctx);
-      if (def.start) def.start();
-      deliverState(entry);
-    } catch (err) {
-      // 初始化失败：清掉 init 里可能已经挂上的托管定时器（否则残留回调继续跑）。
-      entry.timers.forEach(function (handle) {
-        removeTimer(handle);
-      });
-      entry.timers.clear();
-      console.error("插件加载失败：" + meta.id, err);
-      window.__smPluginErrors = window.__smPluginErrors || [];
-      window.__smPluginErrors.push(meta.id + "：" + String((err && err.message) || err));
-      showError(entry, "插件加载失败：" + meta.id);
+    showState(entry, "加载中…", false);
+
+    const frame = document.createElement("iframe");
+    frame.className = "plugin-frame";
+    frame.setAttribute("title", meta.name || meta.id);
+    frame.setAttribute("frameborder", "0");
+    frame.name = "sm-" + meta.id;
+    frame.src = entry.origin + "/__sm/frame.html";
+    body.appendChild(frame);
+    entry.frame = frame;
+    if (frame.contentWindow) {
+      frameWindows.set(frame.contentWindow, entry);
     }
+
+    entry.loadTimer = setTimeout(function () {
+      if (entries.get(meta.id) !== entry) return;
+      if (entry.state === "loading") {
+        entry.state = "error";
+        window.__smPluginErrors = window.__smPluginErrors || [];
+        window.__smPluginErrors.push(meta.id + "：加载超时");
+        showState(entry, "插件加载超时：" + meta.id, true);
+      }
+    }, LOAD_TIMEOUT_MS);
 
     const observer = new ResizeObserver(function () {
       queueSizeCheck(entry);
     });
-    observer.observe(card);
+    observer.observe(body);
     entry.observer = observer;
 
     return entry;
@@ -431,47 +273,41 @@
 
     entries.delete(id);
     cards.delete(id);
-
-    entry.timers.forEach(function (handle) {
-      removeTimer(handle);
-    });
-    entry.timers.clear();
-
+    if (entry.loadTimer) clearTimeout(entry.loadTimer);
     if (entry.observer) {
       entry.observer.disconnect();
       entry.observer = null;
     }
-
-    if (entry.def && entry.def.dispose) {
-      try {
-        entry.def.dispose();
-      } catch (err) {
-        console.error("插件 dispose 出错：" + id, err);
-      }
+    if (entry.frame && entry.frame.contentWindow) {
+      frameWindows.delete(entry.frame.contentWindow);
     }
 
     if (window.ScreenEffects) window.ScreenEffects.lightClear(id);
     if (entry.el.parentNode) entry.el.parentNode.removeChild(entry.el);
-    resized.delete(entry);
-    if (api.onCardRemoved) api.onCardRemoved(id);
+    if (api && api.onCardRemoved) api.onCardRemoved(id);
   }
 
   function update(meta) {
     const entry = entries.get(meta.id);
     if (!entry) return false;
 
-    // 入口或版本变了 → 重挂（拿不到热替换的语义，重建最稳）。
-    if (entry.meta.version !== meta.version || entry.meta.entry !== meta.entry) {
+    // 入口 / 样式 / 主机 / 版本变了 → 重挂（iframe 重载最稳）。
+    if (
+      entry.meta.version !== meta.version ||
+      entry.meta.entry !== meta.entry ||
+      entry.meta.style !== meta.style ||
+      entry.meta.host !== meta.host
+    ) {
       unmount(meta.id);
       return false;
     }
 
     const before = JSON.stringify(entry.meta.settings || {});
     const after = JSON.stringify(meta.settings || {});
+    const themeChanged = JSON.stringify(entry.meta.theme || null) !== JSON.stringify(meta.theme || null);
     entry.meta = meta;
     entry.el.style.gridColumn = "span " + Math.min((meta.size && meta.size.w) || 2, 4);
     entry.el.setAttribute("aria-label", meta.name || meta.id);
-    entry.ctx.theme = meta.theme || null;
 
     const head = entry.el.querySelector(".plugin-head");
     if (head) {
@@ -482,8 +318,12 @@
     }
 
     if (before !== after) {
-      entry.ctx.settings = meta.settings || {};
-      invoke(entry, "onSettingsChanged", entry.ctx.settings);
+      entry.meta.settings = meta.settings || {};
+      sendToFrame(entry, "sm.settings", { settings: entry.meta.settings });
+    }
+
+    if (themeChanged) {
+      sendState(entry);
     }
 
     return true;
@@ -494,18 +334,17 @@
     const entry = entries.get(id);
     if (!entry) return;
     entry.meta.settings = settings || {};
-    entry.ctx.settings = entry.meta.settings;
-    invoke(entry, "onSettingsChanged", entry.ctx.settings);
+    sendToFrame(entry, "sm.settings", { settings: entry.meta.settings });
   }
 
-  // ---- 宿主状态推送（输入模式 / 可见性 / 外观）---------------------------------
+  // ---- 宿主状态推送（输入模式 / 可见性 / 外观 / 主题变量 / 动画预算）----------------
 
   function setInputMode(mode) {
     const next = mode === "unlocked" ? "unlocked" : "locked";
     if (next === inputMode) return;
     inputMode = next;
     entries.forEach(function (entry) {
-      invoke(entry, "onInputModeChanged", inputMode);
+      sendToFrame(entry, "sm.inputMode", { mode: inputMode });
     });
   }
 
@@ -514,35 +353,79 @@
     if (next === visible) return;
     visible = next;
     entries.forEach(function (entry) {
-      invoke(entry, "onVisibilityChanged", visible);
+      sendToFrame(entry, "sm.visible", { visible: visible });
     });
   }
 
-  /// 外观快照（性能档位 / 减少动效 / 高对比度 / 配色）：只推变化了的字段合并结果。
+  /// 兼容旧调用：宿主页面被遮挡时暂停插件托管定时器（与可见性同一语义）。
+  function setPaused(value) {
+    const next = !!value;
+    if (next === pausedByHost) return;
+    pausedByHost = next;
+    entries.forEach(function (entry) {
+      sendToFrame(entry, "sm.paused", { paused: pausedByHost });
+    });
+  }
+
   function setAppearance(patch) {
     if (!patch) return;
     appearance = Object.assign({}, appearance, patch);
     entries.forEach(function (entry) {
-      entry.ctx.appearance = appearance;
-      invoke(entry, "onAppearanceChanged", appearance);
+      sendToFrame(entry, "sm.appearance", { appearance: appearance });
     });
   }
 
-  /// 与宿主清单同步：缺的挂上、多的卸掉、有的更新、顺序对齐。串行挂载（隔离作用域需要顺序）。
-  /// 多次 sync 串行排队：插件变更事件密集时不会交叉执行（避免覆盖脚本加载用的全局 registrar）。
+  /// 宿主主题的强调色覆盖（页面 documentElement 上的 CSS 变量）：中继到 iframe（同源 token 默认值外的覆盖）。
+  function setThemeVars(vars) {
+    themeVars = vars && typeof vars === "object" ? Object.assign({}, vars) : {};
+    entries.forEach(function (entry) {
+      sendToFrame(entry, "sm.themeVars", { themeVars: themeVars });
+    });
+  }
+
+  /// 布局模式（网格 = iframe 高度跟自然内容高度；自由布局 = iframe 撑满卡片）。
+  function setLayoutMode(mode) {
+    const next = mode === "free" ? "free" : "grid";
+    if (next === layoutMode) return;
+    layoutMode = next;
+    entries.forEach(function (entry) {
+      applyFrameHeight(entry);
+    });
+  }
+
+  /// 动画预算（effects.js 调用）：允许 / 暂停某个插件 iframe 内的动画。
+  function setAnimAllowed(id, allowed) {
+    const entry = entries.get(id);
+    if (!entry) return;
+    const next = !!allowed;
+    if (entry.sentAnimAllowed === next) return;
+    entry.sentAnimAllowed = next;
+    entry.animAllowed = next;
+    sendToFrame(entry, "sm.animBudget", { allowed: next });
+  }
+
+  function isAnimating(id) {
+    const entry = entries.get(id);
+    return !!(entry && entry.animating);
+  }
+
+  // ---- 与宿主清单同步 -------------------------------------------------------------
+
   let syncChain = Promise.resolve();
 
   function sync(manifest) {
-    syncChain = syncChain.then(function () {
-      return syncOnce(manifest);
-    }).catch(function (err) {
-      console.error("插件同步失败", err);
-      return entries.size;
-    });
+    syncChain = syncChain
+      .then(function () {
+        return syncOnce(manifest);
+      })
+      .catch(function (err) {
+        console.error("插件同步失败", err);
+        return entries.size;
+      });
     return syncChain;
   }
 
-  async function syncOnce(manifest) {
+  function syncOnce(manifest) {
     const wanted = new Map();
     (manifest || []).forEach(function (meta) {
       if (meta && meta.id) wanted.set(meta.id, meta);
@@ -552,25 +435,33 @@
       if (!wanted.has(id)) unmount(id);
     });
 
-    for (let i = 0; i < (manifest || []).length; i++) {
-      const meta = manifest[i];
-      if (!meta || !meta.id) continue;
+    (manifest || []).forEach(function (meta) {
+      if (!meta || !meta.id) return;
       if (entries.has(meta.id)) {
         if (!update(meta)) {
-          await mount(meta);
+          mount(meta);
         }
       } else {
-        await mount(meta);
-      }
-    }
-
-    // DOM 顺序对齐清单顺序（网格模式按清单顺序排卡片；自由布局下位置由 layout 决定）。
-    (manifest || []).forEach(function (meta) {
-      const el = cards.get(meta.id);
-      if (el && el.parentNode === api.grid) {
-        api.grid.appendChild(el);
+        mount(meta);
       }
     });
+
+    // DOM 顺序对齐清单顺序（网格模式按清单顺序排卡片；自由布局下位置由 layout 决定）。
+    // 注意：只有顺序真的不对时才移动节点——移动 iframe 会让它重新加载（会掐断正在进行的加载）。
+    const desired = (manifest || [])
+      .map(function (meta) {
+        return cards.get(meta && meta.id);
+      })
+      .filter(Boolean);
+    const current = Array.prototype.slice.call(api.grid.children);
+    const sameOrder = desired.length === current.length && desired.every(function (el, i) {
+      return el === current[i];
+    });
+    if (!sameOrder) {
+      desired.forEach(function (el) {
+        api.grid.appendChild(el);
+      });
+    }
 
     return entries.size;
   }
@@ -590,17 +481,28 @@
     setInputMode: setInputMode,
     setVisible: setVisible,
     setAppearance: setAppearance,
+    setThemeVars: setThemeVars,
+    setLayoutMode: setLayoutMode,
+    setAnimAllowed: setAnimAllowed,
+    isAnimating: isAnimating,
+    contentHeightOf: function (id) {
+      const entry = entries.get(id);
+      return entry ? entry.contentHeight || 0 : 0;
+    },
     count: function () {
       return entries.size;
     },
+    readyCount: function () {
+      let n = 0;
+      entries.forEach(function (entry) {
+        if (entry.state === "ready") n++;
+      });
+      return n;
+    },
     instances: function () {
-      return Array.from(entries.values())
-        .filter(function (entry) {
-          return !!entry.def;
-        })
-        .map(function (entry) {
-          return { id: entry.id, def: entry.def, ctx: entry.ctx, el: entry.el };
-        });
+      return Array.from(entries.values()).map(function (entry) {
+        return { id: entry.id, el: entry.el, frame: entry.frame, state: entry.state };
+      });
     },
   };
 })();

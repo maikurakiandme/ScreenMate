@@ -279,6 +279,7 @@ body {
 }
 
 .plugin-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -315,8 +316,28 @@ body {
   min-height: 0;
 }
 
+/* 插件内容 = 独立源的 iframe（R8 隔离，docs/research/11 §6.2）。
+   网格模式下高度由插件 SDK 上报的自然内容高度定（inline height）；自由布局下撑满卡片。 */
+.plugin-frame {
+  display: block;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  color-scheme: dark;
+}
+
+/* 编辑布局模式：iframe 不吃指针（否则拖动会“卡”在插件文档里），拖拽/选择由卡片接管。 */
+.plugin.sm-editable .plugin-frame {
+  pointer-events: none;
+}
+
 /* 空 / 加载 / 错误态：宿主统一提供，插件不自己发明 */
 .plugin-state {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;

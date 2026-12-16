@@ -55,7 +55,12 @@
 
 
 ---
-## R8 插件隔离与凭据边界【已收敛的残留风险 · 触发条件：开放第三方插件市场之前必须解决】
+## R8 插件隔离与凭据边界【✅ 已落地（2026-12-16，每插件独立源 iframe）· 详见 docs/research/11 §6.1/§6.2】
+
+> 2026-12-16 更新：**隔离已落地**（`--isolation-probe` 验证通过）：每插件独立源 iframe
+> （`p-<label>-<hash8>.screenmate.local`，全部请求由 `WebResourceRequested` 提供 + 宿主生成带 CSP 的 frame.html），
+> 宿主按 `WebMessageReceived` 的 `e.Source` host 反查真实 pluginId 并覆盖插件自报值；宿主页面桥只允许白名单。
+> 下面保留当时的问题描述与已接受边界的历史记录。
 
 问题：v1 所有插件跑在**同一个 WebView2 页面**里，且 `pluginId` 由插件自己在 `bridge.call` 的参数里声明——宿主无法验证调用方是谁。于是：
 
@@ -118,6 +123,15 @@
    内容仍是 zip（manifest.json 在包根）；文件关联注册在 HKCU（双击即装），图标 = 应用图标。
 2. 未来要做：插件的版本兼容规范、运行权限细化（现只有 manifest permissions 白名单 + R8 的隔离边界）、
    插件签名/来源信任（「本地即信任」目前是接受的边界）。
+
+---
+
+## R11 插件市场（GitHub 当后端）【方案已拍板 · 未开工 · 见 11-plugin-market.md】
+
+2026-12-16 讨论并拍板：集中索引仓库 PR 提交 + GitHub Actions 跑 `check-plugins.py` 打包发布 +
+静态 `index.json`（客户端不碰 GitHub API）；首次准入人工扫一眼、后续版本自动发布；
+客户端手动检查 + 打开插件页静默检查；**前置 = R8 隔离（先做隔离再开市场）**。
+详见 [11-plugin-market.md](11-plugin-market.md)。**P0 隔离 spike 已通过**（`--isolation-probe`，2026-12-16；结论见该文 §6.1），实装未开工；P0 / P1 / P2 与剩余待测见该文第十、十一节。
 
 ---
 

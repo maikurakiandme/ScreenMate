@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
@@ -28,6 +29,7 @@ public sealed class DashboardHost
     private readonly IAppLog _log;
     private readonly Dispatcher _dispatcher;
     private readonly bool _diagnostics;
+    private readonly PluginFrameHost _frameHost;
     private CoreWebView2? _core;
     private Microsoft.Web.WebView2.Wpf.WebView2? _view;
 
@@ -54,6 +56,7 @@ public sealed class DashboardHost
         _log = log;
         _dispatcher = dispatcher;
         _diagnostics = diagnostics;
+        _frameHost = new PluginFrameHost(paths, bridge, log);
     }
 
     public async Task EnsureReadyAsync(
@@ -79,16 +82,13 @@ public sealed class DashboardHost
         Directory.CreateDirectory(_paths.WebRoot);
         Directory.CreateDirectory(_paths.UserPluginsRoot);
 
+        // 背景：R8 隔离（docs/research/11 §6.2）后插件在各自独立源的 iframe 里（p-<label>-<hash>.screenmate.local），
+        // 插件文件不再目录映射，全部由 WebResourceRequested 按插件主机名提供（见 OnPluginWebResourceRequested）。
+        // 旧的 screenmate.user.local 目录映射已删除（页面不再直接读插件源码 / 样式）。
         core.SetVirtualHostNameToFolderMapping(
             BuiltInHost,
             _paths.WebRoot,
             CoreWebView2HostResourceAccessKind.DenyCors);
-        // 用户插件主机改为 Allow Cors：页面要 fetch 插件源码文本（包一层后经 blob URL 执行）
-        // 与 style.css 文本（注入 shadow root 的构造样式表）→ 跨源读取必需（docs/research/10 §2）。
-        core.SetVirtualHostNameToFolderMapping(
-            UserHost,
-            _paths.UserPluginsRoot,
-            CoreWebView2HostResourceAccessKind.Allow);
 
         // 宿主运行时数据（插件清单）：跨源读取，需要允许 CORS。
         core.SetVirtualHostNameToFolderMapping(
@@ -110,14 +110,15 @@ public sealed class DashboardHost
         _log.Info($"已加载插件 {descriptors.Count} 个：{string.Join(", ", descriptors.Select(d => d.Id))}");
         WritePluginManifest(descriptors);
 
+        // 插件 iframe（R8 隔离，docs/research/11 §6.2）：主机登记 / 文件服务 / iframe 身份交给 PluginFrameHost。
+        _frameHost.Attach(core, _dispatcher);
+
+        // 顶层页面（screenmate.local，宿主自己的可信页面）的消息：只允许布局类方法（BridgeCaller.ForHostPage）。
         core.WebMessageReceived += OnWebMessageReceived;
 
         // 导航守卫（2026-12-04）：顶层文档只许停在我们的虚拟主机上。
         //
-        // 为什么必须：数据桥（WebMessageReceived）**不校验消息来源**，而 pluginId 由插件自报。
-        // 只要顶层被导航到任意外部站点（插件一个 location.href=），
-        // 那个页面就能自报内置插件 id 调 net.fetchSecret（用你的 Key 打白名单域名）、
-        // settings.get 读别人插件的设置、tray.publish 伪造托盘内容。
+        // 为什么必须：顶层页面若被导航到任意外部站点，那个页面就能调宿主桥（layout.* 等）。
         core.NavigationStarting += OnNavigationStarting;
 
         // 弹窗一律拦掉：副屏上凭空弹出浏览器窗口不是用户想要的行为（壁纸页里的链接点了就弹）。
@@ -145,6 +146,7 @@ public sealed class DashboardHost
                 await Task.Delay(800);
                 var report = await core.ExecuteScriptAsync(SelfCheckScript);
                 _log.Info($"仪表盘自检：{report}");
+                _log.Info($"插件内容自检：{await CollectFrameReportAsync()}");
 
                 var bridgeReport = await core.ExecuteScriptAsync(BridgeSelfCheckStart);
                 await Task.Delay(600);
@@ -164,6 +166,7 @@ public sealed class DashboardHost
                 await Task.Delay(2500);
                 var report = await core.ExecuteScriptAsync(SelfCheckScript);
                 _log.Info($"仪表盘自检（延迟）：{report}");
+                _log.Info($"插件内容自检（延迟）：{await CollectFrameReportAsync()}");
             }
             catch (Exception ex)
             {
@@ -181,14 +184,18 @@ public sealed class DashboardHost
     /// </summary>
     public void WritePluginManifest(IReadOnlyList<PluginDescriptor> descriptors)
     {
+        _frameHost.UpdatePlugins(descriptors, _sources().ToList());
+
         var json = JsonSerializer.Serialize(descriptors.Select(d => new
         {
             id = d.Id,
             name = d.Name,
             version = d.Version,
-            @base = d.BaseUrl,
-            entry = d.EntryUrl,
-            style = d.StyleUrl,
+
+            // 隔离主机名（R8）：页面用它给每张卡片建 iframe（https://{host}/__sm/frame.html）。
+            host = d.Host,
+            entry = d.EntryRelative,
+            style = d.StyleRelative,
             size = new { w = d.Width, h = d.Height },
             settings = d.Settings,
 
@@ -267,7 +274,6 @@ public sealed class DashboardHost
         }
 
         return parsed.Host.Equals(BuiltInHost, StringComparison.OrdinalIgnoreCase)
-            || parsed.Host.Equals(UserHost, StringComparison.OrdinalIgnoreCase)
             || parsed.Host.Equals(DataHost, StringComparison.OrdinalIgnoreCase)
             || parsed.Host.Equals(WallpaperHost.VirtualHost, StringComparison.OrdinalIgnoreCase);
     }
@@ -289,48 +295,38 @@ public sealed class DashboardHost
         _log.Info($"已拦截弹窗请求：{e.Uri}");
     }
 
-    /// <summary>页面自检脚本：插件数量、时钟内容、壁纸背景、各内置插件的关键值。</summary>
-    /// <remarks>插件内容在 Shadow DOM 里（docs/research/10）：用 __smDeep 穿透 shadow root 查。</remarks>
+    /// <summary>页面自检脚本：卡片数量 / 布局 / 壁纸 / CSP 记录（插件内容在 iframe 里，由 CollectFrameReportAsync 另行读取）。</summary>
     private const string SelfCheckScript =
-        "(function(){function deep(root,sel){var hit=root.querySelector(sel);if(hit)return hit;" +
-        "var all=root.querySelectorAll('*');for(var i=0;i<all.length;i++){if(all[i].shadowRoot){var f=deep(all[i].shadowRoot,sel);if(f)return f;}}return null;}" +
-        "function deepAll(root,sel){var out=Array.prototype.slice.call(root.querySelectorAll(sel));" +
-        "var all=root.querySelectorAll('*');for(var i=0;i<all.length;i++){if(all[i].shadowRoot){out=out.concat(deepAll(all[i].shadowRoot,sel));}}return out;}" +
-        "function text(sel){var n=deep(document,sel);return n?(n.textContent||''):'';}" +
-        "return JSON.stringify({plugins: document.querySelectorAll('.plugin').length, " +
+        "(function(){return JSON.stringify({plugins: document.querySelectorAll('.plugin').length, " +
+        "cards: Array.from(document.querySelectorAll('.plugin')).map(function(c){return c.id;}), " +
+        "frames: document.querySelectorAll('iframe.plugin-frame').length, " +
+        "ready: window.PluginHost && window.PluginHost.readyCount ? window.PluginHost.readyCount() : -1, " +
+        "errors: window.__smPluginErrors || [], " +
         "layout: (function(){var g=document.getElementById('grid');" +
         "var first=document.querySelector('.plugin');" +
         "return {mode: g ? g.className : '', editable: document.querySelectorAll('.plugin.sm-editable').length, " +
         "bar: !!document.querySelector('.sm-layout-bar'), " +
         "grid: !!document.querySelector('.sm-grid-overlay'), selected: document.querySelectorAll('.plugin.sm-selected').length, " +
         "first: first ? (Math.round(first.getBoundingClientRect().left) + ',' + Math.round(first.getBoundingClientRect().top) + ' ' + Math.round(first.getBoundingClientRect().width) + 'x' + Math.round(first.getBoundingClientRect().height)) : ''};})(), " +
-        "clock: text('.clock'), " +
-        "cpu: text('.sm-cpu-pct'), " +
-        "mem: text('.sm-mem-pct'), " +
-        "weather: text('.wx-temp'), " +
-        "weatherCity: text('.wx-city'), " +
-        "countdown: text('.cd-days'), " +
-        "calendarCells: deepAll(document,'.cal-grid .cell:not(.blank)').length, " +
-        "tokenUsage: text('.tu'), " +
         "wallpaper: (function(){var l=document.getElementById('wallpaper-layer');" +
         "return (getComputedStyle(l).backgroundImage || '').slice(0, 120);})(), " +
         "backdrop: (getComputedStyle(document.documentElement).getPropertyValue('--card-backdrop') || '').trim().slice(0, 40), " +
         "title: document.title, " +
         "csp: JSON.stringify(window.__smCspViolations || [])});})()";
 
-    /// <summary>页面自检脚本：插件注册数与数据桥往返（验证插件确实能调到宿主）。</summary>
+    /// <summary>页面自检脚本：宿主页面只允许布局类 + log 桥方法（R8 白名单），这里用 log 验证往返。</summary>
     private const string BridgeSelfCheckStart =
         "window.__smBridge = { state: 'pending' };" +
         "try {" +
-        "  window.ScreenMate.bridge.call('settings.get', { pluginId: 'clock' }).then(function (r) {" +
-        "    window.__smBridge = { state: 'ok', keys: Object.keys(r || {}) };" +
+        "  window.ScreenMate.bridge.call('log', { message: '数据桥自检（页面 → 宿主）' }).then(function (r) {" +
+        "    window.__smBridge = { state: 'ok', payload: r };" +
         "  }, function (e) {" +
         "    window.__smBridge = { state: 'error', message: String(e) };" +
         "  });" +
         "} catch (e) {" +
         "  window.__smBridge = { state: 'error', message: String(e) };" +
         "}" +
-        "JSON.stringify({ registered: (window.ScreenMate && window.ScreenMate.plugins ? window.ScreenMate.plugins.length : 0) })";
+        "JSON.stringify({ ready: window.PluginHost && window.PluginHost.readyCount ? window.PluginHost.readyCount() : -1 })";
 
     private const string BridgeSelfCheckRead =
         "JSON.stringify(window.__smBridge || { state: 'missing' })";
@@ -457,6 +453,9 @@ public sealed class DashboardHost
         _dispatcher.InvokeAsync(() => TryUseCore(core => core.PostWebMessageAsJson(json), "推送事件"));
     }
 
+    /// <summary>诊断 / 冒烟用：读每个插件 iframe 的文本（页面跨源读不到，由宿主代读）。</summary>
+    public Task<string> CollectFrameReportAsync() => _frameHost.CollectFrameReportAsync();
+
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         var core = _core;
@@ -469,7 +468,8 @@ public sealed class DashboardHost
         {
             await _bridge.HandleAsync(
                 e.WebMessageAsJson,
-                response => TryUseCore(c => c.PostWebMessageAsJson(response), "回复桥消息"));
+                response => TryUseCore(c => c.PostWebMessageAsJson(response), "回复桥消息"),
+                BridgeCaller.ForHostPage());
         }
         catch (Exception ex)
         {

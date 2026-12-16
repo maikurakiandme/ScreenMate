@@ -38,7 +38,7 @@
 <plugin-id>/
 ├── manifest.json     必须   声明（见第二节）
 ├── index.js          必须   入口脚本（也可由 entry 指定根内其它相对路径，默认约定 index.js）
-├── style.css         可选   样式（经 style 指定；只注入自己的 Shadow DOM）
+├── style.css         可选   样式（经 style 指定；只作用于自己的 iframe 文档）
 └── assets/…          可选   图片等本地资源（相对路径引用）
 ```
 
@@ -53,8 +53,12 @@
 | id 保留 | 内置插件 id 是保留 id，用户插件不得同名覆盖（否则能顶掉内置插件的密钥声明） |
 | 重复安装 | 同 id 已存在 → 拒绝（先卸载） |
 
-运行环境：仪表盘页（单 WebView2）内的 **Web 模块**，无原生代码；脚本经 blob URL 在独立作用域执行；
-样式只进卡片自己的 **Shadow DOM**（设计 token 用 CSS 自定义属性继承进来）。
+运行环境（R8 隔离，2026-12-16）：仪表盘页（单 WebView2）内的 **Web 模块**，无原生代码；
+**每个插件跑在自己的独立源 iframe 里**（`https://p-<label>-<hash>.screenmate.local/__sm/frame.html`），
+DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由宿主生成（带自己的 CSP 响应头），
+先加载宿主提供的 SDK（`/__sm/sdk.js`，提供 `ScreenMate.register` 与 `ctx`）、再加载插件入口与样式；
+设计 token（`tokens.css`）由宿主加载进同一文档（CSS 自定义属性照常可用）。
+桥调用的身份由宿主按消息来源（`e.Source` 的 host）判定，插件无法伪造。
 
 ## 二、manifest.json 规范
 
@@ -137,10 +141,12 @@
 **最小权限原则**：不用网络就不要声明 `net`；不读系统指标就不要声明 `system-stats`。
 市场审核会核对「声明的权限 ⊇ 实际调用的方法」。
 
-**插件身份边界（已接受）**：所有插件在同一文档上下文里，`pluginId` 由插件自报、**不可验证**。
-后果：别的插件能冒用你的 id 读写你的设置/存储、用你的权限。密钥侧已用「宿主代持 + 前缀白名单 +
-频率上限」把风险压到最低，但**开放第三方插件市场前必须先完成 R8 隔离**（每插件独立 iframe /
-独立 WebView2，宿主按消息来源反推真实 pluginId）——见 [docs/research/00](../research/00-research-backlog.md) R8。
+**插件身份边界（R8，2026-12-16 已落地）**：每插件独立源 iframe，宿主从消息来源 host 反查真实 `pluginId`
+（插件 payload 里的 `pluginId` 一律被覆盖）；插件不能调布局类桥方法；宿主页面（`screenmate.local`）
+的桥调用只允许白名单（布局类 + `log`）。后果：插件之间读不到彼此 DOM / 存储 / 全局对象，也不能冒用别人的身份。
+密钥侧边界不变：`net.fetchSecret` 仅内置插件 + `hosts`/`urlPrefixes` 白名单 + 频率上限。
+实现见 [docs/research/11](../research/11-plugin-market.md) §6.2 与 `App/Hosting/PluginFrameHost.cs`
++ `Plugins/PluginHostNames.cs` + `frontend/js/plugin-frame-sdk.js`。
 
 ## 四、运行时契约（`ctx` 与生命周期）
 
@@ -161,7 +167,8 @@
 })();
 ```
 
-- 宿主把脚本包在独立作用域里执行（blob URL），顶部声明不会泄漏；规范仍要求 IIFE 包裹。
+- 脚本在插件自己的 iframe 文档里加载（独立源）；SDK 的 facade 只暴露 `ScreenMate.register`；
+  规范仍要求 IIFE 包裹（避免顶层 `let/const` 与同页面其它脚本冲突）。
 - **状态必须是实例级的**：所有可变状态挂在注册对象（`this.xxx`）上或 `init` 里创建，
   不要放文件顶层闭包变量——设置变更导致重挂、或卸载再挂载时，顶层状态会让新实例拿到旧数据
   （踩过的坑：日历重挂后沿用「上次渲染日」→ 卡片空白）。
@@ -175,7 +182,7 @@
 
 | 字段 | 说明 |
 |---|---|
-| `ctx.root` | 卡片内容容器（Shadow DOM 内）。宿主负责卡片外壳（图标 + 标题）与网格定位，插件不要自己画标题栏/外框 |
+| `ctx.root` | 卡片内容容器（插件 iframe 文档内、`.sm-scope` 容器里）。宿主负责卡片外壳（图标 + 标题）与网格定位，插件不要自己画标题栏/外框 |
 | `ctx.settings` | 当前设置快照（宿主已按 manifest 默认值合并用户值） |
 | `ctx.size` | 当前卡片像素尺寸 `{ w, h }`（实时更新；变化时回调 `onSizeChanged`） |
 | `ctx.plugin` | `{ id, name, version }` 只读身份信息 |
@@ -252,7 +259,7 @@
 
 | 边界 | 规则 |
 |---|---|
-| 脚本 | IIFE 包裹；由宿主包一层后经 blob URL 执行；CSP `script-src` 只允许虚拟主机 + `blob:`，**不开 `unsafe-eval`**；顶层导航只许停在虚拟主机，`NewWindowRequested` 一律拦 |
+| 脚本 | IIFE 包裹；每个插件在自己的独立源 iframe 里执行（`p-<label>-<hash>.screenmate.local`）；iframe 文档 CSP：`default-src 'none'; script-src 'self'; connect-src 'none'`（真实响应头，禁止内联脚本 / 直连网络）；iframe 导航只许停在自己的 `/__sm/frame.html`；顶层导航只许停在宿主虚拟主机，`NewWindowRequested` 一律拦 |
 | 禁用的 Web API（门禁扫） | 裸 `setInterval`、裸 `fetch`、`XMLHttpRequest`、`WebSocket`、`sendBeacon`、`window.open`、`document.write`、`eval`、`new Function`、动态 `import()`、`localStorage`、`sessionStorage`、`document.cookie` |
 | 网络 | 只能 `net.fetch`（宿主 `NetProxy`：禁内网/回环/链路本地、逐跳校验重定向、超时/体积上限）；不能直连互联网；`img`/`css` 不得引用外部 URL |
 | 密钥 | 宿主代持 + DPAPI；插件拿不到明文；`net.fetchSecret` 需声明 `secrets`（hosts + urlPrefixes）、仅内置插件、有频率上限；密钥不得进 settings / storage / 日志 |
@@ -284,16 +291,22 @@
 | 安装校验 | `Plugins/PluginInstaller.cs` | 包结构、Zip 安全、保留 id、重复安装、**禁止可执行文件** |
 | 加载与兼容 | `Plugins/PluginLoader.cs` | `minAppVersion` 检查、设置合并、元信息注入 `PluginDescriptor` → `plugins.json` |
 | 运行时桥 | `App/Hosting/PluginBridge.cs` + `Core/Bridge/BridgeDispatcher.cs` | 权限逐条校验、`ctx.storage` 桥、`net.fetch`/`fetchSecret` 边界、托盘与布局桥 |
-| 前端运行时 | `src/frontend/js/plugin-host.js` + `dashboard.js` | Shadow DOM + blob 脚本隔离、托管定时器、增量挂载、状态补发（尺寸/输入模式/可见性/外观）、`ctx.storage` / `ctx.appearance` / `ctx.plugin` |
+| 前端运行时 | `src/frontend/js/plugin-host.js` + `plugin-frame-sdk.js` + `dashboard.js` | 宿主页面只建卡片 + iframe + 中继状态（尺寸/设置/输入模式/可见性/外观/动画预算）；iframe 内 SDK 提供 `ctx`（托管定时器、`ctx.storage` / `ctx.appearance` / `ctx.plugin` / `ctx.light`）并上报自然内容高度与动画状态；增量挂载 / 卸载 / 更新 |
+| 隔离宿主 | `App/Hosting/PluginFrameHost.cs` + `Plugins/PluginHostNames.cs` | 每插件独立主机名、`WebResourceRequested` 供文件 + 生成 frame.html（CSP 头）、iframe 导航守卫、按 `e.Source` host 反推 pluginId、桥身份注入（`Core/Bridge/BridgeDispatcher.cs` 的 `BridgeCaller`） |
 | 设计门禁 | `tools/check-design.py` | 插件 CSS 与模板：颜色字面量、尺寸 ramp；manifest 的 `iconGlyph` 是否已登记 |
 | 插件门禁 | `tools/check-plugins.py` | manifest 必填元信息与 schema、权限白名单、密钥白名单、主题色、**IIFE / 禁用 API / JS 颜色字面量 / reduced-motion / 禁外部资源 / 禁止可执行文件** |
 | 打包前自查 | `tools/package-plugin.ps1` | 打包前自动跑 `check-plugins.py --path <插件目录>`（manifest 基础校验 + 规范门禁），不过不打包 |
 | 验证入口 | `tools/check.ps1` | 编译 → 单测 → 格式 → 前端单测 → JS 语法 → 架构预算 → 主题产物 → 设计门禁 → **插件规范门禁** → 链接 |
-| 运行时冒烟 | `ScreenMate.App.exe --plugins-probe` | 不接管、不进托盘，验证全部内置插件在 Shadow DOM / blob / 托管定时器链路下注册并渲染 |
+| 运行时冒烟 | `ScreenMate.App.exe --plugins-probe` | 不接管、不进托盘，验证全部内置插件在 iframe 隔离链路下注册并渲染（文本由宿主 `CollectFrameReportAsync` 代读）；`--isolation-probe` 验证隔离本身 |
 
 新增规范条款时：**先改本文 → 改解析/门禁 → 改内置插件与模板 → 跑 `tools\check.ps1`**。
 
 ## 十、插件市场准备（当前做到哪、还差什么）
+
+> 市场方案与已拍板决策见 [docs/research/11](../research/11-plugin-market.md)（2026-12-16）：
+> **GitHub 当后端**（集中索引仓库 + Actions 门禁 + 静态 `index.json`）、集中 PR 提交、
+> 首次准入人工扫描 + 后续版本自动发布、手动检查 + 打开插件页静默检查、**先做 R8 隔离再开市场**。
+> **P0（R8 隔离）已于 2026-12-16 落地**（见 §三 身份边界与 §九 表）；剩余 2–5 项（打包/签名/审核/分发/兼容承诺）随 P1 做。
 
 **已就绪（本次规范 + 工程化）**：
 插件身份与版本（严格 semver、id 字符集）、元信息（author / license / homepage / category / tags /
@@ -302,8 +315,8 @@ description / iconGlyph）、宿主版本要求（`minAppVersion`）、能力白
 模板与 7 个内置插件全部按新规范迁移。
 
 **开放第三方插件市场前仍然必须做（未做，别跳过）**：
-1. **R8 插件隔离**：每插件独立 iframe 或独立 WebView2，宿主按消息来源反推真实 `pluginId`
-   （当前 `pluginId` 自报可伪造；见第三节与 [docs/research/00](../research/00-research-backlog.md) R8）；
+1. ~~**R8 插件隔离**~~ **已完成（2026-12-16）**：每插件独立源 iframe，宿主按消息来源反推真实 `pluginId`
+   （见第三节与 [docs/research/11](../research/11-plugin-market.md) §6.2）；
 2. **发布者身份与签名**：插件包签名 / 发布者校验（当前安装包未签名，v1 信任模型 = 本地即信任）；
 3. **审核清单**：权限声明与实际调用一致、无外部资源、隐私说明、内容合规；
 4. **分发与更新通道**：市场索引、在线安装/更新、版本回滚（当前只有本地 `.ScreenMate` 导入）；

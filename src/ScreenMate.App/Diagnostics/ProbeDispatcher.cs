@@ -50,6 +50,13 @@ internal static class ProbeDispatcher
             return true;
         }
 
+        // 插件隔离探针：验证每插件独立 iframe（独立 origin）+ 宿主按消息来源反推 pluginId（docs/research/11 §十一.1）。
+        if (Has(args, "--isolation-probe"))
+        {
+            IsolationProbe.Run(args, sink);
+            return true;
+        }
+
         // 接缝几何探针：只读，不改任何显示配置。
         if (Has(args, "--display-probe"))
         {

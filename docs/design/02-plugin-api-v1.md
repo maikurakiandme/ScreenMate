@@ -1,7 +1,7 @@
 # 02 插件 API v1（契约草案）
 
 > 状态：**已确认**（v1 信任模型 = 本地即信任、无沙箱，随 01-v1-architecture 决议）。本文是契约文档，视角是插件开发者。
-> **插件规范唯一权威 = [42-plugin-standard.md](42-plugin-standard.md)**（2026-12-17）：manifest 必填项、能力白名单、
+> **插件规范唯一权威 = [42-plugin-standard.md](42-plugin-standard.md)**（2026-12-16）：manifest 必填项、能力白名单、
 > 动态响应 / 弹性布局、深浅色与主题、安全边界、市场准备都以 42 为准；本文补充事件、桥方法表与示例。
 > 形态决策依据调研报告 02：Web 模块（JS/HTML/CSS），照 MagicMirror² 成熟形态；不暴露引擎细节（双引擎解耦）。
 
@@ -81,7 +81,7 @@ ScreenMate.register({
 
 - `init(ctx)` 必须提供；**状态放注册对象实例上**（重挂 = 全新实例，不要用文件顶层可变状态）。
   `start()` 之后宿主会把当前状态补发一遍（尺寸 / 外观 / 输入模式 / 可见性），回调要能任意时刻被调用。
-- `ctx.root`：宿主提供的容器元素（在卡片自己的 **Shadow DOM** 里），插件把 DOM 放进去；宿主负责网格定位与尺寸。
+- `ctx.root`：宿主提供的容器元素（在卡片自己的**独立源 iframe** 文档里），插件把 DOM 放进去；宿主负责网格定位与尺寸。
 - `ctx.settings`：当前设置快照；`ctx.size`：当前格子像素尺寸（**会随卡片缩放 / 自由布局拖动实时更新**，变化时调 `onSizeChanged`）。
 - `ctx.plugin`：`{ id, name, version }`；`ctx.appearance`：`{ performanceTier, reducedMotion, highContrast, colorScheme }`
   （`colorScheme` 恒为 `'dark'`：副屏是恒定深色玻璃层，详见文档 42 §五）。
@@ -92,7 +92,7 @@ ScreenMate.register({
 - `ctx.light.set({ color, intensity, radius, falloff })` / `ctx.light.clear()`：注册 / 清掉**自己的氛围光源**
   （宿主画光场并照亮附近卡片；同时最多 4 个光源；省电档自动关闭）。不能改别的卡片。
   参考实现：内置插件 `plugins/lamp`（台灯：设置里开关 / 选光色 / 亮度 / 照射范围）。
-- **隔离**：插件样式只作用在自己的 Shadow DOM 里（不再进页面全局样式表）；脚本在独立作用域里执行
+- **隔离（R8，2026-12-16）**：插件在独立源 iframe 里运行（样式 / DOM / 全局对象 / 存储都不与宿主或别的插件共享）；脚本在独立作用域里执行
   （顶层声明不会泄漏到页面全局）。设计 token（`var(--space-16)` 等）用 CSS 自定义属性从宿主继承，照旧可用。
 - **自适应**：内容容器带 `container-type: inline-size` → 插件 CSS 可用 `@container (max-width: …)`；
   高度方向用 `ctx.size` / `onSizeChanged`。
@@ -264,7 +264,7 @@ ScreenMate.register({
 
 - **脚本用 IIFE 包裹**并调用 `ScreenMate.register({ init(ctx) {...} })`；状态挂在实例上；
 - **定时器用托管版**：`ctx.setInterval` / `ctx.clearInterval`（宿主统一暂停/恢复）；**门禁禁止裸 `setInterval`**；
-- **样式自包含、颜色只用 token**：插件 CSS 只在自己的 Shadow DOM 内生效；品牌/数据色放 manifest 的 `theme.providers`；
+- **样式自包含、颜色只用 token**：插件 CSS 只在自己的 iframe 文档内生效；品牌/数据色放 manifest 的 `theme.providers`；
   JS 与 CSS 里都不写颜色字面量；文本（设置/网络/存储）拼 HTML 前先转义；
 - **不要把关键信息藏在交互后面**：默认锁定态光标到不了副屏，需要点击的控件要在解锁（按住 Alt）时才有意义。
 
@@ -272,7 +272,7 @@ ScreenMate.register({
 
 - 无文件系统/注册表/进程控制；无原生代码；无插件间直接调用（可后续经宿主事件总线扩展）；
 - 网络仅经 `net.fetch` 代理且可被用户全局禁用；不做插件市场与在线更新；
-- 安全边界与「开放插件市场前必须完成的 R8 隔离」见 [42 §七 / §十](42-plugin-standard.md)。
+- 安全边界与插件隔离（R8 已落地：每插件独立源 iframe + 宿主按消息来源判定身份）见 [42 §七 / §十](42-plugin-standard.md) 与 [research/11](../research/11-plugin-market.md) §6.2。
 
 ## 示例：时钟插件（骨架）
 

@@ -49,9 +49,12 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - ~~2026-12-16 布局编辑器两个缩放 bug~~ **已修并随 v1.18.1 发布**：① 缩放只能拖大、拖不回去
     （内容高度下限改为临时 `height: auto` 量自然高度）；② 两张卡重叠时下层缩放手柄画到上层卡上
     （`.plugin` 加 `isolation: isolate`）；记录见 docs/design/23 与 40。
-  0. **下轮起点（可选，都不阻塞）**：开放第三方插件市场的前置 = **R8 插件隔离**（每插件独立 iframe/WebView2 +
-     宿主按消息来源反推真实 pluginId）→ 发布者签名 → 审核清单 → 在线分发/更新（见 42 §十）；
-     或真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）。
+  0. **下轮起点：插件市场 P1（P0 = R8 隔离已落地，2026-12-16，未发版）**：
+     P0 已做：每插件独立 iframe（`https://p-<label>-<hash>.screenmate.local`，请求全由
+     `WebResourceRequested` 提供）+ 宿主按消息来源 `e.Source` 反推真实 pluginId + 宿主页面桥白名单；
+     详见 docs/research/11 §6.2 / §十。**下一步 = P1 市场 MVP**（索引仓库 + CI 打包 + 客户端市场页 +
+     安装器升级替换），方案见 docs/research/11；或先发版让 P0 进正式版。
+     其它可选：真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）。
   1. ~~100 卡规模化改造~~ **已完成并发布 v1.18.0（2026-12-15）**：单次模糊 / Shadow DOM + blob 脚本隔离 /
      SDK v2 批量桥 / 托管定时器 / 增量生命周期 / 性能档位 + 看门狗 / 光效层 + 台灯插件 / 自适应网格
      （autoColumns 上限 16、紧凑卡片隐藏头、manifest `minSize`、clock/weather/sysmon 自适应）/
@@ -93,11 +96,13 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 - **不做：winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
   我们控制不了节奏，维护成本不划算 → 已关掉两个 PR（#491687 / #491790），清单与提交脚本已删除。
   分发只留两条路：**GitHub Releases 安装包** + **应用内检查更新**（Velopack 差分包）
-- **已接受的边界（当前不开放第三方市场时的边界）**：插件共享页面导致 `pluginId` 可伪造 → 第三方插件能读到用量数据（读不到密钥）。
-    密钥侧已收紧到位（宿主代持 + DPAPI + URL 前缀白名单 + 频率上限），剩余泄露面是「插件能冒用别人的 id 读设置/用权限」。
-    方案与现状见 docs/research/00 的 **R8 插件隔离与凭据边界**；
-    当前**不开放第三方插件市场** → R8 隔离暂不做，保持为已接受的边界（docs/design/42 §十 已列为开放前置）；
-    真要开放时，先做「每插件独立 WebView2」或「iframe + 宿主按消息来源反推真实 id」
+- **插件隔离（R8，已落地 2026-12-16，docs/research/11 §6.2）**：每插件跑在自己的 iframe（独立源
+    `https://p-<label>-<hash>.screenmate.local`，宿主 `PluginFrameHost` 用 `WebResourceRequested`
+    提供文件 + 生成带 CSP 的 frame.html）；**桥身份 = 消息来源 `e.Source` 的 host 反查 pluginId**
+    （`BridgeCaller.ForPlugin` 覆盖插件自报的 pluginId；插件不能调 `layout.*`）；
+    宿主页面（`screenmate.local`）的桥调用只允许白名单（布局类 + `log`，`BridgeCaller.ForHostPage`）。
+    密钥侧维持原边界（宿主代持 + DPAPI + URL 前缀白名单 + 频率上限；`net.fetchSecret` 仅内置插件）。
+    第三方插件市场仍未开放（下一步 P1，见 docs/research/11）
 - **不做**：多副屏同时接管（产品边界：只做一块外屏）
 - **发布边界**：所有正式版本均公开发布（公开仓库 + GitHub Release，https://github.com/maikurakiandme/ScreenMate ）。
   **发版授权（2026-12-03 用户确认）**：
@@ -140,13 +145,19 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     插件通过 `net.fetchSecret` 让宿主带密钥发请求（仅内置插件 + manifest 域名白名单 + 必须 https）；
     落盘用 DPAPI(CurrentUser)（`Core/Secrets/SecretProtector.cs`，P/Invoke crypt32.dll）。
     **内置插件 id 是保留 id**：用户插件不得同名覆盖（否则能顶掉内置插件的密钥声明）
-  - **插件身份不可信**（2026-11-28 对抗式审查结论）：所有插件跑在同一个 WebView2 文档里，
-    `pluginId` 由插件自报 → 插件能伪造别人的 id。
-    后果：能冒用别人的权限（读系统信息、走网络代理）与**用**别人的密钥发请求（读不到明文）。
-    现行边界：**密钥请求必须命中 manifest 的 `urlPrefixes`（URL 前缀级白名单）+ 频率上限
-    （30 次 / 10 分钟）**；`net.fetch` 必须走 `NetProxy`（禁内网、重定向逐跳校验）。
-    **开放第三方插件市场前必须先做隔离**（每插件 iframe 或独立 WebView2，宿主用消息来源反推真实 pluginId），
-    方案与代价见 docs/research/00「R8 插件隔离与凭据边界」
+  - **插件隔离与桥身份（R8，2026-12-16 落地，docs/research/11 §6.2）**：
+    每插件一个独立源 iframe，宿主 `App/Hosting/PluginFrameHost.cs`：
+    - 主机名 `p-<label>-<hash8>.screenmate.local`（`Plugins/PluginHostNames.cs`，纯逻辑有单测）；
+      插件目录**不映射虚拟主机**（目录映射的虚拟主机不触发 `WebResourceRequested`）——全部请求由宿主返回
+      （frame.html 宿主生成 + CSP 响应头；sdk.js / tokens.css 取随包 web；其余按插件目录读 + 越界拒绝）；
+      iframe 导航守卫只许停在它自己的 `/__sm/frame.html`；
+    - 插件消息经 `CoreWebView2Frame.WebMessageReceived`，**身份只认 `e.Source` 的 host 反查出的 pluginId**
+      （插件的 payload pluginId 一律被 `BridgeCaller.ForPlugin` 覆盖）；插件不能调 `layout.*`；
+    - 宿主页面（顶层 `screenmate.local`）的桥调用只允许 `BridgeCaller.HostPageMethods`（布局类 + `log`）；
+    - iframe 内 SDK = `src/frontend/js/plugin-frame-sdk.js`（宿主在 `/__sm/sdk.js` 提供；对外 `ctx` 契约不变，
+      托管定时器 / 动画预算 / 内容自然高度上报都在 SDK 里）；页面 `plugin-host.js` 只建卡片 + iframe + 转发状态；
+    - 密钥侧维持原边界：`net.fetchSecret` 仅内置插件 + `urlPrefixes` 白名单 + 频率上限（30 次 / 10 分钟）；
+      `net.fetch` 必须走 `NetProxy`（禁内网、重定向逐跳校验）。
   - **`net.fetch` 的网络边界由宿主强制**（`Core/Net/NetProxy.cs`）：
     仅 http/https、禁内网地址（**含 DNS 解析后的 IP**）、禁自动重定向（宿主手动跟随，≤3 跳，每跳重新校验）、
     超时 ≤30s、响应 ≤2MB
@@ -293,8 +304,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **规模化约束（2026-12-13，docs/research/10-scale-to-100-plugins.md）**——目标 100 张卡 + 4K@60：
     - **卡片玻璃质感是预烤的模糊纹理**（`--card-backdrop` + `background-attachment: fixed`，`js/backdrop.js`）；
       **禁止再给 `.plugin` 写 `backdrop-filter`**（每卡一次模糊，100 卡会打满 GPU）；换壁纸时只烘焙一次。
-    - **每张卡的插件内容在 Shadow DOM 里**：样式走 `adoptedStyleSheets`（构造样式表），脚本经 blob URL +
-      注入的 facade 执行（`script-src` 必须保留 `blob:`，**不要开 `unsafe-eval`**）；插件不得依赖全局样式/变量泄漏。
+    - **每张卡的插件内容在独立源 iframe 里**（R8，2026-12-16 起取代旧的 Shadow DOM + blob 脚本运行时）：
+      宿主 `WebResourceRequested` 生成 frame.html + 提供 sdk.js/tokens.css + 插件文件；iframe 自带 CSP；
+      页面 CSP 的 `frame-src` 只留 `https://*.screenmate.local`（通配符只能是最左标签），`script-src` 不再要 `blob:`。
+      布局高度：网格模式靠 SDK 上报自然内容高度定 iframe 高度，自由布局 iframe 撑满卡片；
+      动画预算：iframe 内 SDK 上报是否在跑动画，页面 `effects.js` 按档位下发 `allowed`（SDK 负责暂停/恢复）。
     - **插件定时器一律用 `ctx.setInterval` / `ctx.clearInterval`**（宿主统一调度，页面遮挡自动暂停）；
       插件里不要裸调 `setInterval`（`onVisibilityChanged` 仍转发，但不再靠它暂停）。
     - **设置保存 / 插件变更后不许 `Navigate` / `Reload` 整页重载**：走 `DashboardHost.RefreshContent` /
@@ -387,9 +401,10 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     `await _transition.WaitAsync()`，内部实现拆成 `…CoreAsync`（不再自己拿锁）。
     **已持锁的路径里不得再调任何 public 迁移方法**。高频轮询（`ReassertCursorClip` / `ContainCursor`）
     与 `SetInputMode` / `SetLayoutEditMode` 不在闸门里。
-  - **WebView2 顶层导航只许停在虚拟主机上**（2026-12-04，docs/design/32）：
-    `NavigationStarting` 拦非虚拟主机、`NewWindowRequested` 一律拦、`index.html` 带 CSP。
-    原因：数据桥**不校验消息来源**且 `pluginId` 自报 → 顶层被导航出去 = 把桥交出去。
+  - **WebView2 顶层导航只许停在虚拟主机上**（2026-12-04，docs/design/32；2026-12-16 R8 后收窄）：
+    `NavigationStarting` 拦非虚拟主机（只许内置/数据/壁纸主机，`screenmate.user.local` 已删）、
+    `NewWindowRequested` 一律拦、`index.html` 带 CSP（`script-src` 只许 'self'、`frame-src` 只许插件子域）。
+    插件 iframe 由 `PluginFrameHost` 的 `NavigationStarting` 守卫（只许停在它自己的 `/__sm/frame.html`）。
     改 CSP 前先看诊断模式自检的 `csp` 字段（违规事件记录）。
   - **后台任务必须兜异常**：未观察的 Task 异常会被静默吞掉 → 统一走 `App.RunInBackground`（记日志）
   - **未处理异常不连环弹；WPF 渲染目标死掉要换窗口自愈**（docs/design/26）：
@@ -553,7 +568,8 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     主题：副屏恒定深色玻璃，**颜色只来自 CSS token 或 manifest `theme.providers`**（JS/CSS 不写颜色字面量）；
     安全：禁裸 `setInterval` / `fetch` / `localStorage` / `document.cookie` / `eval` 等，插件包禁可执行文件类型；
     **门禁 `tools/check-plugins.py`（已接入 `tools/check.ps1`）**——改规范先改 42，再改解析/门禁/内置插件/模板。
-    开放第三方插件市场前**必须先做 R8 隔离**（见 docs/research/00；当前 pluginId 自报不可信）
+    R8 隔离已落地（2026-12-16，每插件独立源 iframe + 宿主按消息来源反推 pluginId；见 docs/research/11 §6.2）；
+    开放第三方插件市场前还剩 P1 分发/更新链路（docs/research/11 §十）
   - **托盘应用不能在任务栏留空白窗口条目**：后台用的 `HwndSource`（热键接收窗口等）默认是普通顶层窗口，
     即使摆在 (-32000,-32000) 也会占一个任务栏位置 → 必须加 `WS_EX_TOOLWINDOW`（工具窗口不进任务栏/Alt+Tab）。
     真窗口（设置/欢迎引导/容器）该出现就出现
@@ -774,10 +790,12 @@ ScreenMate/
   ② 接管期间副屏会被挪到无接缝位置，**期望值要在接管后重新枚举显示器**（否则容器覆盖 / 窗口守卫会误报 FAIL）。
 - **托盘悬停回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/tray-hover-check.ps1`（找托盘图标 → 读它的 **UIA 可访问名**（= NotifyIcon.Text 全文）→ 断言内容可读且长度 ≤127；**图标在溢出区时需要人工点开「^」弹层** —— Win11 的 XAML 弹层只认真实指针输入，合成点击打不开，脚本会明确提示；docs/design/29 + 30）
 - **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径**两轮**并打印增量，判据是「第二轮增量 ≤ 2」（一次性分配 / 懒缓存只在第一轮出现，卡 Δ=0 会误报）；**不收敛自动复测一轮再判**（瞬时抖动实测造出过 Δ3 假信号；真泄漏每轮都涨，复测照样不收敛）；退出码 1 = 有泄漏嫌疑；段内异常不连坐其它段；**CI 会话里「菜单重建」「光标换图」两段自动跳过**（无 shell 服务会话里动全局光标 / shell 资源会无规律硬崩、死点会漂移，2026-12-13 三次 CI 实测；防泄漏判据本体照跑，本地自检照跑，真机回归另有覆盖）；改了 Win32 互操作路径必跑，**CI 每次也跑这一步**（docs/design/28）
-- **100 卡压测 / 插件链路探针**（docs/research/10）：`ScreenMate.App.exe --perf-probe [n]`（默认 100 张合成卡片，
-  1920×1080 窗口基线，日志看 `[perf-probe] report`：帧时间 p50/p95、长任务、JS 堆）；
-  `ScreenMate.App.exe --plugins-probe`（不接管、不进托盘，验证 7 个内置插件在 Shadow DOM / blob 脚本 /
-  托管定时器链路下能注册并渲染出内容）。两者都在单实例互斥体之前分流，不影响正在跑的实例。
+- **100 卡压测 / 插件链路探针**（docs/research/10）：`ScreenMate.App.exe --perf-probe [n]`（默认 100 张合成卡片；
+  R8 后在临时目录生成 n 个真实插件目录走完整 iframe 链路，1920×1080 窗口基线，日志看 `[perf-probe] report`：
+  帧时间 p50/p95、长任务、JS 堆）；`ScreenMate.App.exe --plugins-probe`（不接管、不进托盘，验证 7 个内置插件在
+  iframe 隔离链路下能注册并渲染出内容——插件文本由宿主 `CollectFrameReportAsync` 代读）。
+  两者都在单实例互斥体之前分流，不影响正在跑的实例。
+- **插件隔离探针**：`ScreenMate.App.exe --isolation-probe [n]`（在单实例互斥体之前分流）→ 自己起窗口建 n 个插件虚拟主机（`p-<id>.screenmate.local`，全部请求由 `WebResourceRequested` 返回）+ iframe，验证独立 origin / `e.Source` 归属 / 跨源隔离 / `CoreWebView2Frame.PostWebMessageAsJson` 推送；最后一行 `verdict PASS|FAIL`（退出码 1 = FAIL）。**R8 隔离实装与开放插件市场都以它为准**（方案与实测数据见 docs/research/11 §六）
 - **换副屏迁移回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/secondary-switch-check.ps1`（dev-sim 模拟两块副屏：设置里换副屏 → 接管中的容器要跟着迁；不需要真机）
 - **托盘菜单抓帧**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/grab-tray-menu-frames.ps1`（或双击同目录 `.cmd`；需正式实例在跑）→ 连抓菜单 40 帧到 `.pi/generated-tray/menu-frames/`，排查「菜单边框黑线」类渲染问题
 - **接缝几何探针**：`ScreenMate.App.exe --display-probe`（**只读**，不改显示配置）→ 打印各屏虚拟桌面矩形、接缝方向与当前空洞宽度、**光标可见性**（应用隐藏光标时为“不可见”）、当前光标墨迹与**碎片落点判定**；真机核对死区/碎片时先跑它（docs/design/34 + 35）

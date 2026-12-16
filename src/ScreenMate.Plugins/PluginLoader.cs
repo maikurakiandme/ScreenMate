@@ -30,8 +30,22 @@ public sealed record PluginDescriptor(
     string? License = null,
     string? Category = null,
     IReadOnlyList<string>? Tags = null,
-    string? MinAppVersion = null)
+    string? MinAppVersion = null,
+    string? Entry = null,
+    string? Style = null)
 {
+    /// <summary>
+    /// 插件隔离主机名（R8，docs/research/11 §6.2）：iframe 文档所在源，
+    /// 宿主用它的 host 反查真实 pluginId。由 id 确定性推导。
+    /// </summary>
+    public string Host => PluginHostNames.HostFor(Id);
+
+    /// <summary>入口脚本相对插件根的路径（宿主生成 frame.html 用；null 时回退 index.js）。</summary>
+    public string EntryRelative => Entry ?? "index.js";
+
+    /// <summary>样式表相对插件根的路径（null = 无样式）。</summary>
+    public string? StyleRelative => Style;
+
     /// <summary>列表里显示的标识（emoji 图标优先，否则用名字首字）。</summary>
     public string Badge => string.IsNullOrWhiteSpace(Icon)
         ? (string.IsNullOrWhiteSpace(Name) ? "?" : Name[..1])
@@ -205,6 +219,8 @@ public sealed class PluginLoader
             manifest.License,
             manifest.Category,
             manifest.Tags,
-            manifest.MinAppVersion);
+            manifest.MinAppVersion,
+            manifest.Entry,
+            manifest.Style);
     }
 }

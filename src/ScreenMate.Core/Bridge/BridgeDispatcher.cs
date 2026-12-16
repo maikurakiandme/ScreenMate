@@ -1,8 +1,42 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ScreenMate.Core.Diagnostics;
 
 namespace ScreenMate.Core.Bridge;
+
+/// <summary>
+/// 桥调用方身份（R8 插件隔离，docs/research/11 §6.2）：由**宿主**按消息来源决定，
+/// 与插件在 payload 里自报的 <c>pluginId</c> 无关。
+/// <list type="bullet">
+/// <item>插件 iframe 调用：<see cref="ForPlugin" /> → 宿主用反查到的真实 pluginId 覆盖参数里的
+/// <c>pluginId</c>（冒用别人的 id 不再生效），并禁止调布局类方法（那些只给宿主页面用）；</item>
+/// <item>宿主页面（<c>screenmate.local</c>）调用：<see cref="ForHostPage" /> → 只允许白名单方法
+/// （当前只有布局类方法），防止页面被注入后借桥生事。</item>
+/// </list>
+/// </summary>
+public sealed record BridgeCaller
+{
+    /// <summary>真实插件 id（由消息来源 host 反查；null = 宿主页面 / 未认证）。</summary>
+    public string? PluginId { get; init; }
+
+    /// <summary>允许调用的方法白名单（null = 不限制）。</summary>
+    public IReadOnlySet<string>? AllowedMethods { get; init; }
+
+    /// <summary>只有宿主页面能调的方法（插件一律拒绝）：编辑布局回传 / 取消 / 重置 / 偏好。</summary>
+    public static readonly IReadOnlySet<string> HostOnlyMethods =
+        new HashSet<string>(StringComparer.Ordinal) { "layout.save", "layout.cancel", "layout.reset", "layout.prefs" };
+
+    /// <summary>宿主页面允许调用的方法：布局类 + 页面日志（<c>log</c>，插件也能调，所以不算插件专属）。</summary>
+    public static readonly IReadOnlySet<string> HostPageMethods =
+        new HashSet<string>(StringComparer.Ordinal) { "layout.save", "layout.cancel", "layout.reset", "layout.prefs", "log" };
+
+    /// <summary>已认证的插件调用方。</summary>
+    public static BridgeCaller ForPlugin(string pluginId) => new() { PluginId = pluginId };
+
+    /// <summary>宿主页面调用方（只允许 <see cref="HostPageMethods" />）。</summary>
+    public static BridgeCaller ForHostPage() => new() { AllowedMethods = HostPageMethods };
+}
 
 /// <summary>
 /// 数据桥分发：把插件的 bridge.call / bridge.batch 请求路由到宿主实现的方法，并回送结果。
@@ -42,8 +76,12 @@ public sealed class BridgeDispatcher
     public void RegisterAsync(string method, Func<JsonElement, Task<object?>> handler, string? requiredPermission = null)
         => _methods[method] = new MethodEntry(null, handler, requiredPermission);
 
-    /// <summary>处理一条来自仪表盘的消息；respond 负责把响应 JSON 回送给页面。</summary>
-    public async Task HandleAsync(string messageJson, Action<string> respond)
+    /// <summary>
+    /// 处理一条来自仪表盘 / 插件 iframe 的消息；respond 负责把响应 JSON 回送。
+    /// <paramref name="caller" /> 非空时按其身份覆盖 <c>pluginId</c> 并校验方法白名单（R8，推荐总是传）；
+    /// null 保留给旧测试（不做身份覆盖）。
+    /// </summary>
+    public async Task HandleAsync(string messageJson, Action<string> respond, BridgeCaller? caller = null)
     {
         try
         {
@@ -56,7 +94,7 @@ public sealed class BridgeDispatcher
 
             if (type == "bridge.batch")
             {
-                await HandleBatchAsync(root, respond);
+                await HandleBatchAsync(root, respond, caller);
                 return;
             }
 
@@ -77,11 +115,14 @@ public sealed class BridgeDispatcher
                     ? m.GetString()!
                     : string.Empty;
 
-            var parameters = root.TryGetProperty("payload", out var p) && p.TryGetProperty("params", out var ps)
+            var rawParameters = root.TryGetProperty("payload", out var p) && p.TryGetProperty("params", out var ps)
                 ? ps.Clone()
                 : default;
 
-            var (result, error) = await ExecuteAsync(method, parameters);
+            var (parameters, prepareError) = PrepareCall(method, rawParameters, caller);
+            var (result, error) = prepareError is not null
+                ? (null, prepareError)
+                : await ExecuteAsync(method, parameters);
 
             respond(error is null
                 ? JsonSerializer.Serialize(new { id, payload = result })
@@ -94,7 +135,7 @@ public sealed class BridgeDispatcher
         }
     }
 
-    private async Task HandleBatchAsync(JsonElement root, Action<string> respond)
+    private async Task HandleBatchAsync(JsonElement root, Action<string> respond, BridgeCaller? caller)
     {
         var results = new List<object>();
 
@@ -115,10 +156,15 @@ public sealed class BridgeDispatcher
                 var method = call.TryGetProperty("method", out var m) && m.ValueKind == JsonValueKind.String
                     ? m.GetString()!
                     : string.Empty;
-                var parameters = call.TryGetProperty("params", out var ps) ? ps.Clone() : default;
+                var rawParameters = call.TryGetProperty("params", out var ps) ? ps.Clone() : default;
+                var (parameters, prepareError) = PrepareCall(method, rawParameters, caller);
 
                 (object? Payload, string? Error) outcome;
-                if (!_methods.TryGetValue(method, out var entry))
+                if (prepareError is not null)
+                {
+                    outcome = (null, prepareError);
+                }
+                else if (!_methods.TryGetValue(method, out var entry))
                 {
                     outcome = (null, $"宿主未实现方法：{method}");
                 }
@@ -193,6 +239,60 @@ public sealed class BridgeDispatcher
             _log.Error("数据桥调用失败。", ex);
             return (null, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// 按调用方身份准备参数（R8）：插件调用 → 用真实 pluginId 覆盖 payload 里的 pluginId 并拒调宿主页面专属方法；
+    /// 宿主页面调用 → 只放行白名单方法。caller = null（旧测试）不做任何改写。
+    /// </summary>
+    private static (JsonElement Parameters, string? Error) PrepareCall(
+        string method,
+        JsonElement parameters,
+        BridgeCaller? caller)
+    {
+        if (caller is null)
+        {
+            return (parameters, null);
+        }
+
+        if (caller.AllowedMethods is { } allowed && !allowed.Contains(method))
+        {
+            return (parameters, $"方法不可用：{method}");
+        }
+
+        if (caller.PluginId is { Length: > 0 } pluginId)
+        {
+            if (BridgeCaller.HostOnlyMethods.Contains(method))
+            {
+                return (parameters, $"插件不能调用：{method}");
+            }
+
+            return (InjectPluginId(parameters, pluginId), null);
+        }
+
+        return (parameters, null);
+    }
+
+    /// <summary>用已认证的 pluginId 覆盖参数里的同名属性（无论插件自报什么）。</summary>
+    private static JsonElement InjectPluginId(JsonElement parameters, string pluginId)
+    {
+        var obj = new JsonObject();
+        if (parameters.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in parameters.EnumerateObject())
+            {
+                if (string.Equals(property.Name, "pluginId", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                obj[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+            }
+        }
+
+        obj["pluginId"] = pluginId;
+        using var doc = JsonDocument.Parse(obj.ToJsonString());
+        return doc.RootElement.Clone();
     }
 
     private static string? ReadPluginId(JsonElement parameters)

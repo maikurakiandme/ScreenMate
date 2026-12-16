@@ -35,7 +35,6 @@
   let lastPaint = 0;
 
   let budgetTimer = null;
-  const pausedByUs = new Set(); // 被预算暂停的 Animation 对象
   let lastActiveCount = 0;
   let lastPaintAt = 0;
 
@@ -265,65 +264,32 @@
   }
 
   // ---- 动画预算 ----------------------------------------------------------------
+  //
+  // R8 隔离后插件在各自 iframe 里（docs/research/11 §6.2），页面拿不到 iframe 里的
+  // Animation 对象 → 预算改为「按卡片下发允许与否」：iframe 里的 SDK 上报是否有动画在跑，
+  // 这里按档位预算给前 N 张发 allowed=true、其余发 allowed=false（SDK 负责暂停/恢复）。
 
-  function collectAnimations(el) {
-    if (!el || typeof el.getAnimations !== "function") return [];
-    try {
-      return el.getAnimations({ subtree: true });
-    } catch (err) {
-      return [];
-    }
-  }
-
-  /// 扫描所有卡片：预算内的卡片动画放行，超出的暂停；预算变大时恢复被我们暂停的。
   function enforceAnimationBudget() {
+    if (!cardsMap) return;
     const budget = paused ? 0 : effectiveConfig().animCards;
     let remaining = budget;
+    const host = window.PluginHost;
+    if (!host || typeof host.isAnimating !== "function") return;
 
-    if (cardsMap) {
-      cardsMap.forEach(function (el) {
-        if (!el.isConnected) return;
-        const anims = collectAnimations(el);
-        if (!anims.length) return;
+    cardsMap.forEach(function (el, id) {
+      if (!el.isConnected) return;
+      if (!host.isAnimating(id)) {
+        if (typeof host.setAnimAllowed === "function") host.setAnimAllowed(id, true);
+        return;
+      }
 
-        const animating = anims.some(function (a) {
-          return a.playState === "running" || a.playState === "pending";
-        }) || anims.some(function (a) {
-          return pausedByUs.has(a);
-        });
-        if (!animating) return;
+      if (remaining > 0) {
+        remaining--;
+        if (typeof host.setAnimAllowed === "function") host.setAnimAllowed(id, true);
+        return;
+      }
 
-        if (remaining > 0) {
-          remaining--;
-          anims.forEach(function (a) {
-            if (pausedByUs.has(a)) {
-              pausedByUs.delete(a);
-              try {
-                a.play();
-              } catch (err) {
-                // 已失效的动画忽略
-              }
-            }
-          });
-          return;
-        }
-
-        anims.forEach(function (a) {
-          if (a.playState === "running" || a.playState === "pending") {
-            try {
-              a.pause();
-              pausedByUs.add(a);
-            } catch (err) {
-              // 忽略
-            }
-          }
-        });
-      });
-    }
-
-    // 档位变化 / 恢复后，把不在卡片集合里的旧暂停记录清掉。
-    pausedByUs.forEach(function (a) {
-      if (a.playState === "idle" || !a.effect) pausedByUs.delete(a);
+      if (typeof host.setAnimAllowed === "function") host.setAnimAllowed(id, false);
     });
   }
 

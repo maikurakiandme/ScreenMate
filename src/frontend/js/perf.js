@@ -63,7 +63,7 @@
         maxLongTaskMs: longTasks.length ? Math.max.apply(null, longTasks) : 0,
         memory: memory,
         cards: document.querySelectorAll(".plugin").length,
-        registered: window.ScreenMate && window.ScreenMate.plugins ? window.ScreenMate.plugins.length : -1,
+        registered: window.PluginHost && window.PluginHost.readyCount ? window.PluginHost.readyCount() : -1,
         pluginErrors: window.__smPluginErrors || [],
         csp: (window.__smCspViolations || []).slice(0, 3),
         plugins: window.PluginHost ? window.PluginHost.count() : 0,

@@ -87,6 +87,7 @@
 | 08 | [网络壁纸来源选型](research/08-network-wallpaper-sources.md) | 现行 | 零配置三来源（必应每日 / Picsum / NASA EPIC）的实测对比；下载到缓存复用文件夹轮播 |
 | 09 | [覆盖率基线与补测优先级](research/09-coverage-baseline.md) | 现行 | 2026-12-13 基线 89.9%；补测优先级（NetProxy 安全边界第一）与合理盲区清单 |
 | 10 | [规模化到 100 张插件卡片](research/10-scale-to-100-plugins.md) | 现行 | 100 卡 + 全局光效 + 4K@60 的架构评估与改造方案：单次模糊、Shadow DOM 隔离、SDK v2 批量桥、托管定时器、光效层、动画预算 |
+| 11 | [插件市场：GitHub 当后端](research/11-plugin-market.md) | 现行 | 方案已拍板：集中索引仓库 + Actions 门禁 + 静态 `index.json`；客户端市场页；**P0 = R8 插件隔离已落地（2026-12-16，每插件独立源 iframe + 按来源判身份）**，P1 市场 MVP 未开工；更新语义、撤下与治理规则 |
 
 ## 归档（`docs/archive/`）
 

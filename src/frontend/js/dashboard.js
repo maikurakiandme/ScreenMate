@@ -145,6 +145,18 @@
     if (accent.foreground) root.style.setProperty("--accent-foreground", accent.foreground);
     if (accent.foregroundOnGlass) root.style.setProperty("--accent-foreground-on-glass", accent.foregroundOnGlass);
 
+    // 插件 iframe 是独立文档（R8）：把主题覆盖的 CSS 变量中继过去（tokens.css 默认值之外的覆盖）。
+    if (window.PluginHost && window.PluginHost.setThemeVars) {
+      const vars = { "--accent-base": accent.base };
+      if (accent.hover) vars["--accent-hover"] = accent.hover;
+      if (accent.pressed) vars["--accent-pressed"] = accent.pressed;
+      if (accent.subtle) vars["--accent-subtle"] = accent.subtle;
+      if (accent.onAccent) vars["--on-accent"] = accent.onAccent;
+      if (accent.foreground) vars["--accent-foreground"] = accent.foreground;
+      if (accent.foregroundOnGlass) vars["--accent-foreground-on-glass"] = accent.foregroundOnGlass;
+      window.PluginHost.setThemeVars(vars);
+    }
+
     root.setAttribute("data-theme", theme.variant || "dark");
     pushAppearance();
 
@@ -249,6 +261,23 @@
     }
     if (!el.querySelector(".plugin-body")) {
       return MIN_CARD_HEIGHT;
+    }
+
+    // R8 隔离后插件内容在 iframe 里（页面量不到 DOM）：用插件 SDK 上报的自然内容高度 + 卡片外壳高度。
+    const host = window.PluginHost;
+    const id = idForEl(el);
+    const iframeHeight = id && host && host.contentHeightOf ? host.contentHeightOf(id) : 0;
+    if (iframeHeight > 0) {
+      const head = el.querySelector(".plugin-head");
+      let headHeight = 0;
+      if (head) {
+        const rect = head.getBoundingClientRect();
+        headHeight = rect.height + (parseFloat(window.getComputedStyle(head).marginBottom) || 0);
+      }
+      const cs = window.getComputedStyle(el);
+      const chrome = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+        + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+      return Math.max(MIN_CARD_HEIGHT, Math.ceil(iframeHeight + headHeight + chrome));
     }
 
     const prevHeight = el.style.height;
@@ -369,6 +398,9 @@
   function applyLayout() {
     const free = layout.mode === "free" && layout.items.length > 0;
     grid.classList.toggle("free", free);
+    if (window.PluginHost && window.PluginHost.setLayoutMode) {
+      window.PluginHost.setLayoutMode(free ? "free" : "grid");
+    }
     layoutElements().forEach(function (_el, id) {
       applyCardLayout(id);
     });
@@ -1429,63 +1461,10 @@
     }
   });
 
-  // 压测模式（?stress=N）：用合成插件走完整加载路径（实时卡数较多时测帧时间）。
-  function readStressCount() {
-    const value = parseInt(params.get("stress") || "0", 10);
-    return isFinite(value) && value > 0 ? Math.min(value, 200) : 0;
-  }
-
-  function buildStressManifest(count) {
-    const css = [
-      ".stress-body { display: flex; flex-direction: column; justify-content: center; gap: var(--space-8); height: 100%; }",
-      ".stress-bar { height: var(--space-4); width: 70%; border-radius: var(--radius-small);",
-      "  background: var(--accent-base); animation: stress-pulse 2s ease-in-out infinite; }",
-      ".stress-label { font-size: var(--font-size-caption); color: var(--text-secondary); }",
-      "@keyframes stress-pulse { 0% { opacity: 0.35; transform: scaleX(0.5); } 50% { opacity: 1; transform: scaleX(1); } 100% { opacity: 0.35; transform: scaleX(0.5); } }",
-    ].join("\n");
-    const js = [
-      "(function () {",
-      "  ScreenMate.register({",
-      "    init: function (ctx) {",
-      "      this.ctx = ctx;",
-      "      var label = (ctx.settings && ctx.settings.label) || \"stress\";",
-      "      ctx.root.innerHTML = '<div class=\"stress-body\"><div class=\"stress-bar\"></div><span class=\"stress-label\">' + label + '</span></div>';",
-      "      if (ctx.settings && ctx.settings.light) {",
-      "        ctx.light.set({ color: \"#ffb060\", intensity: 0.9, radius: 480, falloff: 2 });",
-      "      }",
-      "      this.el = ctx.root.querySelector('.stress-label');",
-      "    },",
-      "    start: function () {",
-      "      var self = this;",
-      "      this.ctx.setInterval(function () { if (self.el) self.el.textContent = 'card ' + (Date.now() % 100000); }, 1000);",
-      "    },",
-      "  });",
-      "})();",
-    ].join("\n");
-    const styleUrl = URL.createObjectURL(new Blob([css], { type: "text/css" }));
-    const entryUrl = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
-    const list = [];
-    for (let i = 0; i < count; i++) {
-      list.push({
-        id: "stress-" + i,
-        name: "压测卡 " + (i + 1),
-        version: "1.0.0",
-        entry: entryUrl,
-        style: styleUrl,
-        size: { w: 2, h: 1 },
-        settings: { label: "card " + (i + 1), light: i === 0 },
-      });
-    }
-    return list;
-  }
-
   // 先把布局读回来，再加载插件（卡片创建时才能直接按布局落位）。
-  const stressCount = readStressCount();
+  // 压测（--perf-probe）现在用宿主临时生成的真实插件目录走同一条加载链路（iframe 隔离也一样）。
   loadLayoutData()
     .then(function () {
-      if (stressCount > 0) {
-        return applyManifest(buildStressManifest(stressCount));
-      }
       return refreshPlugins();
     })
     .catch(function (err) {
