@@ -123,9 +123,25 @@
 
     root.setAttribute("data-theme", theme.variant || "dark");
 
-    // 玻璃模糊开关（宿主设置「副屏卡片背景模糊」）：关掉时退化成半透明纯色。
-    if (typeof theme.glassBlur === "boolean") {
+    // 副屏卡片全局外观（宿主设置：不透明度 / 模糊程度 / 外框线，docs/design/40 §2.5）。
+    // 旧载荷只有 glassBlur 布尔值 → 兼容。
+    if (theme.card) {
+      if (typeof theme.card.fill === "string" && theme.card.fill) {
+        root.style.setProperty("--glass-fill", theme.card.fill);
+      }
+      const blur = Math.max(0, Math.min(60, Number(theme.card.blur) || 0));
+      root.style.setProperty("--glass-blur", blur + "px");
+      document.body.classList.toggle("sm-no-blur", blur <= 0);
+      document.body.classList.toggle("sm-no-card-border", theme.card.border === false);
+      if (window.CardBackdrop && window.CardBackdrop.reapply) {
+        window.CardBackdrop.reapply();
+      }
+    } else if (typeof theme.glassBlur === "boolean") {
+      // 旧版载荷：玻璃模糊开关（关掉时退化成半透明纯色）。
       document.body.classList.toggle("sm-no-blur", !theme.glassBlur);
+      if (window.CardBackdrop && window.CardBackdrop.reapply) {
+        window.CardBackdrop.reapply();
+      }
     }
   }
 
@@ -944,6 +960,43 @@
     refreshNumeric();
   }
 
+  /// 自动整理（docs/design/23 §4.7）：统一外边距 / 卡片间距、对齐行列；浮层不动。
+  /// 纯算法在 layout-engine.js 的 tidyLayout（有单测）；这里只做 DOM 胶水。
+  function runAutoTidy() {
+    const entries = [];
+    cards.forEach(function (el, id) {
+      if (!el) return;
+      const r = rectOf(el);
+      if (r.w <= 0 || r.h <= 0) return;
+      entries.push({ id: id, el: el, rect: r });
+    });
+    if (entries.length < 2) return;
+
+    const next = engine.tidyLayout(
+      entries.map(function (entry) { return entry.rect; }),
+      { width: surfaceWidth(), height: surfaceHeight() }
+    );
+
+    let changed = false;
+    entries.forEach(function (entry, i) {
+      const r = next[i];
+      if (!r) return;
+      const cur = entry.rect;
+      if (
+        Math.abs(r.x - cur.x) > 0.5 || Math.abs(r.y - cur.y) > 0.5 ||
+        Math.abs(r.w - cur.w) > 0.5 || Math.abs(r.h - cur.h) > 0.5
+      ) {
+        applyRect(entry.el, r);
+        changed = true;
+      }
+    });
+    if (!changed) return;
+
+    commitUndo(null);
+    refreshNumeric();
+    if (window.ScreenEffects) window.ScreenEffects.refresh();
+  }
+
   // ---- 工具条 ----------------------------------------------------------------
 
   function makeButton(text, title, onClick, glyph) {
@@ -1057,6 +1110,11 @@
     redoButton = makeButton("重做", "重做（Ctrl+Shift+Z）", redo, "\uE7A6");
     row.appendChild(undoButton);
     row.appendChild(redoButton);
+
+    row.appendChild(document.createElement("span")).className = "sm-bar-sep";
+    row.appendChild(makeButton("自动整理", "自动整理：统一外边距与卡片间距，对齐行列（可撤销）", function () {
+      runAutoTidy();
+    }));
 
     const spacer = document.createElement("span");
     spacer.className = "sm-bar-spacer";

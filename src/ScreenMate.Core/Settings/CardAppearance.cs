@@ -1,0 +1,78 @@
+using System.Globalization;
+using ScreenMate.Core.Themes;
+
+namespace ScreenMate.Core.Settings;
+
+/// <summary>副屏卡片的全局外观（归一化后的生效值）。</summary>
+/// <param name="OpacityPercent">底版不透明度（百分比，40–100）。</param>
+/// <param name="BlurPx">背景模糊半径（px，0–60；0 = 关闭）。</param>
+/// <param name="Border">是否显示卡片外框线。</param>
+public readonly record struct CardAppearanceValues(int OpacityPercent, int BlurPx, bool Border);
+
+/// <summary>
+/// 副屏卡片全局外观的取值约束与派生（纯逻辑，有单测；docs/design/40 §2.5）。
+///
+/// <para>设置页只负责读控件 / 回填控件；钳制、旧设置兼容、填充色拼接都在这里。</para>
+/// </summary>
+public static class CardAppearance
+{
+    /// <summary>不透明度下限（再低文字在亮色壁纸上就不可读了）。</summary>
+    public const int MinOpacityPercent = 40;
+
+    /// <summary>不透明度上限。</summary>
+    public const int MaxOpacityPercent = 100;
+
+    /// <summary>默认不透明度（与官方 token GlassFill 的 0.90 对齐）。</summary>
+    public const int DefaultOpacityPercent = 90;
+
+    /// <summary>模糊半径下限（0 = 关闭）。</summary>
+    public const int MinBlurPx = 0;
+
+    /// <summary>模糊半径上限。</summary>
+    public const int MaxBlurPx = 60;
+
+    /// <summary>默认模糊半径（与官方 token GlassBlur 的 30px 对齐）。</summary>
+    public const int DefaultBlurPx = 30;
+
+    /// <summary>把不透明度钳到合法范围（未知 / 越界按默认或边界处理）。</summary>
+    public static int NormalizeOpacity(int? percent)
+        => Math.Clamp(percent ?? DefaultOpacityPercent, MinOpacityPercent, MaxOpacityPercent);
+
+    /// <summary>把模糊半径钳到合法范围。</summary>
+    public static int NormalizeBlur(int? px)
+        => Math.Clamp(px ?? DefaultBlurPx, MinBlurPx, MaxBlurPx);
+
+    /// <summary>
+    /// 从设置算出当前生效的卡片外观。
+    /// 模糊值缺省（旧设置文件没有 <see cref="AppSettings.DashboardCardBlur" />）时按旧的
+    /// <see cref="AppSettings.DashboardBlur" /> 开关映射（开 = 30px，关 = 0）。
+    /// </summary>
+    public static CardAppearanceValues Resolve(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var opacity = NormalizeOpacity(settings.DashboardCardOpacity);
+        var blur = settings.DashboardCardBlur.HasValue
+            ? NormalizeBlur(settings.DashboardCardBlur.Value)
+            : (settings.DashboardBlur ? DefaultBlurPx : 0);
+
+        return new CardAppearanceValues(opacity, blur, settings.DashboardCardBorder);
+    }
+
+    /// <summary>
+    /// 卡片底版填充色（CSS rgba）：颜色 RGB 取自官方扩展 token <see cref="ThemeTokens.GlassFillValue" />，
+    /// 只把 alpha 换成用户设的不透明度（源头仍是 token，不在这里写颜色字面量）。
+    /// </summary>
+    public static string FillCss(int opacityPercent)
+    {
+        var fill = ThemeTokens.GlassFillValue;
+        var alpha = NormalizeOpacity(opacityPercent) / 100.0;
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "rgba({0}, {1}, {2}, {3:0.###})",
+            fill.R,
+            fill.G,
+            fill.B,
+            alpha);
+    }
+}

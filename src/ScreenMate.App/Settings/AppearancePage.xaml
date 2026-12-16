@@ -74,12 +74,50 @@
 
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
-                    <settings:SettingRow Header="卡片背景模糊"
-                                         Description="让卡片透出壁纸的层次；关掉更省 GPU。">
-                        <CheckBox x:Name="BlurBox" Style="{DynamicResource ToggleSwitchStyle}" />
+                    <settings:SettingRow Header="卡片不透明度"
+                                         Description="调整所有卡片的底版深浅；越低越透出壁纸。">
+                        <StackPanel Orientation="Horizontal">
+                            <Slider x:Name="CardOpacitySlider"
+                                    Width="{DynamicResource InputWidthValue}"
+                                    Minimum="40"
+                                    Maximum="100"
+                                    TickFrequency="5"
+                                    IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center"
+                                    ValueChanged="OnCardOpacityChanged" />
+                            <TextBlock x:Name="CardOpacityValue"
+                                       Width="48"
+                                       TextAlignment="Right"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
                     </settings:SettingRow>
-                    <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
-                               Text="副屏卡片始终是深色玻璃层 —— 在任何壁纸上文字都看得清。" />
+                    <settings:SettingRow Header="卡片模糊"
+                                         Description="卡片透出壁纸的柔和程度；0 为关闭，更省显卡。">
+                        <StackPanel Orientation="Horizontal">
+                            <Slider x:Name="CardBlurSlider"
+                                    Width="{DynamicResource InputWidthValue}"
+                                    Minimum="0"
+                                    Maximum="60"
+                                    TickFrequency="5"
+                                    IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center"
+                                    ValueChanged="OnCardBlurChanged" />
+                            <TextBlock x:Name="CardBlurValue"
+                                       Width="48"
+                                       TextAlignment="Right"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
+                    </settings:SettingRow>
+                    <settings:SettingRow Header="卡片外框线"
+                                         Description="给每张卡片保留一圈细描边，边界更清楚。">
+                        <CheckBox x:Name="CardBorderBox" Style="{DynamicResource ToggleSwitchStyle}" />
+                    </settings:SettingRow>
+                    <settings:DetailsExpander Header="技术细节">
+                        <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
+                                   Text="副屏卡片始终是深色玻璃层。模糊只在换壁纸或改这一项时烘焙一次（整屏共用一张纹理）；省电档与系统「减少透明度」会自动关掉模糊。不透明度调得太低时，亮色壁纸上的文字会变淡。" />
+                    </settings:DetailsExpander>
                 </StackPanel>
             </Border>
 

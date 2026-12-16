@@ -175,13 +175,25 @@ public sealed class AppSettings
     public string AccentColor { get; set; } = string.Empty;
 
     /// <summary>
-    /// 副屏卡片的**背景模糊**（Acrylic 观感）。
-    ///
-    /// <para>开着 = 卡片模糊其下的壁纸（观感最好，代价是一点 GPU）；
-    /// 关掉 = 退化成半透明纯色（低配机器更省）。
-    /// 系统开启「减少透明度」时页面自己也会关掉模糊，不受这一项影响。</para>
+    /// 旧版「副屏卡片背景模糊」开关（只作旧设置文件兼容）。
+    /// 新设置写 <see cref="DashboardCardBlur" />；它缺省时才会回落到这里（开 = 30px，关 = 0）。
     /// </summary>
     public bool DashboardBlur { get; set; } = true;
+
+    /// <summary>
+    /// 全部副屏卡片的底版不透明度（百分比，40–100；默认 90）。
+    /// 取值 / 钳制 / 填充色拼接见 <see cref="CardAppearance" />（docs/design/40 §2.5）。
+    /// </summary>
+    public int DashboardCardOpacity { get; set; } = CardAppearance.DefaultOpacityPercent;
+
+    /// <summary>
+    /// 全部副屏卡片的背景模糊半径（px，0–60；0 = 关闭）。
+    /// <c>null</c> = 旧设置文件里没有这一项（按 <see cref="DashboardBlur" /> 兼容映射）。
+    /// </summary>
+    public int? DashboardCardBlur { get; set; }
+
+    /// <summary>全部副屏卡片是否显示外框线（默认显示）。</summary>
+    public bool DashboardCardBorder { get; set; } = true;
 
     /// <summary>
     /// 副屏渲染性能档位（<c>performance</c> / <c>balanced</c> / <c>saver</c>，见

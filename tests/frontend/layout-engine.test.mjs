@@ -440,3 +440,102 @@ test("autoColumns：容错（0 张卡 / 坏尺寸 / 上限）", () => {
   assert.equal(engine.autoColumns(3, 0, 0, 2), 2);
   assert.equal(engine.autoColumns(3, 1920, 1080, 1), 1);
 });
+
+// ---- 自动整理（tidyLayout）--------------------------------------------------
+
+test("tidyLayout：歪歪扭扭的几行整理后外边距与间距统一、列对齐", () => {
+  // 1920×1080：顶栏 + 两行各两张；边距 18/22/20/26、间距 8/19/12 各不相同。
+  const rects = [
+    rect(18, 20, 1884, 180),          // 顶栏
+    rect(18, 212, 931, 300),          // 第二行左
+    rect(969, 216, 932, 296),         // 第二行右（y 差 4px、高差 4px）
+    rect(22, 526, 930, 530),          // 第三行左（x 差 4px）
+    rect(968, 526, 930, 530),         // 第三行右
+  ];
+  const out = engine.tidyLayout(rects, { width: 1920, height: 1080 });
+
+  // 四边外边距相等
+  const minX = Math.min(...out.map((r) => r.x));
+  const maxX = Math.max(...out.map((r) => r.x + r.w));
+  const minY = Math.min(...out.map((r) => r.y));
+  const maxY = Math.max(...out.map((r) => r.y + r.h));
+  const mLeft = minX, mRight = 1920 - maxX, mTop = minY, mBottom = 1080 - maxY;
+  assert.ok(Math.abs(mLeft - mRight) < 0.01, `左右边距不等：${mLeft} / ${mRight}`);
+  assert.ok(Math.abs(mTop - mBottom) < 0.01, `上下边距不等：${mTop} / ${mBottom}`);
+
+  // 行内两张卡片顶对齐、等高、左右边与列对齐
+  assert.ok(Math.abs(out[1].y - out[2].y) < 0.01);
+  assert.ok(Math.abs(out[3].y - out[4].y) < 0.01);
+  assert.ok(Math.abs(out[1].x - out[3].x) < 0.01, "左列未对齐");
+  assert.ok(Math.abs((out[2].x + out[2].w) - (out[4].x + out[4].w)) < 0.01, "右列未对齐");
+  assert.ok(Math.abs(out[1].x + out[1].w - (out[2].x - 16)) < 0.5, "行内间距应为 16");
+  assert.ok(Math.abs(out[3].x + out[3].w - (out[4].x - 16)) < 0.5, "行内间距应为 16");
+  // 行间距一致
+  const rowGap1 = out[1].y - (out[0].y + out[0].h);
+  const rowGap2 = out[3].y - (out[1].y + out[1].h);
+  assert.ok(Math.abs(rowGap1 - rowGap2) < 0.01, `行间距不等：${rowGap1} / ${rowGap2}`);
+});
+
+test("tidyLayout：浮层（与其它卡片重叠）保持原位", () => {
+  const rects = [
+    rect(18, 20, 1884, 140),
+    rect(18, 168, 931, 192),
+    rect(969, 172, 932, 188),
+    rect(700, 200, 400, 300), // 浮在中间、压住两张卡
+  ];
+  const out = engine.tidyLayout(rects, { width: 1920, height: 1080 });
+
+  assert.deepEqual(out[3], rects[3]);      // 浮层原样不动
+  assert.notDeepEqual(out[1], rects[1]);   // 其余卡片仍被整理
+});
+
+test("tidyLayout：未铺满屏幕的布局不强行撑满，只拉平行内间距", () => {
+  // 左上角一小块区域（宽高都远不到屏幕的 75%）
+  const rects = [
+    rect(100, 100, 200, 100),
+    rect(320, 104, 200, 96),
+    rect(104, 230, 200, 100),
+  ];
+  const out = engine.tidyLayout(rects, { width: 1920, height: 1080 });
+
+  // 整体范围基本保持（不拉伸到全屏）
+  const box = engine.bbox(out);
+  assert.ok(box.x <= 110 && box.y <= 110);
+  assert.ok(box.w < 500 && box.h < 300);
+  // 第一行两张：x 对齐留原位置，间距相同；行内顶对齐
+  assert.ok(Math.abs(out[0].y - out[1].y) < 0.01);
+  // 第三行与第一行左缘对齐（都在 100~110 附近），不被拉到屏幕边缘
+  assert.ok(Math.abs(out[2].x - out[0].x) < 0.01);
+  assert.ok(out[2].x >= 99 && out[2].x <= 110);
+});
+
+test("tidyLayout：少于两张卡片 / 零尺寸卡片原样返回", () => {
+  const single = [rect(10, 10, 100, 100)];
+  assert.deepEqual(engine.tidyLayout(single, { width: 1920, height: 1080 }), single);
+  assert.deepEqual(engine.tidyLayout([], { width: 1920, height: 1080 }), []);
+  const zero = [rect(10, 10, 0, 100), rect(20, 20, 100, 100)];
+  assert.deepEqual(engine.tidyLayout(zero, { width: 1920, height: 1080 }), zero);
+});
+
+test("tidyLayout：不修改输入，返回同序结果", () => {
+  const rects = [rect(18, 20, 1884, 140), rect(18, 168, 931, 192), rect(969, 172, 932, 188)];
+  const snapshot = JSON.parse(JSON.stringify(rects));
+  const out = engine.tidyLayout(rects, { width: 1920, height: 1080 });
+
+  assert.deepEqual(rects, snapshot);
+  assert.equal(out.length, rects.length);
+  assert.ok(out[1].x < out[2].x); // 顺序不变
+});
+
+test("tidyLayout：显式指定 margin / gap 时按指定值排版", () => {
+  const rects = [
+    rect(18, 20, 1884, 140),
+    rect(18, 168, 931, 192),
+    rect(969, 172, 932, 188),
+  ];
+  const out = engine.tidyLayout(rects, { width: 1920, height: 1080, margin: 24, gap: 24 });
+
+  assert.ok(Math.abs(out[0].x - 24) < 0.01);
+  assert.ok(Math.abs((1920 - (out[0].x + out[0].w)) - 24) < 0.01);
+  assert.ok(Math.abs(out[1].x + out[1].w - (out[2].x - 24)) < 0.5);
+});

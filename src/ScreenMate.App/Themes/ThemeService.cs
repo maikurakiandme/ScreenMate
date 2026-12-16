@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using ScreenMate.App.Hosting;
+using ScreenMate.Core.Settings;
 using ScreenMate.Core.Themes;
 
 // System.Windows 里也有一个 ThemeMode（WPF 的主题枚举），这里明确用我们自己的。
@@ -37,7 +38,7 @@ public sealed class ThemeService : IDisposable
     private readonly AppPaths _paths;
     private readonly Func<DashboardHost?> _dashboard;
     private readonly Action<string>? _log;
-    private readonly Func<bool> _glassBlur;
+    private readonly Func<CardAppearanceValues> _cardAppearance;
     private readonly HwndSource _watcher;
 
     private ThemeMode _mode = ThemeMode.Auto;
@@ -53,13 +54,16 @@ public sealed class ThemeService : IDisposable
     /// <param name="paths">路径（写 web-data/theme.json 用）。</param>
     /// <param name="dashboard">仪表盘宿主（推强调色给页面用；启动早期可能还没有）。</param>
     /// <param name="log">日志。</param>
-    /// <param name="glassBlur">副屏卡片背景模糊开关（设置项「副屏卡片背景模糊」）。</param>
-    public ThemeService(AppPaths paths, Func<DashboardHost?> dashboard, Action<string>? log = null, Func<bool>? glassBlur = null)
+    /// <param name="cardAppearance">副屏卡片全局外观（不透明度 / 模糊 / 外框线；见 docs/design/40 §2.5）。</param>
+    public ThemeService(AppPaths paths, Func<DashboardHost?> dashboard, Action<string>? log = null, Func<CardAppearanceValues>? cardAppearance = null)
     {
         _paths = paths;
         _dashboard = dashboard;
         _log = log;
-        _glassBlur = glassBlur ?? (() => true);
+        _cardAppearance = cardAppearance ?? (() => new CardAppearanceValues(
+            CardAppearance.DefaultOpacityPercent,
+            CardAppearance.DefaultBlurPx,
+            true));
 
         var surface = ThemeTokens.ColorOf("SurfaceBase", ThemeVariant.Dark)!.Value;
         _accent = ThemeAccent.Derive(ThemeTokens.AccentDarkDefault, surface);
@@ -323,33 +327,45 @@ public sealed class ThemeService : IDisposable
         _dashboard()?.SendEvent("theme", payload);
     }
 
-    /// <summary>设置保存后切换副屏模糊开关（只影响页面，不动 WPF 资源）。</summary>
-    public void SetGlassBlur()
+    /// <summary>设置保存后更新副屏卡片外观（只影响页面，不动 WPF 资源）。</summary>
+    public void SetCardAppearance()
     {
         PushToPage();
-        _log?.Invoke($"副屏卡片背景模糊：{(_glassBlur() ? "开" : "关")}。");
+        var values = _cardAppearance();
+        _log?.Invoke($"副屏卡片外观：不透明度 {values.OpacityPercent}%、模糊 {values.BlurPx}px、外框线 {(values.Border ? "开" : "关")}。");
     }
 
-    /// <summary>给页面的载荷（强调色 + 变体名 + 玻璃模糊开关）。</summary>
+    /// <summary>给页面的载荷（强调色 + 变体名 + 卡片外观）。</summary>
     /// <returns>可序列化的对象。</returns>
-    public object PagePayload() => new
+    public object PagePayload()
     {
-        variant = Variant == ThemeVariant.Light ? "light" : "dark",
-        glassBlur = _glassBlur(),
-        accent = new
+        var card = _cardAppearance();
+        return new
         {
-            @base = Accent.Base.ToHexRgb(),
-            hover = Accent.Hover.ToHexRgb(),
-            pressed = Accent.Pressed.ToHexRgb(),
-            subtle = Accent.Subtle.ToHexRgb(),
-            onAccent = Accent.OnAccent.ToHexRgb(),
+            variant = Variant == ThemeVariant.Light ? "light" : "dark",
+            // 旧页面兼容字段（= 模糊是否开启）；新页面读 card 对象。
+            glassBlur = card.BlurPx > 0,
+            card = new
+            {
+                fill = CardAppearance.FillCss(card.OpacityPercent),
+                blur = card.BlurPx,
+                border = card.Border,
+            },
+            accent = new
+            {
+                @base = Accent.Base.ToHexRgb(),
+                hover = Accent.Hover.ToHexRgb(),
+                pressed = Accent.Pressed.ToHexRgb(),
+                subtle = Accent.Subtle.ToHexRgb(),
+                onAccent = Accent.OnAccent.ToHexRgb(),
 
-            // 文字 / 参考线用的强调色：foreground = 设置窗口表面上的；
-            // foregroundOnGlass = 副屏玻璃层上的（对「玻璃压纯白壁纸」这个最坏情况 ≥4.5:1）。
-            foreground = Accent.Foreground.ToHexRgb(),
-            foregroundOnGlass = Accent.ForegroundOnGlass.ToHexRgb(),
-        },
-    };
+                // 文字 / 参考线用的强调色：foreground = 设置窗口表面上的；
+                // foregroundOnGlass = 副屏玻璃层上的（对「玻璃压纯白壁纸」这个最坏情况 ≥4.5:1）。
+                foreground = Accent.Foreground.ToHexRgb(),
+                foregroundOnGlass = Accent.ForegroundOnGlass.ToHexRgb(),
+            },
+        };
+    }
 
     private IntPtr OnWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {

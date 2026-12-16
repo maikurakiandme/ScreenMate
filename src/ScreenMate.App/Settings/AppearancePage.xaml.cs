@@ -54,7 +54,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
     public string Title => "外观";
 
     /// <inheritdoc />
-    public string? Description => "深浅色、强调色与托盘菜单。";
+    public string? Description => "深浅色、强调色、托盘菜单与副屏卡片外观。";
 
     /// <inheritdoc />
     public void Load(AppSettings settings)
@@ -79,7 +79,10 @@ public partial class AppearancePage : UserControl, ISettingsPage
             AccentHexBox.Text = settings.AccentColor;
             SelectSwatchMatching(settings.AccentColor);
 
-            BlurBox.IsChecked = settings.DashboardBlur;
+            var card = CardAppearance.Resolve(settings);
+            CardOpacitySlider.Value = card.OpacityPercent;
+            CardBlurSlider.Value = card.BlurPx;
+            CardBorderBox.IsChecked = card.Border;
             FluentMenuBox.IsChecked = settings.UseFluentTrayMenu;
 
             var tier = PerformanceTiers.Normalize(settings.PerformanceTier);
@@ -101,6 +104,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
         }
 
         UpdateAccentControlsEnabled();
+        UpdateCardLabels();
         RefreshHints();
     }
 
@@ -117,7 +121,13 @@ public partial class AppearancePage : UserControl, ISettingsPage
             : AccentMode.System;
         settings.AccentColor = AccentHexBox.Text.Trim();
 
-        settings.DashboardBlur = BlurBox.IsChecked == true;
+        var opacity = CardAppearance.NormalizeOpacity((int)Math.Round(CardOpacitySlider.Value));
+        var blur = CardAppearance.NormalizeBlur((int)Math.Round(CardBlurSlider.Value));
+        settings.DashboardCardOpacity = opacity;
+        settings.DashboardCardBlur = blur;
+        settings.DashboardCardBorder = CardBorderBox.IsChecked == true;
+        // 旧字段同步写一份，回退或旧版读取时不丢含义。
+        settings.DashboardBlur = blur > 0;
         settings.UseFluentTrayMenu = FluentMenuBox.IsChecked == true;
         settings.PerformanceTier = PerformanceBox.SelectedItem is PerformanceChoice performanceChoice
             ? performanceChoice.Tier
@@ -130,6 +140,40 @@ public partial class AppearancePage : UserControl, ISettingsPage
         // 系统主题可能在我们打开设置的这段时间里变过 → 重新读一次。
         _context.Theme?.Refresh();
         RefreshHints();
+    }
+
+    private void OnCardOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressSelection)
+        {
+            return;
+        }
+
+        // 只刷新数值显示；真正生效在点「保存」之后（草稿机制，docs/design/31）。
+        UpdateCardLabels();
+    }
+
+    private void OnCardBlurChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressSelection)
+        {
+            return;
+        }
+
+        UpdateCardLabels();
+    }
+
+    /// <summary>滑块右侧的数值文本（控件构造完成前的事件直接忽略）。</summary>
+    private void UpdateCardLabels()
+    {
+        if (CardOpacityValue is null || CardBlurValue is null)
+        {
+            return;
+        }
+
+        CardOpacityValue.Text = $"{Math.Round(CardOpacitySlider.Value):0}%";
+        var blur = Math.Round(CardBlurSlider.Value);
+        CardBlurValue.Text = blur <= 0 ? "关闭" : $"{blur:0}px";
     }
 
     private void OnPerformanceChanged(object sender, SelectionChangedEventArgs e)

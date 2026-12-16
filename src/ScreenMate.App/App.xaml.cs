@@ -454,7 +454,7 @@ public partial class App : Application
 
         // 界面主题：跟随系统深浅色 + 系统强调色（docs/design/38）。
         // 必须早于任何窗口创建 —— 设置窗口与欢迎窗口一开就要是对的颜色。
-        _theme = new Themes.ThemeService(_paths, () => _dashboard, msg => _log?.Info(msg), () => _appSettings.DashboardBlur);
+        _theme = new Themes.ThemeService(_paths, () => _dashboard, msg => _log?.Info(msg), () => Core.Settings.CardAppearance.Resolve(_appSettings));
         _theme.Initialize(_appSettings.AppTheme, _appSettings.AccentMode, _appSettings.AccentColor);
 
         _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
@@ -1094,8 +1094,8 @@ public partial class App : Application
         _theme?.SetMode(settings.AppTheme);
         _theme?.SetAccent(settings.AccentMode, settings.AccentColor);
 
-        // 副屏卡片背景模糊：只影响页面（推事件给仪表盘）。
-        _theme?.SetGlassBlur();
+        // 副屏卡片外观（不透明度 / 模糊 / 外框线）：只影响页面（推事件给仪表盘）。
+        _theme?.SetCardAppearance();
 
         // 插件设置（托盘显示开关 / 刷新间隔）刚变过：让托盘用量立即重取，不等刷新间隔。
         _tokenTray?.Kick();

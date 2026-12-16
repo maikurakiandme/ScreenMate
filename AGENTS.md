@@ -276,6 +276,16 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     复选框 / 开关 / 下拉项 / 列表项 / 导航项都补齐了，别再删。
   - **副屏卡片外壳由宿主渲染**（2026-12-10）：卡片头（图标 + 标题）与空 / 加载 / 错误态都是宿主的，
     插件拿到的是**内容区**（`ctx.root`），插件不要自己画标题栏或外框。
+  - **卡片外观全局设置**（2026-12-16）：设置 → 外观 → 副屏仪表盘可调所有卡片的**底版不透明度**
+    （40%–100%，默认 90%）、**模糊程度**（0–60px，默认 30px，0 = 关闭）与**外框线显隐**（默认开）。
+    取值 / 归一化 / 填充色拼接只在 Core 的 `CardAppearance`（有单测）；宿主随 `theme.json` 下发
+    `card: { fill, blur, border }`，页面写 `--glass-fill` / `--glass-blur` + `body.sm-no-card-border`；
+    模糊改动后 `CardBackdrop` 用新半径重烤（仍是一张预烤图，**不许退回每卡 backdrop-filter**）。
+    `DashboardBlur` 只作旧设置兼容字段（无 `DashboardCardBlur` 时按它映射 30 / 0）。
+  - **布局编辑器「自动整理」**（2026-12-16）：副屏底部工具条的「自动整理」按钮 →
+    纯算法 `layout-engine.js` 的 `tidyLayout`（有单测）：浮层（与其它卡片明显重叠的，如台灯）不动；
+    其余卡片按行整理，统一外边距与间距（中位数取 4 的倍数，横竖共用）、行内对齐、跨行边缘对齐；
+    整次整理可撤销。改算法必须带 `tests/frontend/layout-engine.test.mjs` 单测。
   - **规模化约束（2026-12-13，docs/research/10-scale-to-100-plugins.md）**——目标 100 张卡 + 4K@60：
     - **卡片玻璃质感是预烤的模糊纹理**（`--card-backdrop` + `background-attachment: fixed`，`js/backdrop.js`）；
       **禁止再给 `.plugin` 写 `backdrop-filter`**（每卡一次模糊，100 卡会打满 GPU）；换壁纸时只烘焙一次。

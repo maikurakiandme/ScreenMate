@@ -99,8 +99,14 @@ whiteAlpha / blackAlpha    …                                …               
   **模糊只在换壁纸时烘焙一次**（`--card-backdrop` + `background-attachment: fixed`，docs/research/10 §1）：
   卡片**不许再写 `backdrop-filter`** —— 每卡一次模糊在 100 卡规模下会打满 GPU；
   关闭模糊 / `prefers-reduced-transparency` / 省电档 / 高对比度 时退化为半透明纯色。
-  **为什么是 0.90 而不是更透**：实测 0.72 时次要文字压在纯白壁纸上只有 3.07:1（不达 4.5）；
+  **为什么默认是 0.90 而不是更透**：实测 0.72 时次要文字压在纯白壁纸上只有 3.07:1（不达 4.5）；
   玻璃感靠**模糊 + 描边 + 高光**，不靠透明度。
+  **全局卡片外观**（设置 → 外观 → 副屏仪表盘；2026-12-16 用户要求）：
+  底版不透明度（40%–100%，默认 90%）、模糊程度（0–60px，默认 30px，0 = 关闭）、是否显示外框线（默认开）。
+  由宿主 `ThemeService` 随 `theme.json` 下发（`card.fill` 取 `GlassFillValue` 的 RGB + 用户不透明度），
+  页面写 `--glass-fill` / `--glass-blur` 并切换 `body.sm-no-card-border`；
+  模糊改动后 `CardBackdrop` 用新半径重烤一次（仍是一张图，不回到每卡模糊）。
+  默认值仍须通过「玻璃压纯白壁纸」对比度单测；用户主动调低不透明度是用户的选择（滑块下限 40%）。
 - 数据色板（语义 =「哪一路指标」，不随主题变）：`DataCpu`（blue tint30）/ `DataMem`（marigold tint30）/
   `DataGpu`（seafoam tint30）/ `DataHot`（red tint30）。
 - 品牌色（插件 manifest 的 `theme.providers`）优先级最高，**不被主题覆盖**；与强调色撞色时品牌色优先。
@@ -219,7 +225,8 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
 - 容器：`SettingCardStyle`（卡片）、`SettingRow`（标题 + 说明在左、控件在右；
   可选 `LeadingContent` 前置图标 / 徽标、可选 `Meta` 标题右侧弱信息）、`PluginHeader`（插件页头：徽标 + 名称 + 元信息）
 - 按钮：默认（描边 + 中性悬停）、`AccentButtonStyle`（强调色填充）、`DangerButtonStyle`（只改文字色）
-- 表单：`TextBox` / `PasswordBox` / `ComboBox`（自绘模板）/ `CheckBox` / `ToggleSwitchStyle`（二元设置用开关）
+- 表单：`TextBox` / `PasswordBox` / `ComboBox`（自绘模板）/ `CheckBox` / `ToggleSwitchStyle`（二元设置用开关）/
+  `Slider`（自绘 Fluent 横向滑块：4 高轨道 + 20 圆形滑块 + 双层焦点环；用于需要连续调节的数值，如卡片不透明度 / 模糊程度）
 - 列表：`ListBox` / `ComboBoxItem` / 导航项 `NavItemStyle`（36 高、圆角 4、选中竖条）。
   设置窗口导航是**扁平**的（2026-12-10）：插件不折叠成树状子项 ——「插件」是列表页，
   点条目**下钻**进各插件的独立设置页（Windows 11 式层级；下钻页高亮父项「插件」，

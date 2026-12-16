@@ -621,6 +621,12 @@ body.sm-no-blur .plugin {
   background-image: linear-gradient(var(--glass-fill), var(--glass-fill));
 }
 
+/* 宿主设置「卡片外框线」关掉：去掉描边（保留盒尺寸，避免挤压内容）。 */
+body.sm-no-card-border .plugin,
+body.sm-no-card-border .plugin:hover {
+  border-color: transparent;
+}
+
 /* ---- 高对比度（docs/design/40 §9）---- */
 
 /* 系统强制颜色（Windows 高对比度）：玻璃层退成系统色，去掉模糊与阴影 */

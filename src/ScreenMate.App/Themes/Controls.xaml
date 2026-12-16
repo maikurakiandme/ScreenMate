@@ -800,6 +800,97 @@
     </Setter>
   </Style>
 
+  <!-- ================= 滑块 ================= -->
+
+  <!-- 自绘 Fluent 横向滑块（docs/design/40 §七）：4 高轨道 + 20 圆形滑块 + 双层焦点环。
+       用 Ellipse 画圆形滑块 —— Border + RadiusCircular 在 WPF 里会画成椭圆（docs/design/40 §五）。 -->
+  <Style TargetType="Slider">
+    <Setter Property="Height" Value="{DynamicResource ControlHeightValue}" />
+    <Setter Property="IsMoveToPointEnabled" Value="True" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Slider">
+          <Grid x:Name="Root" Background="Transparent">
+            <Border Height="4"
+                    VerticalAlignment="Center"
+                    CornerRadius="{DynamicResource RadiusSmallCorner}"
+                    Background="{DynamicResource SurfaceTertiaryBrush}" />
+            <Track x:Name="PART_Track" VerticalAlignment="Center">
+              <Track.DecreaseRepeatButton>
+                <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                  <RepeatButton.Template>
+                    <ControlTemplate TargetType="RepeatButton">
+                      <Border Height="4"
+                              VerticalAlignment="Center"
+                              CornerRadius="{DynamicResource RadiusSmallCorner}"
+                              Background="{DynamicResource AccentBaseBrush}" />
+                    </ControlTemplate>
+                  </RepeatButton.Template>
+                </RepeatButton>
+              </Track.DecreaseRepeatButton>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                  <RepeatButton.Template>
+                    <ControlTemplate TargetType="RepeatButton">
+                      <Border Height="4" VerticalAlignment="Center" Background="Transparent" />
+                    </ControlTemplate>
+                  </RepeatButton.Template>
+                </RepeatButton>
+              </Track.IncreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb x:Name="Thumb" Width="20" Height="20" Focusable="False">
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                      <Grid Background="Transparent">
+                        <Ellipse x:Name="ThumbBody" Fill="{DynamicResource AccentBaseBrush}" />
+                        <Ellipse Width="6"
+                                 Height="6"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 Fill="{DynamicResource OnAccentBrush}" />
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Setter TargetName="ThumbBody" Property="Fill" Value="{DynamicResource AccentHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                          <Setter TargetName="ThumbBody" Property="Fill" Value="{DynamicResource AccentPressedBrush}" />
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+            <Border x:Name="FocusOuter"
+                    BorderBrush="{DynamicResource AccentForegroundBrush}"
+                    BorderThickness="{DynamicResource FocusStrokeWidthThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Opacity="0"
+                    IsHitTestVisible="False" />
+            <Border x:Name="FocusInner"
+                    BorderBrush="{DynamicResource FocusInnerBrush}"
+                    BorderThickness="{DynamicResource StrokeWidthThinThickness}"
+                    CornerRadius="{DynamicResource RadiusMediumCorner}"
+                    Margin="{DynamicResource FocusInnerMarginThickness}"
+                    Opacity="0"
+                    IsHitTestVisible="False" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="FocusOuter" Property="Opacity" Value="1" />
+              <Setter TargetName="FocusInner" Property="Opacity" Value="1" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Root" Property="Opacity" Value="0.5" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- ================= 文本框 / 密码框 ================= -->
 
   <Style TargetType="TextBox">

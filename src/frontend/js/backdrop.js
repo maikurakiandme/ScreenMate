@@ -9,6 +9,7 @@
 
   let token = 0;
   let blobUrl = null;
+  let lastUrl = null;
 
   function cssNumber(name, fallback) {
     const raw = getComputedStyle(document.documentElement).getPropertyValue(name);
@@ -56,6 +57,7 @@
   }
 
   function apply(url) {
+    lastUrl = url || null;
     if (!url) {
       clear();
       return Promise.resolve();
@@ -63,6 +65,19 @@
 
     const mine = ++token;
     const blurPx = cssNumber("--glass-blur", 30);
+
+    // 模糊程度 0 = 关闭（宿主设置 / 省电档）：不烘焙纹理，退化为纯色半透明玻璃。
+    if (blurPx <= 0) {
+      const previous = blobUrl;
+      blobUrl = null;
+      document.documentElement.style.setProperty("--card-backdrop", "none");
+      if (previous) {
+        setTimeout(function () {
+          URL.revokeObjectURL(previous);
+        }, 1000);
+      }
+      return Promise.resolve();
+    }
 
     // --glass-saturation 是 1.4 这种比例值（不是 px）。
     const saturationRaw = getComputedStyle(document.documentElement).getPropertyValue("--glass-saturation");
@@ -97,6 +112,7 @@
 
   function clear() {
     token++;
+    lastUrl = null;
     if (blobUrl) {
       URL.revokeObjectURL(blobUrl);
       blobUrl = null;
@@ -104,5 +120,11 @@
     document.documentElement.style.removeProperty("--card-backdrop");
   }
 
-  window.CardBackdrop = { apply: apply, clear: clear };
+  /// 模糊半径 / 设置变了：用当前壁纸按新的 --glass-blur 重烤一次（仍是一张图）。
+  function reapply() {
+    if (!lastUrl) return Promise.resolve();
+    return apply(lastUrl);
+  }
+
+  window.CardBackdrop = { apply: apply, reapply: reapply, clear: clear };
 })();

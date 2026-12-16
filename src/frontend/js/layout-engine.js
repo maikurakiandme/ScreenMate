@@ -348,6 +348,331 @@
     return out;
   }
 
+  // ---- 自动整理（tidyLayout）--------------------------------------------------
+  //
+  // 解决「手动拖完布局后，外边距与卡片间距差几像素、看起来歪歪扭扭」（docs/design/23 §4.7）。
+  // 设计取舍：
+  // - **浮层不动**：与其它卡片明显重叠的元素（如台灯这种浮在网格上的卡片）保持原位；
+  // - **只改位置尺寸，不改相对顺序**：按行分组，行内保持原顺序；
+  // - **统一值**：外边距取当前均值（仅当布局铺满该轴）、间距取当前相邻间距中位数并取 4 的倍数；
+  // - 铺满屏幕的行按统一间距撑满内容区（宽度按比例微调；幅度过大时不缩放、改为把余量摊进间距）；
+  // - 纵向行高按可用空间等比微调（幅度过大时改为调整行间距）；
+  // - 最后把跨行相近的左 / 右边缘对齐到同一条线。
+  var TIDY_EDGE_TOL = 12;      // 同一条边的细微差异（≤12px）视为同一列 / 行内高度差
+  var TIDY_OVERLAY_RATIO = 0.08; // 与其它卡片重叠超过较小卡片面积的 8% → 浮层
+  var TIDY_FILL_RATIO = 0.75;  // 该轴占用达到 75% 才算「铺满」，会统一外边距并撑满
+  var TIDY_MIN_GAP = 4;
+  var TIDY_GAP_STEP = 4;
+
+  function intersectionArea(a, b) {
+    var x0 = Math.max(a.x, b.x);
+    var y0 = Math.max(a.y, b.y);
+    var x1 = Math.min(a.x + a.w, b.x + b.w);
+    var y1 = Math.min(a.y + a.h, b.y + b.h);
+    if (x1 <= x0 || y1 <= y0) return 0;
+    return (x1 - x0) * (y1 - y0);
+  }
+
+  function median(values) {
+    var sorted = values.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  /// 找出浮层：反复把「与最多卡片重叠（并列时被覆盖比例最高）」的那张排除。
+  function pickOverlayIndexes(rects, active) {
+    var excluded = {};
+    var areas = {};
+    active.forEach(function (i) { areas[i] = rects[i].w * rects[i].h; });
+    var remaining = active.slice();
+    while (remaining.length > 1) {
+      var counts = {};
+      var fracs = {};
+      var any = false;
+      for (var a = 0; a < remaining.length; a++) {
+        for (var b = a + 1; b < remaining.length; b++) {
+          var i = remaining[a];
+          var j = remaining[b];
+          var inter = intersectionArea(rects[i], rects[j]);
+          if (inter > TIDY_OVERLAY_RATIO * Math.min(areas[i], areas[j])) {
+            any = true;
+            counts[i] = (counts[i] || 0) + 1;
+            counts[j] = (counts[j] || 0) + 1;
+            fracs[i] = (fracs[i] || 0) + inter / areas[i];
+            fracs[j] = (fracs[j] || 0) + inter / areas[j];
+          }
+        }
+      }
+      if (!any) break;
+      var best = null;
+      remaining.forEach(function (i) {
+        if (counts[i] == null) return;
+        if (
+          best == null ||
+          counts[i] > counts[best] ||
+          (counts[i] === counts[best] && (fracs[i] || 0) > (fracs[best] || 0) + 1e-9)
+        ) {
+          best = i;
+        }
+      });
+      if (best == null) break;
+      excluded[best] = true;
+      remaining = remaining.filter(function (i) { return i !== best; });
+    }
+    return { excluded: excluded, remaining: remaining };
+  }
+
+  /// 按「纵向重叠且横向不重叠」把卡片分到各行（行内按 x 排序、行间按 y 排序）。
+  function groupRows(cards) {
+    var sorted = cards.slice().sort(function (a, b) {
+      return a.r.y - b.r.y || a.r.x - b.r.x;
+    });
+    var rows = [];
+    sorted.forEach(function (card) {
+      var target = null;
+      for (var k = 0; k < rows.length && !target; k++) {
+        var row = rows[k];
+        var vOk = false;
+        var xClear = true;
+        for (var m = 0; m < row.members.length; m++) {
+          var o = row.members[m].r;
+          var vOverlap = Math.min(card.r.y + card.r.h, o.y + o.h) - Math.max(card.r.y, o.y);
+          if (vOverlap >= 0.5 * Math.min(card.r.h, o.h)) vOk = true;
+          var xOverlap = Math.min(card.r.x + card.r.w, o.x + o.w) - Math.max(card.r.x, o.x);
+          if (xOverlap > 0.25 * Math.min(card.r.w, o.w)) xClear = false;
+        }
+        if (vOk && xClear) target = row;
+      }
+      if (!target) {
+        target = { members: [] };
+        rows.push(target);
+      }
+      target.members.push(card);
+    });
+
+    rows.forEach(function (row) {
+      row.members.sort(function (a, b) { return a.r.x - b.r.x; });
+      var b = bbox(row.members.map(function (m) { return m.r; }));
+      row.x0 = b.x;
+      row.y0 = b.y;
+      row.x1 = b.x + b.w;
+      row.y1 = b.y + b.h;
+      row.w = b.w;
+      row.h = b.h;
+    });
+    rows.sort(function (a, b) { return a.y0 - b.y0 || a.x0 - b.x0; });
+    return rows;
+  }
+
+  /// 把两条轴上一组相近的边（差值 ≤ tol、至少两条）对齐到它们的中位数。
+  function snapEdgeClusters(edges, tol) {
+    edges.sort(function (a, b) { return a.value - b.value; });
+    var clusters = [];
+    edges.forEach(function (edge) {
+      var last = clusters[clusters.length - 1];
+      if (last && edge.value - last.max <= tol) {
+        last.items.push(edge);
+        last.max = Math.max(last.max, edge.value);
+      } else {
+        clusters.push({ items: [edge], max: edge.value });
+      }
+    });
+    clusters.forEach(function (cluster) {
+      if (cluster.items.length < 2) return;
+      var med = median(cluster.items.map(function (e) { return e.value; }));
+      cluster.items.forEach(function (e) { e.apply(med - e.value); });
+    });
+  }
+
+  /// 自动整理：统一外边距 / 卡片间距 / 行列对齐；浮层与少于 2 张可整理卡片时原样返回。
+  /// rects: [{x,y,w,h}]；opts: { width, height, margin?, gap? }。
+  /// 返回与输入同序的新数组（不修改输入）。
+  function tidyLayout(rects, opts) {
+    opts = opts || {};
+    var W = Number(opts.width) || 0;
+    var H = Number(opts.height) || 0;
+    var out = (rects || []).map(cloneRect);
+    if (!(W > 0) || !(H > 0) || out.length < 2) return out;
+
+    var active = [];
+    for (var i = 0; i < out.length; i++) {
+      if (out[i].w > 0 && out[i].h > 0) active.push(i);
+    }
+    if (active.length < 2) return out;
+
+    var picked = pickOverlayIndexes(out, active);
+    var cards = picked.remaining.map(function (idx) {
+      return { i: idx, r: cloneRect(out[idx]) };
+    });
+    if (cards.length < 2) return out;
+
+    var rows = groupRows(cards);
+    var TOL = opts.edgeTol == null ? TIDY_EDGE_TOL : opts.edgeTol;
+
+    // ---- 测当前外边距与间距 → 推断统一值 --------------------------------------
+    var allBox = bbox(cards.map(function (c) { return c.r; }));
+    var mL = allBox.x;
+    var mR = W - (allBox.x + allBox.w);
+    var mT = allBox.y;
+    var mB = H - (allBox.y + allBox.h);
+
+    var mx = null, my = null;
+    if (typeof opts.margin === "number") {
+      mx = Math.max(0, opts.margin);
+      my = Math.max(0, opts.margin);
+    } else {
+      var fullX = allBox.w >= TIDY_FILL_RATIO * W && Math.abs(mL - mR) <= Math.max(32, 0.08 * W);
+      var fullY = allBox.h >= TIDY_FILL_RATIO * H && Math.abs(mT - mB) <= Math.max(32, 0.08 * H);
+      if (fullX) mx = Math.max(0, Math.round((mL + mR) / 2));
+      if (fullY) my = Math.max(0, Math.round((mT + mB) / 2));
+    }
+
+    var observedGaps = [];
+    rows.forEach(function (row) {
+      for (var k = 1; k < row.members.length; k++) {
+        var g = row.members[k].r.x - (row.members[k - 1].r.x + row.members[k - 1].r.w);
+        if (g >= 0 && g <= 0.2 * W) observedGaps.push(g);
+      }
+    });
+    for (var ri = 1; ri < rows.length; ri++) {
+      var vg = rows[ri].y0 - rows[ri - 1].y1;
+      if (vg >= 0 && vg <= 0.2 * H) observedGaps.push(vg);
+    }
+
+    var G = typeof opts.gap === "number" ? Math.max(0, opts.gap) : null;
+    if (G == null) {
+      if (observedGaps.length) {
+        var med = median(observedGaps);
+        G = Math.max(TIDY_MIN_GAP, Math.round(med / TIDY_GAP_STEP) * TIDY_GAP_STEP);
+      } else {
+        G = 16;
+      }
+    }
+
+    // ---- 行内水平：统一间距 / 铺满时撑满内容区 ---------------------------------
+    rows.forEach(function (row) {
+      var members = row.members;
+      var n = members.length;
+      var sumW = 0;
+      members.forEach(function (m) { sumW += m.r.w; });
+
+      var contentW = W - 2 * (mx == null ? 0 : mx);
+      var justify = mx != null && row.w >= 0.6 * contentW;
+      var gap = G;
+      var widths = members.map(function (m) { return m.r.w; });
+
+      if (justify) {
+        var targetSum = contentW - (n - 1) * G;
+        var factor = sumW > 0 ? targetSum / sumW : 1;
+        if (factor >= 0.8 && factor <= 1.25) {
+          widths = widths.map(function (w) { return w * factor; });
+        } else if (n > 1) {
+          // 不缩放太多：保持卡片宽度，把余量摊进间距。
+          gap = Math.max(0, (contentW - sumW) / (n - 1));
+        }
+        var cursor = mx;
+        members.forEach(function (m, k) {
+          m.r.x = cursor;
+          m.r.w = widths[k];
+          cursor += widths[k] + gap;
+        });
+      } else if (n > 1) {
+        // 未铺满的行：保持本行占用范围，只把行内间距拉平。
+        gap = Math.max(0, (row.w - sumW) / (n - 1));
+        var start = row.x0;
+        members.forEach(function (m) {
+          m.r.x = start;
+          start += m.r.w + gap;
+        });
+      }
+
+      // 行内高度差很小（≤ 容差）→ 统一到最高者，避免底边参差。
+      var maxH = -Infinity, minH = Infinity;
+      members.forEach(function (m) {
+        maxH = Math.max(maxH, m.r.h);
+        minH = Math.min(minH, m.r.h);
+      });
+      if (maxH - minH <= TOL) {
+        members.forEach(function (m) { m.r.h = maxH; });
+      }
+      row.height = maxH;
+    });
+
+    // ---- 纵向：统一行间距 / 外边距；行高按可用空间微调 -------------------------
+    var totalH = 0;
+    rows.forEach(function (row) { totalH += row.height; });
+    var rowCount = rows.length;
+    var gapY = G;
+
+    if (my != null) {
+      var avail = H - 2 * my - (rowCount - 1) * G;
+      var fac = totalH > 0 ? avail / totalH : 1;
+      if (fac >= 0.8 && fac <= 1.25) {
+        rows.forEach(function (row) {
+          row.height *= fac;
+          row.members.forEach(function (m) { m.r.h *= fac; });
+        });
+      } else {
+        gapY = rowCount > 1 ? (H - 2 * my - totalH) / (rowCount - 1) : 0;
+        if (gapY < TIDY_MIN_GAP) {
+          gapY = Math.min(G, TIDY_MIN_GAP);
+          var avail2 = H - 2 * my - (rowCount - 1) * gapY;
+          var fac2 = totalH > 0 ? avail2 / totalH : 1;
+          if (fac2 > 0 && fac2 < Infinity) {
+            rows.forEach(function (row) {
+              row.height *= fac2;
+              row.members.forEach(function (m) { m.r.h *= fac2; });
+            });
+          }
+        }
+      }
+
+      var y = my;
+      rows.forEach(function (row) {
+        row.members.forEach(function (m) { m.r.y = y; });
+        y += row.height + gapY;
+      });
+    } else {
+      var top = Infinity, bottom = -Infinity;
+      rows.forEach(function (row) {
+        top = Math.min(top, row.y0);
+        bottom = Math.max(bottom, row.y1);
+      });
+      gapY = rowCount > 1 ? Math.max(0, (bottom - top - totalH) / (rowCount - 1)) : 0;
+      var cy = top;
+      rows.forEach(function (row) {
+        row.members.forEach(function (m) { m.r.y = cy; });
+        cy += row.height + gapY;
+      });
+    }
+
+    // ---- 跨行边缘对齐（相近的左 / 右边缘并到同一条线）--------------------------
+    var edgeTol = Math.min(TOL, Math.max(2, G / 2));
+    snapEdgeClusters(
+      cards.map(function (c) {
+        return { value: c.r.x, apply: function (d) { c.r.x += d; } };
+      }),
+      edgeTol
+    );
+    snapEdgeClusters(
+      cards.map(function (c) {
+        return { value: c.r.x + c.r.w, apply: function (d) { c.r.w += d; } };
+      }),
+      edgeTol
+    );
+
+    // ---- 落回画布内 ------------------------------------------------------------
+    cards.forEach(function (c) {
+      c.r.w = Math.min(Math.max(1, c.r.w), W);
+      c.r.h = Math.min(Math.max(1, c.r.h), H);
+      c.r.x = clamp(c.r.x, 0, Math.max(0, W - c.r.w));
+      c.r.y = clamp(c.r.y, 0, Math.max(0, H - c.r.h));
+      out[c.i] = c.r;
+    });
+
+    return out;
+  }
+
   // ---- 撤销栈 ----------------------------------------------------------------
 
   /// 快照式撤销栈：entries[index] = 当前状态；commit 追加（或按 coalesceKey 合并）。
@@ -470,6 +795,7 @@
     matchSize: matchSize,
     distributeRects: distributeRects,
     autoColumns: autoColumns,
+    tidyLayout: tidyLayout,
     UndoStack: UndoStack,
   };
 });
