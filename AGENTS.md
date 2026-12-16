@@ -49,6 +49,14 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
 - **下一轮待办（2026-12-16 收工交接，按优先级）**：
+  - ~~2026-12-16 晚二：开机静默启动 + 启动时任务栏图标闪烁~~ **已完成并随 v1.21.3 发布**：
+    闪烁根因 = 三个隐藏 `HwndSource` 消息窗口「先建普通窗口、事后补 `WS_EX_TOOLWINDOW`」（默认 `WindowStyle`
+    含 `WS_VISIBLE`，建出来瞬间任务栏给按钮）→ 现在创建时就带 `ExtendedWindowStyle`（约束见上文）；
+    静默启动 = 自启项自带 `--silent`（旧值 `StartupService.EnsureSilentFlag` 幂等迁移），欢迎窗与顺利类
+    状态气泡不弹（气泡出口 `App/Tray/TrayNotifier`：`Status` 静默可吞 / `Always` 问题照弹）。
+    增量实测 1.21.2→1.21.3 走 delta（5.3s）；真机已验：Run 值已迁移、正式实例跑 v1.21.3、CI 绿；
+    期间坑⑧（GitHub 晚高峰 API 波动 1.5~23s 顶破 30s 检查超时）重试即过，未改代码。
+    **剩余观察**：下次开机目检（不闪窗口 / 不弹状态气泡）。
   - ~~2026-12-16 晚：插件「时钟不走 / 无法联网」排查修复~~ **已完成并连发 v1.21.1 + v1.21.2**：
     ① 本地代理联网被 SSRF 内网拦截误杀（`Core/Net/ProxyEndpoints` 代理跳板豁免 + 真 socket 行为测试）；
     ② 托管定时器暂停/恢复双通道死掉（iframe 内 `syncPaused` 单通道，v1.19.1 R8 引入）；
