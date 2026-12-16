@@ -48,6 +48,14 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
 - **下一轮待办（2026-12-16 收工交接，按优先级）**：
+  - ~~2026-12-16 晚：插件「时钟不走 / 无法联网」排查修复~~ **已完成并连发 v1.21.1 + v1.21.2**：
+    ① 本地代理联网被 SSRF 内网拦截误杀（`Core/Net/ProxyEndpoints` 代理跳板豁免 + 真 socket 行为测试）；
+    ② 托管定时器暂停/恢复双通道死掉（iframe 内 `syncPaused` 单通道，v1.19.1 R8 引入）；
+    ③ **时钟停在首帧的真凶** = 定时器回调 `this` 没绑注册对象（v1.19.0 插件迁移引入；42 §4.2 已补契约，
+    内置插件 + 模板 `.bind(this)` 双保险）；④ `--market-probe` 曾把假 clock 桩写进随包 `web\plugins\`（已隔离到临时目录）。
+    回归网补盲区：SDK 契约测试（回调 `this` = 注册对象）+ `--plugins-probe` 增「clock ticks」两帧比对判据；
+    三处修复都做过敏感性验证（去掉修复 → 测试变红）。收工状态（2026-12-16 晚）：工作区干净、CI 绿、
+    正式实例跑 v1.21.2；剩余观察项：用户日常目检时钟 / 倒数日。
   - ~~2026-12-16 插件规范 v1 + 工程化 + 内置插件迁移~~ **已完成并发布 v1.19.0**：规范 [docs/design/42](docs/design/42-plugin-standard.md)、
     解析强校验/密钥前缀白名单修复/`ctx.storage`/`ctx.appearance`/状态补发/安装器禁可执行文件/`tools/check-plugins.py`
     （接入 check.ps1 与 package-plugin.ps1）、7 个内置插件 + 模板迁移；增量实测 1.18.2→1.19.0 通过（delta 3.9s）；
