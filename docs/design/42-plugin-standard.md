@@ -80,6 +80,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | `category` | 是 | `time / calendar / productivity / system / weather / finance / media / ambient / other` | 列表分组 / 市场分类 |
 | `tags` | 否 | ≤ 8 个、每个 1..24 字 | 搜索标签（市场用） |
 | `homepage` | 否 | https 绝对地址 | 主页 / 发布页 |
+| `screenshot` | 否 | 插件根内安全相对路径；扩展名只允许 `.png / .jpg / .jpeg / .webp`；文件 ≤ 512KB | 市场截图（展示页 / 市场卡片用；缺省不显示；文件随包打包，市场索引给出 `screenshotUrl`） |
 | `minAppVersion` | 否 | 严格 semver | 最低宿主版本；宿主更低时加载器跳过并记日志 |
 | `size` | 是 | `{ "w": 1..4, "h": 1..4 }` | 网格模式占用格数（1 格 ≈ 卡片最小可读单元） |
 | `minSize` | 是 | `{ "w": 1..2000, "h": 1..2000 }`（CSS 像素） | 自由布局缩放下限；与内容自然高度取较大值 |
@@ -294,7 +295,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | 前端运行时 | `src/frontend/js/plugin-host.js` + `plugin-frame-sdk.js` + `dashboard.js` | 宿主页面只建卡片 + iframe + 中继状态（尺寸/设置/输入模式/可见性/外观/动画预算）；iframe 内 SDK 提供 `ctx`（托管定时器、`ctx.storage` / `ctx.appearance` / `ctx.plugin` / `ctx.light`）并上报自然内容高度与动画状态；增量挂载 / 卸载 / 更新 |
 | 隔离宿主 | `App/Hosting/PluginFrameHost.cs` + `Plugins/PluginHostNames.cs` | 每插件独立主机名、`WebResourceRequested` 供文件 + 生成 frame.html（CSP 头）、iframe 导航守卫、按 `e.Source` host 反推 pluginId、桥身份注入（`Core/Bridge/BridgeDispatcher.cs` 的 `BridgeCaller`） |
 | 设计门禁 | `tools/check-design.py` | 插件 CSS 与模板：颜色字面量、尺寸 ramp；manifest 的 `iconGlyph` 是否已登记 |
-| 插件门禁 | `tools/check-plugins.py` | manifest 必填元信息与 schema、权限白名单、密钥白名单、主题色、**IIFE / 禁用 API / JS 颜色字面量 / reduced-motion / 禁外部资源 / 禁止可执行文件** |
+| 插件门禁 | `tools/check-plugins.py` | manifest 必填元信息与 schema、权限白名单、密钥白名单、主题色、**IIFE / 禁用 API / JS 颜色字面量 / reduced-motion / 禁外部资源 / 禁止可执行文件**；可选 `screenshot` 存在性 / 类型 / 尺寸（≤512KB） |
 | 打包前自查 | `tools/package-plugin.ps1` | 打包前自动跑 `check-plugins.py --path <插件目录>`（manifest 基础校验 + 规范门禁），不过不打包 |
 | 验证入口 | `tools/check.ps1` | 编译 → 单测 → 格式 → 前端单测 → JS 语法 → 架构预算 → 主题产物 → 设计门禁 → **插件规范门禁** → 链接 |
 | 运行时冒烟 | `ScreenMate.App.exe --plugins-probe` | 不接管、不进托盘，验证全部内置插件在 iframe 隔离链路下注册并渲染（文本由宿主 `CollectFrameReportAsync` 代读）；`--isolation-probe` 验证隔离本身 |
@@ -309,8 +310,9 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 > **P0（R8 隔离）已于 2026-12-16 落地**（见 §三 身份边界与 §九 表）；
 > **P1 市场 MVP 已随 v1.20.0 发布（2026-12-16）**：索引解析/过滤/客户端缓存/升级替换与回滚/
 > 来源记录/设置 → 插件页市场区/下架名单禁用（`ScreenMate.Plugins` 的 `PluginMarket*` + `InstalledPluginStore`）；
-> 索引仓库文件初稿在 `dist/ScreenMate-Plugins/`（待建库 push），构建脚本 `tools/build-market-index.py`；
-> 剩余 2/3/5 项（签名 / 审核清单 / API 兼容承诺）仍在开放前评估。
+> 索引仓库 `ScreenMate-Plugins` 已上线（`publish.yml` 门禁 + 打包 + 滚动 Release + `index.json`）；
+> **P2 体验（2026-12-16）**：可选 `screenshot` 字段（规范已加，见 §二 字段表）、索引 `history` 与客户端
+> 历史版本 / 重装入口、展示页（Pages）、作者 CI 模板。剩余 2/3/5 项（签名 / 审核清单 / API 兼容承诺）仍在开放后评估。
 
 **已就绪（本次规范 + 工程化）**：
 插件身份与版本（严格 semver、id 字符集）、元信息（author / license / homepage / category / tags /

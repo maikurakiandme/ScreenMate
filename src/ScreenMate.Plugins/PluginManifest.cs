@@ -61,6 +61,7 @@ public sealed record PluginSetting(
 /// <param name="Category">分类（插件清单 / 市场分组用，白名单见 <see cref="PluginStandard.SupportedCategories"/>）。</param>
 /// <param name="Tags">标签（≤8 个，每个 ≤24 字）。</param>
 /// <param name="MinAppVersion">要求的最低宿主版本（semver）；宿主低于它时加载器跳过该插件。</param>
+/// <param name="Screenshot">市场截图的相对路径（可选；png / jpg / jpeg / webp，≤512KB；见 docs/design/42 §二）。</param>
 public sealed record PluginManifest(
     string Id,
     string Name,
@@ -84,7 +85,8 @@ public sealed record PluginManifest(
     string? License = null,
     string? Category = null,
     IReadOnlyList<string>? Tags = null,
-    string? MinAppVersion = null);
+    string? MinAppVersion = null,
+    string? Screenshot = null);
 
 public sealed class PluginManifestException(string message) : Exception(message);
 
@@ -206,7 +208,8 @@ public static class PluginManifestParser
             ParseLicense(id, root),
             ParseCategory(id, root),
             ParseTags(id, root),
-            ParseMinAppVersion(id, root));
+            ParseMinAppVersion(id, root),
+            ParseScreenshot(id, root));
     }
 
     /// <summary>
@@ -739,6 +742,29 @@ public static class PluginManifestParser
         }
 
         return parsed.ToString();
+    }
+
+    private static string? ParseScreenshot(string id, JsonElement root)
+    {
+        var text = OptionalString(root, "screenshot")?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return null;
+        }
+
+        if (!PluginStandard.IsSafeRelativePath(text))
+        {
+            throw new PluginManifestException($"插件 {id} 的 screenshot 路径非法：{text}（必须是插件根内的相对路径）。");
+        }
+
+        var extension = Path.GetExtension(text);
+        if (!PluginStandard.ScreenshotExtensions.Contains(extension))
+        {
+            throw new PluginManifestException(
+                $"插件 {id} 的 screenshot 扩展名不支持：{extension}（只允许 .png / .jpg / .jpeg / .webp）。");
+        }
+
+        return text;
     }
 
     /// <summary>

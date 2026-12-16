@@ -98,6 +98,63 @@ public static class PluginMarketRules
         return market > current;
     }
 
+    /// <summary>把插件条目转成「当前版本」的 release 记录。</summary>
+    public static MarketPluginRelease ToRelease(MarketPlugin plugin)
+        => new(plugin.Version, plugin.Url, plugin.Sha256, plugin.SizeBytes, plugin.PublishedAt, plugin.MinAppVersion);
+
+    /// <summary>
+    /// 全部可安装版本（当前 + 历史；按版本号从新到旧，供历史版本 / 重装入口用）。
+    /// 同版本号去重（当前版本优先）。
+    /// </summary>
+    public static IReadOnlyList<MarketPluginRelease> AvailableVersions(MarketPlugin plugin)
+    {
+        var releases = new List<MarketPluginRelease> { ToRelease(plugin) };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { plugin.Version };
+        foreach (var release in plugin.HistoryOrEmpty)
+        {
+            if (seen.Add(release.Version))
+            {
+                releases.Add(release);
+            }
+        }
+
+        releases.Sort((a, b) =>
+        {
+            var left = SemanticVersion.TryParse(a.Version, out var leftParsed) ? leftParsed : null;
+            var right = SemanticVersion.TryParse(b.Version, out var rightParsed) ? rightParsed : null;
+            if (left is null && right is null)
+            {
+                return string.CompareOrdinal(b.Version, a.Version);
+            }
+
+            if (left is null)
+            {
+                return 1;
+            }
+
+            if (right is null)
+            {
+                return -1;
+            }
+
+            return right.CompareTo(left);
+        });
+
+        return releases;
+    }
+
+    /// <summary>按版本号在插件条目里找 release（当前版本或历史版本）；找不到返回 null。</summary>
+    public static MarketPluginRelease? FindRelease(MarketPlugin plugin, string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return null;
+        }
+
+        return AvailableVersions(plugin)
+            .FirstOrDefault(r => string.Equals(r.Version, version.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary><c>minAppVersion</c> 是否高于当前应用版本（要求更新应用）。</summary>
     public static bool RequiresNewerApp(string? minAppVersion, string? hostVersion)
     {

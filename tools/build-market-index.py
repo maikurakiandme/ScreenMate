@@ -3,14 +3,17 @@
 
 把索引仓库 plugins/<id>/ 下的每个插件目录打成 .ScreenMate 包，并生成客户端要的 index.json：
   1. 目录结构校验（必须有 manifest.json；内置保留 id 不允许出现在市场）；
-  2. 打包：manifest.json 在包根，文件清单按相对路径排序（确定性产物），排除开发杂物；
+  2. 打包：manifest.json 在包根，文件清单按相对路径排序 + 固定时间戳（确定性产物，同内容同哈希）；
   3. 计算 sha256 / sizeBytes，按 index 契约写条目（与 docs/research/11 §三 一致）；
-  4. 校验 blocklist.json（给了 --blocklist 时）。
+     可选 screenshot → screenshotUrl（指回仓库里的截图文件）；
+  4. 历史版本合并：读旧 index.json，把旧条目（当前版本 + history）并入新条目的 history（供回滚）；
+  5. 校验 blocklist.json（给了 --blocklist 时）。
 
 用法：
   python tools/build-market-index.py \\
       --plugins-dir plugins --out-dir dist \\
       --base-url https://github.com/<org>/ScreenMate-Plugins/releases/download/plugins-latest \\
+      --raw-base https://raw.githubusercontent.com/<org>/ScreenMate-Plugins/main \\
       --index-out index.json [--blocklist blocklist.json] [--now 2026-12-16T10:00:00Z]
 
 退出码：0 = 通过；1 = 有违规。
@@ -38,6 +41,26 @@ SKIP_DIRS = {".git", "node_modules", ".vs", ".vscode", ".idea", "bin", "obj"}
 SKIP_FILES = {"thumbs.db", ".ds_store", "desktop.ini"}
 
 PACKAGE_SUFFIX = ".ScreenMate"
+
+# 市场截图（manifest.screenshot，可选，docs/design/42 §二）。
+SCREENSHOT_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_SCREENSHOT_BYTES = 512 * 1024
+
+# history 最多保留多少个历史版本（够回滚用，不让 index.json 无限长）。
+MAX_HISTORY_VERSIONS = 20
+
+DEFAULT_RAW_BASE = "https://raw.githubusercontent.com/maikurakiandme/ScreenMate-Plugins/main"
+
+SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def safe_relative_path(value: str) -> bool:
+    """插件根内的安全相对路径（禁绝对路径、盘符、反斜杠、..、URL 协议）。"""
+    if not isinstance(value, str) or not value.strip() or len(value) > 256:
+        return False
+    if value.startswith(("/", "\\")) or "\\" in value or ":" in value or "//" in value:
+        return False
+    return all(part not in (".", "..") and SAFE_SEGMENT_RE.match(part) for part in value.split("/"))
 
 
 def rel(path: pathlib.Path, root: pathlib.Path) -> str:
@@ -135,6 +158,24 @@ def validate_manifest(manifest: dict, plugin_dir: pathlib.Path, problems: list[s
         problems.append(f"{label}: manifest.style 指向的文件不存在：{style}")
         ok = False
 
+    screenshot = manifest.get("screenshot")
+    if screenshot is not None:
+        if not safe_relative_path(screenshot):
+            problems.append(f"{label}: manifest.screenshot 必须是插件根内的安全相对路径")
+            ok = False
+        else:
+            suffix = pathlib.PurePosixPath(screenshot).suffix.lower()
+            screenshot_path = plugin_dir / screenshot
+            if suffix not in SCREENSHOT_EXTENSIONS:
+                problems.append(f"{label}: screenshot 扩展名不支持：{suffix or '(无)'}（只允许 .png / .jpg / .jpeg / .webp）")
+                ok = False
+            elif not screenshot_path.is_file():
+                problems.append(f"{label}: screenshot 指向的文件不存在：{screenshot}")
+                ok = False
+            elif screenshot_path.stat().st_size > MAX_SCREENSHOT_BYTES:
+                problems.append(f"{label}: screenshot 文件超过上限（{MAX_SCREENSHOT_BYTES // 1024}KB）：{screenshot}")
+                ok = False
+
     return ok
 
 
@@ -150,13 +191,25 @@ def pack(plugin_dir: pathlib.Path, manifest: dict, out_dir: pathlib.Path) -> tup
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path, relative in files:
-            archive.write(path, relative)
+            # 固定时间戳 + 权限位：同一份内容任何时候打出来的包字节完全一样（sha256 稳定），
+            # 否则 CI 重跑时新索引的 sha256 会和 Release 里已传的包对不上。
+            info = zipfile.ZipInfo(filename=relative, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, path.read_bytes())
 
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     return zip_path, digest, zip_path.stat().st_size
 
 
-def build_entry(manifest: dict, url: str, sha256: str, size_bytes: int, published_at: str) -> dict:
+def build_entry(
+    manifest: dict,
+    url: str,
+    sha256: str,
+    size_bytes: int,
+    published_at: str,
+    screenshot_url: str | None,
+) -> dict:
     size = manifest.get("size") if isinstance(manifest.get("size"), dict) else {}
     entry: dict = {
         "id": manifest["id"],
@@ -183,8 +236,89 @@ def build_entry(manifest: dict, url: str, sha256: str, size_bytes: int, publishe
         entry["minAppVersion"] = manifest["minAppVersion"]
     if manifest.get("iconGlyph"):
         entry["iconGlyph"] = manifest["iconGlyph"]
+    if screenshot_url:
+        entry["screenshotUrl"] = screenshot_url
 
     return entry
+
+
+def load_old_history(index_path: pathlib.Path) -> dict[str, list[dict]]:
+    """读旧 index.json，汇总每个插件的旧版本记录（旧当前条目 + 旧 history）。"""
+    result: dict[str, list[dict]] = {}
+    if not index_path.is_file():
+        return result
+
+    try:
+        old = json.loads(index_path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return result
+
+    if not isinstance(old, dict) or not isinstance(old.get("plugins"), list):
+        return result
+
+    def normalize(source: object) -> dict | None:
+        if not isinstance(source, dict):
+            return None
+        if not all(key in source for key in ("version", "url", "sha256", "sizeBytes")):
+            return None
+        record = {
+            "version": source["version"],
+            "url": source["url"],
+            "sha256": source["sha256"],
+            "sizeBytes": source["sizeBytes"],
+        }
+        if source.get("publishedAt"):
+            record["publishedAt"] = source["publishedAt"]
+        if source.get("minAppVersion"):
+            record["minAppVersion"] = source["minAppVersion"]
+        return record
+
+    for entry in old.get("plugins", []):
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            continue
+        records = result.setdefault(entry["id"], [])
+        current = normalize(entry)
+        if current is not None:
+            records.append(current)
+        history = entry.get("history")
+        if isinstance(history, list):
+            for item in history:
+                record = normalize(item)
+                if record is not None:
+                    records.append(record)
+
+    return result
+
+
+def semver_sort_key(version: str) -> tuple:
+    """粗粒度 semver 排序键（降序用）：主干三段的负值；预发布排在同等正式版后。"""
+    core = version.split("-")[0].split("+")[0]
+    parts: list[int] = []
+    for part in core.split("."):
+        try:
+            parts.append(int(part))
+        except ValueError:
+            parts.append(0)
+    while len(parts) < 3:
+        parts.append(0)
+    return (-parts[0], -parts[1], -parts[2], 1 if "-" in version else 0)
+
+
+def merge_history(entry: dict, old_records: list[dict]) -> None:
+    """把旧 index 的旧版本记录并入新条目的 history（去掉当前版本、按版本降序、截断）。"""
+    current_version = entry["version"]
+    seen = {current_version}
+    merged: list[dict] = []
+    for record in old_records:
+        version = record.get("version")
+        if not isinstance(version, str) or version in seen:
+            continue
+        seen.add(version)
+        merged.append(record)
+
+    merged.sort(key=lambda item: semver_sort_key(str(item.get("version", ""))))
+    if merged:
+        entry["history"] = merged[:MAX_HISTORY_VERSIONS]
 
 
 def validate_blocklist(path: pathlib.Path, problems: list[str]) -> None:
@@ -219,7 +353,7 @@ def validate_blocklist(path: pathlib.Path, problems: list[str]) -> None:
 
 
 def parse_args(argv: list[str]) -> dict[str, str | None] | None:
-    flags = {"--plugins-dir", "--out-dir", "--base-url", "--index-out", "--blocklist", "--now"}
+    flags = {"--plugins-dir", "--out-dir", "--base-url", "--raw-base", "--index-out", "--blocklist", "--now"}
     parsed: dict[str, str | None] = {flag: None for flag in flags}
     index = 0
     while index < len(argv):
@@ -258,8 +392,10 @@ def main(argv: list[str]) -> int:
     plugins_root = pathlib.Path(args["--plugins-dir"]).resolve()
     out_dir = pathlib.Path(args["--out-dir"]).resolve()
     base_url = args["--base-url"].rstrip("/")
+    raw_base = (args["--raw-base"] or DEFAULT_RAW_BASE).rstrip("/")
     index_out = pathlib.Path(args["--index-out"]).resolve()
     now = args["--now"] or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    old_history = load_old_history(index_out)
 
     problems: list[str] = []
 
@@ -298,13 +434,18 @@ def main(argv: list[str]) -> int:
             problems.append(f"{plugin_id}: 打包失败：{exc}")
             continue
 
+        screenshot_url = (
+            f"{raw_base}/plugins/{plugin_id}/{manifest['screenshot']}" if manifest.get("screenshot") else None
+        )
         entry = build_entry(
             manifest,
             url=f"{base_url}/{zip_path.name}",
             sha256=sha256,
             size_bytes=size_bytes,
             published_at=now,
+            screenshot_url=screenshot_url,
         )
+        merge_history(entry, old_history.get(plugin_id, []))
         entries.append(entry)
         print(f"已打包：{zip_path.name}（{size_bytes} 字节，sha256 {sha256[:12]}…）")
 

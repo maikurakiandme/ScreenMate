@@ -55,10 +55,18 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
      `--market-source` / `--market-probe`）+ 索引仓库 **`ScreenMate-Plugins`**（公开仓库，init `39280ee`；
      workflow `publish.yml` 的门禁/打包脚本钉在 ScreenMate `4bdafd59fb427d605e4f6592dc3574ab42ae04bc`；
      首次运行已生成空市场 `index.json` 与滚动 Release `plugins-latest`）。本机增量升级实测通过（delta 5.94s，1.19.1→1.20.0）。
-     本地索引仓库副本在 `../ScreenMate-Plugins/`（与 ScreenMate 平级，独立 git 仓库）。
-     **下轮可选**：P2 体验（Pages 展示页 / 作者 Action 模板 / 历史版本回滚入口 / 截图）；
+     **P2 体验（2026-12-16 已实装，待发版 v1.21.0）**：manifest 可选 `screenshot`（42 §二 + 门禁
+     `check-plugins.py` + `PluginManifestParser`）→ 索引 `screenshotUrl`；索引 `history`（`build-market-index.py`
+     读旧 index.json 自动合并，确定性打包固定时间戳）→ 客户端「已安装」里的「版本…」入口
+     （`PluginVersionPickerWindow` + `PluginMarketRules.AvailableVersions` /
+     `PluginMarketService.InstallVersionAsync`，可回滚 / 同版本重装；下架版本拒绝）；
+     展示页 `site/` + `.github/workflows/pages.yml`（需仓库 Settings → Pages 选 GitHub Actions）；
+     作者 CI 模板 `templates/plugin-ci.yml`。
+     本地索引仓库副本在 `../ScreenMate-Plugins/`（与 ScreenMate 平级，独立 git 仓库）；
+     `dist/ScreenMate-Plugins/` 是同步副本（gitignored）。
+     **下轮可选**：首个第三方插件进市场时走一遍完整链路（PR → 门禁 → Release → 客户端安装 / 回滚）；
      真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）；
-     自由布局拖拽与编辑模式真机目检；首个第三方插件进市场时走一遍「提 PR → 门禁 → Release → 客户端装」。
+     自由布局拖拽与编辑模式真机目检。
   1. ~~100 卡规模化改造~~ **已完成并发布 v1.18.0（2026-12-15）**：单次模糊 / Shadow DOM + blob 脚本隔离 /
      SDK v2 批量桥 / 托管定时器 / 增量生命周期 / 性能档位 + 看门狗 / 光效层 + 台灯插件 / 自适应网格
      （autoColumns 上限 16、紧凑卡片隐藏头、manifest `minSize`、clock/weather/sysmon 自适应）/

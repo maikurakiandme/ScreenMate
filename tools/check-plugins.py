@@ -37,6 +37,10 @@ FORBIDDEN_EXTENSIONS = {
     ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".hta", ".lnk", ".reg",
 }
 
+# 市场截图（manifest.screenshot，可选，docs/design/42 §二）。
+SCREENSHOT_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_SCREENSHOT_BYTES = 512 * 1024
+
 # 插件 JS 里禁止出现的东西（规范 42 §安全）：字符串里出现不算（注释与字符串会先被剥离/掩码）。
 JS_FORBIDDEN = [
     (r"(?<![\w.])setInterval\s*\(", "裸 setInterval —— 用托管定时器 ctx.setInterval"),
@@ -276,6 +280,22 @@ def check_manifest(plugin_dir: pathlib.Path, is_template: bool, glyphs: set[str]
     homepage = manifest.get("homepage")
     if homepage is not None and not is_https_url(homepage):
         problems.append(f"{rel_dir}/manifest.json: homepage 必须是 https 地址")
+
+    screenshot = manifest.get("screenshot")
+    if screenshot is not None:
+        if not isinstance(screenshot, str) or not safe_relative_path(screenshot):
+            problems.append(f"{rel_dir}/manifest.json: screenshot 必须是插件根内的安全相对路径")
+        else:
+            suffix = pathlib.Path(screenshot).suffix.lower()
+            screenshot_path = plugin_dir / screenshot
+            if suffix not in SCREENSHOT_EXTENSIONS:
+                problems.append(
+                    f"{rel_dir}/manifest.json: screenshot 扩展名不支持：{suffix or '(无)'}（只允许 .png / .jpg / .jpeg / .webp）")
+            elif not screenshot_path.is_file():
+                problems.append(f"{rel_dir}: screenshot 指向的文件不存在：{screenshot}")
+            elif screenshot_path.stat().st_size > MAX_SCREENSHOT_BYTES:
+                problems.append(
+                    f"{rel_dir}: screenshot 文件超过上限（{MAX_SCREENSHOT_BYTES // 1024}KB）：{screenshot}")
 
     tags = manifest.get("tags")
     if tags is not None:

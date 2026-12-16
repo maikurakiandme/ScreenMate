@@ -47,6 +47,14 @@ public static class PluginStandard
     public static readonly IReadOnlyList<string> SupportedCategories =
         new[] { "time", "calendar", "productivity", "system", "weather", "finance", "media", "ambient", "other" };
 
+    /// <summary>市场截图允许的扩展名（manifest 可选字段 <c>screenshot</c>，docs/design/42 §二）。</summary>
+    public static readonly IReadOnlySet<string> ScreenshotExtensions = new HashSet<string>(
+        new[] { ".png", ".jpg", ".jpeg", ".webp" },
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>市场截图体积上限（512KB）。</summary>
+    public const long MaxScreenshotBytes = 512 * 1024;
+
     /// <summary>
     /// 插件包内**禁止**出现的可执行文件类型（安装/门禁都会检查）。
     /// 插件是 Web 模块，没有任何理由携带原生可执行文件。

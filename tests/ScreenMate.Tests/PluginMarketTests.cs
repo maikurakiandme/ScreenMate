@@ -591,7 +591,15 @@ public class PluginMarketTests
             return (fileName, PluginPackageHash.ComputeSha256(zipPath), new FileInfo(zipPath).Length);
         }
 
-        public string WriteIndex(string id, string version, string fileName, string sha256, long sizeBytes, string? minAppVersion = null)
+        public string WriteIndex(
+            string id,
+            string version,
+            string fileName,
+            string sha256,
+            long sizeBytes,
+            string? minAppVersion = null,
+            IReadOnlyList<(string Version, string FileName, string Sha256, long SizeBytes)>? history = null,
+            string? screenshotUrl = null)
         {
             var entry = new Dictionary<string, object?>
             {
@@ -612,6 +620,23 @@ public class PluginMarketTests
             if (minAppVersion is not null)
             {
                 entry["minAppVersion"] = minAppVersion;
+            }
+
+            if (screenshotUrl is not null)
+            {
+                entry["screenshotUrl"] = screenshotUrl;
+            }
+
+            if (history is not null)
+            {
+                entry["history"] = history.Select(h => new Dictionary<string, object?>
+                {
+                    ["version"] = h.Version,
+                    ["url"] = "https://local.invalid/" + h.FileName,
+                    ["sha256"] = h.Sha256,
+                    ["sizeBytes"] = h.SizeBytes,
+                    ["publishedAt"] = "2026-12-01T10:00:00Z",
+                }).ToList();
             }
 
             var json = JsonSerializer.Serialize(new
@@ -768,5 +793,145 @@ public class PluginMarketTests
 
         Assert.True(harness.Service.Uninstall("localdemo", out _));
         Assert.Null(harness.Service.InstalledRecord("localdemo"));
+    }
+
+    // ---- P2：索引 history / screenshotUrl 契约 -------------------------------------------------
+
+    private static string EntryWithExtras(string extrasJson)
+    {
+        var baseEntry = EntryJson().TrimEnd('}');
+        return IndexJson(baseEntry + "," + extrasJson.TrimStart('{').TrimStart(','));
+    }
+
+    [Fact]
+    public void Parse_ScreenshotUrlAndHistory_AreParsed()
+    {
+        var extras = $$"""
+        {
+          "screenshotUrl": "https://raw.githubusercontent.com/example/ScreenMate-Plugins/main/plugins/demo/shot.png",
+          "history": [
+            { "version": "1.1.0", "url": "https://example.com/demo-1.1.0.ScreenMate", "sha256": "{{ShaB}}", "sizeBytes": 100, "publishedAt": "2026-12-01T00:00:00Z" },
+            { "version": "1.0.0", "url": "https://example.com/demo-1.0.0.ScreenMate", "sha256": "{{ShaC}}", "sizeBytes": 90, "minAppVersion": "1.20.0" }
+          ]
+        }
+        """;
+
+        var result = MarketIndexParser.Parse(EntryWithExtras(extras));
+
+        var plugin = Assert.Single(result.Plugins);
+        Assert.Equal("https://raw.githubusercontent.com/example/ScreenMate-Plugins/main/plugins/demo/shot.png", plugin.ScreenshotUrl);
+        Assert.Equal(new[] { "1.1.0", "1.0.0" }, plugin.HistoryOrEmpty.Select(h => h.Version));
+        Assert.Equal("1.20.0", plugin.HistoryOrEmpty[1].MinAppVersion);
+    }
+
+    [Fact]
+    public void Parse_HistoryDropsCurrentVersionAndRejectsInvalidEntries()
+    {
+        var withCurrentDup = EntryWithExtras($$"""
+        { "history": [ { "version": "1.2.0", "url": "https://example.com/x", "sha256": "{{ShaB}}", "sizeBytes": 1 } ] }
+        """);
+        var plugin = Assert.Single(MarketIndexParser.Parse(withCurrentDup).Plugins);
+        Assert.Empty(plugin.HistoryOrEmpty);
+
+        var badScreenshot = EntryWithExtras("""{ "screenshotUrl": "http://example.com/shot.png" }""");
+        Assert.Empty(MarketIndexParser.Parse(badScreenshot).Plugins);
+
+        var badHistory = EntryWithExtras($$"""
+        { "history": [ { "version": "not-semver", "url": "https://example.com/x", "sha256": "{{ShaB}}", "sizeBytes": 1 } ] }
+        """);
+        Assert.Empty(MarketIndexParser.Parse(badHistory).Plugins);
+    }
+
+    [Fact]
+    public void Rules_AvailableVersions_SortedNewestFirstAndDeduped()
+    {
+        var plugin = new MarketPlugin(
+            "demo", "示例", "1.2.0", 1, null, null, null, null, null, Array.Empty<string>(), null,
+            Array.Empty<string>(), 1, 1, "https://example.com/current", ShaA, 10, "2026-12-16T00:00:00Z",
+            History: new[]
+            {
+                new MarketPluginRelease("1.0.0", "https://example.com/1.0.0", ShaB, 8, "2026-11-01T00:00:00Z"),
+                new MarketPluginRelease("1.1.0", "https://example.com/1.1.0", ShaC, 9, "2026-12-01T00:00:00Z"),
+                new MarketPluginRelease("1.2.0", "https://example.com/dup", ShaA, 10, "2026-12-16T00:00:00Z"),
+            });
+
+        var versions = PluginMarketRules.AvailableVersions(plugin);
+
+        Assert.Equal(new[] { "1.2.0", "1.1.0", "1.0.0" }, versions.Select(v => v.Version));
+        Assert.Equal("https://example.com/current", versions[0].Url);
+        Assert.Equal("1.1.0", PluginMarketRules.FindRelease(plugin, "1.1.0")!.Version);
+        Assert.Null(PluginMarketRules.FindRelease(plugin, "9.9.9"));
+    }
+
+    // ---- P2：历史版本回滚 / 重装 -------------------------------------------------
+
+    [Fact]
+    public async Task MarketEndToEnd_RollbackAndReinstallSpecificVersion()
+    {
+        using var harness = new MarketHarness();
+
+        // 先装 v1.0.0，再升到 v1.1.0，市场索引带 history（v1.0.0）。
+        var v1 = harness.PackPlugin("demo", "1.0.0");
+        harness.WriteIndex("demo", "1.0.0", v1.FileName, v1.Sha256, v1.SizeBytes);
+        var first = await harness.Market.CheckAsync();
+        Assert.True((await harness.Market.InstallOrUpdateAsync(first.Options[0].Plugin)).Success);
+
+        var v2 = harness.PackPlugin("demo", "1.1.0");
+        harness.WriteIndex(
+            "demo",
+            "1.1.0",
+            v2.FileName,
+            v2.Sha256,
+            v2.SizeBytes,
+            history: new[] { ("1.0.0", v1.FileName, v1.Sha256, v1.SizeBytes) },
+            screenshotUrl: "https://local.invalid/shot.png");
+        var second = await harness.Market.CheckAsync();
+        var option = Assert.Single(second.Options);
+        Assert.True((await harness.Market.InstallOrUpdateAsync(option.Plugin)).Success);
+        Assert.Contains("\"1.1.0\"", File.ReadAllText(Path.Combine(harness.UserPluginsRoot, "demo", "manifest.json")));
+
+        // 回滚到历史版本 v1.0.0（当前市场版本是 1.1.0，仍然允许装旧的）。
+        var rollback = await harness.Market.InstallVersionAsync(option.Plugin, "1.0.0");
+        Assert.True(rollback.Success, rollback.Message);
+        Assert.Contains("\"1.0.0\"", File.ReadAllText(Path.Combine(harness.UserPluginsRoot, "demo", "manifest.json")));
+        Assert.Equal("1.0.0", harness.Service.InstalledRecord("demo")!.Version);
+
+        // 重装当前版本（同版本也允许）。
+        var reinstall = await harness.Market.InstallVersionAsync(option.Plugin, "1.1.0");
+        Assert.True(reinstall.Success, reinstall.Message);
+        Assert.Equal("1.1.0", harness.Service.InstalledRecord("demo")!.Version);
+
+        // 市场里没有的版本 → 拒绝。
+        var missing = await harness.Market.InstallVersionAsync(option.Plugin, "9.9.9");
+        Assert.False(missing.Success);
+        Assert.Contains("没有", missing.Message);
+
+        // 下架名为历史版本的条目 → 那个版本不能装。
+        harness.WriteBlocklist("""{ "blocked": [ { "id": "demo", "version": "1.0.0" } ] }""");
+        var third = await harness.Market.CheckAsync();
+        var blocked = await harness.Market.InstallVersionAsync(third.Options[0].Plugin, "1.0.0");
+        Assert.False(blocked.Success);
+        Assert.Contains("下架", blocked.Message);
+    }
+
+    [Fact]
+    public void Manifest_Screenshot_IsOptionalAndValidated()
+    {
+        var valid = PluginManifestParser.Parse("""
+        { "id": "demo", "name": "示例", "version": "1.0.0", "apiVersion": 1, "entry": "index.js", "screenshot": "shot.png" }
+        """);
+        Assert.Equal("shot.png", valid.Screenshot);
+
+        var without = PluginManifestParser.Parse("""
+        { "id": "demo", "name": "示例", "version": "1.0.0", "apiVersion": 1, "entry": "index.js" }
+        """);
+        Assert.Null(without.Screenshot);
+
+        Assert.Throws<PluginManifestException>(() => PluginManifestParser.Parse("""
+        { "id": "demo", "name": "示例", "version": "1.0.0", "apiVersion": 1, "entry": "index.js", "screenshot": "shot.gif" }
+        """));
+        Assert.Throws<PluginManifestException>(() => PluginManifestParser.Parse("""
+        { "id": "demo", "name": "示例", "version": "1.0.0", "apiVersion": 1, "entry": "index.js", "screenshot": "../shot.png" }
+        """));
     }
 }

@@ -163,6 +163,78 @@ public sealed class PluginMarketService
         return new MarketActionResult(true, result.Message, plugin.Id);
     }
 
+    /// <summary>
+    /// 安装指定版本（历史版本回滚 / 重装当前版本；docs/research/11 §五）。
+    /// 允许降级与同版本重装（不要求「比已安装新」）；下架版本 / 需要更新应用 / 内置 id 一律拒绝。
+    /// </summary>
+    public async Task<MarketActionResult> InstallVersionAsync(
+        MarketPlugin plugin,
+        string version,
+        CancellationToken cancellationToken = default)
+    {
+        var service = _pluginService();
+        if (service is null)
+        {
+            return new MarketActionResult(false, "插件服务还没准备好，请稍后再试。", plugin.Id);
+        }
+
+        var release = PluginMarketRules.FindRelease(plugin, version);
+        if (release is null)
+        {
+            return new MarketActionResult(false, $"市场里没有「{plugin.Name}」的 {version} 版本。", plugin.Id);
+        }
+
+        if (_blocklist.IsBlocked(plugin.Id, release.Version))
+        {
+            return new MarketActionResult(false, $"「{plugin.Name}」的 {release.Version} 版本已被下架，不能安装。", plugin.Id);
+        }
+
+        if (_reservedIds().Contains(plugin.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            return new MarketActionResult(false, "内置插件随 ScreenMate 发布，不从市场安装。", plugin.Id);
+        }
+
+        var minAppVersion = release.MinAppVersion ?? plugin.MinAppVersion;
+        if (PluginMarketRules.RequiresNewerApp(minAppVersion, _hostVersion()))
+        {
+            return new MarketActionResult(false, $"需要 ScreenMate {minAppVersion} 或更高版本。", plugin.Id);
+        }
+
+        var installed = service.ListAll()
+            .FirstOrDefault(p => string.Equals(p.Id, plugin.Id, StringComparison.OrdinalIgnoreCase));
+        if (installed?.IsBuiltIn == true)
+        {
+            return new MarketActionResult(false, "内置插件随 ScreenMate 更新，不经市场。", plugin.Id);
+        }
+
+        // 选中的版本可能是历史版本：把 url / sha256 / 大小 / minAppVersion 换成该版本的值再下载安装。
+        var target = plugin with
+        {
+            Version = release.Version,
+            Url = release.Url,
+            Sha256 = release.Sha256,
+            SizeBytes = release.SizeBytes,
+            MinAppVersion = minAppVersion,
+        };
+
+        var download = await _client.DownloadPackageAsync(target, cancellationToken);
+        if (download.FilePath is null)
+        {
+            _log($"市场下载失败（{plugin.Id} v{release.Version}）：{download.Error}");
+            return new MarketActionResult(false, download.Error ?? "下载失败。", plugin.Id);
+        }
+
+        var result = service.ImportMarketPackage(download.FilePath, target);
+        if (!result.Success)
+        {
+            _log($"市场安装失败（{plugin.Id} v{release.Version}）：{result.Message}");
+            return new MarketActionResult(false, result.Message, plugin.Id);
+        }
+
+        _log(result.Message);
+        return new MarketActionResult(true, result.Message, plugin.Id);
+    }
+
     /// <summary>给某个已安装插件查记录（来源徽标用；内置插件没有记录 → null）。</summary>
     public InstalledPluginRecord? RecordFor(string pluginId)
         => _store.Find(pluginId);

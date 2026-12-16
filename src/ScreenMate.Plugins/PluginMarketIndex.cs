@@ -3,6 +3,15 @@ using System.Text.RegularExpressions;
 
 namespace ScreenMate.Plugins;
 
+/// <summary>市场索引里的一个历史版本（可回滚 / 重装；docs/research/11 §五）。</summary>
+public sealed record MarketPluginRelease(
+    string Version,
+    string Url,
+    string Sha256,
+    long SizeBytes,
+    string? PublishedAt,
+    string? MinAppVersion = null);
+
 /// <summary>市场索引里的一个插件条目（契约见 docs/research/11-plugin-market.md §三）。</summary>
 public sealed record MarketPlugin(
     string Id,
@@ -22,7 +31,13 @@ public sealed record MarketPlugin(
     string Url,
     string Sha256,
     long SizeBytes,
-    string? PublishedAt);
+    string? PublishedAt,
+    string? ScreenshotUrl = null,
+    IReadOnlyList<MarketPluginRelease>? History = null)
+{
+    /// <summary>历史版本（旧版本；为空表示没有历史版本可回滚）。</summary>
+    public IReadOnlyList<MarketPluginRelease> HistoryOrEmpty => History ?? Array.Empty<MarketPluginRelease>();
+}
 
 /// <summary>市场索引文件的解析结果（坏条目逐条拒收，不连坐整个索引）。</summary>
 public sealed record MarketIndexParseResult(
@@ -242,6 +257,14 @@ public static class MarketIndexParser
 
             var publishedAt = OptionalString(item, "publishedAt")?.Trim();
 
+            var screenshotUrl = OptionalString(item, "screenshotUrl")?.Trim();
+            if (!string.IsNullOrEmpty(screenshotUrl) && !PluginStandard.IsValidHttpUrl(screenshotUrl, httpsOnly: true))
+            {
+                return (null, $"{label}：screenshotUrl 必须是 https 地址");
+            }
+
+            var history = ParseHistory(item, id, version);
+
             return (new MarketPlugin(
                 id,
                 name,
@@ -260,12 +283,87 @@ public static class MarketIndexParser
                 url,
                 sha256.ToLowerInvariant(),
                 sizeBytes,
-                string.IsNullOrEmpty(publishedAt) ? null : publishedAt), null);
+                string.IsNullOrEmpty(publishedAt) ? null : publishedAt,
+                string.IsNullOrEmpty(screenshotUrl) ? null : screenshotUrl,
+                history), null);
         }
         catch (MarketIndexException ex)
         {
             return (null, $"{label}：{ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 解析可选的 <c>history</c> 数组（旧版本列表；docs/research/11 §五回滚）。
+    /// 当前版本不问 history 里出现；无效条目直接拒收整个插件条目（CI 生成的索引不应该有无效历史项）。
+    /// </summary>
+    private static IReadOnlyList<MarketPluginRelease> ParseHistory(JsonElement item, string id, string currentVersion)
+    {
+        var history = new List<MarketPluginRelease>();
+        if (!item.TryGetProperty("history", out var historyEl) || historyEl.ValueKind == JsonValueKind.Null)
+        {
+            return history;
+        }
+
+        if (historyEl.ValueKind != JsonValueKind.Array)
+        {
+            throw new MarketIndexException($"插件 {id} 的 history 必须是数组");
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { currentVersion };
+        foreach (var entry in historyEl.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+            {
+                throw new MarketIndexException($"插件 {id} 的 history 条目必须是对象");
+            }
+
+            var version = RequiredString(entry, "version").Trim();
+            if (!PluginStandard.IsStrictSemVer(version) || !Core.Update.SemanticVersion.TryParse(version, out _))
+            {
+                throw new MarketIndexException($"插件 {id} 的 history 条目 version 非法（{version}）");
+            }
+
+            var url = RequiredString(entry, "url").Trim();
+            if (!PluginStandard.IsValidHttpUrl(url, httpsOnly: true))
+            {
+                throw new MarketIndexException($"插件 {id} 的历史版本 {version} 的 url 必须是 https 地址");
+            }
+
+            var sha256 = RequiredString(entry, "sha256").Trim();
+            if (!Sha256Pattern.IsMatch(sha256))
+            {
+                throw new MarketIndexException($"插件 {id} 的历史版本 {version} 的 sha256 非法");
+            }
+
+            var sizeBytes = RequiredLong(entry, "sizeBytes");
+            if (sizeBytes <= 0 || sizeBytes > PluginInstaller.MaxTotalBytes)
+            {
+                throw new MarketIndexException($"插件 {id} 的历史版本 {version} 的 sizeBytes 超出范围");
+            }
+
+            var minAppVersion = OptionalString(entry, "minAppVersion")?.Trim();
+            if (!string.IsNullOrEmpty(minAppVersion)
+                && (!PluginStandard.IsStrictSemVer(minAppVersion) || !Core.Update.SemanticVersion.TryParse(minAppVersion, out _)))
+            {
+                throw new MarketIndexException($"插件 {id} 的历史版本 {version} 的 minAppVersion 非法");
+            }
+
+            if (!seen.Add(version))
+            {
+                continue;
+            }
+
+            history.Add(new MarketPluginRelease(
+                version,
+                url,
+                sha256.ToLowerInvariant(),
+                sizeBytes,
+                OptionalString(entry, "publishedAt")?.Trim(),
+                string.IsNullOrEmpty(minAppVersion) ? null : minAppVersion));
+        }
+
+        return history;
     }
 
     private static string RequiredString(JsonElement obj, string field)

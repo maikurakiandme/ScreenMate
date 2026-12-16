@@ -1,6 +1,7 @@
 # 11 插件市场：GitHub 当后端（集中索引 + 自动门禁）
 
-> 状态：**现行 · 方案已拍板；P0 = R8 插件隔离已随 v1.19.1 发布（2026-12-16）；P1 市场 MVP 已随 v1.20.0 发布（2026-12-16），索引仓库 `ScreenMate-Plugins` 已上线**。
+> 状态：**现行 · 方案已拍板；P0 = R8 隔离随 v1.19.1 发布；P1 市场 MVP 随 v1.20.0 发布；
+> P2 体验（历史版本回滚 / 截图 / Pages 展示页 / 作者 CI 模板）已实装（2026-12-16，待发版 v1.21.0）**。
 > 结论先行：**不搭服务器、不做后台**——一个公开的索引仓库 + 一条 GitHub Actions 流水线 + 一份静态
 > `index.json` 就是全部后端；你只维护「准入规则 + 一个 CI 脚本」。客户端只拉 `index.json`
 > 与包直链（**不碰 GitHub API**，避开 60 次/时/IP 的限流），在设置 → 插件页里完成浏览 / 安装 / 更新。
@@ -66,11 +67,23 @@ ScreenMate-Plugins/                  公开仓库（你维护）
       "category": "time", "tags": ["clock"],
       "iconGlyph": "E121", "permissions": ["time"], "size": { "w": 1, "h": 1 },
       "url": "https://github.com/<org>/ScreenMate-Plugins/releases/download/plugins-latest/clock_plugin-1.2.0.ScreenMate",
-      "sha256": "…", "sizeBytes": 12345, "publishedAt": "2026-12-16T10:00:00Z"
+      "sha256": "…", "sizeBytes": 12345, "publishedAt": "2026-12-16T10:00:00Z",
+      "screenshotUrl": "https://raw.githubusercontent.com/<org>/ScreenMate-Plugins/main/plugins/clock/shot.png",
+      "history": [
+        { "version": "1.1.0", "url": "https://github.com/…/clock_plugin-1.1.0.ScreenMate",
+          "sha256": "…", "sizeBytes": 12000, "publishedAt": "2026-12-01T10:00:00Z" }
+      ]
     }
   ]
 }
 ```
+
+- 可选字段（P2，向后兼容，旧客户端忽略）：
+  - `screenshotUrl`：manifest `screenshot`（可选，插件根内相对路径，png/jpg/jpeg/webp，≤512KB）指向的
+    仓库原文件直链（raw）；
+  - `history`：历史版本列表（旧版本；同字段结构 `version / url / sha256 / sizeBytes / publishedAt / minAppVersion?`）。
+    由 `build-market-index.py` 读旧 `index.json` 自动合并（并入旧当前条目与旧 history；去掉当前版本；
+    按 semver 降序；最多 20 个）。客户端用它做「版本…」回滚 / 重装。
 
 - 客户端过滤：`apiVersion` 必须为 1；`minAppVersion` 高于当前应用版本 → 显示「需要更新 ScreenMate」；
   `blocklist.json` 命中的 `id` / `id@version` → 隐藏并**禁用已安装的该版本**。
@@ -80,8 +93,11 @@ ScreenMate-Plugins/                  公开仓库（你维护）
 
 ## 四、客户端：市场页在哪、装和更怎么走
 
-- **入口**：设置 → 插件页。一个页面两段——「已安装」（含来源徽标：内置 / 市场 / 本地；有更新时显示「更新」按钮）
-  + 「插件市场」（可浏览、搜索、按分类筛、安装）。`Checking` 时机：打开插件页静默拉一次 + 显式「检查更新」按钮。
+- **入口**：设置 → 插件页。一个页面两段——「已安装」（含来源徽标：内置 / 市场 / 本地；有更新时显示「更新」按钮；
+  市场认识的插件有「版本…」按钮 → `PluginVersionPickerWindow` 列出当前版本 + `history`，可回滚或重装；
+  同版本重装允许，下架版本 / `minAppVersion` 不满足的拒绝）
+  + 「插件市场」（可浏览、搜索、按分类筛、安装；有 `screenshotUrl` 的条目在索引里带截图，展示页显示）。
+  `Checking` 时机：打开插件页静默拉一次 + 显式「检查更新」按钮。
 - **安装 / 更新的宿主链路**（App 层只接线，纯逻辑在 `ScreenMate.Plugins` / `Core`）：
   1. 下载包到临时目录（https、域名从索引里的 `url` 取、超时 + 体积上限 64MB、sha256 校验）；
   2. `PluginInstaller` 新增**升级路径**：解压到 staging → 严格校验（与门禁一致）→ 老目录改名备份 → 换新 →
@@ -100,7 +116,7 @@ ScreenMate-Plugins/                  公开仓库（你维护）
 | 设置 | 同 `pluginId` → 用户设置保留；新版本新增 `settings` 字段按 manifest 默认值补齐；删掉的字段忽略；**不自动迁移字段**（作者需要兼容就在 JS 里读旧值并写新值） |
 | 存储 | `ctx.storage` 保留（按 `pluginId` 分文件），卸载才删 |
 | 布局 | `layout.json` 按比例位置保留；新版本 `minSize` 大于当前尺寸 → 宿主钳到下限 |
-| 回滚 | 索引仓库 Release 资产只增不删；「已安装」页提供「重装当前版本 / 装指定历史版本」可选入口（P1 可不做，先留能力） |
+| 回滚 | 索引仓库 Release 资产只增不删；索引条目带 `history`（旧版本列表）；「已安装」页「版本…」入口可选版本回滚或重装（允许降级与同版本重装；下架版本拒绝）；内置插件不从市场更新 |
 | 内置插件 | 永久保留 id，**不从市场更新**（仍随 app 发布），避免「内置 vs 市场」谁生效的复杂性 |
 | 应用版本耦合 | `minAppVersion` 不满足 → 不给装 / 不给更，显示提示；不静默装 |
 | 失败清理 | 下载超时 / sha 不符 / 解压失败 / 校验不过 → 旧版本原样保留，给一行状态提示 |
@@ -179,8 +195,8 @@ research/00 R8）：所有插件共享同一页面，`pluginId` 由插件自报�
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | **P0 安全前置（✅ 2026-12-16 已完成）** | R8 隔离（每插件 iframe + 消息来源反推 `pluginId`，见 §6.2）+ 宿主页面桥白名单 + 内置插件迁移 + 100 卡性能回归（`--perf-probe`） | 已验证：`BridgeCallerTests`（伪造 id 被覆盖 / 插件不能调 layout / 页面白名单）；`--plugins-probe` 7/7 ready；`--isolation-probe` PASS；`--perf-probe 100` p95 8.5ms、0 错误；`check.ps1` 全绿 |
-| **P1 市场 MVP** | 索引仓库 + `publish.yml` + `index.json` + 客户端市场页（浏览 / 安装 / 更新 / 撤下）+ 安装器升级替换 + 单测（索引解析 / 版本比较 / sha 校验 / 升级回滚 / 断网缓存） | 用本地假索引（目录 / 本地 HTTP）跑通安装 → 更新 → 撤下；真机 `--dev-preview` 操作一次；无索引时降级正常 |
-| **P2 体验** | Pages 展示页、作者 GitHub Action 模板、历史版本回滚入口、截图 | 用新版本号走一次完整发版（`check.ps1` 全绿） |
+| **P1 市场 MVP（✅ 2026-12-16 已发布 v1.20.0）** | 索引仓库 + `publish.yml` + `index.json` + 客户端市场页（浏览 / 安装 / 更新 / 撤下）+ 安装器升级替换 + 单测（索引解析 / 版本比较 / sha 校验 / 升级回滚 / 断网缓存） | 用本地假索引（目录 / 本地 HTTP）跑通安装 → 更新 → 撤下；真机 `--dev-preview` 操作一次；无索引时降级正常 |
+| **P2 体验（✅ 2026-12-16 实装，待发版 v1.21.0）** | 历史版本回滚入口（索引 `history` + `PluginVersionPickerWindow` + `PluginMarketService.InstallVersionAsync`）、截图（manifest 可选 `screenshot` + 索引 `screenshotUrl` + 展示页显示）、Pages 展示页（`site/` + `pages.yml`）、作者 GitHub Action 模板（`templates/plugin-ci.yml`） | `check.ps1` 全绿 + 用新版本号走一次完整发版 |
 
 ## 十一、待确认 / 待办
 
@@ -212,6 +228,12 @@ research/00 R8）：所有插件共享同一页面，`pluginId` 由插件自报�
    - **发布（2026-12-16）**：已随 **v1.20.0** 发布（本机增量实测 delta 5.94s，1.19.1→1.20.0）；
      索引仓库 `ScreenMate-Plugins`（公开）已上线，workflow 已固定在一安装了构建脚本的 commit
      （`4bdafd59fb427d605e4f6592dc3574ab42ae04bc`），首次运行成功生成空市场 `index.json` 与滚动 Release `plugins-latest`。
-   - **后续可选**：P2 体验（Pages 展示页 / 作者 Action 模板 / 历史版本回滚入口 / 截图）；
-     首个第三方插件进市场时走一遍完整链路（PR → 门禁 → Release → 客户端安装）；
+   - **后续可选**：P2 体验（2026-12-16 已实装，随下一个小版本发布）——
+     `screenshot` 可选字段（42 §二 + `check-plugins.py` + `PluginManifestParser` + 索引 `screenshotUrl`）、
+     索引 `history` 与客户端「版本…」回滚 / 重装（`PluginMarketRules.AvailableVersions` /
+     `PluginMarketService.InstallVersionAsync` / `PluginVersionPickerWindow`）、
+     展示页 `site/` + `pages.yml`、作者模板 `templates/plugin-ci.yml`；
+     `build-market-index.py` 改成确定性打包（固定时间戳）+ 历史合并 + `--raw-base`；
+     待用户：仓库 Settings → Pages 选 GitHub Actions；
+     首个第三方插件进市场时走一遍完整链路（PR → 门禁 → Release → 客户端安装 / 版本回滚）；
      规则变更时 Sync：改主仓库 `tools/check-plugins.py` / `build-market-index.py` 后把 workflow 的 ref 改成新 commit/tag。
