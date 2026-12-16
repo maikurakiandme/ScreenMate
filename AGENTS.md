@@ -13,12 +13,12 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.19.1**（2026-12-16 发布：**R8 插件隔离**——每插件独立源 iframe，
-  宿主按消息来源判定 pluginId、宿主页面桥白名单；方案见 [docs/research/11](docs/research/11-plugin-market.md) §6.2；
-  上一版 v1.19.0 为插件规范 v1（权威 = docs/design/42）+ 工程化门禁 + 内置插件迁移；
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.20.0**（2026-12-16 发布：**插件市场 P1**——设置 → 插件页两段（已安装 / 插件市场：搜索、分类、安装、更新、来源徽标、下架保护；索引仓库 `ScreenMate-Plugins` + 滚动 Release + 静态 `index.json`）；方案与实测见 [docs/research/11](docs/research/11-plugin-market.md) §四/§五/§十一；
+  上一版 v1.19.1 为 **R8 插件隔离**（每插件独立源 iframe，宿主按消息来源判定 pluginId、宿主页面桥白名单，见 research/11 §6.2）；
+  v1.19.0 为插件规范 v1（权威 = docs/design/42）+ 工程化门禁 + 内置插件迁移；
   v1.18.x 为卡片外观微调 / 全局外观 + 自动整理 / 100 卡规模化改造，见 [docs/research/10](docs/research/10-scale-to-100-plugins.md)；
-  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.19.1.md`），
-  **开发中的版本号 `1.19.2-dev`**（csproj 里的 `<Version>`）。
+  见 [CHANGELOG.md](CHANGELOG.md) 与 `docs/releases/release-notes-1.20.0.md`），
+  **开发中的版本号 `1.20.1-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -26,7 +26,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   三道门禁（`ThemeTokensTests` / `ThemeArtifactTests` / `tools/check-design.py`）。
   **不做**：文本缩放（Win11 文字大小）——要做等于重排所有行基元，收益低。
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
-  插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`；**每插件独立源 iframe 隔离**）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
+  插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`；**每插件独立源 iframe 隔离**；**插件市场**：设置 → 插件页浏览 / 安装 / 更新 / 下架保护，索引仓库 `ScreenMate-Plugins` + 滚动 Release + 静态 `index.json`，见 docs/research/11）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
   内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
   系统监控（CPU/内存/GPU/温度/风扇，docs/design/33）、
@@ -49,23 +49,16 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - ~~2026-12-16 布局编辑器两个缩放 bug~~ **已修并随 v1.18.1 发布**：① 缩放只能拖大、拖不回去
     （内容高度下限改为临时 `height: auto` 量自然高度）；② 两张卡重叠时下层缩放手柄画到上层卡上
     （`.plugin` 加 `isolation: isolate`）；记录见 docs/design/23 与 40。
-  0. **下轮起点：P1 插件市场 MVP 已实装（2026-12-16，开发版 `1.19.2-dev`，待建索引仓库 + 发版）**：
-     P0 = R8 隔离已随 v1.19.1 发布。P1 客户端侧已实现（docs/research/11 §四/§五/§十一）：
-     `ScreenMate.Plugins` 新增 `PluginMarketIndex`（index.json 强校验 + `PluginBlocklist`）/ `PluginMarketRules`
-     （过滤、版本规则、人话权限/分类）/ `PluginMarketClient`（ETag 缓存、断网退缓存、sha256 校验、本地目录源）/
-     `InstalledPluginStore`（installed-plugins.json：来源/版本/sha256）/ `PluginMarketService`（检查/安装/更新/下架禁用）；
-     `PluginInstaller` 升级替代（备份→换新→读回校验→失败回滚）+ `PluginService.ImportMarketPackage` / `Disable`；
-     设置 → 插件页两段（已安装含来源徽标+更新按钮 / 插件市场含搜索、分类、确认框、断网降级、打开即静默检查）；
-     `--market-source <目录或URL>` 可指向假索引；探针 `--market-probe <目录>`；单测 `PluginMarketTests`。
-     索引仓库文件初稿已生成在 `dist/ScreenMate-Plugins/`（README / CONTRIBUTING / blocklist.json / plugins/README.md /
-     `.github/workflows/publish.yml`）+ 构建脚本 `tools/build-market-index.py`。
-     **用户拍板（2026-12-16）**：索引仓库 `ScreenMate-Plugins`（公开、maikurakiandme 名下、Pages 留 P2）；
-     CONTRIBUTING / blocklist 我起稿用户审；首次准入人工扫一眼 = 用户自己。
-     **待做**：① 用户在 GitHub 建公开仓库并把 `dist/ScreenMate-Plugins/` 内容 push（首次 push 后可把
-     workflow 的 `SCREENMATE_TOOLS_REF` 固定到发布 tag/commit）；② 发版（功能版 v1.20.0，须先问用户）；
-     ③ 真机 `--dev-preview` 走一遍 设置 → 插件页 市场区（用本地假索引或真实仓库）。
-     其它可选：真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）/
-     自由布局拖拽与编辑模式真机目检（P0 改了 iframe 承载，建议下次开应用时顺手看）。
+  0. ~~**P1 插件市场 MVP**~~ **已实装并随 v1.20.0 发布（2026-12-16）**：
+     客户端侧（`ScreenMate.Plugins` 的 `PluginMarketIndex` / `PluginMarketRules` / `PluginMarketClient` /
+     `InstalledPluginStore` / `PluginMarketService`；`PluginInstaller` 升级替代 + 回滚；设置 → 插件页两段市场区；
+     `--market-source` / `--market-probe`）+ 索引仓库 **`ScreenMate-Plugins`**（公开仓库，init `39280ee`；
+     workflow `publish.yml` 的门禁/打包脚本钉在 ScreenMate `4bdafd59fb427d605e4f6592dc3574ab42ae04bc`；
+     首次运行已生成空市场 `index.json` 与滚动 Release `plugins-latest`）。本机增量升级实测通过（delta 5.94s，1.19.1→1.20.0）。
+     本地索引仓库副本在 `../ScreenMate-Plugins/`（与 ScreenMate 平级，独立 git 仓库）。
+     **下轮可选**：P2 体验（Pages 展示页 / 作者 Action 模板 / 历史版本回滚入口 / 截图）；
+     真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）；
+     自由布局拖拽与编辑模式真机目检；首个第三方插件进市场时走一遍「提 PR → 门禁 → Release → 客户端装」。
   1. ~~100 卡规模化改造~~ **已完成并发布 v1.18.0（2026-12-15）**：单次模糊 / Shadow DOM + blob 脚本隔离 /
      SDK v2 批量桥 / 托管定时器 / 增量生命周期 / 性能档位 + 看门狗 / 光效层 + 台灯插件 / 自适应网格
      （autoColumns 上限 16、紧凑卡片隐藏头、manifest `minSize`、clock/weather/sysmon 自适应）/

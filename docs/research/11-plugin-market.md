@@ -1,6 +1,6 @@
 # 11 插件市场：GitHub 当后端（集中索引 + 自动门禁）
 
-> 状态：**现行 · 方案已拍板；P0 = R8 插件隔离已随 v1.19.1 发布（2026-12-16）；P1 市场 MVP 客户端侧已实装（2026-12-16，开发版 1.19.2-dev，待建索引仓库 + 发版）**。
+> 状态：**现行 · 方案已拍板；P0 = R8 插件隔离已随 v1.19.1 发布（2026-12-16）；P1 市场 MVP 已随 v1.20.0 发布（2026-12-16），索引仓库 `ScreenMate-Plugins` 已上线**。
 > 结论先行：**不搭服务器、不做后台**——一个公开的索引仓库 + 一条 GitHub Actions 流水线 + 一份静态
 > `index.json` 就是全部后端；你只维护「准入规则 + 一个 CI 脚本」。客户端只拉 `index.json`
 > 与包直链（**不碰 GitHub API**，避开 60 次/时/IP 的限流），在设置 → 插件页里完成浏览 / 安装 / 更新。
@@ -209,7 +209,9 @@ research/00 R8）：所有插件共享同一页面，`pluginId` 由插件自报�
    - 实测：`PluginMarketTests` + `PluginInstallerTests` 升级/回滚 + `CommandLineOptionsTests` 全绿；
      `tools/build-market-index.py` 真目录试跑（模板改 id 的示例插件打包 + index 生成）；
      `ScreenMate.App.exe --market-probe <假索引目录>` → 检查 / 安装 / 无索引降级 全 PASS（退出码 0）。
-   - **待做**：① 用户在 GitHub 建公开仓库 `ScreenMate-Plugins`，把 `dist/ScreenMate-Plugins/` 内容 push 上去
-     （首次 push 后建议把 workflow 的 `SCREENMATE_TOOLS_REF` 固定到主仓库某个发布 tag/commit）；
-     ② 发版 v1.20.0（功能版，需用户点头）；③ 真机 `--dev-preview` 走一遍 设置 → 插件页：
-     浏览 / 安装 / 更新 / 撤下 / 断网降级。
+   - **发布（2026-12-16）**：已随 **v1.20.0** 发布（本机增量实测 delta 5.94s，1.19.1→1.20.0）；
+     索引仓库 `ScreenMate-Plugins`（公开）已上线，workflow 已固定在一安装了构建脚本的 commit
+     （`4bdafd59fb427d605e4f6592dc3574ab42ae04bc`），首次运行成功生成空市场 `index.json` 与滚动 Release `plugins-latest`。
+   - **后续可选**：P2 体验（Pages 展示页 / 作者 Action 模板 / 历史版本回滚入口 / 截图）；
+     首个第三方插件进市场时走一遍完整链路（PR → 门禁 → Release → 客户端安装）；
+     规则变更时 Sync：改主仓库 `tools/check-plugins.py` / `build-market-index.py` 后把 workflow 的 ref 改成新 commit/tag。
