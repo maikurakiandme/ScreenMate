@@ -458,6 +458,10 @@
           state.size = { w: msg.size.w || 0, h: msg.size.h || 0 };
           ctx.size = state.size;
           invoke("onSizeChanged", state.size);
+          // 尺寸变化后内容自然高度可能变了（降级阶梯 / 换行重排），立刻重量重报：
+          // 否则宿主拿到的是过期值（旧实现在内容变矮时不报 —— 只在溢出才报 ——
+          // 编辑器的内容高度下限会停在上一个变体，拖拽只能拖大不能拖小）。
+          reportContentHeight(false);
         }
         break;
 

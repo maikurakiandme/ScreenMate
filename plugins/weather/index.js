@@ -1304,12 +1304,73 @@
     self.el.classList.toggle("hc", !!a.highContrast);
   }
 
+  /* 尺寸自适应 = 变体阶梯（0=完整 → 1=h-md → 2=h-sm → 3=h-xs，隐藏规则在 CSS）。
+     只选「塞得进当前高度」的最大变体：
+     - 挤压超出预算才降档（预算 = max(24px, 高度×22%)；小挤压靠渐隐收边不丢内容）；
+     - 富余超 PROMOTE_SLACK 才升档（迟滞，防边界上反复抖）。
+     阶梯跟着**实际栈高**走（宽度变化会改栈高），不写死高度阈值 ——
+     旧实现的固定阈值（560/420/220）比各变体的自然高度高一截，内容提前降级、
+     剩下的内容只占上方，卡片下方出现大片空白（2026-12-17 拖拽目检）。 */
+  var VARIANT_MAX = 3;
+  var SQUEEZE_BUDGET = 24;
+  var SQUEEZE_RATIO = 0.28;
+  var PROMOTE_SLACK = 48;
+
+  function setVariant(self, level) {
+    self.el.classList.toggle("h-md", level >= 1);
+    self.el.classList.toggle("h-sm", level >= 2);
+    self.el.classList.toggle("h-xs", level >= 3);
+  }
+
+  /// 变体栈高：临时脱钩 flex 拉伸（flex: 0 0 auto + height: auto）同步量一次再恢复。
+  /// 只设 height:auto 不够 —— 父链是 flex 列布局，拉伸会压过 inline height，
+  /// 量到的是「被压扁的高」（降级阶梯会永不降档）。
+  function stackHeight(el) {
+    var prevFlex = el.style.flex;
+    var prevHeight = el.style.height;
+    el.style.flex = "0 0 auto";
+    el.style.height = "auto";
+    var h = el.scrollHeight;
+    el.style.flex = prevFlex;
+    el.style.height = prevHeight;
+    return Math.ceil(h);
+  }
+
+  /// 被裁掉的段尾挂 .clipped（CSS 渐隐收边）。
+  function syncClipped(self) {
+    [".wx-hours", ".wx-days", ".wx-details"].forEach(function (sel) {
+      var node = self.el.querySelector(sel);
+      if (!node) return;
+      node.classList.toggle("clipped", node.scrollHeight > node.clientHeight + 1);
+    });
+  }
+
   function syncSize(self) {
+    var el = self.el;
+    if (!el) return;
     var size = self.ctx.size || {};
-    var h = size.h || 0;
-    self.el.classList.toggle("h-md", h > 0 && h < 560);
-    self.el.classList.toggle("h-sm", h > 0 && h < 420);
-    self.el.classList.toggle("h-xs", h > 0 && h < 220);
+    var bodyH = size.h || 0;
+    if (bodyH <= 0) return;
+    var level = self.variantLevel == null ? 0 : self.variantLevel;
+    var budget = Math.max(SQUEEZE_BUDGET, Math.round(bodyH * SQUEEZE_RATIO));
+    if (stackHeight(el) > bodyH + budget) {
+      while (level < VARIANT_MAX && stackHeight(el) > bodyH + budget) {
+        level++;
+        setVariant(self, level);
+      }
+    } else {
+      while (level > 0) {
+        setVariant(self, level - 1);
+        if (stackHeight(el) + PROMOTE_SLACK <= bodyH) {
+          level--;
+        } else {
+          setVariant(self, level);
+          break;
+        }
+      }
+    }
+    self.variantLevel = level;
+    syncClipped(self);
   }
 
   /// 雷暴的随机闪电节奏：托管定时器按概率触发一次性 class（dispose 清理）。
@@ -1373,6 +1434,7 @@
       this.ticks = 0;
       this.flashTimer = null;
       this.activeNowTime = null;
+      this.variantLevel = 0;
 
       ctx.root.innerHTML = [
         '<div class="weather">',

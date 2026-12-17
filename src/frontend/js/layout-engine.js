@@ -205,6 +205,17 @@
 
   // ---- 约束与落点 --------------------------------------------------------------
 
+  /// 自由布局缩放的最小尺寸（纯逻辑，有单测）。
+  /// - manifest 声明了 minSize（>0）→ **声明就是下限**：插件自认「再小也能用」，
+  ///   内容自适应的插件（如天气的降级阶梯）靠它解锁更小档位 ——
+  ///   否则「内容自然高度」下限会把阶梯锁死在当前变体（拖不下去，2026-12-17 真机）；
+  /// - 没声明 → 用「内容自然高度」兜底（内容固定尺寸的插件）；
+  /// - 绝对下限（defaultMin）恒在最外。
+  function resizeFloor(declaredMin, contentMin, defaultMin) {
+    var floor = declaredMin > 0 ? declaredMin : (contentMin > 0 ? contentMin : 0);
+    return Math.max(defaultMin, floor);
+  }
+
   /// 移动约束：尺寸不变，位置夹在画布内。
   function constrainMove(rect, opts) {
     return {
@@ -789,6 +800,7 @@
     snapResize: snapResize,
     constrainMove: constrainMove,
     constrainResize: constrainResize,
+    resizeFloor: resizeFloor,
     placeMove: placeMove,
     placeResize: placeResize,
     alignRects: alignRects,

@@ -26,6 +26,18 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
+  /* 场景溶入玻璃（2026-12-17）：天区向下、向四周柔和淡出，露出宿主底板本身 ——
+     不再在场景上盖满玻璃色（那种「内容区一种合成、底板另一种合成」的双层玻璃
+     就是「内容和底板之间一条很明显的分界线」的根源）。
+     遮罩只取 alpha 通道，颜色本身不可见（沿用本文既有写法，black/transparent 非主题色）。 */
+  -webkit-mask-image:
+    linear-gradient(180deg, transparent 0%, black 7%, black 26%, transparent 42%),
+    linear-gradient(90deg, transparent 0%, black 5%, black 95%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(180deg, transparent 0%, black 7%, black 26%, transparent 42%),
+    linear-gradient(90deg, transparent 0%, black 5%, black 95%, transparent 100%);
+  mask-composite: intersect;
 }
 
 .wx-sky,
@@ -567,13 +579,16 @@
   color: var(--text-primary);
 }
 
-/* Hero：大温度 + 状态（场景即图标，不再放 emoji），右下角高低温。 */
+/* Hero：大温度 + 状态（场景即图标，不再放 emoji），右下角高低温。
+   flex: 1 1 auto = 富余高度全给天区（内容永远填满卡片，卡片变高 = 天区更高，
+   不会在下方留空白；min-height 默认 auto = 挤压时不压到 hero 文字）。 */
 .wx-now {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-16);
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .wx-now-main {
@@ -961,11 +976,11 @@
   display: none;
 }
 
-/* 紧高度下底部渐隐收边：残余的裁切是「淡出」而不是硬切半行。 */
-.weather.h-md .wx-days,
-.weather.h-md .wx-details,
-.weather.h-sm .wx-days,
-.weather.h-sm .wx-hours {
+/* 挤压段渐隐收边（JS 按「内容真被裁掉」挂 .clipped）：
+   残余的裁切是「淡出」而不是硬切半行。 */
+.wx-hours.clipped,
+.wx-days.clipped,
+.wx-details.clipped {
   mask-image: linear-gradient(180deg, black calc(100% - 12px), transparent);
 }
 

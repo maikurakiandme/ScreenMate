@@ -246,8 +246,9 @@
 
   /// 卡片内容的最小高度（渲染后量一次）：头 + 内容自然高度 + 内边距 + 描边。
   ///
-  /// 拖拽缩放 / 数值输入 / 等高都不允许小于它 —— 否则内容被裁掉或只剩滚动条
-  /// （2026-12-10 真机目检：现有自由布局里卡片普遍比内容矮）。
+  /// 只给**没在 manifest 声明 minSize** 的插件兜底（声明了就以声明为准，
+  /// 见 engine.resizeFloor —— 内容自适应的插件靠声明解锁更小档位）；
+  /// 拖拽缩放 / 数值输入 / 等高共用同一套下限。
   /// 量法：临时把卡片高度设为 auto（并取消网格 stretch），内容按自然高度排版，
   /// 读回整张卡片的高度再恢复样式。
   /// 2026-12-16 真机修：旧实现累加子元素 offsetHeight —— 但 `.sm-content > *` /
@@ -255,6 +256,9 @@
   /// 「内容高度」≈ 当前高度 → 最小高度随时间只涨不跌 → 缩放只能拖大、拖不回去。
   /// 同一任务内就恢复样式，不触发绘制；ResizeObserver 只观察渲染步的最终尺寸，
   /// 看不到这个中间值。
+  /// 2026-12-17：拖拽中**逐帧取值**（手势开始时冻结会让下限停在旧尺寸/旧变体上）；
+  /// 贵路径（插件还没上报高度，要临时改样式量）按宽度缓存，拖拽里宽度不变就不重量。
+  const contentMinCache = { el: null, width: -1, value: 0 };
   function contentMinHeight(el) {
     if (!el || !el.classList || !el.classList.contains("plugin")) {
       return MIN_CARD_HEIGHT;
@@ -282,13 +286,21 @@
 
     const prevHeight = el.style.height;
     const prevAlignSelf = el.style.alignSelf;
+    const width = el.getBoundingClientRect().width;
+    if (contentMinCache.el === el && contentMinCache.width === width) {
+      return contentMinCache.value;
+    }
     el.style.height = "auto";
     el.style.alignSelf = "start";
     const natural = el.getBoundingClientRect().height;
     el.style.height = prevHeight;
     el.style.alignSelf = prevAlignSelf;
 
-    return Math.max(MIN_CARD_HEIGHT, Math.ceil(natural));
+    const value = Math.max(MIN_CARD_HEIGHT, Math.ceil(natural));
+    contentMinCache.el = el;
+    contentMinCache.width = width;
+    contentMinCache.value = value;
+    return value;
   }
 
   /// 「内容装不下」角标（编辑模式）：卡片比内容矮时唯一的信号本来只有滚动条，
@@ -314,17 +326,21 @@
   }
 
   /// 吸附求解的画布参数（密度档位决定网格线；网格隐藏时网格线不参与吸附）。
-  /// 传入 el 时，最小尺寸取「默认下限 / manifest 声明的 minSize / 内容自然高度」三者的最大值
-  /// （插件可用 minSize 声明「再小就不好看」——docs/research/10）。
-  /// minHeight：调用方预先量好的内容高度下限（拖拽每帧都要用，量一次比每帧量省回流）。
+  /// 缩放下限走 engine.resizeFloor（纯逻辑有单测）：manifest 声明了 minSize 就以声明为准，
+  /// 没声明才用「内容自然高度」兜底 —— 两轴同一套策略。
+  /// minHeight：调用方预先量好的内容高度下限（省重复量；null 就现量）。
   function snapOptions(noSnap, el, minHeight) {
     const declared = el ? minSizeById.get(idForEl(el)) : null;
     return {
       width: surfaceWidth(),
       height: surfaceHeight(),
-      minWidth: Math.max(MIN_CARD_WIDTH, declared ? declared.w : 0),
+      minWidth: engine.resizeFloor(declared ? declared.w : 0, 0, MIN_CARD_WIDTH),
       minHeight: el
-        ? Math.max(minHeight == null ? contentMinHeight(el) : minHeight, declared ? declared.h : 0)
+        ? engine.resizeFloor(
+            declared ? declared.h : 0,
+            minHeight == null ? contentMinHeight(el) : minHeight,
+            MIN_CARD_HEIGHT
+          )
         : MIN_CARD_HEIGHT,
       snapEnabled: prefs.snapEnabled && !noSnap,
     };
@@ -628,9 +644,6 @@
 
     const startX = event.clientX;
     const startY = event.clientY;
-    // 缩放的内容高度下限：手势开始时量一次（量法要临时改样式读布局，不能每帧做；
-    // 它只取决于内容与当前宽度，拖拽中不会变）。
-    const resizeMinHeight = mode === "resize" ? contentMinHeight(el) : null;
     const overlay = createDragOverlay();
     const badge = mode === "resize" ? createSizeBadge(el) : null;
     let dragging = false;
@@ -644,7 +657,8 @@
       dragging = true;
       // Shift 按住 = 临时禁用吸附（拖动过程中实时判定，松开就恢复）。
       const noSnap = ev.shiftKey;
-      const options = snapOptions(noSnap, mode === "resize" ? el : null, resizeMinHeight);
+      // 下限逐帧取（宽度会变、降级阶梯会换变体，冻结在手势开始值会让卡片拖不动）。
+      const options = snapOptions(noSnap, mode === "resize" ? el : null, null);
       const candidates = engine.collectCandidates(otherRects, {
         width: options.width,
         height: options.height,
@@ -967,7 +981,7 @@
       h: values.h,
     };
     const options = snapOptions(false, els[0]);
-    // 先按最小尺寸（= 内容高度）/ 画布夹尺寸（左上不动），再夹位置。
+    // 先按缩放下限（manifest minSize，见 engine.resizeFloor）/ 画布夹尺寸（左上不动），再夹位置。
     const sized = engine.constrainResize(raw, options);
     const placed = engine.constrainMove(sized, options);
     if (Math.abs(placed.x - before.x) < 0.5 && Math.abs(placed.y - before.y) < 0.5 &&
@@ -999,7 +1013,7 @@
     // key object = 最后选中的那张（Set 保序）。
     const next = engine.matchSize(rects, rects.length - 1, axis);
     els.forEach(function (el, i) {
-      // 每张卡片按**自己的内容高度**夹（等高不能把别的卡片压到装不下）。
+      // 每张卡片按**自己的缩放下限**夹（等高不能把别的卡片压到它的下限以下）。
       const options = snapOptions(false, el);
       applyRect(el, engine.constrainMove(engine.constrainResize(next[i], options), options));
     });

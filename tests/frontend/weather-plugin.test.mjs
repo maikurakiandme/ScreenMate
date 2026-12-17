@@ -282,3 +282,100 @@ test("场景色来自 manifest theme.providers（内联样式有透明度变体�
   assert.ok(rain.includes(manifest.theme.providers.rain.accent), "雨丝色取 rain 色板");
   assert.match(rain, /[0-9a-fA-F]{6}[0-9a-fA-F]{2}\b/, "透明度变体 = hex + 两位 alpha");
 });
+
+/* ---- 尺寸降级阶梯（2026-12-17：自适应变体 + 迟滞）------------------------- */
+
+test("降级阶梯：只选「塞得进当前高度」的最大变体，带迟滞不抖", async () => {
+  const app = boot();
+  await settle();
+
+  // 模型：各变体的栈高（完整 574 → h-md 448 → h-sm 380 → h-xs 160）。
+  // 降档预算 = max(24, 高×28%)；升档要 48px 富余（迟滞）。
+  const stacks = [574, 448, 380, 160];
+  const levelOf = () =>
+    app.weatherEl.classes.has("h-xs")
+      ? 3
+      : app.weatherEl.classes.has("h-sm")
+        ? 2
+        : app.weatherEl.classes.has("h-md")
+          ? 1
+          : 0;
+  Object.defineProperty(app.weatherEl, "scrollHeight", {
+    configurable: true,
+    get: () => stacks[levelOf()],
+  });
+
+  const setSize = (h) => {
+    app.ctx.size.h = h;
+    app.def.onSizeChanged.call(app.def);
+  };
+
+  setSize(655);
+  assert.equal(levelOf(), 0, "装得下完整变体就不降级");
+
+  setSize(500);
+  assert.equal(levelOf(), 0, "挤压 74px（≤ 预算 28%）→ 完整变体不降级（旧实现在 560 就提前降档）");
+
+  setSize(445);
+  assert.equal(levelOf(), 1, "挤压超出预算 → h-md(448)");
+
+  setSize(352);
+  assert.equal(levelOf(), 1, "h-md 挤 96px（≤ 预算 28%）→ 不降");
+
+  setSize(300);
+  assert.equal(levelOf(), 2, "h-md 塞不下 → h-sm(380)");
+
+  setSize(340);
+  assert.equal(levelOf(), 2, "迟滞：升档要 48px 富余（448+48>340）→ 保持 h-sm");
+
+  setSize(520);
+  assert.equal(levelOf(), 1, "富余够 → 升回 h-md（574+48>520 → 不升到完整）");
+
+  setSize(640);
+  assert.equal(levelOf(), 0, "574+48≤640 → 升回完整");
+
+  setSize(220);
+  assert.equal(levelOf(), 3, "一路降到 h-xs(160)");
+});
+
+test("挤压段挂 .clipped（渐隐收边），不挤不挂", async () => {
+  const app = boot();
+  await settle();
+
+  const days = app.weatherEl.querySelector(".wx-days");
+  days.scrollHeight = 200;
+  days.clientHeight = 100;
+
+  app.def.onSizeChanged.call(app.def);
+  assert.ok(days.classes.has("clipped"), "被裁掉的段要挂 clipped");
+
+  days.scrollHeight = 100;
+  days.clientHeight = 100;
+  app.def.onSizeChanged.call(app.def);
+  assert.ok(!days.classes.has("clipped"), "装得下就摘掉 clipped");
+});
+
+test("变体栈高按脱钩方式量（flex: 0 0 auto + height: auto），量完还原", async () => {
+  const app = boot();
+  await settle();
+
+  const seen = [];
+  Object.defineProperty(app.weatherEl, "scrollHeight", {
+    configurable: true,
+    get() {
+      seen.push([app.weatherEl.style.flex, app.weatherEl.style.height]);
+      return 400;
+    },
+  });
+  app.weatherEl.style.height = "320px";
+  app.weatherEl.style.flex = "1 1 auto";
+  app.ctx.size.h = 600;
+  app.def.onSizeChanged.call(app.def);
+  assert.ok(seen.length > 0, "确实量过栈高");
+  assert.ok(
+    seen.every(([flex, height]) => flex === "0 0 auto" && height === "auto"),
+    "量高时临时脱钩 flex 拉伸（只设 height:auto 不够 —— 拉伸会压过 inline height）"
+  );
+  assert.equal(app.weatherEl.style.height, "320px", "量完还原 height");
+  assert.equal(app.weatherEl.style.flex, "1 1 auto", "量完还原 flex");
+});

@@ -282,6 +282,7 @@ internal sealed class PluginFrameHost
     private const string FrameBaseCss = """
 html { color-scheme: dark; }
 html, body { margin: 0; padding: 0; background: transparent; }
+html, body { height: 100%; }
 body { font-family: var(--font-family-text); font-size: var(--font-size-body); line-height: var(--line-height-body); color: var(--text-primary); }
 .sm-scope { display: flex; flex-direction: column; width: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; container-type: inline-size; }
 .sm-content { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }

@@ -189,6 +189,23 @@ test("snapResize：只让被拖边贴线（中心不是锚点）", () => {
 
 // ---- 约束与落点 --------------------------------------------------------------
 
+test("resizeFloor：声明了 minSize 就以声明为准（自适应内容靠它解锁更小档位）", () => {
+  // 内容自然高度 574 的自适应插件（天气）声明 80 → 下限 80，不被自然高度锁死
+  assert.equal(engine.resizeFloor(80, 574, 60), 80);
+  // 声明比内容高也按声明（插件自认的可用下限）
+  assert.equal(engine.resizeFloor(160, 120, 60), 160);
+});
+
+test("resizeFloor：没声明 minSize 才用内容自然高度兜底", () => {
+  assert.equal(engine.resizeFloor(0, 300, 60), 300);
+  assert.equal(engine.resizeFloor(0, 0, 60), 60);
+});
+
+test("resizeFloor：绝对下限恒在最外", () => {
+  assert.equal(engine.resizeFloor(20, 20, 60), 60);
+  assert.equal(engine.resizeFloor(0, 10, 60), 60);
+});
+
 test("constrainMove：位置夹在画布内、尺寸不变", () => {
   const r = engine.constrainMove(rect(-50, 2000, 300, 200), { width: W, height: H });
   assert.deepEqual(r, rect(0, H - 200, 300, 200));
