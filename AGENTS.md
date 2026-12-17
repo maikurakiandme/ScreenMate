@@ -13,13 +13,13 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.22.3**（2026-12-17 发布：**补丁**——天气卡片拖拽
- 「下方大空白 / 内容提前缩小」与「内容和底板一条分界线」修复（frame 填充链 + 变体阶梯按栈高选 +
- 场景溶入玻璃；见 [docs/design/43](docs/design/43-weather-plugin.md) §八）；
-  上一版 v1.22.2 为**补丁**——天气卡片 v3 设计语言重做（去 emoji / 数据成形 / 排版化，见 43 §七）；
-  再往前 v1.22.1 视觉评审 16 项 / v1.22.0 天气插件 v2 功能版 / v1.21.x 静默启动与插件修复 /
-  v1.20~1.21 插件市场 P1+P2 / v1.19 R8 隔离与插件规范，**更早见 [CHANGELOG.md](CHANGELOG.md)**），
-  **开发中的版本号 `1.23.0-dev`**（csproj 里的 `<Version>`；本轮新增「编辑模式下增删插件卡片」→ 功能版）。
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.23.0**（2026-12-17 发布：**功能版**——副屏编辑模式
+ 可增删插件卡片（卡片叉号 = 禁用 / 工具条「添加插件」= 启用）；见 [docs/design/23](docs/design/23-layout-editor-grid-snap.md) §4.8）；
+  上一版 v1.22.3 为**补丁**——天气卡片拖拽「下方大空白 / 内容提前缩小」与「内容和底板一条分界线」修复
+ （见 [docs/design/43](docs/design/43-weather-plugin.md) §八）；再往前 v1.22.2 天气卡片 v3 设计语言重做 /
+  v1.22.0 天气插件 v2 功能版 / v1.21.x 静默启动与插件修复 / v1.20~1.21 插件市场 P1+P2 /
+  v1.19 R8 隔离与插件规范，**更早见 [CHANGELOG.md](CHANGELOG.md)**），
+  **开发中的版本号 `1.23.1-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -44,15 +44,17 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 - 已结案：「智能光标边界退化」疑点——**不是回归**，是 `GetClipCursor` 读数依赖光标位置
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
-- **下一轮待办（2026-12-17 午收工交接，按优先级）**：
-  - **进行中（2026-12-17 下午）：副屏编辑模式可增删插件卡片**（开发版 `1.23.0-dev`，未发布）：
+- **下一轮待办（2026-12-17 收工交接，按优先级）**：
+  - **已完成并随 v1.23.0 发布（2026-12-17 下午）：副屏编辑模式可增删插件卡片**：
     卡片右上角叉号 = 取消启用该插件（不卸载）；工具条「添加插件」面板 = 启用已安装但未启用的插件。
     实现：页面新增 `.sm-card-remove` / `.sm-add-plugin-popover`；宿主新增桥方法 `plugins.listAvailable` /
     `plugins.setEnabled`（仅宿主页面可调）；`PluginService.SetEnabled` 成为启停插件的唯一入口（走 `SettingsMutator`）；
     设置窗口开着时同步刷新插件启用开关。
     回归网：`tests/frontend/dashboard-edit-plugins.test.mjs`（真实 dashboard.js + plugin-host.js 的假 DOM 跑通两条链路）
     + `PluginServiceTests` / `BridgeCallerTests` / `layout-engine.test.mjs`（placeNewCard）。
-    **剩余观察**：真副屏目检（叉号位置、面板观感、新卡片初始落位）。
+    发版走 `release.ps1 -Publish` 全流程，delta 增量实测通过（1.22.3→1.23.0，5.4s，基包对上）；
+    真副屏目检通过（叉号位置 / 面板观感 / 新卡片落位）。
+    **剩余观察**：插件 iframe 越权调管理桥的路径只能在单测层覆盖（CDP 列表不暴露 iframe target）。
   - **收工状态（2026-12-17 午）**：天气卡片拖拽「下方大空白 / 内容提前缩小」+「内容和底板一条分界线」
     已修并随 **v1.22.3** 发布（root cause 与修法见 43 §八：frame 填充链 + 变体阶梯按栈高选 + 场景溶入玻璃；
     含两处跨插件变更：所有插件自由布局内容铺满、缩放下限 = manifest minSize 说了算）。
