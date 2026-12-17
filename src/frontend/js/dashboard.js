@@ -528,13 +528,14 @@
     });
 
     missing.forEach(function (id) {
+      const declared = minSizeById.get(id);
       const placed = engine.placeNewCard(existingRects, {
         width: surfaceWidth(),
         height: surfaceHeight(),
-        desiredW: Math.round(surfaceWidth() * 0.2),
-        desiredH: Math.round(surfaceHeight() * 0.2),
-        minW: MIN_CARD_WIDTH,
-        minH: MIN_CARD_HEIGHT,
+        desiredW: Math.round(surfaceWidth * 0.2),
+        desiredH: Math.round(surfaceHeight * 0.2),
+        minW: engine.resizeFloor(declared ? declared.w : 0, 0, MIN_CARD_WIDTH),
+        minH: engine.resizeFloor(declared ? declared.h : 0, 0, MIN_CARD_HEIGHT),
         margin: 24,
         gap: 16,
       });
