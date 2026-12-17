@@ -71,11 +71,12 @@ public partial class PluginPage : UserControl, ISettingsPage
     /// <summary>
     /// 外部改了启用状态（如副屏编辑模式里点了卡片叉号）→ 刷新本页的开关显示。
     /// </summary>
-    public void RefreshEnabledState()
+    public void RefreshEnabledState(bool enabled)
     {
+        _state.Enabled = enabled;
         if (_enabledBox is not null)
         {
-            _enabledBox.IsChecked = _state.Enabled;
+            _enabledBox.IsChecked = enabled;
         }
     }
 

@@ -336,7 +336,7 @@ public partial class SettingsWindow : Window
 
             if (pair.Value is PluginPage single)
             {
-                single.RefreshEnabledState();
+                single.RefreshEnabledState(enabled);
             }
         }
     }

@@ -218,9 +218,20 @@
     return window.PluginHost.sync(list).then(function () {
       loadedPlugins = expectedPlugins;
       const addedIds = [];
+      const nextIds = new Set(list.map(function (meta) { return meta && meta.id; }).filter(Boolean));
       if (editMode && manifestLoaded) {
-        // 新出现在清单里的插件 = 用户刚启用的 → 在自由布局里给它找个不重叠的位置。
-        // （清单里消失的插件不用动布局条目：以后再加回来时还能回到原位。）
+        // 被移除的插件（叉号取消启用）：连同它的布局条目一起清掉——
+        // 否则保存布局时会把一张不存在的卡片写回去（以后再加回来也会跑位）。
+        // 注意：只在「清单里真的没了」时清 —— 插件升级时的重挂（unmount+mount）不丢位置。
+        prevIds.forEach(function (id) {
+          if (nextIds.has(id)) return;
+          if (layout && Array.isArray(layout.items)) {
+            layout.items = layout.items.filter(function (item) {
+              return item.id !== id;
+            });
+          }
+        });
+
         list.forEach(function (meta) {
           if (!meta || !meta.id || prevIds.has(meta.id)) return;
           addedIds.push(meta.id);
@@ -509,7 +520,8 @@
   /// 自由布局里没有布局条目的元素（新启用的插件卡片、壁纸）→ 自动补一个不重叠的位置。
   /// 否则它在自由布局里没有 left/top（绝对定位）→ 全叠在画布左上角。
   function ensureFreeLayoutEntries() {
-    if (layout.mode !== "free") return;
+    // 只在“真的在用自由布局”时补（mode=free 但 items 为空 → 实际走的是网格流）。
+    if (layout.mode !== "free" || !layout.items.length) return;
     if (!Array.isArray(layout.items)) return;
 
     const missing = [];
