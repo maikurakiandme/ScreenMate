@@ -144,10 +144,15 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 
 **插件身份边界（R8，2026-12-16 已落地）**：每插件独立源 iframe，宿主从消息来源 host 反查真实 `pluginId`
 （插件 payload 里的 `pluginId` 一律被覆盖）；插件不能调布局类桥方法；宿主页面（`screenmate.local`）
-的桥调用只允许白名单（布局类 + `log`）。后果：插件之间读不到彼此 DOM / 存储 / 全局对象，也不能冒用别人的身份。
+的桥调用只允许白名单（布局类 + 编辑模式的插件增删 + `log`）。后果：插件之间读不到彼此 DOM / 存储 / 全局对象，也不能冒用别人的身份。
 密钥侧边界不变：`net.fetchSecret` 仅内置插件 + `hosts`/`urlPrefixes` 白名单 + 频率上限。
 实现见 [docs/research/11](../research/11-plugin-market.md) §6.2 与 `App/Hosting/PluginFrameHost.cs`
 + `Plugins/PluginHostNames.cs` + `frontend/js/plugin-frame-sdk.js`。
+
+**宿主页面专属桥方法（2026-12-17）**：`plugins.listAvailable`（列出已安装但未启用的插件）与
+`plugins.setEnabled({ pluginId, enabled })`（启用 / 禁用插件）**只给宿主页面用**——它们同时登记在
+`BridgeCaller.HostPageMethods`（页面可调）与 `BridgeCaller.HostOnlyMethods`（插件一律拒绝），
+供副屏编辑模式「添加插件 / 卡片叉号」使用（docs/design/23 §4.8）。插件永远调不到这两个方法。
 
 ## 四、运行时契约（`ctx` 与生命周期）
 

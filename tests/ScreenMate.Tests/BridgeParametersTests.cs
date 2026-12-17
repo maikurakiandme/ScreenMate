@@ -34,6 +34,18 @@ public class BridgeParametersTests
     }
 
     [Fact]
+    public void ReadBool_ReadsStrictBooleanAndFallsBackOnInvalid()
+    {
+        using var doc = JsonDocument.Parse("""{"on":true,"off":false,"str":"true","num":1}""");
+
+        Assert.True(BridgeParameters.ReadBool(doc.RootElement, "on"));
+        Assert.False(BridgeParameters.ReadBool(doc.RootElement, "off", defaultValue: true));
+        Assert.False(BridgeParameters.ReadBool(doc.RootElement, "str"));
+        Assert.True(BridgeParameters.ReadBool(doc.RootElement, "num", defaultValue: true));
+        Assert.False(BridgeParameters.ReadBool(doc.RootElement, "missing"));
+    }
+
+    [Fact]
     public void ParseLayoutItems_ClampsToValidRange()
     {
         using var doc = JsonDocument.Parse(

@@ -11,6 +11,7 @@ namespace ScreenMate.Plugins;
 public sealed class PluginService
 {
     private readonly SettingsStore _settingsStore;
+    private readonly SettingsMutator? _settingsMutator;
     private readonly AppSettings _settings;
     private readonly PluginSettingsStore _pluginStore;
     private readonly PluginInstaller _installer;
@@ -34,9 +35,11 @@ public sealed class PluginService
         Core.Secrets.SecretStore? secrets = null,
         IEnumerable<string>? reservedPluginIds = null,
         PluginStorageStore? storage = null,
-        InstalledPluginStore? installedStore = null)
+        InstalledPluginStore? installedStore = null,
+        SettingsMutator? settingsMutator = null)
     {
         _settingsStore = settingsStore;
+        _settingsMutator = settingsMutator;
         _settings = settings;
         _pluginStore = pluginStore;
         _sources = sources;
@@ -52,6 +55,13 @@ public sealed class PluginService
     /// <summary>全部插件（含被禁用的），按当前顺序排列，供设置界面展示。</summary>
     public IReadOnlyList<PluginDescriptor> ListAll()
         => CreateLoader().LoadAll(_sources());
+
+    /// <summary>已安装但**被禁用**的插件（副屏编辑模式的「添加插件」列表用）。</summary>
+    public IReadOnlyList<PluginDescriptor> ListDisabled()
+    {
+        var disabled = new HashSet<string>(_settings.DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+        return ListAll().Where(p => disabled.Contains(p.Id)).ToList();
+    }
 
     /// <summary>从 zip 包导入插件（<c>.ScreenMate</c> 包也是 zip 容器，同一个入口）。</summary>
     public PluginInstallResult ImportZip(string zipPath)
@@ -92,19 +102,54 @@ public sealed class PluginService
     /// <summary>已安装插件记录（来源 / 版本 / sha256）；没有记录返回 null。</summary>
     public InstalledPluginRecord? InstalledRecord(string pluginId) => _installedStore?.Find(pluginId);
 
-    /// <summary>禁用插件（下架名单命中时用）。返回是否真的改了状态。</summary>
-    public bool Disable(string pluginId)
+    /// <summary>启用或禁用插件（写入 DisabledPlugins 并刷新仪表盘清单）。返回是否真的改了状态。</summary>
+    public bool SetEnabled(string pluginId, bool enabled)
     {
-        if (string.IsNullOrWhiteSpace(pluginId)
-            || _settings.DisabledPlugins.Contains(pluginId, StringComparer.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(pluginId))
         {
             return false;
         }
 
-        _settings.DisabledPlugins.Add(pluginId);
-        _settingsStore.Save(_settings);
+        if (!ListAll().Any(p => string.Equals(p.Id, pluginId, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        var currentlyEnabled = !_settings.DisabledPlugins.Contains(pluginId, StringComparer.OrdinalIgnoreCase);
+        if (currentlyEnabled == enabled)
+        {
+            return false;
+        }
+
+        MutateSettings(settings =>
+        {
+            if (enabled)
+            {
+                settings.DisabledPlugins.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));
+            }
+            else if (!settings.DisabledPlugins.Contains(pluginId, StringComparer.OrdinalIgnoreCase))
+            {
+                settings.DisabledPlugins.Add(pluginId);
+            }
+        });
+
         _refresh();
         return true;
+    }
+
+    /// <summary>禁用插件（下架名单命中 / 编辑模式移除时用）。返回是否真的改了状态。</summary>
+    public bool Disable(string pluginId) => SetEnabled(pluginId, false);
+
+    private void MutateSettings(Action<AppSettings> mutate)
+    {
+        if (_settingsMutator is not null)
+        {
+            _settingsMutator.Mutate(mutate);
+            return;
+        }
+
+        mutate(_settings);
+        _settingsStore.Save(_settings);
     }
 
     private void RecordInstalled(string pluginId, string source, string? version, string? sha256)
@@ -129,9 +174,11 @@ public sealed class PluginService
         _storage?.Delete(pluginId);
         _secrets?.DeletePlugin(pluginId);
         _installedStore?.Remove(pluginId);
-        _settings.DisabledPlugins.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));
-        _settings.PluginOrder.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));
-        _settingsStore.Save(_settings);
+        MutateSettings(settings =>
+        {
+            settings.DisabledPlugins.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));
+            settings.PluginOrder.RemoveAll(id => string.Equals(id, pluginId, StringComparison.OrdinalIgnoreCase));
+        });
         _refresh();
         return true;
     }
@@ -139,15 +186,15 @@ public sealed class PluginService
     /// <summary>保存插件显示顺序（id 列表）。</summary>
     public void SaveOrder(IEnumerable<string> pluginIds)
     {
-        _settings.PluginOrder = pluginIds.ToList();
-        _settingsStore.Save(_settings);
+        var order = pluginIds.ToList();
+        MutateSettings(settings => settings.PluginOrder = order);
     }
 
     /// <summary>保存插件启用状态（被禁用的 id 列表）。</summary>
     public void SaveDisabled(IEnumerable<string> disabledIds)
     {
-        _settings.DisabledPlugins = disabledIds.ToList();
-        _settingsStore.Save(_settings);
+        var disabled = disabledIds.ToList();
+        MutateSettings(settings => settings.DisabledPlugins = disabled);
     }
 
     /// <summary>导入后刷新：把当前顺序写回设置（保证新插件有位置），再写清单 + 重载仪表盘。</summary>
@@ -160,8 +207,8 @@ public sealed class PluginService
         }
 
         _log?.Invoke(result.Message);
-        _settings.PluginOrder = ListAll().Select(p => p.Id).ToList();
-        _settingsStore.Save(_settings);
+        var order = ListAll().Select(p => p.Id).ToList();
+        MutateSettings(settings => settings.PluginOrder = order);
         _refresh();
     }
 

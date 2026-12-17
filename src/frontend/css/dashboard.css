@@ -366,6 +366,61 @@ body {
   outline-offset: calc(var(--stroke-width-thick) * -1);
 }
 
+/* 编辑模式下给卡片头右侧留出移除按钮空间，避免长标题压在叉号下 */
+.plugin.sm-editable .plugin-head {
+  padding-right: calc(var(--space-28) + var(--space-8));
+}
+
+/* 卡片右上角移除按钮（编辑模式）：圆形图标按钮，点击即取消启用该插件 */
+.plugin.sm-editable .sm-card-remove {
+  position: absolute;
+  top: var(--space-8);
+  right: var(--space-8);
+  z-index: 4;
+  width: var(--space-28);
+  height: var(--space-28);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-circular);
+  border: var(--stroke-width-thin) solid var(--stroke-default);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background var(--duration-faster) var(--easing-standard),
+    border-color var(--duration-faster) var(--easing-standard),
+    color var(--duration-faster) var(--easing-standard);
+}
+
+.plugin.sm-editable .sm-card-remove:hover {
+  background: var(--danger-bg-strong);
+  border-color: var(--danger-border);
+  color: var(--text-primary);
+}
+
+.plugin.sm-editable .sm-card-remove:active {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+  color: var(--text-primary);
+}
+
+.plugin.sm-editable .sm-card-remove:focus-visible {
+  outline: var(--focus-stroke-width) solid var(--accent-foreground-on-glass, var(--accent-foreground));
+  outline-offset: var(--stroke-width-thin);
+  box-shadow: 0 0 0 var(--stroke-width-thin) var(--focus-inner);
+}
+
+/* 紧凑卡片（自适应密度下 100 张卡）：叉号缩小，别把内容盖住 */
+@container (max-width: 10em) {
+  .plugin.sm-editable .sm-card-remove {
+    width: var(--space-20);
+    height: var(--space-20);
+    top: var(--space-4);
+    right: var(--space-4);
+  }
+}
+
 /* 缩放手柄：透明 + 细握把纹（不是实心色块） */
 .plugin.sm-editable .sm-resize,
 #wallpaper-layer.sm-editable .sm-resize {
@@ -416,11 +471,11 @@ body {
   pointer-events: none;
 }
 
-/* 编辑模式：内容装不下时的角标（只有滚动条时用户看不出是卡片太小） */
+/* 编辑模式：内容装不下时的角标（只有滚动条时用户看不出是卡片太小；避开右上角移除按钮） */
 .sm-overflow-hint {
   position: absolute;
   top: var(--space-8);
-  right: var(--space-8);
+  right: calc(var(--space-8) + var(--space-28) + var(--space-4));
   z-index: 4;
   padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-medium);
@@ -611,6 +666,176 @@ body.sm-editing #wallpaper-layer img {
   font-size: var(--font-size-caption);
 }
 
+/* 编辑模式「添加插件」弹出面板：锚定在工具条右上方，列出已安装但未启用的插件 */
+.sm-add-plugin-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-8));
+  width: calc(var(--space-48) * 8);
+  max-width: 100%;
+  max-height: min(calc(var(--space-48) * 9), 60vh);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-x-large);
+  background: var(--surface-raised);
+  border: var(--stroke-width-thin) solid var(--stroke-default);
+  box-shadow: var(--shadow-16);
+  overflow: hidden;
+}
+
+.sm-add-plugin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: var(--stroke-width-thin) solid var(--stroke-divider);
+}
+
+.sm-add-plugin-title {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semi-bold);
+  color: var(--text-primary);
+}
+
+.sm-layout-bar .sm-add-plugin-close {
+  width: var(--space-28);
+  min-width: var(--space-28);
+  min-height: var(--space-28);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+}
+
+.sm-layout-bar .sm-add-plugin-close:hover {
+  background: var(--subtle-hover);
+  border-color: var(--stroke-hover);
+}
+
+.sm-add-plugin-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-8);
+  overflow-y: auto;
+  max-height: calc(var(--space-48) * 7);
+}
+
+.sm-add-plugin-list::-webkit-scrollbar {
+  width: var(--space-4);
+}
+
+.sm-add-plugin-list::-webkit-scrollbar-thumb {
+  background: var(--glass-stroke);
+  border-radius: var(--radius-small);
+}
+
+.sm-add-plugin-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sm-add-plugin-list::-webkit-scrollbar-button {
+  display: none;
+}
+
+.sm-add-plugin-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-large);
+  border: var(--stroke-width-thin) solid transparent;
+  background: transparent;
+  transition: background var(--duration-faster) var(--easing-standard),
+    border-color var(--duration-faster) var(--easing-standard);
+}
+
+.sm-add-plugin-row:hover {
+  background: var(--subtle-hover);
+  border-color: var(--stroke-subtle);
+}
+
+.sm-add-plugin-badge {
+  width: var(--space-32);
+  height: var(--space-32);
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-large);
+  background: var(--badge-fill);
+  color: var(--text-primary);
+  font-size: var(--font-size-body);
+}
+
+.sm-add-plugin-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sm-add-plugin-name {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semi-bold);
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sm-add-plugin-desc {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sm-layout-bar .sm-add-plugin-row button {
+  min-height: var(--space-28);
+  padding: var(--space-4) var(--space-12);
+}
+
+.sm-add-plugin-empty {
+  padding: var(--space-24) var(--space-16);
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+.sm-add-plugin-empty-title {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semi-bold);
+  color: var(--text-primary);
+  margin-bottom: var(--space-4);
+}
+
+.sm-add-plugin-empty-desc {
+  color: var(--text-secondary);
+}
+
+.sm-add-plugin-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-16);
+  border-top: var(--stroke-width-thin) solid var(--stroke-divider);
+}
+
+.sm-add-plugin-foot-hint {
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+}
+
 /* ---- 键盘焦点与动效 / 材质偏好（docs/design/40 §8）---- */
 
 .sm-layout-bar button:focus-visible,
@@ -625,6 +850,8 @@ body.sm-editing #wallpaper-layer img {
   .plugin,
   .plugin::after,
   .sm-layout-bar button,
+  .plugin.sm-editable .sm-card-remove,
+  .sm-add-plugin-row,
   .sm-fill,
   .tu-fill {
     transition: none;
@@ -661,7 +888,10 @@ body.sm-no-card-border .plugin::before {
 @media (forced-colors: active) {
   .plugin,
   .sm-layout-bar,
+  .sm-add-plugin-popover,
+  .sm-add-plugin-badge,
   .sm-layout-bar button,
+  .plugin.sm-editable .sm-card-remove,
   .sm-numeric input {
     background: Canvas;
     color: CanvasText;
@@ -674,11 +904,20 @@ body.sm-no-card-border .plugin::before {
   .plugin-state,
   .plugin-state.error,
   .sm-layout-hint,
-  .sm-numeric label {
+  .sm-numeric label,
+  .sm-add-plugin-title,
+  .sm-add-plugin-name,
+  .sm-add-plugin-desc,
+  .sm-add-plugin-foot-hint,
+  .sm-add-plugin-empty,
+  .sm-add-plugin-empty-title,
+  .sm-add-plugin-empty-desc {
     color: CanvasText;
   }
 
-  .sm-layout-bar button.sm-on {
+  .sm-layout-bar button.sm-on,
+  .plugin.sm-editable .sm-card-remove:hover,
+  .sm-add-plugin-row:hover {
     background: Highlight;
     border-color: Highlight;
     color: HighlightText;

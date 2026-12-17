@@ -2,6 +2,7 @@ using ScreenMate.App.Hosting;
 using ScreenMate.Core.Diagnostics;
 using ScreenMate.Core.Settings;
 using ScreenMate.Core.Takeover;
+using ScreenMate.Plugins;
 
 namespace ScreenMate.App.Coordinators;
 
@@ -25,6 +26,9 @@ public sealed class LayoutCoordinator
     private readonly Action<string> _notify;
     private readonly IAppLog _log;
     private readonly bool _diagnostics;
+    private readonly Func<PluginService?>? _pluginService;
+    private readonly Action<string, bool>? _syncSettingsWindow;
+    private readonly Action? _kickTokenTray;
 
     public LayoutCoordinator(
         SettingsMutator settings,
@@ -34,7 +38,10 @@ public sealed class LayoutCoordinator
         Action<bool> setTrayEditState,
         Action<string> notify,
         IAppLog log,
-        bool diagnostics)
+        bool diagnostics,
+        Func<PluginService?>? pluginService = null,
+        Action<string, bool>? syncSettingsWindow = null,
+        Action? kickTokenTray = null)
     {
         _settings = settings;
         _controller = controller;
@@ -44,6 +51,9 @@ public sealed class LayoutCoordinator
         _notify = notify;
         _log = log;
         _diagnostics = diagnostics;
+        _pluginService = pluginService;
+        _syncSettingsWindow = syncSettingsWindow;
+        _kickTokenTray = kickTokenTray;
     }
 
     // ---- 页面回传 → 宿主落盘 -----------------------------------------------------
@@ -77,6 +87,31 @@ public sealed class LayoutCoordinator
         });
         WriteLayoutFile();
         SetEditMode(false);
+    }
+
+    /// <summary>编辑模式「添加插件」：列出当前已安装但未启用的插件（按显示顺序）。</summary>
+    public IReadOnlyList<PluginDescriptor> ListDisabledPlugins()
+        => _pluginService?.Invoke()?.ListDisabled() ?? Array.Empty<PluginDescriptor>();
+
+    /// <summary>编辑模式卡片叉号 / 添加插件：启用或禁用插件，并同步设置窗口与托盘。</summary>
+    public bool SetPluginEnabledFromBridge(string pluginId, bool enabled)
+    {
+        var service = _pluginService?.Invoke();
+        if (service is null)
+        {
+            return false;
+        }
+
+        var changed = service.SetEnabled(pluginId, enabled);
+        if (!changed)
+        {
+            return false;
+        }
+
+        _syncSettingsWindow?.Invoke(pluginId, enabled);
+        _kickTokenTray?.Invoke();
+        _log.Info($"布局编辑：插件 {pluginId} 已{(enabled ? "启用" : "禁用")}。");
+        return true;
     }
 
     // ---- 编辑模式 ---------------------------------------------------------------

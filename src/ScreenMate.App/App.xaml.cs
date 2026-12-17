@@ -529,17 +529,18 @@ public partial class App : Application
             () => _dashboard,
             (type, payload) => _dashboard?.SendEvent(type, payload),
             enabled => _tray?.SetLayoutEditModeState(enabled),
-
             // 唯一的提示是「先开启接管模式，再编辑布局。」= 动作没生效的说明，任何模式都要看见。
             _notifier.Always,
             _log,
-            options.Diagnostics);
+            options.Diagnostics,
+            () => _pluginService,
+            (id, enabled) => _settingsWindow?.SyncPluginEnabled(id, enabled),
+            () => _tokenTray?.Kick());
 
         _pluginSettings = new PluginSettingsStore(_paths.PluginSettingsRoot);
         _pluginStorage = new PluginStorageStore(_paths.PluginStorageRoot);
         _secrets = new SecretStore(_paths.SecretsRoot);
         _startup = new StartupService();
-
         // 开机自启项自带 --silent（静默启动）；旧值（没带的）幂等补上，保留原有参数。
         _startup.EnsureSilentFlag(message => _log?.Info(message));
 
@@ -552,7 +553,6 @@ public partial class App : Application
             _pluginSettings,
             () => _dashboard?.RefreshContent(),
             _log);
-
         _pluginMarket = new Coordinators.PluginMarketCoordinator(_paths, options.MarketSource, () => _pluginService, _log);
         _pluginService = new PluginService(
             _paths.UserPluginsRoot,
@@ -565,8 +565,7 @@ public partial class App : Application
             _pluginCatalogCoordinator.Refresh,
             _secrets,
             _pluginCatalogCoordinator.BuiltInPluginIds(),
-            _pluginStorage, _pluginMarket.InstalledStore);
-
+            _pluginStorage, _pluginMarket.InstalledStore, _settingsMutator);
         _bridge = new BridgeDispatcher(_log);
         _bridge.PermissionResolver = pluginId => _pluginCatalogCoordinator.ResolvePermissions(pluginId);
 
@@ -590,8 +589,9 @@ public partial class App : Application
             () => _topology?.SecondaryScreens.Select(s => s.ToString()).ToArray() ?? Array.Empty<string>(),
             _systemStats,
             trayInfo: _trayInfo,
-            pluginStorage: _pluginStorage)
-            .Register();
+            pluginStorage: _pluginStorage,
+            listDisabledPlugins: () => _layoutCoordinator?.ListDisabledPlugins() ?? Array.Empty<PluginDescriptor>(),
+            setPluginEnabled: (id, enabled) => _layoutCoordinator?.SetPluginEnabledFromBridge(id, enabled) ?? false).Register();
 
         _dashboard = new DashboardHost(_paths, _pluginCatalogCoordinator.CreatePluginLoader, _bridge, _log, Dispatcher, _pluginCatalogCoordinator.PluginSources, options.Diagnostics);
         _runtimeState = new Coordinators.RuntimeStateCoordinator(() => _dashboard, _log);

@@ -143,6 +143,12 @@
 
 工具条按钮文案用文字「自动整理」（不用符号字符当图标）；点击后若没有任何变化则不入撤销栈。
 
+### 4.8 编辑模式卡片移除与「添加插件」（2026-12-17）
+
+- **卡片右上角移除按钮（`.sm-card-remove`）**：编辑模式下每张插件卡片（不含壁纸层）右上角显示圆形叉号按钮（Segoe Fluent Icons `E711`），点击即调用宿主桥 `plugins.setEnabled({ pluginId, enabled: false })` 禁用该插件并从副屏移除，同步写回 `settings.json` 的 `DisabledPlugins` 与设置窗口「插件」页的启用开关；不卸载插件文件。
+- **工具条「添加插件」面板（`.sm-add-plugin-popover`）**：编辑模式底部工具条新增「添加插件」按钮，点击在工具条右上方弹出面板，通过 `plugins.listAvailable` 列出当前已安装但未启用的插件（含图标徽标、名称、说明）；点「添加」调用 `plugins.setEnabled({ pluginId, enabled: true })` 立即启用并挂载卡片，由 `layout-engine.js` 的 `placeNewCard` 在自由布局画布上自动寻找不遮挡现有卡片的初始位置并选中，支持连续添加；点击面板外、按 Esc 或点「完成」关闭。
+- **桥权限边界**：`plugins.listAvailable` 与 `plugins.setEnabled` 仅加入 `BridgeCaller.HostOnlyMethods` 与 `BridgeCaller.HostPageMethods`，插件 iframe 一律拒绝调用。
+
 ## 五、数据与桥接
 
 - **布局本体不动**：仍存比例 0..1（`settings.json` 的 `Layout` + `web-data/layout.json`），

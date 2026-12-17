@@ -78,6 +78,9 @@ public partial class PluginsPage : UserControl, ISettingsPage
         RebuildMarket();
     }
 
+    /// <summary>外部（如副屏编辑模式）改了插件启用状态后，刷新已安装列表的开关显示。</summary>
+    internal void RefreshInstalledRows() => RebuildInstalledRows();
+
     // ---- 已安装 ------------------------------------------------------------------
 
     private void RebuildInstalledRows()

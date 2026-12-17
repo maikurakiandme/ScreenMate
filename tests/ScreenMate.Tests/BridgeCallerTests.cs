@@ -125,6 +125,64 @@ public class BridgeCallerTests
     }
 
     [Fact]
+    public async Task PluginCaller_CannotCallPluginManagementMethods()
+    {
+        var dispatcher = new BridgeDispatcher(new SilentLog());
+        var called = false;
+        dispatcher.Register("plugins.listAvailable", _ =>
+        {
+            called = true;
+            return Array.Empty<object>();
+        });
+        dispatcher.Register("plugins.setEnabled", _ =>
+        {
+            called = true;
+            return new { ok = true };
+        });
+
+        string? listResponse = null;
+        await dispatcher.HandleAsync(
+            """{ "type": "bridge.call", "id": "6", "payload": { "method": "plugins.listAvailable", "params": {} } }""",
+            json => listResponse = json,
+            BridgeCaller.ForPlugin("clock"));
+
+        string? toggleResponse = null;
+        await dispatcher.HandleAsync(
+            """{ "type": "bridge.call", "id": "7", "payload": { "method": "plugins.setEnabled", "params": { "pluginId": "weather", "enabled": false } } }""",
+            json => toggleResponse = json,
+            BridgeCaller.ForPlugin("clock"));
+
+        Assert.False(called);
+        using var listDoc = JsonDocument.Parse(listResponse!);
+        using var toggleDoc = JsonDocument.Parse(toggleResponse!);
+        Assert.Contains("插件不能调用", listDoc.RootElement.GetProperty("error").GetString());
+        Assert.Contains("插件不能调用", toggleDoc.RootElement.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task HostPageCaller_AllowsPluginManagementMethods()
+    {
+        var dispatcher = new BridgeDispatcher(new SilentLog());
+        dispatcher.Register("plugins.listAvailable", _ => new[] { new { id = "weather" } });
+        dispatcher.Register("plugins.setEnabled", _ => new { ok = true, changed = true });
+
+        string? listResponse = null;
+        await dispatcher.HandleAsync(
+            """{ "type": "bridge.call", "id": "8", "payload": { "method": "plugins.listAvailable", "params": {} } }""",
+            json => listResponse = json,
+            BridgeCaller.ForHostPage());
+
+        string? toggleResponse = null;
+        await dispatcher.HandleAsync(
+            """{ "type": "bridge.call", "id": "9", "payload": { "method": "plugins.setEnabled", "params": { "pluginId": "weather", "enabled": true } } }""",
+            json => toggleResponse = json,
+            BridgeCaller.ForHostPage());
+
+        Assert.DoesNotContain("\"error\"", listResponse);
+        Assert.DoesNotContain("\"error\"", toggleResponse);
+    }
+
+    [Fact]
     public async Task BatchCall_AppliesAuthenticatedPluginIdPerCall()
     {
         var dispatcher = new BridgeDispatcher(new SilentLog());

@@ -35,6 +35,8 @@ public sealed class PluginBridge
     private readonly Action _cancelLayout;
     private readonly Action _resetLayout;
     private readonly Action<LayoutEditorPrefs> _saveLayoutPrefs;
+    private readonly Func<IReadOnlyList<PluginDescriptor>>? _listDisabledPlugins;
+    private readonly Func<string, bool, bool>? _setPluginEnabled;
     private readonly IAppLog _log;
     private readonly Func<string> _primaryScreen;
     private readonly Func<string[]> _secondaryScreens;
@@ -65,7 +67,9 @@ public sealed class PluginBridge
         NetProxy? netProxy = null,
         SecretUsageLimiter? secretLimiter = null,
         TrayInfoService? trayInfo = null,
-        PluginStorageStore? pluginStorage = null)
+        PluginStorageStore? pluginStorage = null,
+        Func<IReadOnlyList<PluginDescriptor>>? listDisabledPlugins = null,
+        Func<string, bool, bool>? setPluginEnabled = null)
     {
         _dispatcher = dispatcher;
         _catalog = catalog;
@@ -78,6 +82,8 @@ public sealed class PluginBridge
         _cancelLayout = cancelLayout;
         _resetLayout = resetLayout;
         _saveLayoutPrefs = saveLayoutPrefs;
+        _listDisabledPlugins = listDisabledPlugins;
+        _setPluginEnabled = setPluginEnabled;
         _log = log;
         _primaryScreen = primaryScreen;
         _secondaryScreens = secondaryScreens;
@@ -240,6 +246,43 @@ public sealed class PluginBridge
             _saveLayoutPrefs(prefs);
             _log.Info($"布局编辑器偏好已保存：网格 {prefs.GridVisible}，吸附 {prefs.SnapEnabled}，密度 {prefs.Density}。");
             return true;
+        });
+
+        // 编辑模式插件开关（仅宿主页面可调，插件 iframe 被 BridgeCaller.HostOnlyMethods 拒绝）：
+        // 列出当前已安装但未启用的插件，供「添加插件」面板选择；启用/禁用同步写回设置并刷新仪表盘。
+        _dispatcher.Register("plugins.listAvailable", _ =>
+        {
+            var list = _listDisabledPlugins?.Invoke() ?? Array.Empty<PluginDescriptor>();
+            return list.Select(d => new
+            {
+                id = d.Id,
+                name = d.Name,
+                description = d.Description ?? string.Empty,
+                icon = d.Icon ?? string.Empty,
+                iconGlyph = d.IconGlyph ?? string.Empty,
+                version = d.Version,
+                size = new { w = d.Width, h = d.Height },
+                minSize = d.MinWidth > 0 || d.MinHeight > 0 ? new { w = d.MinWidth, h = d.MinHeight } : null,
+            }).ToArray();
+        });
+
+        _dispatcher.Register("plugins.setEnabled", parameters =>
+        {
+            var pluginId = BridgeParameters.ReadPluginId(parameters);
+            if (string.IsNullOrWhiteSpace(pluginId) || !PluginStandard.IsValidId(pluginId))
+            {
+                throw new InvalidOperationException("plugins.setEnabled 缺少合法的 pluginId。");
+            }
+
+            if (!parameters.TryGetProperty("enabled", out var enabledEl)
+                || enabledEl.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                throw new InvalidOperationException("plugins.setEnabled 缺少布尔参数 enabled。");
+            }
+
+            var enabled = BridgeParameters.ReadBool(parameters, "enabled");
+            var changed = _setPluginEnabled?.Invoke(pluginId, enabled) ?? false;
+            return new { ok = true, changed };
         });
 
         _dispatcher.Register("log", parameters =>

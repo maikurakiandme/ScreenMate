@@ -23,13 +23,30 @@ public sealed record BridgeCaller
     /// <summary>允许调用的方法白名单（null = 不限制）。</summary>
     public IReadOnlySet<string>? AllowedMethods { get; init; }
 
-    /// <summary>只有宿主页面能调的方法（插件一律拒绝）：编辑布局回传 / 取消 / 重置 / 偏好。</summary>
+    /// <summary>只有宿主页面能调的方法（插件一律拒绝）：编辑布局回传 / 取消 / 重置 / 偏好 / 编辑模式插件开关。</summary>
     public static readonly IReadOnlySet<string> HostOnlyMethods =
-        new HashSet<string>(StringComparer.Ordinal) { "layout.save", "layout.cancel", "layout.reset", "layout.prefs" };
+        new HashSet<string>(StringComparer.Ordinal)
+        {
+            "layout.save",
+            "layout.cancel",
+            "layout.reset",
+            "layout.prefs",
+            "plugins.listAvailable",
+            "plugins.setEnabled",
+        };
 
-    /// <summary>宿主页面允许调用的方法：布局类 + 页面日志（<c>log</c>，插件也能调，所以不算插件专属）。</summary>
+    /// <summary>宿主页面允许调用的方法：布局类 + 编辑模式插件开关 + 页面日志（<c>log</c>，插件也能调，所以不算插件专属）。</summary>
     public static readonly IReadOnlySet<string> HostPageMethods =
-        new HashSet<string>(StringComparer.Ordinal) { "layout.save", "layout.cancel", "layout.reset", "layout.prefs", "log" };
+        new HashSet<string>(StringComparer.Ordinal)
+        {
+            "layout.save",
+            "layout.cancel",
+            "layout.reset",
+            "layout.prefs",
+            "plugins.listAvailable",
+            "plugins.setEnabled",
+            "log",
+        };
 
     /// <summary>已认证的插件调用方。</summary>
     public static BridgeCaller ForPlugin(string pluginId) => new() { PluginId = pluginId };

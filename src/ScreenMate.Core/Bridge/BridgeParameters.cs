@@ -49,6 +49,26 @@ public static class BridgeParameters
         return null;
     }
 
+    /// <summary>读布尔参数（不存在或类型不符返回默认值）。</summary>
+    public static bool ReadBool(JsonElement parameters, string name, bool defaultValue = false)
+    {
+        if (parameters.ValueKind == JsonValueKind.Object
+            && parameters.TryGetProperty(name, out var value))
+        {
+            if (value.ValueKind == JsonValueKind.True)
+            {
+                return true;
+            }
+
+            if (value.ValueKind == JsonValueKind.False)
+            {
+                return false;
+            }
+        }
+
+        return defaultValue;
+    }
+
     /// <summary>读日志消息参数。</summary>
     public static string ReadMessage(JsonElement parameters)
         => ReadString(parameters, "message");

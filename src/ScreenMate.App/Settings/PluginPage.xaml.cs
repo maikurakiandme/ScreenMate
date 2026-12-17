@@ -68,6 +68,17 @@ public partial class PluginPage : UserControl, ISettingsPage
         }
     }
 
+    /// <summary>
+    /// 外部改了启用状态（如副屏编辑模式里点了卡片叉号）→ 刷新本页的开关显示。
+    /// </summary>
+    public void RefreshEnabledState()
+    {
+        if (_enabledBox is not null)
+        {
+            _enabledBox.IsChecked = _state.Enabled;
+        }
+    }
+
     /// <summary>把插件字段与密钥写入插件设置存储（宿主代持密钥，见 docs/design/12）。</summary>
     public void SavePluginValues()
     {

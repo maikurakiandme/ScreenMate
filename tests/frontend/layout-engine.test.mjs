@@ -556,3 +556,73 @@ test("tidyLayout：显式指定 margin / gap 时按指定值排版", () => {
   assert.ok(Math.abs((1920 - (out[0].x + out[0].w)) - 24) < 0.01);
   assert.ok(Math.abs(out[1].x + out[1].w - (out[2].x - 24)) < 0.5);
 });
+
+// ---- 编辑模式新增卡片初始落位 ------------------------------------------------
+
+test("placeNewCard：空画布时落在左上角边距处", () => {
+  const placed = engine.placeNewCard([], {
+    width: W,
+    height: H,
+    desiredW: 400,
+    desiredH: 300,
+    minW: 120,
+    minH: 80,
+    margin: 24,
+    gap: 16,
+  });
+  assert.deepEqual(placed, { x: 24, y: 24, w: 400, h: 300 });
+});
+
+test("placeNewCard：避开已有卡片，找到首个零重叠位置", () => {
+  const existing = [rect(24, 24, 400, 300)];
+  const placed = engine.placeNewCard(existing, {
+    width: W,
+    height: H,
+    desiredW: 400,
+    desiredH: 300,
+    minW: 120,
+    minH: 80,
+    margin: 24,
+    gap: 16,
+  });
+  const overlapX = Math.max(0, Math.min(placed.x + placed.w, 424) - Math.max(placed.x, 24));
+  const overlapY = Math.max(0, Math.min(placed.y + placed.h, 324) - Math.max(placed.y, 24));
+  assert.equal(overlapX * overlapY, 0);
+  assert.ok(placed.x >= 0 && placed.x + placed.w <= W);
+  assert.ok(placed.y >= 0 && placed.y + placed.h <= H);
+});
+
+test("placeNewCard：画布已满时仍夹在画布内并满足最小尺寸", () => {
+  const existing = [rect(0, 0, W, H)];
+  const placed = engine.placeNewCard(existing, {
+    width: W,
+    height: H,
+    desiredW: 50,
+    desiredH: 40,
+    minW: 160,
+    minH: 120,
+    margin: 24,
+    gap: 16,
+  });
+  assert.equal(placed.w, 160);
+  assert.equal(placed.h, 120);
+  assert.ok(placed.x >= 0 && placed.x + placed.w <= W);
+  assert.ok(placed.y >= 0 && placed.y + placed.h <= H);
+});
+
+test("placeNewCard：期望尺寸超过画布时夹回画布边界", () => {
+  const placed = engine.placeNewCard([], {
+    width: 800,
+    height: 600,
+    desiredW: 1200,
+    desiredH: 900,
+    minW: 120,
+    minH: 80,
+    margin: 24,
+    gap: 16,
+  });
+  assert.equal(placed.w, 800);
+  assert.equal(placed.h, 600);
+  assert.equal(placed.x, 0);
+  assert.equal(placed.y, 0);
+});

@@ -19,7 +19,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   上一版 v1.22.2 为**补丁**——天气卡片 v3 设计语言重做（去 emoji / 数据成形 / 排版化，见 43 §七）；
   再往前 v1.22.1 视觉评审 16 项 / v1.22.0 天气插件 v2 功能版 / v1.21.x 静默启动与插件修复 /
   v1.20~1.21 插件市场 P1+P2 / v1.19 R8 隔离与插件规范，**更早见 [CHANGELOG.md](CHANGELOG.md)**），
-  **开发中的版本号 `1.22.4-dev`**（csproj 里的 `<Version>`）。
+  **开发中的版本号 `1.23.0-dev`**（csproj 里的 `<Version>`；本轮新增「编辑模式下增删插件卡片」→ 功能版）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -28,7 +28,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   **不做**：文本缩放（Win11 文字大小）——要做等于重排所有行基元，收益低。
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
   插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`；**每插件独立源 iframe 隔离**；**插件市场**：设置 → 插件页浏览 / 安装 / 更新 / 下架保护，索引仓库 `ScreenMate-Plugins` + 滚动 Release + 静态 `index.json`，见 docs/research/11）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
-  内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
+  内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销/**编辑模式下增删插件卡片**）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
   系统监控（CPU/内存/GPU/温度/风扇，docs/design/33）、
   规模化插件运行时（100 卡：容量/自适应/光效/性能档位/暂停状态机，docs/research/10；内置插件 7 个含台灯）；
@@ -45,6 +45,14 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
 - **下一轮待办（2026-12-17 午收工交接，按优先级）**：
+  - **进行中（2026-12-17 下午）：副屏编辑模式可增删插件卡片**（开发版 `1.23.0-dev`，未发布）：
+    卡片右上角叉号 = 取消启用该插件（不卸载）；工具条「添加插件」面板 = 启用已安装但未启用的插件。
+    实现：页面新增 `.sm-card-remove` / `.sm-add-plugin-popover`；宿主新增桥方法 `plugins.listAvailable` /
+    `plugins.setEnabled`（仅宿主页面可调）；`PluginService.SetEnabled` 成为启停插件的唯一入口（走 `SettingsMutator`）；
+    设置窗口开着时同步刷新插件启用开关。
+    回归网：`tests/frontend/dashboard-edit-plugins.test.mjs`（真实 dashboard.js + plugin-host.js 的假 DOM 跑通两条链路）
+    + `PluginServiceTests` / `BridgeCallerTests` / `layout-engine.test.mjs`（placeNewCard）。
+    **剩余观察**：真副屏目检（叉号位置、面板观感、新卡片初始落位）。
   - **收工状态（2026-12-17 午）**：天气卡片拖拽「下方大空白 / 内容提前缩小」+「内容和底板一条分界线」
     已修并随 **v1.22.3** 发布（root cause 与修法见 43 §八：frame 填充链 + 变体阶梯按栈高选 + 场景溶入玻璃；
     含两处跨插件变更：所有插件自由布局内容铺满、缩放下限 = manifest minSize 说了算）。
@@ -239,6 +247,15 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     `dashboard.js` 只做 DOM 胶水——算法改动必须带单测，胶水改动跑 `--dev-sim --edit-layout` 冒烟（docs/design/23）。
     注意两条语义：**网格线吸附跟随网格显隐**（网格隐藏 = 不吸网格线）；**等距吸附的判定标准是修正量 ≤ 阈值**
     （= 离吸附目标的距离，与线吸附同一标准），不是「两段间距差 ≤ 阈值」。
+  - **编辑模式可增删插件卡片**（2026-12-17，docs/design/23 §4.8）：
+    卡片右上角叉号 = **禁用该插件**（不是卸载），工具条「添加插件」= **启用已安装但未启用的插件**。
+    两条硬规矩：
+    ① **桥方法 `plugins.listAvailable` / `plugins.setEnabled` 只给宿主页面**（进 `BridgeCaller.HostPageMethods`
+       且同时进 `HostOnlyMethods` → 插件 iframe 一律拒绝；`BridgeCallerTests` 盯着这条）；
+    ② **启停插件只走 `PluginService.SetEnabled`**（Plugins 层，有单测）→ 经 `SettingsMutator` 落盘 →
+       刷新清单与仪表盘；**不许**在页面/桥里直接改 `DisabledPlugins` 字段。
+       设置窗口若开着，`SettingsWindow.SyncPluginEnabled` 同步开关状态（否则用户点「保存」会把副屏刚改的覆盖回去）。
+    新卡片的初始位置用 `engine.placeNewCard`（纯逻辑有单测）找不重叠的空位，不许在前端手写坐标。
   - **自由布局缩放下限 = manifest `minSize` 说了算**（2026-12-17，纯逻辑 `engine.resizeFloor` 有单测）：
     声明了 minSize 的插件以声明值为限（插件自认「再小也能用」）；不声明才用「内容自然高度」兜底。
     不许改回「与内容自然高度取大」——那会把自适应内容（天气的降级阶梯）锁死在当前变体，

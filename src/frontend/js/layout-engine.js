@@ -783,6 +783,66 @@
     return best;
   }
 
+  /// 编辑模式「添加插件」：为新增卡片在自由布局画布上找一个不遮挡现有卡片的初始矩形（CSS px）。
+  /// 优先从左上角按步长扫描第一个零重叠位置；画布已满时退化为重叠面积最小的位置。
+  function placeNewCard(existingRects, options) {
+    var opts = options || {};
+    var canvasW = Math.max(1, Number(opts.width) || 1);
+    var canvasH = Math.max(1, Number(opts.height) || 1);
+    var minW = clamp(Number(opts.minW) || DEFAULT_MIN_WIDTH, 1, canvasW);
+    var minH = clamp(Number(opts.minH) || DEFAULT_MIN_HEIGHT, 1, canvasH);
+    var margin = Math.max(0, Number(opts.margin) || 0);
+    var gap = Math.max(0, Number(opts.gap) || 0);
+
+    var w = clamp(Number(opts.desiredW) || Math.round(canvasW * 0.25), minW, canvasW);
+    var h = clamp(Number(opts.desiredH) || Math.round(canvasH * 0.25), minH, canvasH);
+    var maxX = Math.max(0, canvasW - w);
+    var maxY = Math.max(0, canvasH - h);
+    var startX = clamp(margin, 0, maxX);
+    var startY = clamp(margin, 0, maxY);
+
+    var rects = (existingRects || []).filter(function (r) {
+      return r && r.w > 0 && r.h > 0;
+    });
+
+    function overlapArea(x, y) {
+      var area = 0;
+      for (var i = 0; i < rects.length; i++) {
+        var r = rects[i];
+        var ox = Math.max(0, Math.min(x + w, r.x + r.w) - Math.max(x, r.x));
+        var oy = Math.max(0, Math.min(y + h, r.y + r.h) - Math.max(y, r.y));
+        area += ox * oy;
+      }
+      return area;
+    }
+
+    var stepX = Math.max(16, Math.round((w + gap) / 4));
+    var stepY = Math.max(16, Math.round((h + gap) / 4));
+    var xs = [];
+    var ys = [];
+    for (var x = startX; x < maxX; x += stepX) xs.push(x);
+    if (!xs.length || xs[xs.length - 1] < maxX) xs.push(maxX);
+    for (var y = startY; y < maxY; y += stepY) ys.push(y);
+    if (!ys.length || ys[ys.length - 1] < maxY) ys.push(maxY);
+
+    var best = { x: startX, y: startY, w: w, h: h };
+    var bestOverlap = Infinity;
+    for (var yi = 0; yi < ys.length; yi++) {
+      for (var xi = 0; xi < xs.length; xi++) {
+        var area = overlapArea(xs[xi], ys[yi]);
+        if (area === 0) {
+          return { x: xs[xi], y: ys[yi], w: w, h: h };
+        }
+        if (area < bestOverlap) {
+          bestOverlap = area;
+          best = { x: xs[xi], y: ys[yi], w: w, h: h };
+        }
+      }
+    }
+
+    return best;
+  }
+
   return {
     SOURCE_PRIORITY: SOURCE_PRIORITY,
     DENSITY_PRESETS: DENSITY_PRESETS,
@@ -803,6 +863,7 @@
     resizeFloor: resizeFloor,
     placeMove: placeMove,
     placeResize: placeResize,
+    placeNewCard: placeNewCard,
     alignRects: alignRects,
     matchSize: matchSize,
     distributeRects: distributeRects,

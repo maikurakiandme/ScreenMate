@@ -302,6 +302,45 @@ public partial class SettingsWindow : Window
     /// <summary>从插件列表下钻到某个插件的独立设置页（Windows 11 式层级导航）。</summary>
     private void NavigateToPlugin(string pluginId) => ShowPage("plugin:" + pluginId);
 
+    /// <summary>
+    /// 外部（如副屏编辑模式）启用了或禁用了某个插件时，同步设置窗口里的插件启用状态，
+    /// 避免设置窗口开着时点「保存」把副屏刚改的开关覆盖回去。
+    /// </summary>
+    public void SyncPluginEnabled(string pluginId, bool enabled)
+    {
+        var state = _pluginStates.FirstOrDefault(s =>
+            string.Equals(s.Descriptor.Id, pluginId, StringComparison.OrdinalIgnoreCase));
+        if (state is null || state.Enabled == enabled)
+        {
+            return;
+        }
+
+        state.Enabled = enabled;
+        if (_pages.TryGetValue("plugins", out var page) && page is PluginsPage pluginsPage)
+        {
+            pluginsPage.RefreshInstalledRows();
+        }
+
+        // 下钻页（单个插件）里也有启用开关 → 同步刷新显示（键按 id 大小写不敏感）。
+        foreach (var pair in _pages)
+        {
+            if (!pair.Key.StartsWith("plugin:", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!pair.Key["plugin:".Length..].Equals(pluginId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (pair.Value is PluginPage single)
+            {
+                single.RefreshEnabledState();
+            }
+        }
+    }
+
     // ---- 插件列表 ---------------------------------------------------------------
 
     /// <summary>按当前设置重建插件状态列表（顺序 = 副屏显示顺序）。</summary>

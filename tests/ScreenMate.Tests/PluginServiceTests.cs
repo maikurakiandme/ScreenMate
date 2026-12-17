@@ -181,4 +181,71 @@ public class PluginServiceTests
 
         Assert.Equal(new[] { "demo", "clock" }, harness.Service.ListAll().Select(p => p.Id));
     }
+
+    [Fact]
+    public void SetEnabled_TogglesDisabledStatePersistsAndRefreshes()
+    {
+        using var harness = new Harness();
+        var before = harness.RefreshCount;
+
+        // 禁用：写入 DisabledPlugins、落盘并刷新仪表盘。
+        Assert.True(harness.Service.SetEnabled("clock", false));
+        Assert.Contains("clock", harness.Settings.DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+        Assert.True(harness.RefreshCount > before);
+        Assert.Contains("clock", new SettingsStore(harness.SettingsFile).Load().DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+
+        // 重复禁用：幂等无副作用。
+        var afterDisable = harness.RefreshCount;
+        Assert.False(harness.Service.SetEnabled("clock", false));
+        Assert.Equal(afterDisable, harness.RefreshCount);
+
+        // 启用：从 DisabledPlugins 移除、落盘并刷新。
+        Assert.True(harness.Service.SetEnabled("clock", true));
+        Assert.DoesNotContain("clock", harness.Settings.DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+        Assert.True(harness.RefreshCount > afterDisable);
+        Assert.DoesNotContain("clock", new SettingsStore(harness.SettingsFile).Load().DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+
+        // 重复启用：幂等无副作用。
+        var afterEnable = harness.RefreshCount;
+        Assert.False(harness.Service.SetEnabled("clock", true));
+        Assert.Equal(afterEnable, harness.RefreshCount);
+    }
+
+    [Fact]
+    public void SetEnabled_UnknownPlugin_ReturnsFalseWithoutMutating()
+    {
+        using var harness = new Harness();
+        var before = harness.RefreshCount;
+
+        Assert.False(harness.Service.SetEnabled("does-not-exist", false));
+        Assert.Empty(harness.Settings.DisabledPlugins);
+        Assert.Equal(before, harness.RefreshCount);
+    }
+
+    [Fact]
+    public void SetEnabled_WithSettingsMutator_UpdatesLiveSettingsAndDisk()
+    {
+        using var harness = new Harness();
+        var store = new SettingsStore(harness.SettingsFile);
+        var live = store.Load();
+        var mutator = new SettingsMutator(live, store);
+        var service = new PluginService(
+            harness.UserPluginsRoot,
+            harness.TempRoot,
+            store,
+            live,
+            new PluginSettingsStore(harness.PluginSettingsRoot),
+            harness.Sources,
+            _ => { },
+            () => { },
+            settingsMutator: mutator);
+
+        Assert.True(service.SetEnabled("clock", false));
+        Assert.Contains("clock", live.DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains("clock", store.Load().DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+
+        Assert.True(service.SetEnabled("clock", true));
+        Assert.DoesNotContain("clock", live.DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("clock", store.Load().DisabledPlugins, StringComparer.OrdinalIgnoreCase);
+    }
 }

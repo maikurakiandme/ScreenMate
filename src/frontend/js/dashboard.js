@@ -27,6 +27,8 @@
   let pendingMeasure = false;
   let expectedPlugins = 0;
   let loadedPlugins = 0;
+  // 首次拿到清单前不算「新增卡片」（首次加载时所有插件都是新的，不能当成用户刚添加的）。
+  let manifestLoaded = false;
 
   // ---- 编辑器状态 ------------------------------------------------------------
   // 吸附/网格偏好（宿主随 layoutEditMode 事件下发，工具条改动经 layout.prefs 回传持久化）。
@@ -41,6 +43,12 @@
   let alignGroup = null;
   let undoButton = null;
   let redoButton = null;
+  let addPluginButton = null;
+  let addPluginPopover = null;
+  let addPluginList = null;
+  let addPluginRequestSeq = 0;
+  const removingIds = new Set(); // 正在禁用中的插件 id（防连点）
+  const addingIds = new Set(); // 正在启用中的插件 id（防连点）
 
   // Alt+点击在 Chromium 里等于「下载链接」。副屏上必须按住 Alt 才能操作，
   // 用户很容易误触下载，所以这里在捕获阶段拦掉（阻止默认行为 + 阻止冒泡）。
@@ -195,6 +203,7 @@
 
   function applyManifest(manifest) {
     const list = Array.isArray(manifest) ? manifest : [];
+    const prevIds = new Set(cards.keys());
     minSizeById.clear();
     list.forEach(function (meta) {
       if (meta && meta.id && meta.minSize) {
@@ -208,10 +217,82 @@
     applyGridColumns(list.length);
     return window.PluginHost.sync(list).then(function () {
       loadedPlugins = expectedPlugins;
+      const addedIds = [];
+      if (editMode && manifestLoaded) {
+        // 新出现在清单里的插件 = 用户刚启用的 → 在自由布局里给它找个不重叠的位置。
+        // （清单里消失的插件不用动布局条目：以后再加回来时还能回到原位。）
+        list.forEach(function (meta) {
+          if (!meta || !meta.id || prevIds.has(meta.id)) return;
+          addedIds.push(meta.id);
+          placeAddedCard(meta);
+        });
+      }
       applyLayout();
       maybeFinishMeasure();
+      manifestLoaded = true;
+      if (addedIds.length > 0) {
+        selection.clear();
+        addedIds.forEach(function (id) {
+          selection.add(id);
+        });
+        refreshSelectionUI();
+        commitUndo(null);
+      }
       if (window.ScreenEffects) window.ScreenEffects.refresh();
+      if (addPluginPopover) {
+        refreshAddPluginPopover();
+      }
     });
+  }
+
+  /// 编辑模式下新启用的插件卡片：在自由布局里给它一个不遮挡现有卡片的初始位置并接上编辑态。
+  function placeAddedCard(meta) {
+    const id = meta.id;
+    const el = cards.get(id);
+    if (!el) return;
+    makeEditable(el);
+
+    if (layout.mode !== "free") return;
+    if (layoutItemFor(id)) return;
+
+    const existingRects = [];
+    cards.forEach(function (cardEl, cardId) {
+      if (cardId === id) return;
+      const r = rectOf(cardEl);
+      if (r.w > 0 && r.h > 0) existingRects.push(r);
+    });
+
+    const cols = columnsParam > 0
+      ? columnsParam
+      : engine.autoColumns(Math.max(1, cards.size), surfaceWidth(), surfaceHeight());
+    const spanW = Math.max(1, Math.min((meta.size && meta.size.w) || 2, cols));
+    const spanH = Math.max(1, Math.min((meta.size && meta.size.h) || 2, 4));
+    const declared = minSizeById.get(id);
+    const minW = engine.resizeFloor(declared ? declared.w : 0, 0, MIN_CARD_WIDTH);
+    const minH = engine.resizeFloor(declared ? declared.h : 0, 0, MIN_CARD_HEIGHT);
+
+    const placed = engine.placeNewCard(existingRects, {
+      width: surfaceWidth(),
+      height: surfaceHeight(),
+      // 初始尺寸：宽按跨度/列数（上限 45%），高按跨度折算（每行约 18%，上限 40%）。
+      desiredW: Math.round(surfaceWidth * Math.min(spanW / cols, 0.45)),
+      desiredH: Math.round(surfaceHeight * Math.min(spanH * 0.18, 0.4)),
+      minW: minW,
+      minH: minH,
+      margin: 24,
+      gap: 16,
+    });
+
+    const w = Math.min(placed.w / surfaceWidth(), 1);
+    const h = Math.min(placed.h / surfaceHeight(), 1);
+    layout.items.push({
+      id: id,
+      x: Math.min(Math.max(0, placed.x / surfaceWidth()), 1 - w),
+      y: Math.min(Math.max(0, placed.y / surfaceHeight()), 1 - h),
+      w: w,
+      h: h,
+    });
+    applyCardLayout(id);
   }
 
   function refreshPlugins() {
@@ -417,11 +498,57 @@
     if (window.PluginHost && window.PluginHost.setLayoutMode) {
       window.PluginHost.setLayoutMode(free ? "free" : "grid");
     }
+    ensureFreeLayoutEntries();
     layoutElements().forEach(function (_el, id) {
       applyCardLayout(id);
     });
     updateOverflowHints();
     if (window.ScreenEffects) window.ScreenEffects.refresh();
+  }
+
+  /// 自由布局里没有布局条目的元素（新启用的插件卡片、壁纸）→ 自动补一个不重叠的位置。
+  /// 否则它在自由布局里没有 left/top（绝对定位）→ 全叠在画布左上角。
+  function ensureFreeLayoutEntries() {
+    if (layout.mode !== "free") return;
+    if (!Array.isArray(layout.items)) return;
+
+    const missing = [];
+    layoutElements().forEach(function (_el, id) {
+      // 壁纸不补：它靠 CSS 的 inset:0 铺满，给它写 left/top/width/height 反而会把它缩小。
+      if (id === WALLPAPER_ID) return;
+      if (!layoutItemFor(id)) missing.push(id);
+    });
+    if (missing.length === 0) return;
+
+    const existingRects = [];
+    layoutElements().forEach(function (el, id) {
+      if (missing.indexOf(id) >= 0) return;
+      const r = rectOf(el);
+      if (r.w > 0 && r.h > 0) existingRects.push(r);
+    });
+
+    missing.forEach(function (id) {
+      const placed = engine.placeNewCard(existingRects, {
+        width: surfaceWidth(),
+        height: surfaceHeight(),
+        desiredW: Math.round(surfaceWidth() * 0.2),
+        desiredH: Math.round(surfaceHeight() * 0.2),
+        minW: MIN_CARD_WIDTH,
+        minH: MIN_CARD_HEIGHT,
+        margin: 24,
+        gap: 16,
+      });
+      const w = Math.min(placed.w / surfaceWidth(), 1);
+      const h = Math.min(placed.h / surfaceHeight(), 1);
+      layout.items.push({
+        id: id,
+        x: Math.min(Math.max(0, placed.x / surfaceWidth()), 1 - w),
+        y: Math.min(Math.max(0, placed.y / surfaceHeight()), 1 - h),
+        w: w,
+        h: h,
+      });
+      existingRects.push(placed);
+    });
   }
 
   /// 量出当前网格里每张卡片（与壁纸）的实际矩形，转成比例（进编辑模式时的初始布局）。
@@ -789,6 +916,11 @@
     if (!el.querySelector(".sm-resize")) {
       el.appendChild(createResizeHandle(el));
     }
+    if (el !== wallpaperEl && el.classList && el.classList.contains("plugin")) {
+      if (!el.querySelector(".sm-card-remove")) {
+        el.appendChild(createRemoveButton(el));
+      }
+    }
     el.classList.add("sm-editable");
   }
 
@@ -798,8 +930,10 @@
       "pointerdown",
       function (e) {
         if (!editMode) return;
-        // 缩放手柄走自己的逻辑。
-        if (e.target.classList && e.target.classList.contains("sm-resize")) return;
+        // 缩放手柄与右上角移除按钮走自己的逻辑，不触发拖拽/选择。
+        if (e.target.closest && (e.target.closest(".sm-resize") || e.target.closest(".sm-card-remove"))) {
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         if (e.ctrlKey || e.shiftKey) {
@@ -814,6 +948,47 @@
       },
       true
     );
+  }
+
+  function createRemoveButton(el) {
+    const id = idForEl(el);
+    const name = (el.getAttribute("aria-label") || id || "插件").trim();
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sm-card-remove";
+    button.title = "移除「" + name + "」（取消启用）";
+    button.setAttribute("aria-label", "移除「" + name + "」");
+
+    const icon = document.createElement("span");
+    icon.className = "sm-icon";
+    icon.setAttribute("aria-hidden", "true");
+    // Segoe Fluent Icons ChromeClose（E711，已在 tools/design/icon-glyphs.json 渲染验证）。
+    icon.textContent = "\uE711";
+    button.appendChild(icon);
+
+    button.addEventListener("pointerdown", function (e) {
+      // 只阻断冒泡（不让卡片开始拖拽），**不** preventDefault —— 否则某些引擎会连 click 一起吞掉。
+      e.stopPropagation();
+    });
+    button.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (id) removePluginCard(id);
+    });
+    return button;
+  }
+
+  function removePluginCard(id) {
+    if (!id || removingIds.has(id)) return;
+    removingIds.add(id);
+    window.ScreenMate.bridge
+      .call("plugins.setEnabled", { pluginId: id, enabled: false })
+      .catch(function (err) {
+        console.error("移除插件失败：" + id, err);
+      })
+      .finally(function () {
+        removingIds.delete(id);
+      });
   }
 
   function createResizeHandle(el) {
@@ -838,6 +1013,8 @@
     el.classList.remove("sm-selected");
     const handle = el.querySelector(".sm-resize");
     if (handle) handle.remove();
+    const removeBtn = el.querySelector(".sm-card-remove");
+    if (removeBtn) removeBtn.remove();
     const hint = el.querySelector(".sm-overflow-hint");
     if (hint) hint.remove();
   }
@@ -1191,6 +1368,14 @@
     spacer.className = "sm-bar-spacer";
     row.appendChild(spacer);
 
+    addPluginButton = makeButton("添加插件", "选择已安装但未启用的插件添加到副屏", function () {
+      if (addPluginPopover) closeAddPluginPopover();
+      else openAddPluginPopover();
+    });
+    addPluginButton.setAttribute("aria-haspopup", "dialog");
+    addPluginButton.setAttribute("aria-expanded", "false");
+    row.appendChild(addPluginButton);
+
     row.appendChild(makeButton("保存布局", "", function () { saveLayout(); }));
     row.appendChild(makeButton("取消", "", function () {
       window.ScreenMate.bridge.call("layout.cancel", {}).catch(function () {});
@@ -1205,7 +1390,7 @@
     foot.className = "sm-bar-row sm-bar-foot";
     const hint = document.createElement("span");
     hint.className = "sm-layout-hint";
-    hint.textContent = "拖动卡片移动，右下角手柄调整大小；Ctrl/Shift+点击多选，方向键微调，Shift+拖动不吸附";
+    hint.textContent = "拖动卡片移动，右下角手柄调整大小，右上角叉号移除；Ctrl/Shift+点击多选，方向键微调，Shift+拖动不吸附";
     foot.appendChild(hint);
     buildNumericPanel(foot);
     layoutBar.appendChild(foot);
@@ -1213,13 +1398,207 @@
     document.body.appendChild(layoutBar);
   }
 
+  function openAddPluginPopover() {
+    if (!layoutBar || addPluginPopover) return;
+
+    addPluginPopover = document.createElement("div");
+    addPluginPopover.className = "sm-add-plugin-popover";
+    addPluginPopover.setAttribute("role", "dialog");
+    addPluginPopover.setAttribute("aria-label", "添加插件");
+
+    const head = document.createElement("div");
+    head.className = "sm-add-plugin-head";
+    const title = document.createElement("span");
+    title.className = "sm-add-plugin-title";
+    title.textContent = "添加插件";
+    head.appendChild(title);
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "sm-add-plugin-close";
+    closeBtn.title = "关闭";
+    closeBtn.setAttribute("aria-label", "关闭添加插件面板");
+    const closeIcon = document.createElement("span");
+    closeIcon.className = "sm-icon";
+    closeIcon.setAttribute("aria-hidden", "true");
+    closeIcon.textContent = "\uE711";
+    closeBtn.appendChild(closeIcon);
+    closeBtn.addEventListener("click", function () {
+      closeAddPluginPopover();
+    });
+    head.appendChild(closeBtn);
+    addPluginPopover.appendChild(head);
+
+    addPluginList = document.createElement("div");
+    addPluginList.className = "sm-add-plugin-list";
+    addPluginPopover.appendChild(addPluginList);
+
+    const foot = document.createElement("div");
+    foot.className = "sm-add-plugin-foot";
+    const footHint = document.createElement("span");
+    footHint.className = "sm-add-plugin-foot-hint";
+    footHint.textContent = "添加后立即启用，设置 → 插件同步更新";
+    foot.appendChild(footHint);
+    const doneBtn = document.createElement("button");
+    doneBtn.type = "button";
+    doneBtn.textContent = "完成";
+    doneBtn.addEventListener("click", function () {
+      closeAddPluginPopover();
+    });
+    foot.appendChild(doneBtn);
+    addPluginPopover.appendChild(foot);
+
+    layoutBar.appendChild(addPluginPopover);
+    if (addPluginButton) {
+      addPluginButton.classList.add("sm-on");
+      addPluginButton.setAttribute("aria-expanded", "true");
+    }
+
+    document.addEventListener("pointerdown", onOutsideAddPluginPointerDown, true);
+    refreshAddPluginPopover();
+  }
+
+  function closeAddPluginPopover() {
+    addPluginRequestSeq++;
+    if (addPluginPopover && addPluginPopover.parentNode) {
+      addPluginPopover.parentNode.removeChild(addPluginPopover);
+    }
+    addPluginPopover = null;
+    addPluginList = null;
+    if (addPluginButton) {
+      addPluginButton.classList.remove("sm-on");
+      addPluginButton.setAttribute("aria-expanded", "false");
+    }
+    document.removeEventListener("pointerdown", onOutsideAddPluginPointerDown, true);
+  }
+
+  function onOutsideAddPluginPointerDown(e) {
+    if (!addPluginPopover) return;
+    if (addPluginPopover.contains(e.target)) return;
+    if (addPluginButton && addPluginButton.contains(e.target)) return;
+    closeAddPluginPopover();
+  }
+
+  function renderAddPluginMessage(text) {
+    if (!addPluginList) return;
+    addPluginList.innerHTML = "";
+    const msg = document.createElement("div");
+    msg.className = "sm-add-plugin-empty";
+    msg.textContent = text;
+    addPluginList.appendChild(msg);
+  }
+
+  function refreshAddPluginPopover() {
+    if (!addPluginPopover || !addPluginList) return;
+    const seq = ++addPluginRequestSeq;
+    renderAddPluginMessage("正在加载…");
+
+    window.ScreenMate.bridge
+      .call("plugins.listAvailable", {})
+      .then(function (items) {
+        if (seq !== addPluginRequestSeq || !addPluginList) return;
+        const list = Array.isArray(items) ? items : [];
+        addPluginList.innerHTML = "";
+
+        if (list.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "sm-add-plugin-empty";
+          const title = document.createElement("div");
+          title.className = "sm-add-plugin-empty-title";
+          title.textContent = "没有可添加的插件";
+          const desc = document.createElement("div");
+          desc.className = "sm-add-plugin-empty-desc";
+          desc.textContent = "所有已安装的插件都已显示在副屏上。想装新插件可以去「设置 → 插件」。";
+          empty.appendChild(title);
+          empty.appendChild(desc);
+          addPluginList.appendChild(empty);
+          return;
+        }
+
+        list.forEach(function (item) {
+          if (!item || !item.id) return;
+          addPluginList.appendChild(buildAddPluginRow(item));
+        });
+      })
+      .catch(function (err) {
+        if (seq !== addPluginRequestSeq || !addPluginList) return;
+        console.error("加载可添加插件失败", err);
+        renderAddPluginMessage("加载失败，请稍后重试。");
+      });
+  }
+
+  function buildAddPluginRow(item) {
+    const row = document.createElement("div");
+    row.className = "sm-add-plugin-row";
+
+    const badge = document.createElement("span");
+    badge.className = "sm-add-plugin-badge";
+    badge.setAttribute("aria-hidden", "true");
+    if (item.iconGlyph) {
+      const glyph = document.createElement("span");
+      glyph.className = "sm-icon";
+      glyph.textContent = String.fromCharCode(parseInt(item.iconGlyph, 16));
+      badge.appendChild(glyph);
+    } else {
+      badge.textContent = item.icon || (item.name || item.id || "?").slice(0, 1);
+    }
+    row.appendChild(badge);
+
+    const info = document.createElement("div");
+    info.className = "sm-add-plugin-info";
+    const name = document.createElement("span");
+    name.className = "sm-add-plugin-name";
+    name.textContent = item.name || item.id;
+    info.appendChild(name);
+    if (item.description) {
+      const desc = document.createElement("span");
+      desc.className = "sm-add-plugin-desc";
+      desc.textContent = item.description;
+      desc.title = item.description;
+      info.appendChild(desc);
+    }
+    row.appendChild(info);
+
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.textContent = "添加";
+    addBtn.disabled = addingIds.has(item.id);
+    addBtn.setAttribute("aria-label", "添加「" + (item.name || item.id) + "」");
+    addBtn.addEventListener("click", function () {
+      addPluginCard(item.id, addBtn);
+    });
+    row.appendChild(addBtn);
+    return row;
+  }
+
+  function addPluginCard(id, button) {
+    if (!id || addingIds.has(id)) return;
+    addingIds.add(id);
+    if (button) button.disabled = true;
+
+    window.ScreenMate.bridge
+      .call("plugins.setEnabled", { pluginId: id, enabled: true })
+      .then(function () {
+        if (addPluginPopover) refreshAddPluginPopover();
+      })
+      .catch(function (err) {
+        console.error("添加插件失败：" + id, err);
+        if (button) button.disabled = false;
+      })
+      .finally(function () {
+        addingIds.delete(id);
+      });
+  }
+
   function removeLayoutBar() {
+    closeAddPluginPopover();
     if (layoutBar && layoutBar.parentNode) layoutBar.parentNode.removeChild(layoutBar);
     layoutBar = null;
     alignGroup = null;
     numericPanel = null;
     undoButton = null;
     redoButton = null;
+    addPluginButton = null;
   }
 
   /// 工具条改动回传宿主持久化（编辑辅助偏好，不进布局数据）。
@@ -1376,6 +1755,10 @@
     }
 
     if (e.key === "Escape") {
+      if (addPluginPopover) {
+        closeAddPluginPopover();
+        return;
+      }
       selection.clear();
       refreshSelectionUI();
       return;

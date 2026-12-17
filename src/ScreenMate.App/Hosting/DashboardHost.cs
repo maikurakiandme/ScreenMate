@@ -305,7 +305,9 @@ public sealed class DashboardHost
         "layout: (function(){var g=document.getElementById('grid');" +
         "var first=document.querySelector('.plugin');" +
         "return {mode: g ? g.className : '', editable: document.querySelectorAll('.plugin.sm-editable').length, " +
+        "removes: document.querySelectorAll('.plugin .sm-card-remove').length, " +
         "bar: !!document.querySelector('.sm-layout-bar'), " +
+        "addPopover: !!document.querySelector('.sm-add-plugin-popover'), " +
         "grid: !!document.querySelector('.sm-grid-overlay'), selected: document.querySelectorAll('.plugin.sm-selected').length, " +
         "first: first ? (Math.round(first.getBoundingClientRect().left) + ',' + Math.round(first.getBoundingClientRect().top) + ' ' + Math.round(first.getBoundingClientRect().width) + 'x' + Math.round(first.getBoundingClientRect().height)) : ''};})(), " +
         "wallpaper: (function(){var l=document.getElementById('wallpaper-layer');" +

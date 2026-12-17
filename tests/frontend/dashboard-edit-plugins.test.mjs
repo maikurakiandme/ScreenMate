@@ -1,0 +1,557 @@
+// 编辑模式卡片移除（右上角叉号）与「添加插件」面板回归测试。
+// 直接加载真实的 layout-engine.js + plugin-host.js + dashboard.js，验证：
+// 1. 编辑模式下每张插件卡片右上角有 .sm-card-remove（壁纸层没有），点击触发 plugins.setEnabled(false) 且不触发拖拽；
+// 2. 工具条「添加插件」打开 .sm-add-plugin-popover，调用 plugins.listAvailable 并渲染可添加插件；
+// 3. 点「添加」调用 plugins.setEnabled(true)，pluginsChanged 后新卡片自动落位、可编辑并选中；
+// 4. 点面板外 / Esc / 退出编辑模式均能干净关闭面板并清理移除按钮。
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const layoutEngineSrc = fs.readFileSync(path.join(root, "src/frontend/js/layout-engine.js"), "utf8");
+const pluginHostSrc = fs.readFileSync(path.join(root, "src/frontend/js/plugin-host.js"), "utf8");
+const dashboardSrc = fs.readFileSync(path.join(root, "src/frontend/js/dashboard.js"), "utf8");
+
+const sleep = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function createFakeDom() {
+  const docListeners = new Map();
+  const winListeners = new Map();
+
+  function createElement(tag) {
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      id: "",
+      _className: "",
+      _textContent: "",
+      textContent: "",
+      title: "",
+      type: "",
+      value: "",
+      disabled: false,
+      isContentEditable: false,
+      dataset: {},
+      attrs: new Map(),
+      style: {
+        _props: {},
+        setProperty(k, v) {
+          this._props[k] = String(v);
+        },
+        getPropertyValue(k) {
+          return this._props[k] || "";
+        },
+      },
+      children: [],
+      parentNode: null,
+      _listeners: new Map(),
+      _rect: { left: 0, top: 0, width: 0, height: 0 },
+      scrollHeight: 0,
+      clientHeight: 0,
+      contentWindow: tag === "iframe" ? {} : null,
+      classList: {
+        _set: new Set(),
+        add(...names) {
+          names.forEach((n) => this._set.add(n));
+          el._className = Array.from(this._set).join(" ");
+        },
+        remove(...names) {
+          names.forEach((n) => this._set.delete(n));
+          el._className = Array.from(this._set).join(" ");
+        },
+        toggle(name, force) {
+          const on = force === undefined ? !this._set.has(name) : !!force;
+          if (on) this._set.add(name);
+          else this._set.delete(name);
+          el._className = Array.from(this._set).join(" ");
+          return on;
+        },
+        contains(name) {
+          return this._set.has(name);
+        },
+      },
+      setAttribute(k, v) {
+        el.attrs.set(k, String(v));
+        if (k === "id") el.id = String(v);
+        if (k === "class") {
+          el.classList._set = new Set(String(v).split(/\s+/).filter(Boolean));
+          el._className = String(v);
+        }
+      },
+      getAttribute(k) {
+        return el.attrs.has(k) ? el.attrs.get(k) : null;
+      },
+      appendChild(child) {
+        if (child.parentNode) child.parentNode.removeChild(child);
+        child.parentNode = el;
+        el.children.push(child);
+        return child;
+      },
+      insertBefore(child, ref) {
+        if (child.parentNode) child.parentNode.removeChild(child);
+        child.parentNode = el;
+        const idx = el.children.indexOf(ref);
+        if (idx < 0) el.children.push(child);
+        else el.children.splice(idx, 0, child);
+        return child;
+      },
+      removeChild(child) {
+        const idx = el.children.indexOf(child);
+        if (idx >= 0) {
+          el.children.splice(idx, 1);
+          child.parentNode = null;
+        }
+        return child;
+      },
+      remove() {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      },
+      contains(target) {
+        let cur = target;
+        while (cur) {
+          if (cur === el) return true;
+          cur = cur.parentNode;
+        }
+        return false;
+      },
+      closest(selector) {
+        let cur = el;
+        while (cur) {
+          if (matchesSelector(cur, selector)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      querySelector(selector) {
+        return el.querySelectorAll(selector)[0] || null;
+      },
+      querySelectorAll(selector) {
+        const out = [];
+        const walk = (node) => {
+          for (const child of node.children) {
+            if (matchesSelector(child, selector)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      addEventListener(type, fn) {
+        if (!el._listeners.has(type)) el._listeners.set(type, []);
+        el._listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const list = el._listeners.get(type);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      dispatch(type, init = {}) {
+        const event = {
+          type,
+          target: init.target || el,
+          clientX: init.clientX || 0,
+          clientY: init.clientY || 0,
+          pointerId: init.pointerId || 1,
+          ctrlKey: !!init.ctrlKey,
+          shiftKey: !!init.shiftKey,
+          altKey: !!init.altKey,
+      key: init.key || "",
+          cancelable: true,
+          defaultPrevented: false,
+          propagationStopped: false,
+          preventDefault() {
+            this.defaultPrevented = true;
+          },
+          stopPropagation() {
+            this.propagationStopped = true;
+          },
+        };
+        let cur = el;
+        while (cur && !event.propagationStopped) {
+          const list = (cur._listeners.get(type) || []).slice();
+          for (const fn of list) fn(event);
+          cur = cur.parentNode;
+        }
+        return event;
+      },
+      setPointerCapture() {},
+      getBoundingClientRect() {
+        if (el.style.left && el.style.top && el.style.width && el.style.height) {
+          return {
+            left: parseFloat(el.style.left) || 0,
+            top: parseFloat(el.style.top) || 0,
+            width: parseFloat(el.style.width) || 0,
+            height: parseFloat(el.style.height) || 0,
+          };
+        }
+        return Object.assign({}, el._rect);
+      },
+    };
+    // innerHTML 赋值 = 清空子节点（真实 DOM 的近似；测试里只用于「重画列表」）。
+    Object.defineProperty(el, "innerHTML", {
+      get() {
+        return el._innerHTML || "";
+      },
+      set(v) {
+        el._innerHTML = String(v);
+        for (const child of el.children.slice()) {
+          el.removeChild(child);
+        }
+      },
+      configurable: true,
+      enumerable: true,
+    });
+
+    // className 与 classList 保持同步（真实 DOM 的行为）。
+    Object.defineProperty(el, "className", {
+      get() {
+        return el._className;
+      },
+      set(v) {
+        el._className = String(v);
+        el.classList._set = new Set(String(v).split(/\s+/).filter(Boolean));
+      },
+      configurable: true,
+      enumerable: true,
+    });
+
+    return el;
+  }
+
+  function matchesSelector(el, selector) {
+    if (!el || !el.tagName) return false;
+    const parts = selector.trim().split(/\s+/);
+    if (parts.length > 1) {
+      // 后代选择器：只支持「祖先 标签.类」这一种形态（够用即可）。
+      const last = parts[parts.length - 1];
+      const ancestor = parts[parts.length - 2];
+      let cur = el.parentNode;
+      while (cur) {
+        if (matchesSelector(cur, ancestor)) {
+          return matchesSelector(el, last);
+        }
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    if (selector.startsWith("#")) return el.id === selector.slice(1);
+    if (selector.startsWith(".")) return el.classList.contains(selector.slice(1));
+    if (selector.includes(".")) {
+      const [tag, cls] = selector.split(".");
+      return el.tagName === tag.toUpperCase() && el.classList.contains(cls);
+    }
+    return el.tagName === selector.toUpperCase();
+  }
+
+  const html = createElement("html");
+  const body = createElement("body");
+  html.appendChild(body);
+
+  const stage = createElement("div");
+  stage.id = "stage";
+  const wallpaper = createElement("div");
+  wallpaper.id = "wallpaper-layer";
+  wallpaper._rect = { left: 0, top: 0, width: 1920, height: 1080 };
+  const grid = createElement("main");
+  grid.id = "grid";
+  const effects = createElement("canvas");
+  effects.id = "effects-layer";
+  stage.appendChild(wallpaper);
+  stage.appendChild(grid);
+  stage.appendChild(effects);
+  body.appendChild(stage);
+
+  const byId = {
+    stage,
+    "wallpaper-layer": wallpaper,
+    grid,
+    "effects-layer": effects,
+  };
+
+  function findById(id) {
+    let found = null;
+    const walk = (node) => {
+      if (found) return;
+      for (const child of node.children) {
+        if (child.id === id) {
+          found = child;
+          return;
+        }
+        walk(child);
+      }
+    };
+    walk(body);
+    return found;
+  }
+
+  const document = {
+    body,
+    documentElement: html,
+    getElementById: (id) => byId[id] || findById(id),
+    createElement,
+    querySelector: (sel) => body.querySelector(sel),
+    querySelectorAll: (sel) => body.querySelectorAll(sel),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    dispatch(type, event) {
+      const list = (docListeners.get(type) || []).slice();
+      for (const fn of list) fn(event);
+    },
+  };
+
+  return {
+    document,
+    grid,
+    wallpaper,
+    addWindowListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    dispatchWindow(type, event) {
+      const list = (winListeners.get(type) || []).slice();
+      for (const fn of list) fn(event);
+    },
+  };
+}
+
+function bootDashboard() {
+  const dom = createFakeDom();
+  const bridgeCalls = [];
+  const eventHandlers = new Map();
+
+  const enabledPlugins = [
+    { id: "clock", name: "时钟", host: "p-clock.screenmate.local", size: { w: 2, h: 1 }, minSize: { w: 120, h: 80 } },
+    { id: "weather", name: "天气", host: "p-weather.screenmate.local", size: { w: 2, h: 2 }, minSize: { w: 120, h: 80 } },
+  ];
+  const disabledPlugins = [
+    { id: "calendar", name: "月历", description: "当前月份与今天高亮", iconGlyph: "E787", size: { w: 2, h: 2 }, minSize: { w: 160, h: 160 } },
+  ];
+
+  const fetchImpl = async (url) => {
+    if (url.includes("layout.json")) {
+      return { ok: true, json: async () => ({ mode: "grid", items: [] }) };
+    }
+    if (url.includes("plugins.json")) {
+      return { ok: true, json: async () => enabledPlugins.slice() };
+    }
+    return { ok: false, json: async () => null };
+  };
+
+  const bridge = {
+    call(method, params) {
+      bridgeCalls.push({ method, params });
+      if (method === "plugins.listAvailable") {
+        return Promise.resolve(disabledPlugins.slice());
+      }
+      if (method === "plugins.setEnabled") {
+        const idx = disabledPlugins.findIndex((p) => p.id === params.pluginId);
+        if (params.enabled && idx >= 0) {
+          const [plugin] = disabledPlugins.splice(idx, 1);
+          enabledPlugins.push(plugin);
+          return Promise.resolve({ ok: true, changed: true });
+        }
+        const eIdx = enabledPlugins.findIndex((p) => p.id === params.pluginId);
+        if (!params.enabled && eIdx >= 0) {
+          const [plugin] = enabledPlugins.splice(eIdx, 1);
+          disabledPlugins.push(plugin);
+          return Promise.resolve({ ok: true, changed: true });
+        }
+        return Promise.resolve({ ok: true, changed: false });
+      }
+      return Promise.resolve(true);
+    },
+  };
+
+  const liveTimers = new Set();
+
+  const sandbox = {
+    console: { error: (...a) => console.error(...a), warn() {}, log() {} },
+    URLSearchParams,
+    WeakSet,
+    Map,
+    Set,
+    Array,
+    Object,
+    Number,
+    String,
+    Math,
+    Date,
+    Promise,
+    JSON,
+    parseInt,
+    parseFloat,
+    isFinite,
+    setTimeout(fn, ms) {
+      const handle = setTimeout(fn, ms);
+      liveTimers.add(handle);
+      return handle;
+    },
+    clearTimeout(handle) {
+      liveTimers.delete(handle);
+      clearTimeout(handle);
+    },
+    fetch: fetchImpl,
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+    innerWidth: 1920,
+    innerHeight: 1080,
+    location: { search: "?columns=4" },
+    document: dom.document,
+    ScreenMate: {
+      on(type, fn) {
+        if (!eventHandlers.has(type)) eventHandlers.set(type, []);
+        eventHandlers.get(type).push(fn);
+      },
+      bridge,
+    },
+    ScreenEffects: {
+      configure() {},
+      refresh() {},
+      lightClear() {},
+      currentTier: () => "balanced",
+    },
+    addEventListener: dom.addWindowListener,
+    removeEventListener() {},
+  };
+  sandbox.window = sandbox;
+
+  vm.createContext(sandbox);
+  vm.runInContext(layoutEngineSrc, sandbox, { filename: "layout-engine.js" });
+  vm.runInContext(pluginHostSrc, sandbox, { filename: "plugin-host.js" });
+  vm.runInContext(dashboardSrc, sandbox, { filename: "dashboard.js" });
+
+  function emit(type, payload) {
+    for (const fn of eventHandlers.get(type) || []) {
+      fn(payload);
+    }
+  }
+
+  function dispose() {
+    for (const handle of liveTimers) {
+      clearTimeout(handle);
+    }
+    liveTimers.clear();
+  }
+
+  return { dom, sandbox, bridgeCalls, emit, enabledPlugins, disabledPlugins, dispose };
+}
+
+test("编辑模式：卡片右上角有移除叉号（壁纸没有），点击禁用并移除卡片", async (t) => {
+  const env = bootDashboard();
+  t.after(() => env.dispose());
+  await sleep(20);
+
+  // 给初始两张卡片设置网格实测矩形
+  const clockCard = env.dom.document.getElementById("plugin-clock");
+  const weatherCard = env.dom.document.getElementById("plugin-weather");
+  assert.ok(clockCard && weatherCard);
+  clockCard._rect = { left: 24, top: 24, width: 400, height: 240 };
+  weatherCard._rect = { left: 440, top: 24, width: 400, height: 320 };
+
+  // 进入编辑模式
+  env.emit("layoutEditMode", { enabled: true, prefs: { gridVisible: true, snapEnabled: true, density: "normal" } });
+
+  // 每张插件卡片都有 .sm-card-remove，壁纸层没有
+  const clockRemove = clockCard.querySelector(".sm-card-remove");
+  const weatherRemove = weatherCard.querySelector(".sm-card-remove");
+  assert.ok(clockRemove, "时钟卡片应有移除按钮");
+  assert.ok(weatherRemove, "天气卡片应有移除按钮");
+  assert.equal(clockRemove.querySelector(".sm-icon").textContent, "\uE711");
+  assert.equal(clockCard.getAttribute("aria-label"), "时钟");
+  assert.equal(env.dom.wallpaper.querySelector(".sm-card-remove"), null, "壁纸层不应有移除按钮");
+
+  // 点击天气卡片的移除按钮：触发 plugins.setEnabled(false)，不触发拖拽遮罩
+  weatherRemove.dispatch("pointerdown");
+  weatherRemove.dispatch("click");
+  assert.equal(env.dom.document.querySelector(".sm-drag-overlay"), null, "点击移除按钮不应起拖");
+  const last = env.bridgeCalls.at(-1);
+  assert.equal(last.method, "plugins.setEnabled");
+  assert.equal(last.params.pluginId, "weather");
+  assert.equal(last.params.enabled, false);
+
+  // 宿主推送 pluginsChanged → 天气卡片被卸载，时钟卡片保留原位
+  env.emit("pluginsChanged", {});
+  await sleep(20);
+  assert.equal(env.dom.document.getElementById("plugin-weather"), null);
+  assert.ok(env.dom.document.getElementById("plugin-clock"));
+  assert.equal(clockCard.style.left, "24px");
+  assert.equal(clockCard.style.top, "24px");
+});
+
+test("编辑模式：工具条「添加插件」打开面板、启用新卡片并自动落位选中", async (t) => {
+  const env = bootDashboard();
+  t.after(() => env.dispose());
+  await sleep(20);
+
+  const clockCard = env.dom.document.getElementById("plugin-clock");
+  const weatherCard = env.dom.document.getElementById("plugin-weather");
+  clockCard._rect = { left: 24, top: 24, width: 400, height: 240 };
+  weatherCard._rect = { left: 440, top: 24, width: 400, height: 320 };
+
+  env.emit("layoutEditMode", { enabled: true, prefs: { gridVisible: true, snapEnabled: true, density: "normal" } });
+
+  // 找到工具条里的「添加插件」按钮并点击
+  const bar = env.dom.document.querySelector(".sm-layout-bar");
+  assert.ok(bar);
+  const addBtn = bar.querySelectorAll("button").find((b) => b.textContent === "添加插件");
+  assert.ok(addBtn, "工具条应有「添加插件」按钮");
+
+  addBtn.dispatch("click");
+  await sleep(10);
+
+  const popover = env.dom.document.querySelector(".sm-add-plugin-popover");
+  assert.ok(popover, "点击后应弹出添加插件面板");
+  assert.equal(addBtn.getAttribute("aria-expanded"), "true");
+
+  // 面板里列出禁用的「月历」
+  const rows = popover.querySelectorAll(".sm-add-plugin-row");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].querySelector(".sm-add-plugin-name").textContent, "月历");
+  assert.equal(rows[0].querySelector(".sm-add-plugin-badge .sm-icon").textContent, String.fromCharCode(0xe787));
+
+  // 点「添加」启用月历
+  const confirmAddBtn = rows[0].querySelector("button");
+  confirmAddBtn.dispatch("click");
+  const lastAdd = env.bridgeCalls.at(-1);
+  assert.equal(lastAdd.method, "plugins.setEnabled");
+  assert.equal(lastAdd.params.pluginId, "calendar");
+  assert.equal(lastAdd.params.enabled, true);
+
+  // 宿主推送 pluginsChanged → 月历卡片挂载、自动落位（不与已有卡片重叠）、可编辑且被选中
+  env.emit("pluginsChanged", {});
+  await sleep(20);
+
+  const calCard = env.dom.document.getElementById("plugin-calendar");
+  assert.ok(calCard, "月历卡片应已挂载");
+  assert.ok(calCard.classList.contains("sm-editable"));
+  assert.ok(calCard.classList.contains("sm-selected"));
+  assert.ok(calCard.querySelector(".sm-card-remove"), "新挂载卡片也应有移除按钮");
+  assert.ok(calCard.style.left && calCard.style.top && calCard.style.width && calCard.style.height);
+
+  // 面板刷新后显示空状态（所有插件都已启用）
+  assert.equal(popover.querySelectorAll(".sm-add-plugin-row").length, 0);
+  assert.ok(popover.querySelector(".sm-add-plugin-empty"));
+
+  // 按 Esc 先关闭面板，再退出编辑模式清理所有移除按钮
+  env.dom.dispatchWindow("keydown", { key: "Escape" });
+  assert.equal(env.dom.document.querySelector(".sm-add-plugin-popover"), null);
+  assert.equal(addBtn.getAttribute("aria-expanded"), "false");
+
+  env.emit("layoutEditMode", { enabled: false });
+  assert.equal(env.dom.document.querySelector(".sm-card-remove"), null);
+});
