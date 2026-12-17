@@ -223,6 +223,23 @@ public class PluginServiceTests
     }
 
     [Fact]
+    public void ListDisabled_ListsOnlyDisabledPlugins()
+    {
+        using var harness = new Harness();
+
+        Assert.Empty(harness.Service.ListDisabled());
+
+        harness.Service.SetEnabled("clock", false);
+
+        var disabled = harness.Service.ListDisabled();
+        Assert.Contains(disabled, p => p.Id == "clock");
+        Assert.DoesNotContain(disabled, p => p.Id == "demo");
+
+        harness.Service.SetEnabled("clock", true);
+        Assert.Empty(harness.Service.ListDisabled());
+    }
+
+    [Fact]
     public void SetEnabled_WithSettingsMutator_UpdatesLiveSettingsAndDisk()
     {
         using var harness = new Harness();

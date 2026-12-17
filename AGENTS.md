@@ -255,6 +255,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     ② **启停插件只走 `PluginService.SetEnabled`**（Plugins 层，有单测）→ 经 `SettingsMutator` 落盘 →
        刷新清单与仪表盘；**不许**在页面/桥里直接改 `DisabledPlugins` 字段。
        设置窗口若开着，`SettingsWindow.SyncPluginEnabled` 同步开关状态（否则用户点「保存」会把副屏刚改的覆盖回去）。
+    ③ **布局条目按「插件状态」判定存亡**（`Core/Settings/LayoutItemMerge`，有单测）：保存布局时页面只能报
+       「现在渲染出来的卡片」，宿主按禁用名单 / 已安装名单区分两种缺席 —— 用户明确禁用的 → 位置清掉；
+       只是这次没渲染出来的（加载失败 / 刷新竞态）→ **保留**原位置。**不按「清单里少了谁」直接删**。
     新卡片的初始位置用 `engine.placeNewCard`（纯逻辑有单测）找不重叠的空位，不许在前端手写坐标。
   - **自由布局缩放下限 = manifest `minSize` 说了算**（2026-12-17，纯逻辑 `engine.resizeFloor` 有单测）：
     声明了 minSize 的插件以声明值为限（插件自认「再小也能用」）；不声明才用「内容自然高度」兜底。

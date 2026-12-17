@@ -146,7 +146,11 @@
 ### 4.8 编辑模式卡片移除与「添加插件」（2026-12-17）
 
 - **卡片右上角移除按钮（`.sm-card-remove`）**：编辑模式下每张插件卡片（不含壁纸层）右上角显示圆形叉号按钮（Segoe Fluent Icons `E711`），点击即调用宿主桥 `plugins.setEnabled({ pluginId, enabled: false })` 禁用该插件并从副屏移除，同步写回 `settings.json` 的 `DisabledPlugins` 与设置窗口「插件」页的启用开关；不卸载插件文件。
-  被移除的插件**连同它的布局条目一起清掉**（否则保存布局会把一张不存在的卡片写回去）；以后再启用时重新找空位。
+- **布局条目的存亡规则**（保存布局时在宿主侧判定，`Core/Settings/LayoutItemMerge`）：
+  页面保存布局只能报「现在渲染出来的卡片」，所以「缺席」有两种，宿主按插件状态区分：
+  ① 在**禁用名单**里（用户点了叉号）→ 位置清掉，以后再加回来重新找空位；
+  ② 只是这次**没渲染出来**（加载失败 / 刷新竞态 / 插件源异常）→ **保留**原位置。
+  不按「清单里少了谁」直接删 —— 那会把用户摆好的位置悄悄弄丢。
 - **工具条「添加插件」面板（`.sm-add-plugin-popover`）**：编辑模式底部工具条新增「添加插件」按钮，点击在工具条右上方弹出面板，通过 `plugins.listAvailable` 列出当前已安装但未启用的插件（含图标徽标、名称、说明）；点「添加」调用 `plugins.setEnabled({ pluginId, enabled: true })` 立即启用并挂载卡片，由 `layout-engine.js` 的 `placeNewCard` 在自由布局画布上自动寻找不遮挡现有卡片的初始位置并选中，支持连续添加；点击面板外、按 Esc 或点「完成」关闭。
 - **桥权限边界**：`plugins.listAvailable` 与 `plugins.setEnabled` 仅加入 `BridgeCaller.HostOnlyMethods` 与 `BridgeCaller.HostPageMethods`，插件 iframe 一律拒绝调用。
 

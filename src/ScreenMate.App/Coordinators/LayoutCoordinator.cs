@@ -61,13 +61,31 @@ public sealed class LayoutCoordinator
     /// <summary>页面保存布局：写成自由布局 → 落盘 → 重写 layout.json → 退出编辑模式。</summary>
     public void SaveFromBridge(IReadOnlyList<LayoutItem> items)
     {
+        // 页面只能报「现在渲染出来的卡片」→ 直接整份覆盖会弄丢这次没渲染出来的插件的位置
+        // （加载失败 / 刷新竞态）。合并规则见 Core/Settings/LayoutItemMerge：
+        // 用户明确禁用的 → 位置清掉；只是这次没渲染出来的 → 保留原位。
+        var merged = MergeWithExisting(items);
         _settings.Mutate(s =>
         {
             s.LayoutMode = LayoutModes.Free;
-            s.Layout = items.ToList();
+            s.Layout = merged;
         });
         WriteLayoutFile();
         SetEditMode(false);
+    }
+
+    /// <summary>把页面回传的布局与已保存的布局合并（保留未渲染出来但仍启用的插件的位置）。</summary>
+    private List<LayoutItem> MergeWithExisting(IReadOnlyList<LayoutItem> items)
+    {
+        var service = _pluginService?.Invoke();
+        if (service is null)
+        {
+            return items.ToList();
+        }
+
+        var installed = service.ListAll().Select(p => p.Id).ToList();
+        var disabled = _settings.Live.DisabledPlugins.ToList();
+        return LayoutItemMerge.Merge(items, _settings.Live.Layout, installed, disabled);
     }
 
     /// <summary>页面保存编辑辅助偏好（网格显隐/吸附/密度）：只落设置，不影响布局数据。</summary>
