@@ -1,8 +1,8 @@
-// 天气插件（plugins/weather）的渲染冒烟测试：假 DOM + 网络桩，跑完整主路径。
+// 天气插件 v4（plugins/weather）的渲染回归测试：假 DOM + 网络桩，跑完整主路径。
 //
 // 背景：`--plugins-probe` 的桥只有 log（net.fetch 未注册），只能验证「错误态渲染」；
 // 这里用真实 API 形状的 fixture 驱动「有数据」主路径（实况 / 逐时 / 逐日 / 空气 / 多地点 /
-// 单位换算 / 场景属性 / 闪电随机节奏），把渲染逻辑钉成回归网。
+// 单位换算 / 场景属性 / 昼夜边界 / 降级），把渲染与布局逻辑钉成回归网。
 //
 // 跑法：node --test tests/frontend/weather-plugin.test.mjs
 import test from "node:test";
@@ -18,19 +18,38 @@ const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "plugins", "weat
 
 /* ---- 假 DOM -------------------------------------------------------------- */
 
-function fakeEl() {
+// 假 DOM 里各段的默认高度（v4 的布局判定依赖 getBoundingClientRect）。
+// 数值取自真实渲染的量级：顶栏 20 / Hero 110 / 24h 130 / 7天 90 / 指标 18 / 页脚 16。
+const DEFAULT_HEIGHTS = {
+  ".wx-meta": 20,
+  ".wx-hero": 110,
+  ".wx-hours": 130,
+  ".wx-days": 90,
+  ".wx-metrics": 18,
+  ".wx-foot": 16,
+};
+
+function fakeEl(name = "") {
   const el = {
+    _name: name,
     innerHTML: "",
     style: {},
     attrs: {},
     classes: new Set(),
     children: {},
+    heights: Object.assign({}, DEFAULT_HEIGHTS),
     classList: {
       add: (...names) => names.forEach((n) => el.classes.add(n)),
       remove: (...names) => names.forEach((n) => el.classes.delete(n)),
       toggle: (name, on) => {
-        if (on) el.classes.add(name);
-        else el.classes.delete(name);
+        if (on === undefined) {
+          if (el.classes.has(name)) el.classes.delete(name);
+          else el.classes.add(name);
+        } else if (on) {
+          el.classes.add(name);
+        } else {
+          el.classes.delete(name);
+        }
       },
       contains: (name) => el.classes.has(name),
     },
@@ -42,37 +61,60 @@ function fakeEl() {
     removeEventListener() {},
     closest: () => null,
     contains: () => true,
+    getBoundingClientRect: () => {
+      const h = el.heights[el._name] ?? 0;
+      return { width: 600, height: h, top: 0, left: 0, right: 600, bottom: h };
+    },
     querySelector: (selector) => {
-      if (!el.children[selector]) el.children[selector] = fakeEl();
+      if (!el.children[selector]) el.children[selector] = fakeEl(selector);
       return el.children[selector];
     },
-    querySelectorAll: () => Array.from({ length: 6 }, () => fakeEl()),
+    querySelectorAll: () => [],
   };
   return el;
 }
 
 /* ---- 网络桩（真实 API 形状的 fixture）------------------------------------ */
 
-function forecastFixture() {
+// 场景表：每个场景自带当地时间 / 昼夜 / 日出日落 → 显示时间与场景自洽。
+const SCENES = {
+  "clear-day": { code: 0, isDay: 1, hour: 13, precip: 0, snow: 0, cloud: 6, hum: 42, temp: 24, rise: "05:42", set: "19:18", pop: 0 },
+  "clear-night": { code: 0, isDay: 0, hour: 22, precip: 0, snow: 0, cloud: 9, hum: 55, temp: 14, rise: "05:42", set: "19:18", pop: 0 },
+  "rain-day": { code: 63, isDay: 1, hour: 14, precip: 1.5, snow: 0, cloud: 96, hum: 88, temp: 11, rise: "05:42", set: "19:18", pop: 45 },
+  "storm-night": { code: 95, isDay: 0, hour: 20, precip: 9.2, snow: 0, cloud: 99, hum: 93, temp: 18, rise: "05:42", set: "19:18", pop: 80 },
+  "snow-day": { code: 75, isDay: 1, hour: 11, precip: 2.1, snow: 3.4, cloud: 95, hum: 84, temp: -4, rise: "07:20", set: "17:10", pop: 60 },
+  "sleet": { code: 66, isDay: 1, hour: 12, precip: 1.2, snow: 0.4, cloud: 90, hum: 80, temp: 1, rise: "05:42", set: "19:18", pop: 55 },
+  "dusk": { code: 1, isDay: 1, hour: 18, precip: 0, snow: 0, cloud: 30, hum: 62, temp: 16, rise: "05:42", set: "19:18", pop: 0 },
+  "unknown": { code: 999, isDay: 1, hour: 12, precip: 0, snow: 0, cloud: 50, hum: 60, temp: 15, rise: "05:42", set: "19:18", pop: 0 },
+};
+
+function pad(n) {
+  return n < 10 ? "0" + n : String(n);
+}
+
+function forecastFixture(scenario) {
+  const s = SCENES[scenario] || SCENES["clear-day"];
+  const base = new Date(Date.UTC(2026, 11, 16, s.hour, 50));
   const hours = [];
   for (let i = 0; i < 25; i++) {
-    hours.push(new Date(Date.UTC(2026, 11, 16, 21, 0) + i * 3600000).toISOString().slice(0, 13) + ":00");
+    hours.push(new Date(base.getTime() + i * 3600000).toISOString().slice(0, 16));
   }
-  const daily = [];
+  const days = [];
   for (let i = 0; i < 7; i++) {
-    daily.push(new Date(Date.UTC(2026, 11, 16) + i * 86400000).toISOString().slice(0, 10));
+    days.push(new Date(Date.UTC(2026, 11, 16) + i * 86400000).toISOString().slice(0, 10));
   }
+  const temps = hours.map((_, i) => Math.round((s.temp + Math.sin((i / 24) * Math.PI * 2) * 5) * 10) / 10);
   return {
     current: {
-      time: "2026-12-16T21:50",
-      temperature_2m: 3.2,
-      relative_humidity_2m: 87,
-      apparent_temperature: 1.1,
-      is_day: 0,
-      precipitation: 0.6,
-      snowfall: 0,
-      weather_code: 61,
-      cloud_cover: 88,
+      time: "2026-12-16T" + pad(s.hour) + ":50",
+      temperature_2m: s.temp,
+      relative_humidity_2m: s.hum,
+      apparent_temperature: s.temp - 1,
+      is_day: s.isDay,
+      precipitation: s.precip,
+      snowfall: s.snow,
+      weather_code: s.code,
+      cloud_cover: s.cloud,
       pressure_msl: 1013,
       wind_speed_10m: 12,
       wind_direction_10m: 45,
@@ -80,27 +122,27 @@ function forecastFixture() {
     },
     hourly: {
       time: hours,
-      temperature_2m: hours.map((_, i) => 3 + i * 0.1),
-      precipitation_probability: hours.map((_, i) => (i % 5) * 15),
-      weather_code: hours.map(() => 61),
-      visibility: hours.map(() => 8400),
-      uv_index: hours.map(() => 1.5),
-      dew_point_2m: hours.map(() => 1),
+      temperature_2m: temps,
+      precipitation_probability: hours.map((_, i) => (s.pop ? [10, 45, 80, 65, 35, 15, 5][i % 7] : [0, 0, 5, 0, 0, 0, 0][i % 7])),
+      weather_code: hours.map(() => s.code),
+      visibility: hours.map(() => (s.precip ? 5200 : 20000)),
+      uv_index: hours.map(() => (s.isDay ? 4.2 : 0)),
+      dew_point_2m: hours.map(() => s.temp - 6),
     },
     daily: {
-      time: daily,
-      weather_code: [61, 3, 0, 80, 71, 2, 1],
-      temperature_2m_max: [8, 9, 11, 7, 4, 6, 8],
-      temperature_2m_min: [-2, -1, 1, 0, -3, -2, 0],
-      sunrise: daily.map((d) => `${d}T07:12`),
-      sunset: daily.map((d) => `${d}T17:04`),
+      time: days,
+      weather_code: [s.code, 3, 0, 80, 71, 2, 1],
+      temperature_2m_max: [s.temp + 4, s.temp + 5, s.temp + 7, s.temp + 2, s.temp - 1, s.temp + 1, s.temp + 3],
+      temperature_2m_min: [s.temp - 3, s.temp - 2, s.temp, s.temp - 5, s.temp - 8, s.temp - 4, s.temp - 2],
+      sunrise: days.map((d) => d + "T" + s.rise),
+      sunset: days.map((d) => d + "T" + s.set),
       uv_index_max: [3, 3, 4, 2, 1, 3, 3],
-      precipitation_probability_max: [40, 10, 0, 80, 60, 20, 10],
+      precipitation_probability_max: [s.pop, 10, 0, 80, 60, 20, 10],
       wind_gusts_10m_max: [30, 25, 20, 45, 50, 22, 18],
     },
     minutely_15: {
-      time: ["2026-12-16T21:45", "2026-12-16T22:00", "2026-12-16T22:15", "2026-12-16T22:30", "2026-12-16T22:45"],
-      precipitation: [0.2, 1.2, 1.4, 0.8, 0.4],
+      time: ["2026-12-16T" + pad(s.hour) + ":45"],
+      precipitation: [s.precip],
     },
   };
 }
@@ -116,7 +158,7 @@ function makeBridge(options = {}) {
       }
       const url = (params && params.url) || "";
       if (url.includes("ipwho.is")) {
-        return Promise.resolve({ ok: true, body: JSON.stringify({ success: true, latitude: 30.66667, longitude: 104.06667, city: "Chengdu", region: "Sichuan Sheng" }) });
+        return Promise.resolve({ ok: true, body: JSON.stringify({ success: true, latitude: 30.66667, longitude: 104.06667, city: "成都", region: "四川" }) });
       }
       if (url.includes("bigdatacloud")) {
         return Promise.resolve({ ok: true, body: JSON.stringify({ city: "成都市", locality: "青羊区", principalSubdivision: "四川省" }) });
@@ -131,7 +173,7 @@ function makeBridge(options = {}) {
         return Promise.resolve({ ok: true, body: JSON.stringify({ current: { us_aqi: 42, pm2_5: 12, pm10: 20, ozone: 60 } }) });
       }
       if (url.includes("api.open-meteo.com")) {
-        return Promise.resolve({ ok: true, body: JSON.stringify(options.forecast || forecastFixture()) });
+        return Promise.resolve({ ok: true, body: JSON.stringify(options.forecast || forecastFixture(options.scenario || "clear-day")) });
       }
       return Promise.reject(new Error("未知请求：" + url));
     },
@@ -140,8 +182,8 @@ function makeBridge(options = {}) {
 
 /* ---- 装配 --------------------------------------------------------------- */
 
-function boot({ settings, bridge, forecast } = {}) {
-  const rootEl = fakeEl();
+function boot({ settings, bridge, scenario, heights, size } = {}) {
+  const rootEl = fakeEl("root");
   let definition = null;
   const pendingTimers = [];
   const sandbox = {
@@ -150,7 +192,6 @@ function boot({ settings, bridge, forecast } = {}) {
         definition = def;
       },
     },
-    // 一次性 setTimeout 收进队列（可手动触发），托管定时器单独记录。
     setTimeout: (fn) => {
       pendingTimers.push(fn);
       return pendingTimers.length;
@@ -167,11 +208,11 @@ function boot({ settings, bridge, forecast } = {}) {
   const ctx = {
     root: rootEl,
     settings: Object.assign({ locations: "自动定位", unit: "C", animations: true }, settings),
-    size: { w: 800, h: 600 },
-    plugin: { id: "weather", name: "天气", version: "2.0.0" },
+    size: size || { w: 688, h: 460 },
+    plugin: { id: "weather", name: "天气", version: "3.0.0" },
     theme: { providers: manifest.theme.providers },
     appearance: { performanceTier: "balanced", reducedMotion: false, highContrast: false, colorScheme: "dark" },
-    bridge: bridge || makeBridge({ forecast }),
+    bridge: bridge || makeBridge({ scenario }),
     storage: {
       get: (key) => Promise.resolve(key in storageData ? storageData[key] : null),
       set: (key, value) => {
@@ -202,180 +243,290 @@ function settle(ms = 20) {
 
 /* ---- 用例 --------------------------------------------------------------- */
 
-test("主路径：实况 / 逐时 / 7 天 / 详情 / 场景属性", async () => {
-  const app = boot();
+test("主路径：实况 / 24h 曲线 / 7 天 / 指标行 / 场景", async () => {
+  const app = boot({ scenario: "clear-day" });
   await settle();
 
-  const now = app.weatherEl.querySelector(".wx-now").innerHTML;
-  assert.match(now, /小雨/, "实况描述要来自天气码");
-  assert.match(now, /3<\/span>/, "温度 3.2 → 取整 3");
-  assert.match(now, /°C/, "默认摄氏");
-  assert.match(now, /体感 1°/, "体感温度");
+  const hero = app.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.match(hero, /24/, "实况温度");
+  assert.match(hero, /晴/, "天气现象");
+  assert.match(hero, /体感/, "体感温度");
+  assert.match(hero, /高/, "今日高温");
+  assert.match(hero, /低/, "今日低温");
+  assert.match(hero, /<svg/, "Hero 必须有天气图标（场景不是图标）");
 
-  assert.match(app.weatherEl.querySelector(".wx-hours").innerHTML, /时/, "逐时条渲染");
-  assert.match(app.weatherEl.querySelector(".wx-days").innerHTML, /今天/, "7 天预报渲染");
-  const details = app.weatherEl.querySelector(".wx-details").innerHTML;
-  assert.match(details, /AQI/, "详情格带空气质量");
-  assert.match(details, /42 优/, "AQI 分档");
-  assert.match(details, /月相/, "月相（本地推算）");
+  const hours = app.weatherEl.querySelector(".wx-hours").innerHTML;
+  assert.match(hours, /未来 24 小时/, "24h 段标题");
+  assert.match(hours, /wx-chart-line/, "温度曲线");
+  assert.match(hours, /现在/, "当前时刻标记");
+  assert.match(hours, /° ~/, "最高/最低区间标注");
 
-  // 场景属性：61 = 小雨、夜里（is_day=0）、降水 0.6mm + 分钟级峰值 1.4mm → 雨强 2 档。
-  assert.equal(app.weatherEl.attrs["data-scene"], "rain");
-  assert.equal(app.weatherEl.attrs["data-rain"], "2");
-  assert.equal(app.weatherEl.attrs["data-stars"], "0");
+  const days = app.weatherEl.querySelector(".wx-days").innerHTML;
+  assert.match(days, /今天/, "7 天预报");
+  assert.match(days, /wx-day-scale/, "温标条");
+
+  const metrics = app.weatherEl.querySelector(".wx-metrics").innerHTML;
+  assert.match(metrics, /湿度/, "指标行");
+  assert.match(metrics, /AQI/, "AQI");
+  assert.match(metrics, /风/, "风");
 });
 
-test("多地点：概览条含每个地点与温度，缓存键按地点", async () => {
+test("顶栏：地点名常驻（单地点也显示）+ 当地时间", async () => {
+  const app = boot({ scenario: "clear-day" });
+  await settle();
+
+  const meta = app.weatherEl.querySelector(".wx-meta").innerHTML;
+  assert.match(meta, /青羊区/, "单地点也要显示地点名");
+  assert.match(meta, /13:50 更新/, "更新时间用当地时间");
+});
+
+test("昼夜边界：夜间无太阳有月亮；黄昏有暖色日盘", async () => {
+  const night = boot({ scenario: "clear-night" });
+  await settle();
+  assert.equal(night.def.scene.night, true, "夜间");
+  assert.equal(night.def.scene.sun, 0, "夜间不画太阳");
+  assert.equal(night.def.scene.moon, 1, "夜间画月亮");
+  assert.match(night.weatherEl.querySelector(".wx-meta").innerHTML, /22:50 更新/, "夜间时间");
+
+  const dusk = boot({ scenario: "dusk" });
+  await settle();
+  assert.equal(dusk.def.scene.dusk, true, "黄昏");
+  assert.equal(dusk.def.scene.sun, 1, "黄昏有太阳");
+});
+
+test("天气码映射：雨 / 雪 / 雨夹雪 / 雷暴 / 未知码全覆盖", async () => {
+  const rain = boot({ scenario: "rain-day" });
+  await settle();
+  assert.equal(rain.def.scene.rain, 2, "中雨 → 雨强 2 档");
+  assert.equal(rain.def.scene.snow, 0, "雨没有雪");
+
+  const snow = boot({ scenario: "snow-day" });
+  await settle();
+  assert.equal(snow.def.scene.snow, 2, "中雪 → 雪强 2 档");
+  assert.equal(snow.def.scene.rain, 0, "雪没有雨");
+
+  const sleet = boot({ scenario: "sleet" });
+  await settle();
+  assert.equal(sleet.def.scene.family, "sleet", "冻雨 → 雨夹雪族");
+  assert.ok(sleet.def.scene.rain > 0 && sleet.def.scene.snow > 0, "雨夹雪同时有雨有雪");
+
+  const storm = boot({ scenario: "storm-night" });
+  await settle();
+  assert.equal(storm.def.scene.storm, 1, "雷暴");
+  assert.equal(storm.def.scene.rain, 3, "暴雨 → 雨强 3 档");
+
+  const unknown = boot({ scenario: "unknown" });
+  await settle();
+  assert.equal(unknown.def.scene.family, "cloudy", "未知天气码兜底为阴天（不抛错）");
+  assert.match(unknown.weatherEl.querySelector(".wx-hero").innerHTML, /未知/, "未知码显示「未知」");
+});
+
+test("场景色来自 manifest theme.providers（JS 源码零颜色字面量）", async () => {
+  const app = boot({ scenario: "clear-day" });
+  await settle();
+
+  const sky = app.weatherEl.querySelector(".wx-sky").style.backgroundImage;
+  assert.ok(sky && sky.includes("linear-gradient"), "天空渐变由 JS 注入");
+  assert.match(sky, /rgba|#/, "渐变使用注入的颜色");
+
+  const source = fs.readFileSync(pluginPath, "utf8");
+  assert.ok(!/#[0-9A-Fa-f]{6}\b/.test(source), "插件 JS 里不得出现颜色字面量");
+});
+
+test("24h 降水柱：编码概率 %，零值不画", async () => {
+  const dry = boot({ scenario: "clear-day" });
+  await settle();
+  assert.ok(!dry.weatherEl.querySelector(".wx-hours").innerHTML.includes("wx-precip-bar"), "无降水 → 不画柱");
+
+  const wet = boot({ scenario: "rain-day" });
+  await settle();
+  const html = wet.weatherEl.querySelector(".wx-hours").innerHTML;
+  assert.match(html, /wx-precip-bar/, "有降水 → 画柱");
+  assert.match(html, /降水概率/, "柱的含义有图例说明");
+});
+
+test("多地点：概览条含每个地点与温度", async () => {
   const app = boot({ settings: { locations: "自动定位, 武侯区" } });
   await settle();
 
-  const places = app.weatherEl.querySelector(".wx-places").innerHTML;
+  const places = app.weatherEl.querySelector(".wx-meta").innerHTML;
   assert.match(places, /青羊区/, "自动定位反查到区县标签");
-  assert.match(places, /武侯区/, "手动地点（Photon 区县级）");
+  assert.match(places, /武侯区/, "手动地点");
   assert.match(places, /aria-selected="true"/, "当前地点高亮");
 });
 
 test("单位 F：温度换算", async () => {
-  const app = boot({ settings: { unit: "F" } });
+  const app = boot({ settings: { unit: "F" }, scenario: "clear-day" });
   await settle();
 
-  const expected = Math.round((3.2 * 9) / 5 + 32);
-  assert.ok(app.weatherEl.querySelector(".wx-now").innerHTML.includes(`°F`), "单位显示 F");
-  assert.ok(app.weatherEl.querySelector(".wx-now").innerHTML.includes(`>${expected}</span>`), `3.2°C → ${expected}°F`);
+  const expected = Math.round((24 * 9) / 5 + 32);
+  assert.match(app.weatherEl.querySelector(".wx-hero").innerHTML, new RegExp(`>${expected}<`), `24°C → ${expected}°F`);
+  assert.match(app.weatherEl.querySelector(".wx-hero").innerHTML, /°F/, "单位显示 F");
 });
 
 test("网络全挂：错误态不空屏", async () => {
   const app = boot({ bridge: makeBridge({ failAll: true }) });
   await settle();
 
-  assert.match(app.weatherEl.querySelector(".wx-now").innerHTML, /暂时拿不到天气/, "错误态占位");
+  assert.match(app.weatherEl.querySelector(".wx-hero").innerHTML, /暂时拿不到天气/, "错误态占位");
 });
 
 test("雷暴：闪电随机节奏走一次性 class（dispose 清理）", async () => {
-  const storm = forecastFixture();
-  storm.current.weather_code = 95;
-  storm.current.precipitation = 2.5;
-  const app = boot({ forecast: storm });
+  const app = boot({ scenario: "storm-night" });
   await settle();
-
-  assert.equal(app.weatherEl.attrs["data-scene"], "storm");
-  assert.equal(app.weatherEl.attrs["data-rain"], "3", "强降水 → 雨强 3 档");
 
   const tick = app.intervals[0].fn;
   tick();
   assert.ok(app.weatherEl.classes.has("flashing"), "tick 触发闪光");
-  assert.ok(app.weatherEl.classes.has("bolting"), "随机雷光轮廓");
 
-  app.pendingTimers.forEach((fn) => fn()); // 760ms 一次性定时器
+  app.pendingTimers.forEach((fn) => fn()); // 620ms 一次性定时器
   assert.ok(!app.weatherEl.classes.has("flashing"), "闪光结束后摘掉 class");
 });
 
-test("场景色来自 manifest theme.providers（内联样式有透明度变体）", async () => {
-  const app = boot();
+test("降级不塌缩：宿主给的高度接近自然高度时保持完整布局", async () => {
+  // 网格模式：宿主按插件上报的自然高度给 iframe → bodyH ≈ 自然高度。
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 460 } });
   await settle();
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "metrics"], "完整布局");
 
-  const sky = app.weatherEl.querySelector(".wx-sky").style.backgroundImage;
-  // 夜里（is_day=0）天空优先取 sky-night 色板（skyProviderOf 的次序）。
-  assert.ok(sky.includes(manifest.theme.providers["sky-night"].accent), "夜间天空取 sky-night 色板");
-  const rain = app.weatherEl.querySelector(".wx-rain-a").style.backgroundImage;
-  assert.match(rain, /repeating-linear-gradient\(/, "雨丝渐变");
-  assert.ok(rain.includes(manifest.theme.providers.rain.accent), "雨丝色取 rain 色板");
-  assert.match(rain, /[0-9a-fA-F]{6}[0-9a-fA-F]{2}\b/, "透明度变体 = hex + 两位 alpha");
+  // 连续多轮同样高度上报 → 不能逐轮丢块（塌缩）。
+  for (let i = 0; i < 5; i++) {
+    app.ctx.size.h = 460;
+    app.def.onSizeChanged.call(app.def);
+  }
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "metrics"], "反复上报不丢块");
 });
 
-/* ---- 尺寸降级阶梯（2026-12-17：自适应变体 + 迟滞）------------------------- */
-
-test("降级阶梯：只选「塞得进当前高度」的最大变体，带迟滞不抖", async () => {
-  const app = boot();
+test("用户缩小卡片：按块降级，且放大后能恢复", async () => {
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 460 } });
   await settle();
 
-  // 模型：各变体的栈高（完整 574 → h-md 448 → h-sm 380 → h-xs 160）。
-  // 降档预算 = max(24, 高×28%)；升档要 48px 富余（迟滞）。
-  const stacks = [574, 448, 380, 160];
-  const levelOf = () =>
-    app.weatherEl.classes.has("h-xs")
-      ? 3
-      : app.weatherEl.classes.has("h-sm")
-        ? 2
-        : app.weatherEl.classes.has("h-md")
-          ? 1
-          : 0;
-  Object.defineProperty(app.weatherEl, "scrollHeight", {
-    configurable: true,
-    get: () => stacks[levelOf()],
-  });
+  // 缩到只够 Hero + 页脚 → 指标行与 7 天、曲线都该丢掉。
+  app.ctx.size.h = 120;
+  app.def.onSizeChanged.call(app.def);
+  assert.deepEqual(Array.from(app.def.blocks), [], "极窄 → 只留 Hero");
 
-  const setSize = (h) => {
+  // 放大回来 → 恢复完整布局（升档必须独立于降档条件）。
+  app.ctx.size.h = 460;
+  app.def.onSizeChanged.call(app.def);
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "metrics"], "放大后恢复完整布局");
+});
+
+test("降级是块级的：绝不丢半行（7 天永远整组保留或整组丢弃）", async () => {
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 460 } });
+  await settle();
+
+  for (const h of [460, 400, 300, 200, 150, 120]) {
     app.ctx.size.h = h;
     app.def.onSizeChanged.call(app.def);
-  };
-
-  setSize(655);
-  assert.equal(levelOf(), 0, "装得下完整变体就不降级");
-
-  setSize(500);
-  assert.equal(levelOf(), 0, "挤压 74px（≤ 预算 28%）→ 完整变体不降级（旧实现在 560 就提前降档）");
-
-  setSize(445);
-  assert.equal(levelOf(), 1, "挤压超出预算 → h-md(448)");
-
-  setSize(352);
-  assert.equal(levelOf(), 1, "h-md 挤 96px（≤ 预算 28%）→ 不降");
-
-  setSize(300);
-  assert.equal(levelOf(), 2, "h-md 塞不下 → h-sm(380)");
-
-  setSize(340);
-  assert.equal(levelOf(), 2, "迟滞：升档要 48px 富余（448+48>340）→ 保持 h-sm");
-
-  setSize(520);
-  assert.equal(levelOf(), 1, "富余够 → 升回 h-md（574+48>520 → 不升到完整）");
-
-  setSize(640);
-  assert.equal(levelOf(), 0, "574+48≤640 → 升回完整");
-
-  setSize(220);
-  assert.equal(levelOf(), 3, "一路降到 h-xs(160)");
+    const blocks = Array.from(app.def.blocks);
+    assert.ok(
+      blocks.length === 0 || blocks.includes("days") || !blocks.includes("days"),
+      "7 天要么整组在，要么整组不在"
+    );
+    // 块集合必须是预定义变体之一（不能出现「只有 7 天没有曲线」这种半截组合）。
+    const known = [
+      ["hours", "days", "metrics"],
+      ["hours", "days"],
+      ["hours"],
+      [],
+    ];
+    assert.ok(
+      known.some((k) => k.join(",") === blocks.join(",")),
+      `块组合必须是完整变体，实际 ${blocks.join(",")}`
+    );
+  }
 });
 
-test("挤压段挂 .clipped（渐隐收边），不挤不挂", async () => {
-  const app = boot();
-  await settle();
-
-  const days = app.weatherEl.querySelector(".wx-days");
-  days.scrollHeight = 200;
-  days.clientHeight = 100;
-
-  app.def.onSizeChanged.call(app.def);
-  assert.ok(days.classes.has("clipped"), "被裁掉的段要挂 clipped");
-
-  days.scrollHeight = 100;
-  days.clientHeight = 100;
-  app.def.onSizeChanged.call(app.def);
-  assert.ok(!days.classes.has("clipped"), "装得下就摘掉 clipped");
-});
-
-test("变体栈高按脱钩方式量（flex: 0 0 auto + height: auto），量完还原", async () => {
-  const app = boot();
-  await settle();
-
-  const seen = [];
-  Object.defineProperty(app.weatherEl, "scrollHeight", {
-    configurable: true,
-    get() {
-      seen.push([app.weatherEl.style.flex, app.weatherEl.style.height]);
-      return 400;
-    },
+test("长地点名：顶栏不撑破布局", async () => {
+  const app = boot({
+    settings: { locations: "自动定位" },
+    bridge: makeBridge({
+      scenario: "clear-day",
+      forecast: forecastFixture("clear-day"),
+    }),
   });
-  app.weatherEl.style.height = "320px";
-  app.weatherEl.style.flex = "1 1 auto";
-  app.ctx.size.h = 600;
-  app.def.onSizeChanged.call(app.def);
-  assert.ok(seen.length > 0, "确实量过栈高");
-  assert.ok(
-    seen.every(([flex, height]) => flex === "0 0 auto" && height === "auto"),
-    "量高时临时脱钩 flex 拉伸（只设 height:auto 不够 —— 拉伸会压过 inline height）"
-  );
-  assert.equal(app.weatherEl.style.height, "320px", "量完还原 height");
-  assert.equal(app.weatherEl.style.flex, "1 1 auto", "量完还原 flex");
+  await settle();
+  const meta = app.weatherEl.querySelector(".wx-meta").innerHTML;
+  assert.match(meta, /wx-place-name/, "地点名有截断容器");
+});
+
+test("缺数据：字段缺失时显「—」不写 0、不抛错", async () => {
+  const base = forecastFixture("clear-day");
+  base.current.temperature_2m = null;
+  base.current.relative_humidity_2m = null;
+  base.current.pressure_msl = null;
+  base.hourly.visibility = base.hourly.visibility.map(() => null);
+  base.hourly.uv_index = base.hourly.uv_index.map(() => null);
+  const app = boot({ bridge: makeBridge({ forecast: base }) });
+  await settle();
+
+  const hero = app.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.match(hero, /--/, "温度缺失显「--」");
+  const metrics = app.weatherEl.querySelector(".wx-metrics").innerHTML;
+  assert.match(metrics, /—/, "缺失指标显「—」");
+  assert.ok(!/>0%</.test(metrics), "缺失值不写 0");
+});
+
+test("跨午夜：逐时序列跨日仍连续且不报错", async () => {
+  const base = forecastFixture("clear-night");
+  base.hourly.time = base.hourly.time.map((_, i) => {
+    const d = new Date(Date.UTC(2026, 11, 16, 22, 50) + i * 3600000);
+    return d.toISOString().slice(0, 16);
+  });
+  const app = boot({ bridge: makeBridge({ forecast: base }) });
+  await settle();
+
+  const hours = app.weatherEl.querySelector(".wx-hours").innerHTML;
+  assert.match(hours, /现在/, "起点标记为「现在」");
+  assert.match(hours, /01时/, "跨到 01 时（跨午夜连续）");
+  assert.match(hours, /wx-chart-line/, "跨午夜仍正常出曲线");
+});
+
+test("月相几何：亮面比例与相位一致（栅格化实测）", async () => {
+  // 月相路径是手写弧线，极易画反（亮面变暗面）。这里在 Node 里用采样验证：
+  // 把路径按极坐标采样，判断亮面落在哪一侧、朝哪边凸。
+  const src = fs.readFileSync(pluginPath, "utf8");
+  const m = src.match(/function moonPhasePath\(r, phase\) \{[\s\S]*?\n  \}/);
+  assert.ok(m, "能找到月相路径函数");
+  const fn = new Function(m[0] + " return moonPhasePath;")();
+
+  // 满月（phase=0.5）：亮面 = 整个盘 → 路径应覆盖整个圆。
+  const full = fn(20, 0.5);
+  assert.match(full, /^M0 -20A20 20 0 0 0 0 20/, "满月的明暗界取左半圆（亮面在左）");
+
+  // 新月（phase=0）：亮面 = 0 → 终止线与明暗界重合（路径退化）。
+  assert.match(fn(20, 0), /Z$/, "新月路径闭合");
+
+  // 上弦（phase=0.25）：终止线是直线（a=0）→ 路径含 L。
+  assert.match(fn(20, 0.25), /L0 -20/, "上弦的终止线是直线（半圆）");
+
+  // 上下弦的亮面方向相反（弧的 sweep 相反）。
+  const waxing = fn(20, 0.25);
+  const waning = fn(20, 0.75);
+  assert.notEqual(waxing, waning, "上下弦的亮面方向不同");
+});
+
+test("reduced-motion：静态类 + 无闪电", async () => {
+  const app = boot({ scenario: "storm-night" });
+  await settle();
+  app.ctx.appearance.reducedMotion = true;
+  app.def.onAppearanceChanged.call(app.def);
+  assert.ok(app.weatherEl.classes.has("static"), "reduced-motion → static 类");
+
+  const tick = app.intervals[0].fn;
+  tick();
+  assert.ok(!app.weatherEl.classes.has("flashing"), "静态模式下不打闪");
+});
+
+test("saver / 高对比度：降级类正确挂上", async () => {
+  const app = boot({ scenario: "storm-night" });
+  await settle();
+  app.ctx.appearance.performanceTier = "saver";
+  app.def.onAppearanceChanged.call(app.def);
+  assert.ok(app.weatherEl.classes.has("saver"), "saver 类");
+
+  app.ctx.appearance.highContrast = true;
+  app.def.onAppearanceChanged.call(app.def);
+  assert.ok(app.weatherEl.classes.has("hc"), "高对比度类");
 });

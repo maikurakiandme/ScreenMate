@@ -1,10 +1,10 @@
-/* 天气插件 v3 样式：场景（天空 + 天气动画）退到卡片上部，向下柔和融入深色玻璃面；
- * 内容以排版为主（曲线 / 温区条 / 瓷砖），不靠灰底 chip 与 emoji。
+/* 天气插件 v4 样式：整卡连续的天空 + 三层信息结构。
  *
- * 合规要点（docs/design/43，规范 docs/design/42）：
- * - 颜色字面量一律没有：文字/表面用 token，场景色由 JS 从 manifest theme.providers 注入内联样式；
+ * 合规要点（docs/design/43 §九，规范 docs/design/42）：
+ * - 颜色字面量一律没有：文字/表面用 token；场景色由 JS 从 manifest theme.providers
+ *   注入内联样式（含运行时插值出来的中间色）；
  * - px 只用官方 ramp，负偏移用 em/%；动画只动 transform / opacity；
- * - 降水层落在天区，往下由 scrim（--glass-fill）自然淡出，文字区永远在深底上（对比度硬线）；
+ * - 文字保护用 --glass-fill + 遮罩渐入（不叠第二块不透明玻璃）；
  * - reduced-motion 双保险：媒体查询 + JS 的 .static 类。
  */
 
@@ -12,7 +12,6 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
   height: 100%;
   overflow: hidden;
   font-family: var(--font-family-text);
@@ -26,243 +25,96 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  /* 场景溶入玻璃（2026-12-17）：天区向下、向四周柔和淡出，露出宿主底板本身 ——
-     不再在场景上盖满玻璃色（那种「内容区一种合成、底板另一种合成」的双层玻璃
-     就是「内容和底板之间一条很明显的分界线」的根源）。
-     遮罩只取 alpha 通道，颜色本身不可见（沿用本文既有写法，black/transparent 非主题色）。 */
-  -webkit-mask-image:
-    linear-gradient(180deg, transparent 0%, black 7%, black 26%, transparent 42%),
-    linear-gradient(90deg, transparent 0%, black 5%, black 95%, transparent 100%);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(180deg, transparent 0%, black 7%, black 26%, transparent 42%),
-    linear-gradient(90deg, transparent 0%, black 5%, black 95%, transparent 100%);
-  mask-composite: intersect;
-}
-
-.wx-sky,
-.wx-stars,
-.wx-sun,
-.wx-rays,
-.wx-moon,
-.wx-clouds,
-.wx-rain,
-.wx-snow,
-.wx-fog,
-.wx-lightning,
-.wx-bolt,
-.wx-rainbow {
-  position: absolute;
-  pointer-events: none;
+  /* 左右羽化：与宿主玻璃底板同源 → 无「内容区与底板之间一条分界线」。 */
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 4%, black 96%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, black 4%, black 96%, transparent 100%);
 }
 
 .wx-sky {
+  position: absolute;
   inset: 0;
+  /* background-image 由 JS 注入：天顶 → 中景 → 地平 → 地面暗带 → 透明。
+     末端透明 = 直接露出宿主玻璃底板（不叠第二块玻璃 → 无双层色差）。 */
 }
 
-.wx-stars,
-.wx-clouds,
-.wx-rain,
-.wx-snow,
-.wx-fog {
-  left: 0;
-  right: 0;
+.wx-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
-.wx-stars {
-  top: 0;
-  height: 60%;
+/* 云：独立的定位块（背景由 JS 注入 = 多个柔和径向渐变 blob 堆叠）。
+   不用 SVG path：硬边会读成「卡通积木」；规范又禁滤镜模糊（docs/design/42 §六）。 */
+.wx-cloud {
+  position: absolute;
+  pointer-events: none;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  animation: wx-drift 170s linear infinite;
 }
 
-/* 日 / 月 / 日光线：JS 写 left/top 百分比定位，translate 居中；百分比尺寸随卡片缩放。 */
-.wx-sun {
-  width: 17%;
-  aspect-ratio: 1;
+/* 日 / 月：尺寸由 JS 注入（随卡片大小变），居中在辉光位置。
+   默认尺寸用 token（JS 会按卡片大小覆写）。 */
+.wx-sun,
+.wx-moon {
+  position: absolute;
+  pointer-events: none;
+  width: var(--space-48);
+  height: var(--space-48);
   transform: translate(-50%, -50%);
+  animation: wx-breathe 9s ease-in-out infinite;
 }
 
 .wx-moon {
-  width: 12%;
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%);
+  animation-duration: 12s;
 }
 
-.wx-rays {
-  width: 44%;
-  aspect-ratio: 1;
-}
-
+/* 降水：只覆盖天区，底部渐隐（不糊住数据区）。 */
 .wx-rain,
 .wx-snow {
-  top: -4em;
-  bottom: -4em;
+  top: 0;
+  width: 100%;
+  height: 56%;
+  opacity: 0.85;
+  -webkit-mask-image: linear-gradient(180deg, black 0%, black 56%, transparent 96%);
+  mask-image: linear-gradient(180deg, black 0%, black 56%, transparent 96%);
 }
 
-.wx-clouds,
+.wx-snow {
+  opacity: 0.9;
+}
+
+/* 雾：弥散光罩（背景由 JS 注入多层极淡渐变）。 */
 .wx-fog {
-  top: 0;
-  bottom: 0;
-  width: 200%;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.9;
 }
 
+/* 彩虹 */
+.wx-rainbow {
+  right: 4%;
+  top: 6%;
+  width: 42%;
+  height: auto;
+  opacity: 0;
+}
+
+/* 闪电：局部泛光 + 折线（绝不全卡闪白）。 */
 .wx-lightning {
-  inset: 0;
-  opacity: 0;
-}
-
-.wx-bolt {
   top: 0;
-  bottom: 0;
-  width: 28%;
+  width: 100%;
+  height: 100%;
   opacity: 0;
-  clip-path: polygon(58% 0, 30% 42%, 52% 42%, 22% 100%, 46% 52%, 26% 52%);
-}
-
-.wx-rainbow {
-  inset: 0;
-  opacity: 0;
-}
-
-.wx-rainbow i {
-  position: absolute;
-  left: 50%;
-  bottom: -56%;
-  border-style: solid;
-  border-width: var(--stroke-width-thicker);
-  border-bottom-style: none;
-  border-radius: var(--radius-circular);
-  transform: translateX(-50%);
-}
-
-.wx-rainbow i:nth-child(1) {
-  width: 72%;
-  height: 96%;
-}
-
-.wx-rainbow i:nth-child(2) {
-  width: 78%;
-  height: 104%;
-}
-
-.wx-rainbow i:nth-child(3) {
-  width: 84%;
-  height: 112%;
-}
-
-.wx-rainbow i:nth-child(4) {
-  width: 90%;
-  height: 120%;
-}
-
-.wx-rainbow i:nth-child(5) {
-  width: 96%;
-  height: 128%;
-}
-
-.wx-rainbow i:nth-child(6) {
-  width: 102%;
-  height: 136%;
-}
-
-/* 天空只占上部，向下柔和融入深色玻璃面（不再有横向亮带）：
-   降水 / 云雾的下半截被同一条渐变压暗，自然「消失在夜色里」。 */
-.wx-scrim {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    transparent 0%,
-    transparent 14%,
-    var(--glass-fill) 32%,
-    var(--glass-fill) 100%
-  );
-}
-
-/* 各层按场景属性显隐（JS 写 data-*，CSS 不做数值判断）。 */
-.wx-stars,
-.wx-sun,
-.wx-rays,
-.wx-moon,
-.wx-clouds,
-.wx-rain,
-.wx-snow,
-.wx-fog,
-.wx-rainbow {
-  display: none;
-}
-
-.weather[data-stars="1"] .wx-stars-a,
-.weather[data-stars="2"] .wx-stars-a,
-.weather[data-stars="2"] .wx-stars-b {
-  display: block;
-}
-
-.weather[data-sun="1"] .wx-sun,
-.weather[data-sun="2"] .wx-sun,
-.weather[data-sun="2"] .wx-rays {
-  display: block;
-}
-
-.weather[data-moon="1"] .wx-moon {
-  display: block;
-}
-
-.weather[data-clouds="1"] .wx-clouds-a,
-.weather[data-clouds="2"] .wx-clouds-a,
-.weather[data-clouds="2"] .wx-clouds-b {
-  display: block;
-}
-
-.weather[data-rain="1"] .wx-rain-a,
-.weather[data-rain="2"] .wx-rain-a,
-.weather[data-rain="2"] .wx-rain-b,
-.weather[data-rain="3"] .wx-rain-a,
-.weather[data-rain="3"] .wx-rain-b,
-.weather[data-rain="3"] .wx-rain-c {
-  display: block;
-}
-
-.weather[data-snow="1"] .wx-snow-a,
-.weather[data-snow="2"] .wx-snow-a,
-.weather[data-snow="2"] .wx-snow-b,
-.weather[data-snow="3"] .wx-snow-a,
-.weather[data-snow="3"] .wx-snow-b {
-  display: block;
-}
-
-.weather[data-fog="1"] .wx-fog {
-  display: block;
-}
-
-.weather[data-rainbow="1"] .wx-rainbow {
-  display: block;
-  animation: wx-fade-in 2s ease both;
 }
 
 /* ---- 场景动画 ---------------------------------------------------------- */
 
-/* 降水：translateY 一个 tile 周期（JS 的渐变周期严格一致：48/32/56）。 */
-@keyframes wx-fall-a {
-  from {
-    transform: translateY(0);
-  }
-
-  to {
-    transform: translateY(48px);
-  }
-}
-
-@keyframes wx-fall-b {
-  from {
-    transform: translateY(0);
-  }
-
-  to {
-    transform: translateY(32px);
-  }
-}
-
-@keyframes wx-fall-c {
+/* 降水下落：平移一个 tile 周期（tile 内容上下各铺一份）→ 无缝循环。 */
+/* 下落一个 tile：位移值必须与 JS 里的 TILE 一致（SVG 用户单位 = CSS px）。
+   图案画在 [-TILE, TILE) 两处 → 向下平移一个 tile 后接缝处图案完全重合。 */
+@keyframes wx-fall {
   from {
     transform: translateY(0);
   }
@@ -272,131 +124,73 @@
   }
 }
 
-.wx-rain-a {
-  animation: wx-fall-a 0.55s linear infinite;
-}
-
-.wx-rain-b {
-  animation: wx-fall-b 0.75s linear infinite;
-}
-
-.wx-rain-c {
-  animation: wx-fall-c 1.1s linear infinite;
-}
-
-.weather[data-rain="1"] .wx-rain-a {
-  animation-duration: 0.9s;
-  opacity: 0.55;
-}
-
-.weather[data-rain="1"] .wx-rain-b {
-  animation-duration: 1.2s;
-  opacity: 0.4;
-}
-
-.weather[data-rain="2"] .wx-rain-a {
-  animation-duration: 0.55s;
-}
-
-.weather[data-rain="2"] .wx-rain-c {
-  animation-duration: 0.9s;
-  opacity: 0.7;
-}
-
-.weather[data-rain="3"] .wx-rain-a {
-  animation-duration: 0.38s;
-}
-
-.weather[data-rain="3"] .wx-rain-b {
-  animation-duration: 0.5s;
-}
-
-.weather[data-rain="3"] .wx-rain-c {
-  animation-duration: 0.7s;
-  opacity: 0.85;
-}
-
-/* 雪：下落 + 轻摆（一个循环 2 个 tile，X 侧摆首尾归零；Y 步长只用官方 ramp）。 */
-@keyframes wx-snow-a {
-  0% {
-    transform: translate(0, 0);
-  }
-
-  25% {
-    transform: translate(0.5em, 12px);
-  }
-
-  50% {
-    transform: translate(0, 28px);
-  }
-
-  75% {
-    transform: translate(-0.5em, 40px);
-  }
-
-  100% {
-    transform: translate(0, 56px);
-  }
-}
-
-@keyframes wx-snow-b {
-  0% {
-    transform: translate(0, 0);
-  }
-
-  33% {
-    transform: translate(-0.4em, 16px);
-  }
-
-  66% {
-    transform: translate(0.4em, 32px);
-  }
-
-  100% {
-    transform: translate(0, 48px);
-  }
-}
-
-.wx-snow-a {
-  animation: wx-snow-a 6s linear infinite;
-  opacity: 0.7;
-}
-
-.wx-snow-b {
-  animation: wx-snow-b 9s linear infinite;
-  opacity: 0.5;
-}
-
-.weather[data-snow="3"] .wx-snow-b {
-  animation-duration: 7s;
-}
-
-/* 云 / 雾：横向漂移（JS 造的渐变 50% 处自我重复，-50% 无缝）。 */
-@keyframes wx-drift {
+@keyframes wx-fall-s {
   from {
-    transform: translateX(0);
+    transform: translateY(0);
   }
 
   to {
-    transform: translateX(-50%);
+    transform: translateY(56px);
   }
 }
 
-.wx-clouds-a {
-  animation: wx-drift 90s linear infinite;
-  opacity: 0.9;
+.wx-rain .wx-fall {
+  animation: wx-fall 1.05s linear infinite;
 }
 
-.wx-clouds-b {
-  animation: wx-drift 140s linear infinite reverse;
-  opacity: 0.65;
+.wx-rain-1 .wx-fall {
+  animation-duration: 1.6s;
 }
 
-.wx-fog {
-  animation: wx-drift 60s linear infinite;
+.wx-rain-2 .wx-fall {
+  animation-duration: 2.4s;
 }
 
-/* 星光 / 日月。 */
+.wx-snow .wx-fall {
+  animation: wx-fall-s 9s linear infinite;
+}
+
+.wx-snow-1 .wx-fall {
+  animation-duration: 14s;
+}
+
+/* 雪：横向轻摆（叠在下落之外 → 两层动画各管各的轴）。 */
+@keyframes wx-sway {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  50% {
+    transform: translateX(0.6em);
+  }
+}
+
+.wx-sway {
+  animation: wx-sway 5s ease-in-out infinite;
+}
+
+.wx-snow-1 .wx-sway {
+  animation-duration: 8s;
+  animation-direction: reverse;
+}
+
+/* 云 / 雾漂移 */
+@keyframes wx-drift {
+  from {
+    transform: translateX(-14%);
+  }
+
+  to {
+    transform: translateX(114%);
+  }
+}
+
+.wx-fog .wx-drift {
+  animation: wx-drift 110s linear infinite alternate;
+}
+
+/* 星：整层微闪（两层错开周期 → 不规则）。 */
 @keyframes wx-twinkle {
   0%,
   100% {
@@ -404,71 +198,63 @@
   }
 
   50% {
-    opacity: 0.35;
+    opacity: 0.42;
   }
 }
 
-.wx-stars-a {
-  animation: wx-twinkle 4.5s ease-in-out infinite;
+.wx-stars {
+  top: 0;
+  width: 100%;
+  height: 58%;
 }
 
-.wx-stars-b {
-  animation: wx-twinkle 7s ease-in-out infinite reverse;
+.wx-stars-0 {
+  animation: wx-twinkle 5.5s ease-in-out infinite;
 }
 
+.wx-stars-1 {
+  animation: wx-twinkle 8.5s ease-in-out infinite reverse;
+}
+
+/* 日 / 月呼吸 */
 @keyframes wx-breathe {
   0%,
   100% {
-    opacity: 0.95;
+    opacity: 0.92;
   }
 
   50% {
-    opacity: 0.7;
+    opacity: 0.74;
   }
 }
 
-.wx-sun {
-  animation: wx-breathe 9s ease-in-out infinite;
-}
-
-.wx-moon {
-  animation: wx-breathe 11s ease-in-out infinite;
-}
-
-@keyframes wx-rotate {
+/* 彩虹淡入 */
+@keyframes wx-fade-in {
   from {
-    transform: translate(-50%, -50%) rotate(0deg);
+    opacity: 0;
   }
 
   to {
-    transform: translate(-50%, -50%) rotate(360deg);
+    opacity: 0.8;
   }
 }
 
-.wx-rays {
-  animation: wx-rotate 240s linear infinite;
-}
-
-/* 闪电：.flashing / .bolting 由 JS 随机节奏加 ~700ms / ~220ms（一次性，dispose 清理）。 */
+/* 闪电：局部一次泛光（~600ms）。 */
 @keyframes wx-flash {
   0% {
     opacity: 0;
   }
 
-  8% {
-    opacity: 0.9;
-  }
-
-  14% {
-    opacity: 0.12;
+  10% {
+    opacity: 0.8;
   }
 
   22% {
-    opacity: 0.75;
+    opacity: 0.1;
   }
 
-  32% {
-    opacity: 0.04;
+  34% {
+    opacity: 0.55;
   }
 
   100% {
@@ -477,71 +263,42 @@
 }
 
 .weather.flashing .wx-lightning {
-  animation: wx-flash 700ms linear;
+  animation: wx-flash 620ms linear;
 }
 
-@keyframes wx-bolt-in {
-  0% {
-    opacity: 0;
-  }
-
-  12% {
-    opacity: 1;
-  }
-
-  70% {
-    opacity: 0.9;
-  }
-
-  100% {
-    opacity: 0;
-  }
-}
-
-.weather.bolting .wx-bolt {
-  display: block;
-  animation: wx-bolt-in 220ms linear;
-}
-
-@keyframes wx-fade-in {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-/* ---- 内容区（排版为主）-------------------------------------------------- */
+/* ---- 内容区 ------------------------------------------------------------ */
 
 .wx-content {
   position: relative;
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
   height: 100%;
   padding: var(--space-16);
   overflow: hidden;
 }
 
-/* 多地点：小药丸（深色底衬保证压在天空上也清晰）。 */
-.wx-places {
+/* 顶栏：地点 + 更新时间 */
+.wx-meta {
   display: flex;
-  gap: var(--space-4);
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-8);
+  flex: none;
   min-width: 0;
+  font-size: var(--font-size-caption);
+  color: var(--text-secondary);
 }
 
 .wx-place {
-  display: flex;
+  display: inline-flex;
   align-items: baseline;
   gap: var(--space-6);
   min-width: 0;
-  max-width: 12em;
-  padding: var(--space-2) var(--space-10);
-  border: var(--stroke-width-thin) solid var(--stroke-alpha);
-  border-radius: var(--radius-x-large);
+  max-width: 14em;
+  padding: var(--space-2) var(--space-8);
+  border: var(--stroke-width-thin) solid transparent;
+  border-radius: var(--radius-large);
   background: var(--surface-overlay);
   color: var(--text-secondary);
   font-family: inherit;
@@ -549,7 +306,6 @@
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   transition: background var(--duration-fast) var(--easing-standard);
 }
 
@@ -563,7 +319,7 @@
   box-shadow: 0 0 0 var(--stroke-width-thin) var(--focus-inner);
 }
 
-.wx-place[aria-selected="true"] {
+.wx-place.is-on {
   background: var(--surface-card);
   border-color: var(--stroke-divider);
   color: var(--text-primary);
@@ -574,32 +330,62 @@
   text-overflow: ellipsis;
 }
 
+.wx-place-single {
+  color: var(--text-secondary);
+}
+
 .wx-place-temp {
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
 
-/* Hero：大温度 + 状态（场景即图标，不再放 emoji），右下角高低温。
-   flex: 1 1 auto = 富余高度全给天区（内容永远填满卡片，卡片变高 = 天区更高，
-   不会在下方留空白；min-height 默认 auto = 挤压时不压到 hero 文字）。 */
-.wx-now {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-16);
-  min-width: 0;
-  flex: 1 1 auto;
+.wx-updated {
+  flex: none;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.wx-now-main {
+/* Hero：天气图标 + 巨大温度 + 现象 / 体感 / 高低温。
+   flex: 1 0 auto = 可增长、不压缩（卡片变高时天区变高；变矮时宁可丢数据块也不挤 Hero）。
+   内容底对齐 → 大温度始终坐在数据区上方（天区与信息区的交界）。 */
+.wx-hero {
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  padding-bottom: var(--space-8);
+}
+
+.wx-hero-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
   min-width: 0;
 }
 
-.wx-now-temp {
+.wx-hero-glyph {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.wx-glyph-svg {
+  width: var(--icon-size-x-large);
+  height: var(--icon-size-x-large);
+}
+
+.wx-hero-glyph .wx-glyph-svg {
+  width: 48px;
+  height: 48px;
+  stroke-width: 1.2;
+}
+
+.wx-temp {
   display: flex;
   align-items: baseline;
+  min-width: 0;
   font-size: var(--font-size-display);
   font-weight: var(--font-weight-regular);
   line-height: 1;
@@ -607,54 +393,108 @@
   text-shadow: 0 var(--stroke-width-thick) var(--space-8) var(--surface-overlay);
 }
 
-.wx-now-unit {
+.wx-temp-unit {
   font-size: var(--font-size-title);
   color: var(--text-secondary);
   margin-left: var(--space-2);
 }
 
-.wx-now-desc {
+.wx-hero-sub {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-10);
+  margin-top: var(--space-4);
+  min-width: 0;
   font-size: var(--font-size-subtitle);
-  font-weight: var(--font-weight-semi-bold);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.wx-now-hilo {
-  flex: none;
-  padding-bottom: var(--space-8);
+.wx-desc {
+  font-weight: var(--font-weight-semi-bold);
+  color: var(--text-primary);
+  white-space: nowrap;
+  text-shadow: 0 var(--stroke-width-thin) var(--space-8) var(--surface-overlay);
+}
+
+.wx-feels {
+  font-size: var(--font-size-body);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.wx-hilo {
+  margin-left: auto;
   font-size: var(--font-size-body);
   color: var(--text-secondary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.wx-now-hilo b {
-  color: var(--text-primary);
-  font-weight: var(--font-weight-semi-bold);
+.wx-hilo-k {
+  color: var(--text-tertiary);
 }
 
-.wx-hilo-label {
-  color: var(--text-secondary);
-}
-
-.wx-hilo-gap {
+.wx-hilo-sep {
   display: inline-block;
   width: var(--space-8);
 }
 
-/* 24 小时温度曲线 + 降水柱 + 轴标签。 */
-.wx-hours {
+.wx-empty {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-body);
+  color: var(--text-secondary);
+  text-align: center;
+  padding: var(--space-20) 0;
 }
 
+/* 数据区（天区之下） */
+.wx-data {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.wx-hours,
+.wx-days,
+.wx-metrics {
+  flex: none;
+  min-height: 0;
+}
+
+.wx-hours.is-off,
+.wx-days.is-off,
+.wx-metrics.is-off {
+  display: none;
+}
+
+/* 段标题 */
+.wx-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin-bottom: var(--space-6);
+}
+
+.wx-sec-title {
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+}
+
+.wx-sec-range {
+  font-size: var(--font-size-caption);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 24 小时曲线 */
 .wx-chart {
   position: relative;
-  height: 48px;
+  height: 56px;
 }
 
 .wx-chart-svg {
@@ -662,6 +502,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  overflow: visible;
 }
 
 .wx-chart-area {
@@ -670,7 +511,7 @@
 
 .wx-area-stop {
   stop-color: var(--text-primary);
-  stop-opacity: 0.12;
+  stop-opacity: 0.18;
 }
 
 .wx-area-stop-end {
@@ -684,6 +525,15 @@
   stroke-width: var(--stroke-width-thick);
 }
 
+.wx-chart-base {
+  stroke: var(--stroke-subtle);
+  stroke-width: var(--stroke-width-thin);
+}
+
+.wx-precip-bar {
+  fill: var(--info);
+}
+
 .wx-now-dot {
   position: absolute;
   width: var(--space-8);
@@ -694,9 +544,27 @@
   box-shadow: 0 0 0 var(--stroke-width-thick) var(--surface-tertiary);
 }
 
+.wx-chart-key {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+}
+
+/* 降水概率的图例（小水滴，不用方块 —— 方块容易被误读成柱） */
+.wx-key-drop {
+  width: var(--space-6);
+  height: var(--space-8);
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: var(--info);
+}
+
 .wx-chart-axis {
   position: relative;
-  height: 3.2em;
+  height: 1.4em;
+  margin-top: var(--space-2);
   font-size: var(--font-size-caption);
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
@@ -706,19 +574,11 @@
   position: absolute;
   top: 0;
   transform: translateX(-50%);
-  text-align: center;
   white-space: nowrap;
 }
 
 .wx-tick:first-child {
   transform: none;
-  text-align: left;
-}
-
-.wx-tick i {
-  display: block;
-  font-style: normal;
-  color: var(--text-secondary);
 }
 
 .wx-tick.is-now {
@@ -726,303 +586,290 @@
   font-weight: var(--font-weight-semi-bold);
 }
 
-.wx-tick.is-now i {
-  color: var(--text-primary);
-}
-
-/* 7 天：温区条行（Apple 式扫读：日名 | 字形 | 低温 | 温区条 | 高温 | 降水）。 */
+/* 7 天：横向 7 格，每格一条水平温度范围条（全周公共温标）。 */
 .wx-days {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
   gap: var(--space-4);
   min-width: 0;
 }
 
 .wx-day {
-  display: grid;
-  grid-template-columns: 3.2em 2em 3em minmax(4em, 1fr) 3em 3em;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-4);
+  min-width: 0;
   font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
-  min-width: 0;
 }
 
 .wx-day-name {
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
-.wx-day:first-child .wx-day-name {
+.wx-day.is-today .wx-day-name {
   color: var(--text-primary);
   font-weight: var(--font-weight-semi-bold);
 }
 
-.wx-day-min {
+.wx-day-glyph {
+  display: inline-flex;
   color: var(--text-secondary);
-  text-align: right;
 }
 
-.wx-day-max {
+.wx-day.is-today .wx-day-glyph {
+  color: var(--text-primary);
+}
+
+.wx-day-temps {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  line-height: 1.2;
+}
+
+.wx-day-temps b {
   color: var(--text-primary);
   font-weight: var(--font-weight-semi-bold);
 }
 
-.wx-day-pop {
+.wx-day-temps span {
   color: var(--text-tertiary);
-  text-align: right;
 }
 
-.wx-day-bar {
+/* 全周公共温标：底槽 = 整周温区，实心段 = 当天 [最低, 最高]（水平条比竖条读得出形状）。 */
+.wx-day-scale {
   position: relative;
-  height: var(--space-4);
+  width: 100%;
+  height: var(--space-6);
   border-radius: var(--radius-circular);
   background: var(--stroke-subtle);
 }
 
-.wx-day-bar i {
+.wx-day-bar {
   position: absolute;
   top: 0;
   bottom: 0;
   border-radius: var(--radius-circular);
 }
 
-/* 今天条上的「当前温度」点：一眼看到此刻在今天温区的位置。 */
+/* 今天：当前温度在温标上的位置 */
 .wx-day-now {
   position: absolute;
   top: 50%;
-  width: var(--space-8);
-  height: var(--space-8);
+  width: var(--space-6);
+  height: var(--space-6);
   border-radius: var(--radius-circular);
   background: var(--text-primary);
   transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 var(--stroke-width-thick) var(--surface-tertiary);
+  box-shadow: 0 0 0 var(--stroke-width-thin) var(--surface-tertiary);
 }
 
-/* 天气字形（自绘 SVG，单色跟随文字色）。 */
-.wx-glyph {
+.wx-day-pop {
   display: inline-flex;
   align-items: center;
-  color: var(--text-secondary);
+  gap: var(--space-2);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-caption);
 }
 
-.wx-glyph svg {
-  width: var(--icon-size-large);
-  height: var(--icon-size-large);
+/* 降水概率的小水滴标识（与 24h 图例一致） */
+.wx-drop {
+  width: var(--space-4);
+  height: var(--space-6);
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: var(--info);
 }
 
-.wx-day:first-child .wx-glyph {
-  color: var(--text-primary);
-}
-
-/* 详情瓷砖：标签 + 数值的排版对齐，无盒。 */
-.wx-details {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(6.5em, 1fr));
-  gap: var(--space-12) var(--space-8);
+/* 关键指标行：同权重、同基线、无盒子 */
+.wx-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-6) var(--space-16);
   min-width: 0;
-  overflow: hidden;
 }
 
-.wx-tile-label {
+.wx-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-4);
   font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.wx-tile-value {
-  font-size: var(--font-size-body-large);
+.wx-metric i {
+  font-style: normal;
+  color: var(--text-tertiary);
+}
+
+.wx-metric b {
+  color: var(--text-secondary);
   font-weight: var(--font-weight-semi-bold);
-  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.wx-tile-unit {
-  margin-left: var(--space-2);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-regular);
-  color: var(--text-tertiary);
+.wx-wind {
+  width: var(--icon-size-small);
+  height: var(--icon-size-small);
+  fill: none;
+  stroke: var(--text-tertiary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  align-self: center;
 }
 
-.wx-arrow {
-  display: inline-block;
-}
-
-/* 脚注。 */
+/* 页脚 */
 .wx-foot {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: var(--space-8);
+  flex: none;
+  padding-top: var(--space-8);
   font-size: var(--font-size-caption);
   color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
 }
 
-.wx-mute {
-  color: var(--text-tertiary);
-}
-
-.wx-empty {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-8);
-  font-size: var(--font-size-body);
-  color: var(--text-secondary);
-  text-align: center;
+.wx-foot-right {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---- 宽度降级（@container；越窄越先丢次要信息）------------------------- */
 
+/* 宽卡：指标行只留 4 项。 */
+@container (max-width: 34em) {
+  .wx-metric:nth-child(n + 5) {
+    display: none;
+  }
+}
+
+/* 中等宽：7 天改 2 行（4+3），图表刻度减半。 */
 @container (max-width: 26em) {
-  .wx-details {
-    grid-template-columns: repeat(auto-fit, minmax(5.5em, 1fr));
-  }
-
-  .wx-tick.t1,
-  .wx-tick.t3,
-  .wx-tick.t5,
-  .wx-tick.t7 {
-    display: none;
-  }
-}
-
-@container (max-width: 20em) {
-  .wx-day {
-    grid-template-columns: 3em 1.8em 2.8em minmax(3em, 1fr) 2.8em;
-  }
-
-  .wx-day-pop {
-    display: none;
-  }
-}
-
-@container (max-width: 15em) {
   .wx-days {
+    grid-template-columns: repeat(4, 1fr);
+    row-gap: var(--space-8);
+  }
+
+  .wx-metric:nth-child(n + 4) {
     display: none;
   }
 
-  .wx-tick.t2,
-  .wx-tick.t6 {
+  .wx-tick:nth-child(n + 5) {
     display: none;
   }
 }
 
-@container (max-width: 12em) {
+/* 窄卡：7 天改 3 列、只留 2 个刻度、指标行只留 2 项。 */
+@container (max-width: 20em) {
+  .wx-days {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .wx-tick:nth-child(n + 3) {
+    display: none;
+  }
+
+  .wx-metric:nth-child(n + 3) {
+    display: none;
+  }
+
+  .wx-chart-key {
+    display: none;
+  }
+
+  .wx-feels {
+    display: none;
+  }
+}
+
+/* 很窄：图表隐藏、7 天改 2 列；但 **不隐藏主体文字**。 */
+@container (max-width: 14em) {
   .wx-hours {
     display: none;
   }
 
-  .wx-now-hilo {
-    display: none;
+  .wx-days {
+    grid-template-columns: repeat(2, 1fr);
   }
-}
 
-@container (max-width: 10em) {
-  .wx-place:not([aria-selected="true"]) {
+  .wx-hilo {
     display: none;
   }
 
-  .wx-now-desc {
+  .wx-temp {
+    font-size: var(--font-size-large-title);
+  }
+
+  .wx-temp-unit {
+    font-size: var(--font-size-subtitle);
+  }
+
+  .wx-hero-sub {
     font-size: var(--font-size-body);
   }
-
-  .wx-details {
-    grid-template-columns: repeat(auto-fit, minmax(4.5em, 1fr));
-  }
 }
 
-@container (max-width: 8em) {
-  .wx-now-temp {
+/* 极窄（≈minSize 120px）：只留大温度与现象。 */
+@container (max-width: 10em) {
+  .wx-hero-glyph {
+    display: none;
+  }
+
+  .wx-days {
+    display: none;
+  }
+
+  .wx-temp {
     font-size: var(--font-size-title);
   }
 
-  .wx-now-unit {
+  .wx-temp-unit {
     font-size: var(--font-size-body);
   }
-}
 
-/* ---- 高度降级 + 空间不够先裁次要段 -------------------------------------- */
-
-.wx-hours,
-.wx-days,
-.wx-details {
-  min-height: 0;
-  overflow: hidden;
-}
-
-.wx-foot {
-  flex: none;
-}
-
-.weather.h-sm .wx-details {
-  display: none;
-}
-
-/* 高度中等紧张（h < 560）：逐日与瓷砖按整行收。 */
-.weather.h-md .wx-day:nth-child(n + 5) {
-  display: none;
-}
-
-.weather.h-md .wx-tile:nth-child(n + 7) {
-  display: none;
-}
-
-/* 挤压段渐隐收边（JS 按「内容真被裁掉」挂 .clipped）：
-   残余的裁切是「淡出」而不是硬切半行。 */
-.wx-hours.clipped,
-.wx-days.clipped,
-.wx-details.clipped {
-  mask-image: linear-gradient(180deg, black calc(100% - 12px), transparent);
-}
-
-.weather.h-xs .wx-hours,
-.weather.h-xs .wx-days {
-  display: none;
+  .wx-place:not(.is-on) {
+    display: none;
+  }
 }
 
 /* ---- 降级模式（JS 写类）------------------------------------------------ */
 
-.weather.saver .wx-rain-b,
-.weather.saver .wx-rain-c,
-.weather.saver .wx-snow-b,
-.weather.saver .wx-rays,
-.weather.saver .wx-clouds-b {
+.weather.saver .wx-rain-1,
+.weather.saver .wx-rain-2,
+.weather.saver .wx-snow-1,
+.weather.saver .wx-cloud {
   display: none;
 }
 
-.weather.saver .wx-rain-a {
-  animation-duration: 1.6s;
+.weather.saver .wx-rain .wx-fall {
+  animation-duration: 1.8s;
 }
 
-.weather.saver .wx-snow-a {
-  animation-duration: 12s;
+.weather.saver .wx-snow .wx-fall {
+  animation-duration: 16s;
 }
 
-.weather.saver .wx-clouds-a {
-  animation-duration: 180s;
-}
-
-.weather.hc .wx-scene > :not(.wx-scrim) {
+.weather.hc .wx-scene {
   display: none;
 }
 
-.weather.static *,
-.weather.static {
+.weather.static .wx-scene *,
+.weather.static .wx-scene {
   animation: none;
 }
 
-.weather.static .wx-lightning,
-.weather.static .wx-bolt,
-.weather.static .wx-rainbow {
+.weather.static .wx-lightning {
   display: none;
 }
 
@@ -1033,9 +880,7 @@
     transition: none;
   }
 
-  .weather .wx-lightning,
-  .weather .wx-bolt,
-  .weather .wx-rainbow {
+  .weather .wx-lightning {
     display: none;
   }
 }

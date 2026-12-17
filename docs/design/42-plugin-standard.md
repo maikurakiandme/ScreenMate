@@ -349,6 +349,6 @@ description / iconGlyph）、宿主版本要求（`minAppVersion`）、能力白
 | 倒数日 | `countdown` | 1.1.0 | productivity | — | 设置文本转义；紧凑态收提示 |
 | 台灯 | `lamp` | 1.1.0 | ambient | — | 光色来自 manifest `theme.providers`；`ctx.light`；reduced-motion |
 | 系统监控 | `sysmon` | 1.2.0 | system | `system-stats` | 实例级定时器/GPU 节点；厂商标识色来自 `theme.providers`；`onSizeChanged` 紧凑态 |
-| 天气 | `weather` | 2.0.0 | weather | `net` | 完整天气面板（实况/逐时/7 天/空气/天文）+ 天气场景动画（纯 CSS 分层场景，颜色来自 14 项 `theme.providers` 调色板）；IP 自动定位 + 多地点（区县级地理编码）；设计记录见 [43](43-weather-plugin.md) |
+| 天气 | `weather` | 3.0.0 | weather | `net` | 完整天气面板（实况/逐时/7 天/空气/天文）+ 整卡连续天气场景（内联 SVG 形状 + CSS 动画，颜色来自 17 项 `theme.providers` 调色板）；IP 自动定位 + 多地点（区县级地理编码）；设计记录见 [43](43-weather-plugin.md) |
 | Token 用量 | `token-usage` | 1.3.0 | finance | `net` | 缓存迁到 `ctx.storage`；品牌色来自 `theme.providers`（去掉 JS 颜色常量）；实例级状态 |
 | 模板 | `my-plugin` | 0.1.0 | other | — | 完整规范示例（元信息 / 生命周期 / 容器查询 / 转义 / README 清单） |

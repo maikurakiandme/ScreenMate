@@ -1,53 +1,67 @@
-// 天气插件 v2（内置）：完整天气面板 + 随真实天气联动的分层场景动画。
-// 方案与决策记录：docs/design/43；插件规范：docs/design/42。
+// 天气插件 v4（内置）：整卡连续天空 + 三层信息结构。
+//
+// 方案与决策记录：docs/design/43 §九；插件规范：docs/design/42。
 //
 // 数据源（全部免密钥 https，只走宿主数据桥 net.fetch）：
 //   - 实况/逐时/逐日/日出日落/UV/分钟级降水：api.open-meteo.com（一次请求）
 //   - 空气质量：air-quality-api.open-meteo.com
-//   - 地理编码：geocoding-api.open-meteo.com → photon.komoot.io 兜底（CJK 查询 Photon 优先，
-//     open-meteo 对中国区县覆盖差；「武侯区 / 朝阳区」只有 Photon 查得到）
+//   - 地理编码：geocoding-api.open-meteo.com → photon.komoot.io 兜底（CJK 查询 Photon 优先）
 //   - 自动定位：ipwho.is（IP → 坐标）→ bigdatacloud 反查（中文区县标签）
 //
 // 合规（规范 42 / 门禁）：
-//   - 颜色唯一来源 = manifest theme.providers，经 ctx.theme 读；透明度变体 = hex + 两位 alpha
-//     后缀（JS 源码里没有任何颜色字面量）；
+//   - 颜色唯一来源 = manifest theme.providers + tokens.css；JS 源码里零颜色字面量
+//     （中间色由运行时插值算出来，透明度变体 = hex + 两位 alpha 后缀）；
+//   - SVG 的 fill / stop-color 由 JS 运行时注入；CSS 里只 var(--token)；
 //   - 定时器只用 ctx.setInterval（回调 .bind(this) 双保险）；缓存走 ctx.storage；
-//   - 场景动画全部是 CSS（transform/opacity），JS 只写类与内联色；闪电 = 托管定时器随机调度
-//     的一次性 class 切换；所有网络/设置文本拼 HTML 前转义。
+//   - 粒子用固定 seed 的伪随机生成 → 位置稳定，刷新不跳；
+//   - 所有网络/设置文本拼 HTML 前转义。
 (function () {
   "use strict";
 
-  /* ---- 天气码：描述 / emoji / 场景族 ------------------------------------ */
+  /* ---- 天气码 → 描述 / 族 ---------------------------------------------- */
 
   var CODES = {
-    0: { t: "晴", e: "☀️", f: "clear" },
-    1: { t: "大致晴朗", e: "🌤️", f: "partly" },
-    2: { t: "局部多云", e: "⛅", f: "partly" },
-    3: { t: "阴", e: "☁️", f: "cloudy" },
-    45: { t: "有雾", e: "☁️", f: "fog" },
-    48: { t: "雾凇", e: "☁️", f: "fog" },
-    51: { t: "小毛毛雨", e: "🌦️", f: "rain" },
-    53: { t: "毛毛雨", e: "🌦️", f: "rain" },
-    55: { t: "大毛毛雨", e: "🌧️", f: "rain" },
-    56: { t: "冻毛毛雨", e: "🌧️", f: "rain" },
-    57: { t: "强冻毛毛雨", e: "🌧️", f: "rain" },
-    61: { t: "小雨", e: "🌦️", f: "rain" },
-    63: { t: "中雨", e: "🌧️", f: "rain" },
-    65: { t: "大雨", e: "🌧️", f: "rain" },
-    66: { t: "冻雨", e: "🌧️", f: "rain" },
-    67: { t: "强冻雨", e: "🌧️", f: "rain" },
-    71: { t: "小雪", e: "🌨️", f: "snow" },
-    73: { t: "中雪", e: "🌨️", f: "snow" },
-    75: { t: "大雪", e: "❄️", f: "snow" },
-    77: { t: "米雪", e: "🌨️", f: "snow" },
-    80: { t: "阵雨", e: "🌦️", f: "rain" },
-    81: { t: "强阵雨", e: "🌧️", f: "rain" },
-    82: { t: "暴雨", e: "⛈️", f: "storm" },
-    85: { t: "阵雪", e: "🌨️", f: "snow" },
-    86: { t: "强阵雪", e: "❄️", f: "snow" },
-    95: { t: "雷阵雨", e: "⛈️", f: "storm" },
-    96: { t: "雷暴伴冰雹", e: "⛈️", f: "storm" },
-    99: { t: "强雷暴伴冰雹", e: "⛈️", f: "storm" },
+    0: ["晴", "clear"],
+    1: ["大致晴朗", "partly"],
+    2: ["多云", "partly"],
+    3: ["阴", "cloudy"],
+    45: ["有雾", "fog"],
+    48: ["雾凇", "fog"],
+    51: ["毛毛雨", "drizzle"],
+    53: ["细毛毛雨", "drizzle"],
+    55: ["浓毛毛雨", "drizzle"],
+    56: ["冻毛毛雨", "sleet"],
+    57: ["强冻毛毛雨", "sleet"],
+    61: ["小雨", "rain"],
+    63: ["中雨", "rain"],
+    65: ["大雨", "rain"],
+    66: ["冻雨", "sleet"],
+    67: ["强冻雨", "sleet"],
+    71: ["小雪", "snow"],
+    73: ["中雪", "snow"],
+    75: ["大雪", "snow"],
+    77: ["米雪", "snow"],
+    80: ["阵雨", "rain"],
+    81: ["强阵雨", "rain"],
+    82: ["暴雨", "rain"],
+    85: ["阵雪", "snow"],
+    86: ["强阵雪", "snow"],
+    95: ["雷阵雨", "storm"],
+    96: ["雷阵雨伴冰雹", "storm"],
+    99: ["强雷阵雨伴冰雹", "storm"],
+  };
+
+  // 族 → （白天字形，夜间字形，天空色板，图标 tint）
+  var FAMILY = {
+    clear: { glyph: "sun", nightGlyph: "moon", sky: "sky-day", tint: "sun" },
+    partly: { glyph: "suncloud", nightGlyph: "cloud", sky: "sky-day", tint: "cloud" },
+    cloudy: { glyph: "cloud", nightGlyph: "cloud", sky: "sky-overcast", tint: "cloud" },
+    fog: { glyph: "fog", nightGlyph: "fog", sky: "sky-overcast", tint: "fog" },
+    drizzle: { glyph: "drizzle", nightGlyph: "drizzle", sky: "sky-rain", tint: "rain" },
+    rain: { glyph: "rain", nightGlyph: "rain", sky: "sky-rain", tint: "rain" },
+    sleet: { glyph: "sleet", nightGlyph: "sleet", sky: "sky-snow", tint: "rain" },
+    snow: { glyph: "snow", nightGlyph: "snow", sky: "sky-snow", tint: "snow" },
+    storm: { glyph: "storm", nightGlyph: "storm", sky: "sky-storm", tint: "bolt" },
   };
 
   var AUTO_ALIASES = ["自动定位", "自动", "当前位置", "auto"];
@@ -59,7 +73,14 @@
   var WIND_NAMES = ["北", "东北偏北", "东北", "东北偏东", "东", "东南偏东", "东南", "东南偏南", "南", "西南偏南", "西南", "西南偏西", "西", "西北偏西", "西北", "西北偏北"];
   var WIND_LEVELS = [1, 5, 11, 19, 28, 38, 49, 61, 74, 88, 102, 117];
   var MOON_NAMES = ["新月", "娥眉月", "上弦月", "盈凸月", "满月", "亏凸月", "下弦月", "残月"];
-  var MOON_ICONS = ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"];
+
+  // 高度降级：块级（不是行级）→ 不可能露半行（变体集合定义见「尺寸 / 布局」段）。
+  var FIT_TOLERANCE = 8;
+  var PROMOTE_SLACK = 40;
+  // 地平线在卡片高度上的位置（百分比）→ 日月弧与辉光都围着它走。
+  var HORIZON_PCT = 44;
+  // 降水/雪的循环 tile 高（用户单位）→ 必须与 CSS 里的 translateY 数值一致（无缝循环）。
+  var TILE = 56;
 
   /* ---- 小工具 ------------------------------------------------------------ */
 
@@ -83,6 +104,10 @@
     return v === null || v === undefined || v === "" ? "—" : String(v);
   }
 
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
   function toUnit(celsius, unit) {
     if (celsius === null) {
       return null;
@@ -104,27 +129,88 @@
     return (ctx.settings || {}).animations !== false;
   }
 
-  /// 主题色（manifest theme.providers）：拿不到就退回 token 引用（同样不是颜色字面量）。
-  function themeColor(ctx, id, field, fallback) {
-    var providers = (ctx.theme && ctx.theme.providers) || {};
-    var hit = providers[id];
-    var v = hit && hit[field];
-    return typeof v === "string" && v.charAt(0) === "#" ? v : fallback;
+  /// 固定 seed 的伪随机（LCG）：粒子位置稳定 → 刷新不跳。
+  function rng(seed) {
+    var s = (seed >>> 0) || 1;
+    return function () {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
   }
 
-  /// 透明度变体 = 两位 alpha 后缀；非 hex（token 兜底）原样返回。
-  function withAlpha(hex, alpha) {
-    return hex.charAt(0) === "#" ? hex + alpha : hex;
+  function hashKey(text) {
+    var h = 2166136261;
+    for (var i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  /* ---- 颜色（运行时计算，源码零字面量）---------------------------------- */
+
+  function providerHex(ctx, id) {
+    var providers = (ctx.theme && ctx.theme.providers) || {};
+    var hit = providers[id];
+    var v = hit && hit.accent;
+    return typeof v === "string" && v.charAt(0) === "#" ? v : null;
+  }
+
+  function providerToHex(ctx, id) {
+    var providers = (ctx.theme && ctx.theme.providers) || {};
+    var hit = providers[id];
+    var v = hit && hit.accentTo;
+    return typeof v === "string" && v.charAt(0) === "#" ? v : null;
+  }
+
+  function rgbOf(hex) {
+    if (typeof hex !== "string" || hex.length < 7) {
+      return null;
+    }
+    return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+  }
+
+  function hexOf(rgb) {
+    function ch(v) {
+      var x = clamp(Math.round(v), 0, 255).toString(16);
+      return x.length < 2 ? "0" + x : x;
+    }
+    return "#" + ch(rgb[0]) + ch(rgb[1]) + ch(rgb[2]);
+  }
+
+  /// 两色插值（运行时算中间色 → 不需要 manifest 里多存一档）。
+  function mix(a, b, t) {
+    var ca = rgbOf(a);
+    var cb = rgbOf(b);
+    if (!ca || !cb) {
+      return a || b;
+    }
+    return hexOf([ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t, ca[2] + (cb[2] - ca[2]) * t]);
+  }
+
+  /// 压暗（乘法，保留色相）。
+  function shade(hex, factor) {
+    var c = rgbOf(hex);
+    if (!c) {
+      return hex;
+    }
+    return hexOf([c[0] * factor, c[1] * factor, c[2] * factor]);
+  }
+
+  /// 透明度变体 = hex + 两位 alpha 后缀（8 位 hex）。
+  function alpha(hex, a) {
+    return typeof hex === "string" && hex.charAt(0) === "#" && hex.length === 7 ? hex + a : hex;
   }
 
   /// 色相旋转（彩虹用）：运行时数值计算，源码里不出现颜色字面量。
   function hueRotate(hex, deg) {
-    if (hex.charAt(0) !== "#" || hex.length < 7) {
+    var rgb = rgbOf(hex);
+    if (!rgb) {
       return hex;
     }
-    var r = parseInt(hex.slice(1, 3), 16) / 255;
-    var g = parseInt(hex.slice(3, 5), 16) / 255;
-    var b = parseInt(hex.slice(5, 7), 16) / 255;
+    var r = rgb[0] / 255;
+    var g = rgb[1] / 255;
+    var b = rgb[2] / 255;
     var max = Math.max(r, g, b);
     var min = Math.min(r, g, b);
     var l = (max + min) / 2;
@@ -165,10 +251,55 @@
     var p = 2 * l - q;
     function ch(v) {
       var x = Math.round(v * 255);
-      var s = x.toString(16);
-      return s.length < 2 ? "0" + s : s;
+      var str = x.toString(16);
+      return str.length < 2 ? "0" + str : str;
     }
     return "#" + ch(hue2rgb(p, q, h + 1 / 3)) + ch(hue2rgb(p, q, h)) + ch(hue2rgb(p, q, h - 1 / 3));
+  }
+
+  /* ---- 时间 / 风向 / 等级 ----------------------------------------------- */
+
+  function minutesOf(hhmm) {
+    if (!hhmm || hhmm.length < 5) {
+      return null;
+    }
+    var parts = hhmm.slice(0, 5).split(":");
+    var h = parseInt(parts[0], 10);
+    var m = parseInt(parts[1], 10);
+    return isFinite(h) && isFinite(m) ? h * 60 + m : null;
+  }
+
+  function fmtClock(value) {
+    var text = value == null ? "" : String(value);
+    var at = text.indexOf("T");
+    if (at >= 0) {
+      text = text.slice(at + 1);
+    }
+    return text.length >= 5 ? text.slice(0, 5) : "—";
+  }
+
+  function weekDayOf(dateStr) {
+    var parts = String(dateStr || "").slice(0, 10).split("-");
+    var d = new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2]));
+    return WEEK[d.getUTCDay()] || "";
+  }
+
+  function relTime(ts, now) {
+    if (!ts) {
+      return "未更新";
+    }
+    var diff = Math.max(0, Math.floor((now - ts) / 60000));
+    if (diff < 1) {
+      return "刚刚更新";
+    }
+    if (diff < 60) {
+      return diff + " 分钟前更新";
+    }
+    return Math.floor(diff / 60) + " 小时前更新";
+  }
+
+  function pick(list, index) {
+    return list && list.length > index ? list[index] : null;
   }
 
   function compass(deg) {
@@ -229,7 +360,7 @@
     return "重度污染";
   }
 
-  /// 月相（本地推算，不发请求）：返回相位 0..1（0 = 新月）、照明比例与名称/图标。
+  /// 月相（本地推算，误差约 ±1 天）：返回相位 0..1（0 = 新月）与照明比例。
   function moonPhase(date) {
     var synodic = 29.530588853;
     var known = Date.UTC(2000, 0, 6, 18, 14) / 86400000;
@@ -254,50 +385,7 @@
     } else {
       index = 7;
     }
-    return { phase: phase, illum: illum, waxing: phase < 0.5, name: MOON_NAMES[index], icon: MOON_ICONS[index] };
-  }
-
-  function minutesOf(hhmm) {
-    if (!hhmm || hhmm.length < 5) {
-      return null;
-    }
-    var parts = hhmm.slice(0, 5).split(":");
-    var h = parseInt(parts[0], 10);
-    var m = parseInt(parts[1], 10);
-    return isFinite(h) && isFinite(m) ? h * 60 + m : null;
-  }
-
-  function fmtClock(value) {
-    var text = value == null ? "" : String(value);
-    var at = text.indexOf("T");
-    if (at >= 0) {
-      text = text.slice(at + 1);
-    }
-    return text.length >= 5 ? text.slice(0, 5) : "—";
-  }
-
-  function weekDayOf(dateStr) {
-    var parts = String(dateStr || "").slice(0, 10).split("-");
-    var d = new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2]));
-    return WEEK[d.getUTCDay()] || "";
-  }
-
-  function relTime(ts, now) {
-    if (!ts) {
-      return "未更新";
-    }
-    var diff = Math.max(0, Math.floor((now - ts) / 60000));
-    if (diff < 1) {
-      return "刚刚更新";
-    }
-    if (diff < 60) {
-      return diff + " 分钟前更新";
-    }
-    return Math.floor(diff / 60) + " 小时前更新";
-  }
-
-  function pick(list, index) {
-    return list && list.length > index ? list[index] : null;
+    return { phase: phase, illum: illum, waxing: phase < 0.5, name: MOON_NAMES[index] };
   }
 
   /* ---- 网络 -------------------------------------------------------------- */
@@ -353,11 +441,7 @@
       if (!hit) {
         return null;
       }
-      return {
-        label: joinLabel(hit.admin2 || hit.admin1, hit.name),
-        lat: hit.latitude,
-        lon: hit.longitude,
-      };
+      return { label: joinLabel(hit.admin2 || hit.admin1, hit.name), lat: hit.latitude, lon: hit.longitude };
     });
   }
 
@@ -381,11 +465,7 @@
         return null;
       }
       var prop = hit.properties || {};
-      return {
-        label: joinLabel(prop.city || prop.state, prop.name),
-        lat: hit.geometry.coordinates[1],
-        lon: hit.geometry.coordinates[0],
-      };
+      return { label: joinLabel(prop.city || prop.state, prop.name), lat: hit.geometry.coordinates[1], lon: hit.geometry.coordinates[0] };
     });
   }
 
@@ -434,7 +514,6 @@
     var hTimes = hourly.time || [];
     var nowStamp = String(cur.time || "");
 
-    // 逐时从「当前小时」开始取 24 档。
     var start = 0;
     for (var i = 0; i < hTimes.length; i++) {
       if (String(hTimes[i]).slice(0, 13) >= nowStamp.slice(0, 13)) {
@@ -508,10 +587,7 @@
       hours: hours,
       days: days,
       m15: peak,
-      sun: {
-        rise: days.length ? days[0].rise : "—",
-        set: days.length ? days[0].set : "—",
-      },
+      sun: { rise: days.length ? days[0].rise : "—", set: days.length ? days[0].set : "—" },
     };
   }
 
@@ -522,89 +598,441 @@
       "&current=pm10,pm2_5,ozone,us_aqi";
     return fetchJson(ctx, url).then(function (data) {
       var cur = (data && data.current) || {};
-      return {
-        aqi: num(cur.us_aqi),
-        pm25: num(cur.pm2_5),
-        pm10: num(cur.pm10),
-        o3: num(cur.ozone),
-      };
+      return { aqi: num(cur.us_aqi), pm25: num(cur.pm2_5), pm10: num(cur.pm10), o3: num(cur.ozone) };
     });
   }
 
-  /* ---- 场景 -------------------------------------------------------------- */
+  /* ---- 字形（自绘 SVG 线性图标，单色 currentColor）------------------------ */
 
-  /// 实况 → 场景描述（族 / 降水强度 / 星月云雾）：只有描述变化时才重刷场景色。
+  var GLYPHS = {
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2M12 19.2v2.2M2.8 12h2M19.2 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/>',
+    moon: '<path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.4 8.4 0 1 0 10.4 10.4z"/>',
+    cloud: '<path d="M7.4 18.4h9.2a3.8 3.8 0 0 0 .4-7.6 5.8 5.8 0 0 0-11 1.4 3.3 3.3 0 0 0 1.4 6.2z"/>',
+    suncloud: '<circle cx="8.6" cy="7.2" r="2.9"/><path d="M8.6 2.4v1.4M8.6 10.6V12M3.8 7.2h1.4M12 7.2h1.4"/><path d="M9 19.6h7.6a3.5 3.5 0 0 0 .4-6.9 5.4 5.4 0 0 0-10 1.3 3.1 3.1 0 0 0 2 5.6z"/>',
+    drizzle: '<path d="M7.4 15.6h9.2a3.8 3.8 0 0 0 .4-7.6 5.8 5.8 0 0 0-11 1.4 3.3 3.3 0 0 0 1.4 6.2z"/><path d="M9 18.2l-.7 2M13 18.2l-.7 2M17 18.2l-.7 2"/>',
+    rain: '<path d="M7.4 14.8h9.2a3.8 3.8 0 0 0 .4-7.6 5.8 5.8 0 0 0-11 1.4 3.3 3.3 0 0 0 1.4 6.2z"/><path d="M8.6 17.6l-1.1 3.2M12.4 17.6l-1.1 3.2M16.2 17.6l-1.1 3.2"/>',
+    sleet: '<path d="M7.4 14.8h9.2a3.8 3.8 0 0 0 .4-7.6 5.8 5.8 0 0 0-11 1.4 3.3 3.3 0 0 0 1.4 6.2z"/><path d="M8.6 17.6l-1.1 3.2M12.4 17.6l-.5 1.4M16.2 17.6l.5 1.4"/>',
+    snow: '<path d="M7.4 14.8h9.2a3.8 3.8 0 0 0 .4-7.6 5.8 5.8 0 0 0-11 1.4 3.3 3.3 0 0 0 1.4 6.2z"/><path d="M8.4 18.2v2.6M7.3 18.8l2.2 1.4M9.5 18.8l-2.2 1.4M12.2 18.2v2.6M11.1 18.8l2.2 1.4M13.3 18.8l-2.2 1.4M16 18.2v2.6M14.9 18.8l2.2 1.4M17.1 18.8l-2.2 1.4"/>',
+    storm: '<path d="M7.4 14.4h9.2a3.8 3.8 0 0 0 .4-7.6 5.8 5.8 0 0 0-11 1.4 3.3 3.3 0 0 0 1.4 6.2z"/><path d="M13.4 16.6l-2.8 4h3.1l-2.2 3.4"/>',
+    fog: '<path d="M4.8 8.6c2-1.2 4 .9 6 0s4-1.1 6 0M5.8 12.4c2-1.2 4 .9 6 0s4-1.1 6 0M4.8 16.2c2-1.2 4 .9 6 0s4-1.1 6 0"/>',
+  };
+
+  function glyphSvg(name, cls) {
+    var body = GLYPHS[name] || GLYPHS.cloud;
+    return (
+      '<svg class="' + cls + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + "</svg>"
+    );
+  }
+
+  function glyphFor(code, isDay) {
+    var hit = CODES[code];
+    var family = hit ? hit[1] : "cloudy";
+    var spec = FAMILY[family] || FAMILY.cloudy;
+    return isDay ? spec.glyph : spec.nightGlyph;
+  }
+
+  /* ---- 场景：天气 → 场景描述 -------------------------------------------- */
+
   function sceneOf(model) {
     var now = model.now;
-    var info = CODES[now.code] || { t: "未知", e: "🌡️", f: "cloudy" };
-    var family = info.f;
+    var hit = CODES[now.code];
+    var family = hit ? hit[1] : "cloudy";
     var night = now.isDay === 0;
 
     var rain = 0;
     var snow = 0;
-    if (family === "rain" || family === "storm") {
+    if (family === "rain" || family === "drizzle" || family === "storm") {
       var base = Math.max(now.precip || 0, model.m15 || 0);
       rain = base < 0.3 ? 1 : base < 2 ? 2 : 3;
+      if (family === "drizzle") {
+        rain = 1;
+      }
       if (family === "storm") {
         rain = Math.max(2, rain);
       }
     }
-    if (family === "snow") {
+    if (family === "snow" || family === "sleet") {
       var s = now.snow || 0;
       snow = s < 1 ? 1 : s < 4 ? 2 : 3;
+      if (family === "sleet") {
+        snow = Math.min(snow, 2);
+        rain = Math.max(rain, 1);
+      }
     }
+
+    // 云量：0 晴空 / 1 少云 / 2 多云 / 3 满云
+    var cover = now.cloud === null ? (family === "clear" ? 0 : 2) : now.cloud;
+    var clouds = cover < 12 ? 0 : cover < 45 ? 1 : cover < 78 ? 2 : 3;
 
     var riseMin = minutesOf(model.sun.rise);
     var setMin = minutesOf(model.sun.set);
-    var nowMin = minutesOf(now.time.slice(11));
+    var nowMin = minutesOf(String(now.time || "").slice(11));
     var dusk = false;
+    var progress = 0.5;
     if (riseMin !== null && setMin !== null && nowMin !== null) {
-      dusk = Math.abs(nowMin - riseMin) <= 40 || Math.abs(nowMin - setMin) <= 40;
+      if (nowMin >= riseMin && nowMin <= setMin) {
+        progress = (nowMin - riseMin) / Math.max(1, setMin - riseMin);
+        dusk = Math.min(nowMin - riseMin, setMin - nowMin) <= 40;
+      } else {
+        var nightLen = 1440 - setMin + riseMin;
+        var into = nowMin >= setMin ? nowMin - setMin : nowMin + 1440 - setMin;
+        progress = nightLen > 0 ? into / nightLen : 0.5;
+      }
+    }
+
+    var spec = FAMILY[family] || FAMILY.cloudy;
+    var skyId = night ? "sky-night" : dusk ? "sky-dusk" : spec.sky;
+    if (night && (family === "rain" || family === "drizzle")) {
+      skyId = "sky-rain";
+    }
+    if (night && family === "storm") {
+      skyId = "sky-storm";
     }
 
     return {
       family: family,
-      codeText: info.t,
-      icon: info.e,
+      label: hit ? hit[0] : "未知",
+      glyph: night ? spec.nightGlyph : spec.glyph,
+      tint: spec.tint,
+      skyId: skyId,
       night: night,
       dusk: dusk && !night,
+      progress: clamp(progress, 0, 1),
+      clouds: clouds,
       rain: rain,
       snow: snow,
-      stars: night && (family === "clear" || family === "partly") ? (family === "clear" ? 2 : 1) : 0,
-      sun: !night && family !== "storm" && rain < 2 && snow < 2 ? (family === "clear" ? 2 : 1) : 0,
-      moon: night && (family === "clear" || family === "partly" || family === "cloudy") ? 1 : 0,
-      clouds: family === "clear" ? 1 : family === "partly" ? 1 : 2,
       fog: family === "fog" ? 1 : 0,
-      rainbow: !night && rain === 1 && family !== "storm" ? 1 : 0,
-      windy: (now.gust || 0) >= 45 ? 1 : 0,
+      storm: family === "storm" ? 1 : 0,
+      stars: night && clouds <= 1 ? 1 : 0,
+      sun: !night && rain < 2 && snow < 1 && clouds <= 1 ? 1 : 0,
+      moon: night && clouds <= 2 ? 1 : 0,
+      rainbow: !night && rain === 1 && clouds <= 1 ? 1 : 0,
+      wind: (now.gust || 0) >= 45 ? 1 : 0,
       moonInfo: moonPhase(new Date()),
     };
   }
 
-  function skyProviderOf(scene) {
-    if (scene.night) {
-      return "sky-night";
+  /* ---- 场景绘制（SVG，形状优先）------------------------------------------ */
+
+  /// 云 = 若干**柔和径向渐变** blob 堆叠（不是硬边 path）。
+  ///
+  /// 为什么不用 path：SVG path 的边缘是硬的，而规范禁 backdrop-filter / 滤镜模糊
+  /// （docs/design/42 §六）→ 硬边云会读成「卡通积木」。径向渐变天然柔边 →
+  /// 同一层 CSS 里堆几个 blob 就是一团雾状薄云。
+  /// 返回 background-image 字符串（颜色来自 provider，运行时注入）。
+  function cloudBackground(rand, count, top, base) {
+    var parts = [];
+    for (var i = 0; i < count; i++) {
+      var cx = 12 + rand() * 76;
+      var cy = 26 + rand() * 26;
+      var rx = 14 + rand() * 16;
+      var ry = rx * (0.5 + rand() * 0.3);
+      // 上方受光、底部背光 → 颜色随 y 变。
+      var color = cy < 46 ? top : base;
+      parts.push(
+        "radial-gradient(ellipse " + rx.toFixed(1) + "% " + ry.toFixed(1) + "% at " + cx.toFixed(1) + "% " + cy.toFixed(1) + "%," +
+        alpha(color, "b0") + " 0%," +
+        alpha(color, "70") + " 44%," +
+        alpha(color, "26") + " 68%," +
+        alpha(color, "00") + " 100%)"
+      );
     }
-    if (scene.family === "storm") {
-      return "sky-storm";
-    }
-    if (scene.rain > 0) {
-      return "sky-rain";
-    }
-    if (scene.snow > 0) {
-      return "sky-snow";
-    }
-    if (scene.family === "cloudy" || scene.family === "fog") {
-      return "sky-overcast";
-    }
-    return scene.dusk ? "sky-dusk" : "sky-day";
+    return parts.join(",");
   }
 
-  /// 日月位置：沿日弧（8%..92% 横向、竖向抛物线）。
-  function arcPos(frac) {
-    var f = Math.max(0, Math.min(1, frac));
-    return { x: 8 + 84 * f, y: 26 - 18 * Math.sin(Math.PI * f) };
+  /// 一条 path 里塞多个小圆点（星星 / 雪花）：子路径拼装 → DOM 节点数几乎不增。
+  /// tileH = 一个循环周期的高；调用方负责铺两份 + 平移一个 tile（无缝）。
+  function dotsPath(rand, count, minR, maxR, w, tileH) {
+    var d = "";
+    for (var i = 0; i < count; i++) {
+      var cx = rand() * w;
+      var cy = rand() * tileH;
+      var r = minR + rand() * (maxR - minR);
+      d += "M" + (cx - r).toFixed(2) + " " + cy.toFixed(2);
+      d += "a" + r.toFixed(2) + " " + r.toFixed(2) + " 0 1 0 " + (r * 2).toFixed(2) + " 0";
+      d += "a" + r.toFixed(2) + " " + r.toFixed(2) + " 0 1 0 " + (-r * 2).toFixed(2) + " 0";
+    }
+    return d;
   }
+
+  /// 把一份 path 整体平移 dy（用于无缝循环：图案画在 [-TILE, TILE)，向下平移一个 tile）。
+  function shiftPath(d, dy) {
+    return d.replace(/M([\d.]+) ([\d.]+)/g, function (m, x, y) {
+      return "M" + x + " " + (parseFloat(y) + dy).toFixed(1);
+    });
+  }
+
+  /// 无缝循环的内容：同一 tile 画在 [-TILE, 0) 与 [0, TILE) 两处。
+  /// 配合 CSS 的 translateY(0 → TILE) → 图案持续向下落、接缝处不跳。
+  function tileLoop(d, tileH) {
+    return shiftPath(d, -tileH) + d;
+  }
+
+  /// 一条 path 里塞多条雨丝（长度不一、角度有微小差异）。
+  /// tile 高 = TILE（与 CSS 的 translateY 对应），上下各铺一份 → 平移一个 tile 无缝。
+  function rainPath(rand, count, w, tileH, slant, minLen, maxLen) {
+    var one = "";
+    for (var i = 0; i < count; i++) {
+      var x = rand() * w;
+      var y = rand() * tileH;
+      var len = minLen + rand() * (maxLen - minLen);
+      // 每根雨丝的倾角略有差异（±15%）→ 不再像百叶窗。
+      var s = slant * (0.85 + rand() * 0.3);
+      one += "M" + x.toFixed(1) + " " + y.toFixed(1) + "l" + (len * s).toFixed(1) + " " + len.toFixed(1);
+    }
+    // 上下各铺一份 → 平移一个 tile 后图案完全重合（无缝）。
+    return one;
+  }
+
+  /// 月相路径：**亮面** = 明暗界圆弧 + 终止线椭圆弧。
+  /// phase: 0 = 新月、0.25 = 上弦、0.5 = 满月、0.75 = 下弦。
+  ///
+  /// 几何：终止线是半椭圆（横半轴 = r·|cos 2πφ|、竖半轴 = r）。
+  /// - 终止线**向亮面凸** → 蛾眉月（新月附近，亮面是细钩）；
+  /// - 终止线**背离亮面凸** → 凸月（满月附近，亮面过半）。
+  /// SVG 弧的 sweep=1 = 向右凸、sweep=0 = 向左凸。
+  function moonPhasePath(r, phase) {
+    var k = Math.cos(phase * Math.PI * 2); // +1 = 新月，-1 = 满月
+    var a = Math.abs(k) * r; // 终止线椭圆的横半轴
+    var waxing = phase < 0.5;
+    var d;
+    if (waxing) {
+      // 盈：亮面在右 → 明暗界取右半圆（从顶到底顺时针 = 右侧，sweep=1）。
+      d = "M0 " + (-r) + "A" + r + " " + r + " 0 0 1 0 " + r;
+      if (a < 0.05) {
+        d += "L0 " + (-r);
+      } else {
+        // 终止线（从底回顶）：蛾眉月时向**亮面**凸（细钩）→ 向右凸（sweep=0）；
+        // 凸月时背离亮面凸（过半个盘）→ 向左凸（sweep=1）。
+        d += "A" + a.toFixed(2) + " " + r + " 0 0 " + (k > 0 ? 0 : 1) + " 0 " + (-r);
+      }
+    } else {
+      // 亏：亮面在左 → 明暗界取左半圆（sweep=0）。
+      d = "M0 " + (-r) + "A" + r + " " + r + " 0 0 0 0 " + r;
+      if (a < 0.05) {
+        d += "L0 " + (-r);
+      } else {
+        // 亏蛾眉月（k>0）时终止线向亮面（左侧）凸 → sweep=1；
+        // 亏凸月（k<0）时背离亮面凸（右侧）→ sweep=0。
+        d += "A" + a.toFixed(2) + " " + r + " 0 0 " + (k > 0 ? 1 : 0) + " 0 " + (-r);
+      }
+    }
+    return d + "Z";
+  }
+
+  /// 闪电折线（随机折点，固定 seed）。
+  function boltPath(rand, x, top, bottom, width) {
+    var pts = [];
+    var y = top;
+    var cx = x;
+    while (y < bottom) {
+      pts.push([cx, y]);
+      y += (bottom - top) / (5 + Math.floor(rand() * 3));
+      cx += (rand() - 0.5) * width;
+    }
+    pts.push([cx, bottom]);
+    var d = "M" + pts[0][0].toFixed(1) + " " + pts[0][1].toFixed(1);
+    for (var i = 1; i < pts.length; i++) {
+      d += "L" + pts[i][0].toFixed(1) + " " + pts[i][1].toFixed(1);
+    }
+    return d;
+  }
+
+  /// 场景的 SVG 内容（形状 + 颜色，位置由 CSS / JS 决定）。
+  function sceneSvg(self) {
+    var scene = self.scene;
+    if (!scene) {
+      return "";
+    }
+    var ctx = self.ctx;
+    var saver = (ctx.appearance || {}).performanceTier === "saver";
+    var seed = self.sceneSeed || 0;
+    var html = [];
+
+    // ---- 星 ----
+    if (scene.stars) {
+      var starColor = providerHex(ctx, "moon");
+      if (starColor) {
+        var starLayers = saver ? 1 : 2;
+        for (var s = 0; s < starLayers; s++) {
+          var rand = rng(seed + 101 + s * 37);
+          // 半径小（0.3~0.9 用户单位）→ 细碎星点，不读成灰药丸。
+          html.push(
+            '<svg class="wx-stars wx-stars-' + s + '" viewBox="0 0 200 120" preserveAspectRatio="none" aria-hidden="true">',
+            '<path d="' + dotsPath(rand, saver ? 40 : 60, 0.3, 0.9, 200, 120) + '" fill="' + alpha(starColor, s === 0 ? "c8" : "72") + '"/>',
+            "</svg>"
+          );
+        }
+      }
+    }
+
+    // ---- 日 ----
+    // 白天的太阳是**白暖色**（不是橙色）—— 橙色留给日出/日落。
+    if (scene.sun) {
+      var sunColor = providerHex(ctx, "sun");
+      var sunTo = providerToHex(ctx, "sun");
+      var disc = scene.dusk ? sunTo || sunColor : sunColor;
+      if (disc) {
+        html.push(
+          '<svg class="wx-sun" viewBox="0 0 100 100" aria-hidden="true">',
+          '<defs><radialGradient id="wx-sun-glow">',
+          '<stop offset="0" stop-color="' + alpha(disc, "ff") + '"/>',
+          '<stop offset="0.14" stop-color="' + alpha(disc, "b4") + '"/>',
+          '<stop offset="0.4" stop-color="' + alpha(disc, "3c") + '"/>',
+          '<stop offset="1" stop-color="' + alpha(disc, "00") + '"/>',
+          "</radialGradient></defs>",
+          '<circle cx="50" cy="50" r="48" fill="url(#wx-sun-glow)"/>',
+          '<circle cx="50" cy="50" r="11" fill="' + alpha(disc, "ff") + '"/>',
+          "</svg>"
+        );
+      }
+    }
+
+    // ---- 月（真实相位）----
+    if (scene.moon) {
+      var moonColor = providerHex(ctx, "moon");
+      var moonTo = providerToHex(ctx, "moon");
+      if (moonColor) {
+        // 亮面 = 相位路径；暗面 = 整圆压暗但**先画**（亮面盖在上面）。
+        var dark = shade(moonTo || moonColor, 0.34);
+        html.push(
+          '<svg class="wx-moon" viewBox="0 0 100 100" aria-hidden="true">',
+          '<defs><radialGradient id="wx-moon-glow">',
+          '<stop offset="0" stop-color="' + alpha(moonColor, "5c") + '"/>',
+          '<stop offset="1" stop-color="' + alpha(moonColor, "00") + '"/>',
+          "</radialGradient></defs>",
+          '<circle cx="50" cy="50" r="44" fill="url(#wx-moon-glow)"/>',
+          '<circle cx="50" cy="50" r="21" fill="' + dark + '"/>',
+          // 相位路径以月盘中心为原点 → 平移到 (50,50)。
+          '<g transform="translate(50,50)"><path d="' + moonPhasePath(21, scene.moonInfo.phase) + '" fill="' + alpha(moonColor, "f4") + '"/></g>',
+          "</svg>"
+        );
+      }
+    }
+
+    // ---- 云 ----
+    if (scene.clouds > 0) {
+      var cloudTop = providerHex(ctx, "cloud");
+      var cloudBase = providerToHex(ctx, "cloud");
+      if (scene.storm === 1) {
+        cloudTop = providerHex(ctx, "sky-storm") || cloudTop;
+        cloudBase = providerToHex(ctx, "cloud") || cloudBase;
+      }
+      if (cloudTop) {
+        // 云量 → 云层数（阴天是「一整片」，不是「几朵大云」）。
+        var cloudCount = scene.clouds >= 3 ? 4 : scene.clouds === 2 ? 3 : 2;
+        for (var c = 0; c < cloudCount; c++) {
+          var rand2 = rng(seed + 401 + c * 53);
+          // 位置：**均布**在天空宽度上（随机会堆到一角），纵向落在天区上半。
+          var left = -8 + (c / Math.max(1, cloudCount)) * 96 + rand2() * 8;
+          var top = 2 + rand2() * 20;
+          var width = 30 + rand2() * 26;
+          var height = width * 0.42;
+          html.push(
+            '<div class="wx-cloud" style="left:' + left.toFixed(1) + "%;top:" + top.toFixed(1) + "%;width:" + width.toFixed(1) +
+            "%;height:" + height.toFixed(1) + '%;background-image:' +
+            cloudBackground(rand2, 5 + Math.floor(rand2() * 3), cloudTop, cloudBase || cloudTop) + '"></div>'
+          );
+        }
+      }
+    }
+
+    // ---- 雨 ----
+    if (scene.rain > 0) {
+      var rainColor = providerHex(ctx, "rain");
+      if (rainColor) {
+        var rainLayers = saver ? 1 : scene.rain >= 3 ? 3 : 2;
+        var slant = 0.16 + ((self.activeModel && self.activeModel.now.gust) || 0) / 280;
+        for (var r = 0; r < rainLayers; r++) {
+          var rand3 = rng(seed + 701 + r * 71);
+          // 密度：宁可稀也不要「百叶窗」（等距条纹是机器感的主要来源）。
+          var dens = scene.rain >= 3 ? 26 : scene.rain === 2 ? 18 : 11;
+          // 长度跨度大 → 每根雨丝不一样长（真实雨就是这样）。
+          var d3 = tileLoop(rainPath(rand3, dens, 260, TILE, slant, 5 + r * 2, 16 + r * 7), TILE);
+          html.push(
+            '<svg class="wx-rain wx-rain-' + r + '" viewBox="0 0 260 ' + TILE + '" preserveAspectRatio="none" aria-hidden="true">',
+            '<g class="wx-fall"><path d="' + d3 + '" fill="none" stroke="' + alpha(rainColor, r === 0 ? "66" : r === 1 ? "44" : "2c") +
+            '" stroke-width="' + (1.1 - r * 0.25).toFixed(2) + '" stroke-linecap="round"/></g>',
+            "</svg>"
+          );
+        }
+      }
+    }
+
+    // ---- 雪 ----
+    if (scene.snow > 0) {
+      var snowColor = providerHex(ctx, "snow");
+      if (snowColor) {
+        var snowLayers = saver ? 1 : 2;
+        for (var w = 0; w < snowLayers; w++) {
+          var rand4 = rng(seed + 907 + w * 61);
+          var dens = scene.snow >= 3 ? 54 : scene.snow === 2 ? 38 : 22;
+          // 半径小（0.35~1.15 用户单位）→ 细碎雪粒，不读成白色药丸。
+          html.push(
+            '<svg class="wx-snow wx-snow-' + w + '" viewBox="0 0 200 ' + TILE + '" preserveAspectRatio="none" aria-hidden="true">',
+            '<g class="wx-fall"><g class="wx-sway"><path d="' + tileLoop(dotsPath(rand4, dens, 0.35, 1.15, 200, TILE), TILE) +
+            '" fill="' + alpha(snowColor, w === 0 ? "d8" : "9c") + '"/></g></g>',
+            "</svg>"
+          );
+        }
+      }
+    }
+
+    // ---- 雾 ----
+    // 雾 = **弥散的光罩**，不是几个可见的椭圆（椭圆会露出硬边 → 看着像色斑）。
+    // 用多层极淡的横向渐变 → 整体读作「空气里全是水汽」。
+    if (scene.fog) {
+      var fogColor = providerHex(ctx, "fog");
+      var fogTo = providerToHex(ctx, "fog");
+      if (fogColor) {
+        var fogLayers = [
+          "linear-gradient(180deg," +
+            alpha(fogColor, "12") + " 0%," +
+            alpha(fogTo || fogColor, "20") + " 30%," +
+            alpha(fogColor, "2a") + " 58%," +
+            alpha(fogTo || fogColor, "14") + " 100%)",
+        ];
+        html.push('<div class="wx-fog" style="background-image:' + fogLayers.join(",") + '"></div>');
+      }
+    }
+
+    // ---- 彩虹 ----
+    if (scene.rainbow) {
+      var base = providerHex(ctx, "rainbow");
+      if (base) {
+        var arcs = "";
+        for (var a = 0; a < 6; a++) {
+          var rr = 44 + a * 5;
+          arcs +=
+            '<path d="M' + (50 - rr) + " 76A" + rr + " " + rr + " 0 0 1 " + (50 + rr) + ' 76" fill="none" stroke="' +
+            alpha(hueRotate(base, a * 40), "42") + '" stroke-width="2.4"/>';
+        }
+        html.push('<svg class="wx-rainbow" viewBox="0 0 100 80" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + arcs + "</svg>");
+      }
+    }
+
+    // ---- 闪电（局部，绝不全卡闪白）----
+    if (scene.storm) {
+      var boltColor = providerHex(ctx, "bolt");
+      if (boltColor) {
+        var rand6 = rng(seed + 1301);
+        var bx = 20 + rand6() * 60;
+        html.push(
+          '<svg class="wx-lightning" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">',
+          '<g class="wx-flash">',
+          '<ellipse cx="' + bx.toFixed(0) + '" cy="14" rx="30" ry="22" fill="' + alpha(boltColor, "52") + '"/>',
+          '<path class="wx-bolt" d="' + boltPath(rand6, bx, 4, 52, 12) + '" fill="none" stroke="' + alpha(boltColor, "f2") +
+          '" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>',
+          "</g></svg>"
+        );
+      }
+    }
+
+    return html.join("");
+  }
+
+  /* ---- 场景应用（天空渐变 + 元素位置）------------------------------------- */
 
   function applyScene(self) {
     var el = self.el;
@@ -612,196 +1040,94 @@
       return;
     }
     var scene = self.scene;
+    var ctx = self.ctx;
+    var sky = q(self, ".wx-sky");
+    var fx = q(self, ".wx-fx");
+
     if (!scene) {
-      el.setAttribute("data-scene", "cloudy");
-      el.setAttribute("data-stars", "0");
-      el.setAttribute("data-sun", "0");
-      el.setAttribute("data-moon", "0");
-      el.setAttribute("data-clouds", "1");
-      el.setAttribute("data-rain", "0");
-      el.setAttribute("data-snow", "0");
-      el.setAttribute("data-fog", "0");
-      el.setAttribute("data-rainbow", "0");
+      sky.style.backgroundImage = "";
+      fx.innerHTML = "";
       return;
     }
 
-    el.setAttribute("data-scene", scene.family);
-    el.setAttribute("data-stars", String(scene.stars));
-    el.setAttribute("data-sun", String(scene.sun));
-    el.setAttribute("data-moon", String(scene.moon));
-    el.setAttribute("data-clouds", String(scene.clouds));
-    el.setAttribute("data-rain", String(scene.rain));
-    el.setAttribute("data-snow", String(scene.snow));
-    el.setAttribute("data-fog", String(scene.fog));
-    el.setAttribute("data-rainbow", String(scene.rainbow));
+    // 天空 = 一张**贯穿整卡**的底色渐变（天顶深 → 中景 → 地面暗 → 透明）+ **局部**地平线辉光。
+    //
+    // 关键的两条（v3 的病根都在这）：
+    // ① 渐变的作用域 = 整张卡，不是「只露出的那一段」→ 不会读成一条横带；
+    // ② 地平线辉光是**椭圆局部光晕**（只在地平线附近、且偏太阳一侧），不是全宽亮条
+    //    → 文字区不会骑在一条亮带上（对比度硬线）。
+    var zenith = providerHex(ctx, scene.skyId);
+    var horizon = providerToHex(ctx, scene.skyId);
+    if (!zenith || !horizon) {
+      zenith = zenith || horizon;
+      horizon = horizon || zenith;
+    }
+    var mid = mix(zenith, horizon, 0.42);
+    var ground = shade(horizon, 0.4);
+    var deep = shade(zenith, 0.55);
+    // 黄昏/黎明的地平线暖光很抢眼 → 往上收一点、强度降一档（不能压到数据区）。
+    var hz = scene.dusk ? mix(horizon, mid, 0.32) : horizon;
 
-    var key = [skyProviderOf(scene), scene.rain, scene.snow, scene.family, scene.night].join("|");
+    // 太阳 / 月亮的位置（横向偏右，避开左侧大温度；纵向沿日弧）。
+    var p = scene.progress;
+    var lightX = 60 + 28 * p;
+    var lightY = HORIZON_PCT - 30 * Math.sin(Math.PI * p);
+
+    var glowColor = scene.night ? providerHex(ctx, "moon") : scene.dusk ? providerToHex(ctx, "sun") : providerHex(ctx, "sun");
+    var glow = glowColor || horizon;
+
+    var layers = [];
+    // ① 局部日月光晕（扁平椭圆，跟着日月走）—— 只在真的有日/月时才画，
+    //    否则雨天也会出现一道暖色横带（看着像晴天）。
+    if (scene.sun || scene.moon) {
+      layers.push(
+        "radial-gradient(58% 16% at " + lightX.toFixed(1) + "% " + lightY.toFixed(1) + "%," +
+        alpha(glow, scene.night ? "38" : scene.dusk ? "34" : "40") + " 0%," +
+        alpha(glow, "16") + " 48%," +
+        alpha(glow, "00") + " 80%)"
+      );
+    }
+    // ② 贯穿整卡的天空底色（天顶 → 中景 → 地平 → 地面暗带 → 透明）
+    layers.push(
+      "linear-gradient(180deg," +
+      alpha(deep, "fa") + " 0%," +
+      alpha(zenith, "f4") + " 10%," +
+      alpha(mid, "e6") + " 20%," +
+      alpha(hz, scene.dusk ? "96" : "c6") + " 30%," +
+      alpha(ground, "a8") + " 38%," +
+      alpha(ground, "66") + " 46%," +
+      alpha(ground, "24") + " 54%," +
+      "transparent 62%," +
+      "transparent 100%)"
+    );
+    sky.style.backgroundImage = layers.join(",");
+
+    // 粒子 / 形状层
+    var key = [scene.family, scene.skyId, scene.rain, scene.snow, scene.clouds, scene.fog, scene.storm, scene.rainbow, scene.stars, scene.sun, scene.moon].join("|");
     if (key !== self.sceneKey) {
       self.sceneKey = key;
-      applyPalette(self, scene);
+      self.sceneSeed = hashKey(key);
+      fx.innerHTML = sceneSvg(self);
     }
 
-    // 日月位置随时间走（纯内联百分比，不触碰渐变）。
-    var nowMin = minutesOf(String(self.activeNowTime || "").slice(11));
-    var sun = q(self, ".wx-sun");
-    var rays = q(self, ".wx-rays");
-    var moon = q(self, ".wx-moon");
-    if (scene.sun && nowMin !== null) {
-      var model = activeEntry(self) && activeEntry(self).model;
-      var riseMin = minutesOf(model && model.sun.rise);
-      var setMin = minutesOf(model && model.sun.set);
-      if (riseMin !== null && setMin !== null && setMin > riseMin) {
-        var pos = arcPos((nowMin - riseMin) / (setMin - riseMin));
-        sun.style.left = pos.x.toFixed(1) + "%";
-        sun.style.top = pos.y.toFixed(1) + "%";
-        rays.style.left = pos.x.toFixed(1) + "%";
-        rays.style.top = pos.y.toFixed(1) + "%";
-      }
-    }
-    if (scene.moon && nowMin !== null) {
-      var model2 = activeEntry(self) && activeEntry(self).model;
-      var setM = minutesOf(model2 && model2.sun.set);
-      var riseM = minutesOf(model2 && model2.sun.rise);
-      if (setM !== null && riseM !== null) {
-        var nightLen = 1440 - setM + riseM;
-        var into = nowMin >= setM ? nowMin - setM : nowMin + 1440 - setM;
-        var mpos = arcPos(nightLen > 0 ? into / nightLen : 0.5);
-        moon.style.left = mpos.x.toFixed(1) + "%";
-        moon.style.top = mpos.y.toFixed(1) + "%";
-      }
-    }
-  }
-
-  /// 场景色（manifest theme.providers）写内联样式；透明度 = hex + 两位 alpha 后缀。
-  function applyPalette(self, scene) {
-    var ctx = self.ctx;
-
-    var skyId = skyProviderOf(scene);
-    var skyTop = themeColor(ctx, skyId, "accent", "var(--surface-tertiary)");
-    var skyBottom = themeColor(ctx, skyId, "accentTo", skyTop);
-    q(self, ".wx-sky").style.backgroundImage =
-      "linear-gradient(180deg, " + skyTop + " 0%, " + skyBottom + " 100%)";
-
-    // 星光。
-    var starColor = themeColor(ctx, "moon", "accent", "var(--text-primary)");
-    var starA = q(self, ".wx-stars-a");
-    starA.style.backgroundImage = "radial-gradient(circle, " + withAlpha(starColor, "cc") + " 1px, transparent 2px)";
-    starA.style.backgroundSize = "28px 28px";
-    var starB = q(self, ".wx-stars-b");
-    starB.style.backgroundImage = "radial-gradient(circle, " + withAlpha(starColor, "77") + " 1px, transparent 2px)";
-    starB.style.backgroundSize = "40px 40px";
-
-    // 日 / 月。
-    var sunColor = themeColor(ctx, "sun", "accent", "var(--text-primary)");
-    var sunTo = themeColor(ctx, "sun", "accentTo", sunColor);
+    // 日 / 月本体：落在辉光中心。
     var sunEl = q(self, ".wx-sun");
-    sunEl.style.backgroundImage =
-      "radial-gradient(circle, " + withAlpha(sunColor, "ee") + " 0%, " + withAlpha(sunTo, "99") + " 22%, " +
-      withAlpha(sunTo, "44") + " 44%, transparent 68%)";
-
-    var rayStops = [];
-    for (var r = 0; r < 8; r++) {
-      rayStops.push(
-        withAlpha(sunColor, "22") + " " + r * 45 + "deg " + (r * 45 + 7) + "deg, transparent " + (r * 45 + 7) + "deg " + (r + 1) * 45 + "deg");
+    var moonEl = q(self, ".wx-moon");
+    if (sunEl) {
+      sunEl.style.left = lightX.toFixed(1) + "%";
+      sunEl.style.top = lightY.toFixed(1) + "%";
     }
-    q(self, ".wx-rays").style.backgroundImage = "conic-gradient(" + rayStops.join(", ") + ")";
-
-    var moonColor = themeColor(ctx, "moon", "accent", "var(--text-primary)");
-    var moonTo = themeColor(ctx, "moon", "accentTo", moonColor);
-    var shadowColor = themeColor(ctx, "sky-night", "accent", "var(--surface-tertiary)");
-    var info = scene.moonInfo;
-    var shadowX = 50 + (1 - info.illum) * 100 * (info.waxing ? -1 : 1);
-    q(self, ".wx-moon").style.backgroundImage = [
-      "radial-gradient(circle at " + shadowX.toFixed(1) + "% 50%, " + shadowColor + " 0 44%, transparent 48%)",
-      "radial-gradient(circle at 50% 50%, " + moonColor + " 0 42%, " + withAlpha(moonTo, "cc") + " 52%, transparent 62%)",
-    ].join(", ");
-
-    // 云（两块渐变自我重复成 tile，横向漂移无缝）。
-    var stormy = scene.family === "storm";
-    var cloudColor = stormy
-      ? themeColor(ctx, "sky-storm", "accentTo", "var(--text-tertiary)")
-      : themeColor(ctx, "cloud", "accent", "var(--text-tertiary)");
-    var cloudTo = themeColor(ctx, "cloud", "accentTo", cloudColor);
-    var cloudA = q(self, ".wx-clouds-a");
-    cloudA.style.backgroundImage = [
-      "radial-gradient(ellipse 62% 36% at 50% 30%, " + withAlpha(cloudColor, "c4") + ", transparent 72%)",
-      "radial-gradient(ellipse 44% 26% at 26% 64%, " + withAlpha(cloudTo, "a8") + ", transparent 74%)",
-    ].join(", ");
-    cloudA.style.backgroundSize = "50% 100%";
-    cloudA.style.backgroundRepeat = "repeat-x";
-    var cloudB = q(self, ".wx-clouds-b");
-    cloudB.style.backgroundImage = [
-      "radial-gradient(ellipse 52% 30% at 50% 58%, " + withAlpha(cloudTo, "88") + ", transparent 72%)",
-      "radial-gradient(ellipse 36% 22% at 78% 26%, " + withAlpha(cloudColor, "77") + ", transparent 74%)",
-    ].join(", ");
-    cloudB.style.backgroundSize = "50% 100%";
-    cloudB.style.backgroundRepeat = "repeat-x";
-
-    // 雨丝：斜度随风（风向 = 风吹来的方向）；条纹垂直于渐变方向 → 垂直雨丝用 ~96deg 而不是 180deg。
-    // 周期与 CSS keyframes 严格一致（48 / 32 / 56）。
-    var rainColor = themeColor(ctx, "rain", "accent", "var(--text-primary)");
-    var gust = (activeEntry(self) && activeEntry(self).model && activeEntry(self).model.now.gust) || 0;
-    var slant = Math.min(14, Math.round(gust / 5));
-    var angle = 96 + slant;
-    rainLayer(q(self, ".wx-rain-a"), angle, 48, 8, 2, rainColor, "44");
-    rainLayer(q(self, ".wx-rain-b"), angle - 5, 32, 6, 2, rainColor, "36");
-    rainLayer(q(self, ".wx-rain-c"), angle + 4, 56, 12, 3, rainColor, "2a");
-
-    // 雪花（tile 周期 28 / 48，与 keyframes 的 56 / 48 对齐；粒径小、透明度低，
-    // 文字区由 scrim 压暗顺带把雪淡出，不遮读数）。
-    var snowColor = themeColor(ctx, "snow", "accent", "var(--text-primary)");
-    snowLayer(q(self, ".wx-snow-a"), 28, 2, snowColor, "99");
-    snowLayer(q(self, ".wx-snow-b"), 48, 2, snowColor, "77");
-
-    // 雾带。
-    var fogColor = themeColor(ctx, "fog", "accent", "var(--text-tertiary)");
-    var fogTo = themeColor(ctx, "fog", "accentTo", fogColor);
-    var fogEl = q(self, ".wx-fog");
-    fogEl.style.backgroundImage = [
-      "radial-gradient(ellipse 58% 28% at 50% 42%, " + withAlpha(fogColor, "4a") + ", transparent 76%)",
-      "radial-gradient(ellipse 48% 24% at 30% 70%, " + withAlpha(fogTo, "3c") + ", transparent 78%)",
-    ].join(", ");
-    fogEl.style.backgroundSize = "50% 100%";
-    fogEl.style.backgroundRepeat = "repeat-x";
-
-    // 闪电（闪光层 + 雷光轮廓）。
-    var boltColor = themeColor(ctx, "bolt", "accent", "var(--text-primary)");
-    var boltTo = themeColor(ctx, "bolt", "accentTo", boltColor);
-    q(self, ".wx-lightning").style.backgroundImage =
-      "radial-gradient(ellipse at 50% 10%, " + withAlpha(boltColor, "99") + " 0%, " + withAlpha(boltTo, "55") + " 46%, transparent 78%)";
-    q(self, ".wx-bolt").style.backgroundImage = "linear-gradient(180deg, " + boltColor + ", " + boltTo + ")";
-
-    // 彩虹：色相从日光色板派生（运行时计算，无颜色字面量）。
-    var arcs = self.el.querySelectorAll(".wx-rainbow i");
-    var offsets = [0, 36, 82, 150, 198, 242];
-    for (var a = 0; a < arcs.length && a < offsets.length; a++) {
-      var c = hueRotate(sunColor, offsets[a]);
-      arcs[a].style.borderTopColor = c;
-      arcs[a].style.borderLeftColor = c;
-      arcs[a].style.borderRightColor = c;
+    if (moonEl) {
+      moonEl.style.left = lightX.toFixed(1) + "%";
+      moonEl.style.top = lightY.toFixed(1) + "%";
     }
   }
 
-  function rainLayer(el, angle, period, gap, width, color, alpha) {
-    el.style.backgroundImage =
-      "repeating-linear-gradient(" + angle + "deg, transparent 0 " + gap + "px, " +
-      withAlpha(color, alpha) + " " + gap + "px " + (gap + width) + "px, transparent " +
-      (gap + width) + "px " + period + "px)";
-  }
-
-  function snowLayer(el, tile, dot, color, alpha) {
-    function blob(x, y) {
-      return "radial-gradient(circle at " + x + "% " + y + "%, " + withAlpha(color, alpha) + " " + dot + "px, transparent " + (dot + 1) + "px)";
-    }
-    el.style.backgroundImage = [blob(22, 32), blob(68, 64), blob(46, 88)].join(", ");
-    el.style.backgroundSize = tile + "px " + tile + "px";
-  }
+  /* ---- 渲染 -------------------------------------------------------------- */
 
   function q(self, selector) {
     return self.el.querySelector(selector);
   }
-
-  /* ---- 渲染 -------------------------------------------------------------- */
 
   function activeEntry(self) {
     for (var i = 0; i < self.entries.length; i++) {
@@ -817,94 +1143,193 @@
       return;
     }
     var entry = activeEntry(self);
-    renderPlaces(self);
+    renderMeta(self, entry);
     if (!entry || !entry.model) {
       renderEmpty(self, entry);
       self.scene = null;
       applyScene(self);
       return;
     }
-    self.activeNowTime = entry.model.now.time;
+    self.activeModel = entry.model;
     self.scene = sceneOf(entry.model);
-    renderNow(self, entry);
+    renderHero(self, entry);
     renderHours(self, entry);
     renderDays(self, entry);
-    renderDetails(self, entry);
+    renderMetrics(self, entry);
     renderFoot(self, entry);
     applyScene(self);
+    syncLayout(self);
   }
 
   function renderEmpty(self, entry) {
+    q(self, ".wx-hero").innerHTML = '<div class="wx-empty">' + escapeHtml(entry && entry.error ? "暂时拿不到天气（检查网络）" : "正在获取天气…") + "</div>";
     q(self, ".wx-hours").innerHTML = "";
     q(self, ".wx-days").innerHTML = "";
-    q(self, ".wx-details").innerHTML = "";
+    q(self, ".wx-metrics").innerHTML = "";
     q(self, ".wx-foot").innerHTML = "";
-    var msg = entry && entry.error ? "暂时拿不到天气（检查网络）" : "加载中…";
-    q(self, ".wx-now").innerHTML = '<div class="wx-empty">' + escapeHtml(msg) + "</div>";
   }
 
-  function renderPlaces(self) {
-    var container = q(self, ".wx-places");
-    if (self.entries.length <= 1) {
-      container.innerHTML = "";
-      return;
-    }
+  /// 顶栏：地点名（单地点也显示）+ 多地点切换 + 更新时间。
+  function renderMeta(self, entry) {
+    var container = q(self, ".wx-meta");
     var unit = unitOf(self.ctx);
     var html = [];
-    for (var i = 0; i < self.entries.length; i++) {
-      var entry = self.entries[i];
-      var label = (entry.place && entry.place.label) || entry.query;
-      var temp = entry.model ? fmtTemp(entry.model.now.temp, unit) + "°" : "--°";
-      html.push(
-        '<button class="wx-place" type="button" role="tab" data-key="' + escapeHtml(entry.key) + '"' +
-        ' aria-selected="' + (entry.key === self.active ? "true" : "false") + '"' +
-        ' title="切换到 ' + escapeHtml(label) + '">' +
-        '<span class="wx-place-name">' + escapeHtml(label) + "</span>" +
-        '<span class="wx-place-temp">' + escapeHtml(temp) + "</span></button>");
+    if (self.entries.length > 1) {
+      for (var i = 0; i < self.entries.length; i++) {
+        var e = self.entries[i];
+        var label = (e.place && e.place.label) || e.query;
+        var temp = e.model ? fmtTemp(e.model.now.temp, unit) + "°" : "--°";
+        html.push(
+          '<button class="wx-place' + (e.key === self.active ? " is-on" : "") + '" type="button" role="tab" data-key="' +
+          escapeHtml(e.key) + '" aria-selected="' + (e.key === self.active ? "true" : "false") + '" title="切换到 ' +
+          escapeHtml(label) + '"><span class="wx-place-name">' + escapeHtml(label) + '</span><span class="wx-place-temp">' +
+          escapeHtml(temp) + "</span></button>"
+        );
+      }
+    } else {
+      var only = entry && ((entry.place && entry.place.label) || entry.query);
+      html.push('<span class="wx-place-name wx-place-single">' + escapeHtml(only || "当前位置") + "</span>");
     }
+    var updated = entry && entry.model ? fmtClock(entry.model.now.time) : "—";
+    html.push('<span class="wx-updated">' + escapeHtml(updated) + " 更新</span>");
     container.innerHTML = html.join("");
   }
 
-  /// 天气字形（自绘 SVG 线性图标，单色 currentColor）：emoji 是廉价感的头号来源，不再用。
-  var GLYPHS = {
-    sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/>',
-    moon: '<path d="M20 14.7A8.5 8.5 0 0 1 9.3 4 8.5 8.5 0 1 0 20 14.7z"/>',
-    cloud: '<path d="M7.2 18.6h9.6a3.9 3.9 0 0 0 .5-7.8 5.9 5.9 0 0 0-11.2 1.5 3.4 3.4 0 0 0 1.1 6.3z"/>',
-    suncloud: '<circle cx="8.8" cy="7.4" r="3"/><path d="M8.8 2.2v1.4M8.8 11.2v1.4M3.6 7.4h1.4M12.6 7.4h1.4"/><path d="M8.4 19.6h8a3.6 3.6 0 0 0 .4-7.1 5.5 5.5 0 0 0-10.2 1.3 3.2 3.2 0 0 0 1.8 5.8z"/>',
-    rain: '<path d="M7.2 15.2h9.6a3.9 3.9 0 0 0 .5-7.8 5.9 5.9 0 0 0-11.2 1.5 3.4 3.4 0 0 0 1.1 6.3z"/><path d="M8.7 18.2l-1.1 2.6M12.6 18.2l-1.1 2.6M16.5 18.2l-1.1 2.6"/>',
-    snow: '<path d="M7.2 15.2h9.6a3.9 3.9 0 0 0 .5-7.8 5.9 5.9 0 0 0-11.2 1.5 3.4 3.4 0 0 0 1.1 6.3z"/><circle cx="8.7" cy="19.3" r="0.9"/><circle cx="12.6" cy="20.7" r="0.9"/><circle cx="16.5" cy="19.3" r="0.9"/>',
-    storm: '<path d="M7.2 15.2h9.6a3.9 3.9 0 0 0 .5-7.8 5.9 5.9 0 0 0-11.2 1.5 3.4 3.4 0 0 0 1.1 6.3z"/><path d="M13.2 17.4l-2.7 3.9h3.1l-2.1 3.2"/>',
-    fog: '<path d="M4.6 9.2c2-1.2 4 .9 6 0s4-1.1 6 0M5.6 13c2-1.2 4 .9 6 0s4-1.1 6 0M4.6 16.8c2-1.2 4 .9 6 0s4-1.1 6 0"/>',
-  };
+  /// Hero：巨大温度 + 天气图标 + 现象 + 体感 + 高低温。
+  function renderHero(self, entry) {
+    var model = entry.model;
+    var unit = unitOf(self.ctx);
+    var scene = self.scene;
+    var day = model.days.length ? model.days[0] : null;
 
-  function glyph(name) {
-    return '<span class="wx-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-      'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + (GLYPHS[name] || GLYPHS.cloud) + "</svg></span>";
+    var hilo = "";
+    if (day) {
+      hilo =
+        '<span class="wx-hilo"><span class="wx-hilo-k">高</span>' + escapeHtml(fmtTemp(day.tmax, unit)) +
+        '°<span class="wx-hilo-sep"></span><span class="wx-hilo-k">低</span>' + escapeHtml(fmtTemp(day.tmin, unit)) + "°</span>";
+    }
+
+    var tint = providerHex(self.ctx, scene.tint);
+    var glyphEl = '<span class="wx-hero-glyph">' + glyphSvg(scene.glyph, "wx-glyph-svg") + "</span>";
+    if (tint) {
+      glyphEl = '<span class="wx-hero-glyph" style="color:' + tint + '">' + glyphSvg(scene.glyph, "wx-glyph-svg") + "</span>";
+    }
+
+    q(self, ".wx-hero").innerHTML = [
+      '<div class="wx-hero-main">',
+      "  " + glyphEl,
+      '  <span class="wx-temp"><span class="wx-temp-num">' + escapeHtml(fmtTemp(model.now.temp, unit)) + '</span><span class="wx-temp-unit">°' + unit + "</span></span>",
+      "</div>",
+      '<div class="wx-hero-sub">',
+      '  <span class="wx-desc">' + escapeHtml(scene.label) + "</span>",
+      '  <span class="wx-feels">体感 ' + escapeHtml(fmtTemp(model.now.feels, unit)) + "°</span>",
+      "  " + hilo,
+      "</div>",
+    ].join("");
+
+    q(self, ".wx-hero").setAttribute(
+      "aria-label",
+      "当前天气：" + scene.label + " " + fmtTemp(model.now.temp, unit) + " 度，体感 " + fmtTemp(model.now.feels, unit) + " 度" +
+      (day ? "，最高 " + fmtTemp(day.tmax, unit) + " 最低 " + fmtTemp(day.tmin, unit) : "")
+    );
   }
 
-  function glyphFor(code, isDay) {
-    if (code === 0) {
-      return isDay ? "sun" : "moon";
+  /// 24 小时：温度曲线（带极值标注）+ 同一 x 轴上的降水概率柱（柱贴底部基线）。
+  function renderHours(self, entry) {
+    var model = entry.model;
+    var unit = unitOf(self.ctx);
+    var hours = model.hours;
+    var section = q(self, ".wx-hours");
+    if (!hours.length) {
+      section.innerHTML = "";
+      return;
     }
-    if (code === 1 || code === 2) {
-      return isDay ? "suncloud" : "cloud";
+
+    var lo = Infinity;
+    var hi = -Infinity;
+    hours.forEach(function (h) {
+      var t = toUnit(h.temp, unit);
+      if (t === null) {
+        return;
+      }
+      lo = Math.min(lo, t);
+      hi = Math.max(hi, t);
+    });
+    if (!isFinite(lo) || !isFinite(hi) || hi - lo < 1) {
+      if (!isFinite(lo)) {
+        lo = 0;
+        hi = 1;
+      } else {
+        hi = lo + 1;
+      }
     }
-    if (code === 3) {
-      return "cloud";
+
+    var n = hours.length;
+    var span = Math.max(1, n - 1);
+    var pts = [];
+    for (var i = 0; i < n; i++) {
+      var t = toUnit(hours[i].temp, unit);
+      var y = t === null ? 30 : 32 - ((t - lo) / (hi - lo)) * 24;
+      pts.push([Math.round(((i * 230) / span + 5) * 10) / 10, Math.round(y * 10) / 10]);
     }
-    if (code === 45 || code === 48) {
-      return "fog";
+    var line = smoothPath(pts);
+    var area = line + " L" + pts[n - 1][0] + ",34 L" + pts[0][0] + ",34 Z";
+
+    // 降水概率柱：贴在底部基线上，编码「概率 %」，零值不画（不为了可见而画最小柱）。
+    var rainColor = providerHex(self.ctx, "rain");
+    var bars = [];
+    var maxPop = 0;
+    for (var k = 0; k < n; k++) {
+      var pop = hours[k].pop === null ? 0 : Math.max(0, Math.min(100, hours[k].pop));
+      maxPop = Math.max(maxPop, pop);
+      if (pop < 10) {
+        continue;
+      }
+      var barH = Math.max(2, (pop / 100) * 14);
+      bars.push(
+        '<rect class="wx-precip-bar" x="' + ((k * 230) / span + 2.8).toFixed(1) + '" y="' + (72 - barH).toFixed(1) +
+        '" width="4" height="' + barH.toFixed(1) + '" rx="1.2"/>'
+      );
     }
-    if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
-      return "snow";
+
+    var ticks = [];
+    for (var j = 0; j < n; j += 3) {
+      var left = (((j * 230) / span + 5) / 240) * 100;
+      ticks.push(
+        '<span class="wx-tick' + (j === 0 ? " is-now" : "") + '" style="left:' + left.toFixed(1) + '%">' + escapeHtml(j === 0 ? "现在" : hours[j].label) + "</span>"
+      );
     }
-    if (code >= 95) {
-      return "storm";
-    }
-    return "rain";
+
+    section.innerHTML = [
+      '<div class="wx-sec-head"><span class="wx-sec-title">未来 24 小时</span>',
+      '<span class="wx-sec-range">' + escapeHtml(fmtTemp(lo, unit)) + "° ~ " + escapeHtml(fmtTemp(hi, unit)) + "°</span></div>",
+      '<div class="wx-chart">',
+      '  <svg class="wx-chart-svg" viewBox="0 0 240 74" preserveAspectRatio="none" aria-hidden="true">',
+      '    <defs><linearGradient id="wx-area-fade" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop class="wx-area-stop" offset="0"/>',
+      '      <stop class="wx-area-stop-end" offset="1"/>',
+      "    </linearGradient></defs>",
+      '    <path class="wx-chart-area" d="' + area + '"/>',
+      '    <path class="wx-chart-line" d="' + line + '" vector-effect="non-scaling-stroke"/>',
+      '    <line class="wx-chart-base" x1="0" y1="72" x2="240" y2="72" vector-effect="non-scaling-stroke"/>',
+      bars.join(""),
+      "  </svg>",
+      '  <span class="wx-now-dot" style="left:' + ((pts[0][0] / 240) * 100).toFixed(1) + "%;top:" + ((pts[0][1] / 74) * 100).toFixed(1) + '%"></span>',
+      "</div>",
+      '<div class="wx-chart-key">' + (maxPop >= 10 ? '<span class="wx-key-drop"></span>降水概率' : "") + "</div>",
+      '<div class="wx-chart-axis">' + ticks.join("") + "</div>",
+    ].join("");
+
+    section.setAttribute(
+      "aria-label",
+      "24 小时预报：" +
+      hours.slice(0, 6).map(function (h) {
+        return h.label + " " + fmtTemp(h.temp, unit) + " 度";
+      }).join("，") + "；最低 " + Math.round(toUnit(lo, unit)) + " 度，最高 " + Math.round(toUnit(hi, unit)) + " 度"
+    );
   }
 
-  /// 温度曲线的平滑路径（中点二次贝塞尔）：数据变成形状，一眼感受到冷暖起伏。
+  /// 温度曲线的平滑路径（中点二次贝塞尔）。
   function smoothPath(pts) {
     if (!pts.length) {
       return "";
@@ -923,112 +1348,13 @@
     return d;
   }
 
-  function renderNow(self, entry) {
-    var model = entry.model;
-    var unit = unitOf(self.ctx);
-    var info = CODES[model.now.code] || { t: "未知" };
-    var day = model.days.length ? model.days[0] : null;
-
-    var hilo = day
-      ? '<div class="wx-now-hilo"><span class="wx-hilo-label">高</span> <b>' + escapeHtml(fmtTemp(day.tmax, unit)) +
-        '\u00b0</b><span class="wx-hilo-gap"></span><span class="wx-hilo-label">低</span> <b>' + escapeHtml(fmtTemp(day.tmin, unit)) + '\u00b0</b></div>'
-      : "";
-
-    q(self, ".wx-now").innerHTML = [
-      '<div class="wx-now-main">',
-      '  <div class="wx-now-temp"><span>' + escapeHtml(fmtTemp(model.now.temp, unit)) + '</span><span class="wx-now-unit">\u00b0' + unit + "</span></div>",
-      '  <div class="wx-now-desc">' + escapeHtml(info.t) + " \u00b7 \u4f53\u611f " + escapeHtml(fmtTemp(model.now.feels, unit)) + "\u00b0</div>",
-      "</div>",
-      hilo,
-    ].join("");
-    q(self, ".wx-now").setAttribute(
-      "aria-label",
-      "\u5f53\u524d\u5929\u6c14\uff1a" + info.t + " " + fmtTemp(model.now.temp, unit) + " \u5ea6\uff0c\u4f53\u611f " + fmtTemp(model.now.feels, unit) + " \u5ea6" +
-      (day ? "\uff0c\u6700\u9ad8 " + fmtTemp(day.tmax, unit) + " \u6700\u4f4e " + fmtTemp(day.tmin, unit) : ""));
-  }
-
-  /// 24 \u5c0f\u65f6 = \u6e29\u5ea6\u66f2\u7ebf + \u964d\u6c34\u67f1 + \u300c\u73b0\u5728\u300d\u6807\u8bb0\u3002
-  function renderHours(self, entry) {
-    var model = entry.model;
-    var unit = unitOf(self.ctx);
-    var hours = model.hours;
-    if (!hours.length) {
-      q(self, ".wx-hours").innerHTML = "";
-      return;
-    }
-
-    var lo = Infinity;
-    var hi = -Infinity;
-    hours.forEach(function (h) {
-      var t = toUnit(h.temp, unit);
-      if (t === null) {
-        return;
-      }
-      lo = Math.min(lo, t);
-      hi = Math.max(hi, t);
-    });
-    if (!isFinite(lo) || !isFinite(hi) || hi - lo < 1) {
-      hi = lo + 1;
-    }
-
-    var n = hours.length;
-    var span = Math.max(1, n - 1);
-    var pts = [];
-    for (var i = 0; i < n; i++) {
-      var t = toUnit(hours[i].temp, unit);
-      var y = t === null ? 46 : 78 - ((t - lo) / (hi - lo)) * 64;
-      pts.push([Math.round(((i * 230) / span + 5) * 10) / 10, Math.round(y * 10) / 10]);
-    }
-    var line = smoothPath(pts);
-    var area = line + " L" + pts[n - 1][0] + ",100 L" + pts[0][0] + ",100 Z";
-
-    var rainColor = themeColor(self.ctx, "rain", "accentTo", "var(--accent-foreground)");
-    var bars = [];
-    for (var k = 0; k < n; k++) {
-      var pop = hours[k].pop === null ? 0 : Math.max(0, Math.min(100, hours[k].pop));
-      if (pop < 10) {
-        continue;
-      }
-      var barH = Math.max(3, (pop / 100) * 34);
-      bars.push('<rect x="' + ((k * 230) / span).toFixed(1) + '" y="' + (98 - barH).toFixed(1) +
-        '" width="5" height="' + barH.toFixed(1) + '" rx="2" fill="' + rainColor + '"/>');
-    }
-
-    var ticks = [];
-    for (var j = 0; j < n; j += 3) {
-      var left = (((j * 230) / span + 5) / 240) * 100;
-      ticks.push(
-        '<span class="wx-tick t' + ticks.length + (j === 0 ? " is-now" : "") + '" style="left:' + left.toFixed(1) + '%">' +
-        escapeHtml(j === 0 ? "\u73b0\u5728" : hours[j].label) + "<i>" + escapeHtml(fmtTemp(hours[j].temp, unit)) + "\u00b0</i></span>");
-    }
-
-    q(self, ".wx-hours").innerHTML = [
-      '<div class="wx-chart" aria-hidden="true">',
-      '  <svg class="wx-chart-svg" viewBox="0 0 240 100" preserveAspectRatio="none">',
-      '    <defs><linearGradient id="wx-area-fade" x1="0" y1="0" x2="0" y2="1">',
-      '      <stop class="wx-area-stop" offset="0"/>',
-      '      <stop class="wx-area-stop-end" offset="1"/>',
-      "    </linearGradient></defs>",
-      '    <path class="wx-chart-area" d="' + area + '"/>',
-      '    <path class="wx-chart-line" d="' + line + '" vector-effect="non-scaling-stroke"/>',
-      bars.join(""),
-      "  </svg>",
-      '  <div class="wx-now-dot" style="left:' + ((pts[0][0] / 240) * 100).toFixed(1) + "%;top:" + pts[0][1] + '%"></div>',
-      "</div>",
-      '<div class="wx-chart-axis">' + ticks.join("") + "</div>",
-    ].join("");
-
-    q(self, ".wx-hours").setAttribute("aria-label", "24 \u5c0f\u65f6\u9884\u62a5\uff1a" +
-      hours.slice(0, 6).map(function (h) {
-        return h.label + " " + fmtTemp(h.temp, unit) + " \u5ea6";
-      }).join("\uff0c") + "\uff0c\u540e\u7eed\u7701\u7565");
-  }
-
+  /// 7 天：横向 7 格。每格一条**水平温度范围条**（全周公共温标）——
+  /// 竖条太细读不出「形状」，水平条能一眼看出当天冷暖在整周里的位置。
   function renderDays(self, entry) {
     var model = entry.model;
     var unit = unitOf(self.ctx);
-    var warm = themeColor(self.ctx, "temp-warm", "accent", themeColor(self.ctx, "sun", "accent", "var(--text-primary)"));
-    var cool = themeColor(self.ctx, "temp-cool", "accent", themeColor(self.ctx, "rain", "accentTo", "var(--text-secondary)"));
+    var cool = providerHex(self.ctx, "temp-cool");
+    var warm = providerHex(self.ctx, "temp-warm");
     var lo = Infinity;
     var hi = -Infinity;
     model.days.forEach(function (d) {
@@ -1040,80 +1366,260 @@
       }
     });
     if (!isFinite(lo) || !isFinite(hi) || hi <= lo) {
-      hi = lo + 1;
+      lo = 0;
+      hi = 1;
     }
+    var range = hi - lo;
 
     var html = [];
     for (var i = 0; i < model.days.length; i++) {
       var d = model.days[i];
       var low = toUnit(d.tmin, unit);
       var high = toUnit(d.tmax, unit);
-      var left = low === null ? 0 : ((low - lo) / (hi - lo)) * 100;
-      var width = low === null || high === null ? 40 : Math.max(6, ((high - low) / (hi - lo)) * 100);
-      var nowT = i === 0 ? toUnit(model.now.temp, unit) : null;
-      var dot = nowT === null
-        ? ""
-        : '<b class="wx-day-now" style="left:' + (((nowT - lo) / (hi - lo)) * 100).toFixed(1) + '%"></b>';
+      // 范围条：整条 = 全周温区，实心段 = 当天 [最低, 最高]。
+      var left = low === null ? 0 : clamp(((low - lo) / range) * 100, 0, 100);
+      var width = low === null || high === null ? 10 : Math.max(10, ((high - low) / range) * 100);
+      var nowMark = "";
+      if (i === 0 && model.now.temp !== null) {
+        // 当前温度在**全周温标**上的位置（与范围条同一坐标系）。
+        var nowPct = clamp(((toUnit(model.now.temp, unit) - lo) / range) * 100, 0, 100);
+        nowMark = '<b class="wx-day-now" style="left:' + nowPct.toFixed(1) + '%"></b>';
+      }
+      var pop = d.pop === null || d.pop < 20 ? "" : '<span class="wx-day-pop"><i class="wx-drop"></i>' + Math.round(d.pop) + "</span>";
       html.push(
-        '<div class="wx-day">' +
-        '<div class="wx-day-name">' + escapeHtml(i === 0 ? "\u4eca\u5929" : weekDayOf(d.date)) + "</div>" +
-        glyph(glyphFor(d.code, true)) +
-        '<div class="wx-day-min">' + escapeHtml(fmtTemp(d.tmin, unit)) + "\u00b0</div>" +
-        '<div class="wx-day-bar"><i style="left:' + left.toFixed(1) + "%;width:" + width.toFixed(1) +
-        "%;background:linear-gradient(90deg, " + cool + ", " + warm + ')"></i>' + dot + "</div>" +
-        '<div class="wx-day-max">' + escapeHtml(fmtTemp(d.tmax, unit)) + "\u00b0</div>" +
-        '<div class="wx-day-pop">' + (d.pop === null || d.pop < 20 ? "" : Math.round(d.pop) + "%") + "</div>" +
-        "</div>");
+        '<div class="wx-day' + (i === 0 ? " is-today" : "") + '">',
+        '<div class="wx-day-name">' + escapeHtml(i === 0 ? "今天" : weekDayOf(d.date)) + "</div>",
+        '<div class="wx-day-glyph">' + glyphSvg(glyphFor(d.code, true), "wx-glyph-svg") + "</div>",
+        '<div class="wx-day-temps"><b>' + escapeHtml(fmtTemp(d.tmax, unit)) + "°</b><span>" + escapeHtml(fmtTemp(d.tmin, unit)) + "°</span></div>",
+        '<div class="wx-day-scale">' +
+          '<i class="wx-day-bar" style="left:' + left.toFixed(1) + "%;width:" + width.toFixed(1) + "%;background:linear-gradient(90deg," +
+          (cool || "currentColor") + "," + (warm || "currentColor") + ')"></i>' + nowMark + "</div>",
+        pop,
+        "</div>"
+      );
     }
     q(self, ".wx-days").innerHTML = html.join("");
-    q(self, ".wx-days").setAttribute("aria-label", "7 \u5929\u9884\u62a5");
+    q(self, ".wx-days").setAttribute("aria-label", "未来 7 天预报");
   }
 
-  /// \u8be6\u60c5 = \u65e0\u76d2\u74f7\u7816\uff08\u6807\u7b7e + \u6570\u503c\u7684\u6392\u7248\u5bf9\u9f50\uff0c\u4e0d\u9760\u7070\u5e95 chip\uff09\u3002
-  function renderDetails(self, entry) {
+  /// 关键指标行（不是 11 瓷砖）：同权重、同基线、无盒子。
+  function renderMetrics(self, entry) {
     var model = entry.model;
     var air = entry.air;
     var unit = unitOf(self.ctx);
     var vis = model.hours.length ? model.hours[0].vis : null;
-    var visText = vis === null ? "\u2014" : vis >= 10000 ? "10km+" : (vis / 1000).toFixed(1) + "km";
-    var dew = model.hours.length ? model.hours[0].dew : null;
+    var visText = vis === null ? "—" : vis >= 10000 ? "10km+" : (vis / 1000).toFixed(1) + "km";
     var uv = model.days.length ? model.days[0].uv : null;
-    var info = moonPhase(new Date());
     var wind = compass(model.now.dir);
     var level = windLevel(model.now.wind);
 
-    function tile(label, value) {
-      return '<div class="wx-tile"><div class="wx-tile-label">' + escapeHtml(label) + '</div><div class="wx-tile-value">' + value + "</div></div>";
+    function item(label, value, extra) {
+      return '<span class="wx-metric"><i>' + escapeHtml(label) + "</i><b>" + value + "</b>" + (extra || "") + "</span>";
     }
 
-    var ARROWS = ["\u2191", "\u2197", "\u2192", "\u2198", "\u2193", "\u2199", "\u2190", "\u2196"];
-    var toDir = model.now.dir === null ? 0 : (Math.round(model.now.dir / 45) + 4) % 8;
-    var windValue = escapeHtml(dash(level === null ? null : level + " \u7ea7")) +
-      " " + ARROWS[toDir] + " " + escapeHtml(wind.name);
+    var windValue =
+      '<svg class="wx-wind" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(' + wind.turn + 'deg)"><path d="M12 4v13M12 17l-4-4M12 17l4-4"/></svg>';
 
     var html = [];
-    html.push(tile("AQI", escapeHtml(air && air.aqi !== null ? Math.round(air.aqi) + " " + aqiWord(air.aqi) : "\u2014")));
-    html.push(tile("湿度", escapeHtml(dash(round(model.now.hum) === null ? null : round(model.now.hum) + "%"))));
-    html.push(tile("风", windValue));
-    html.push(tile("能见度", escapeHtml(visText)));
-    html.push(tile("UV", escapeHtml(uv === null ? "\u2014" : Math.round(uv) + " " + uvWord(uv))));
-    html.push(tile("PM2.5", escapeHtml(air && air.pm25 !== null ? String(Math.round(air.pm25)) : "\u2014") + '<span class="wx-tile-unit">\u03bcg/m\u00b3</span>'));
-    html.push(tile("阵风", escapeHtml(dash(round(model.now.gust) === null ? null : round(model.now.gust) + "km/h"))));
-    html.push(tile("气压", escapeHtml(dash(round(model.now.pressure) === null ? null : round(model.now.pressure) + "hPa"))));
-    html.push(tile("露点", escapeHtml(dash(round(dew) === null ? null : round(dew) + "\u00b0"))));
-    html.push(tile("日出", escapeHtml(fmtClock(model.sun.rise))));
-    html.push(tile("日落", escapeHtml(fmtClock(model.sun.set))));
-    html.push(tile("月相", escapeHtml(info.name) + '<span class="wx-tile-unit">' + Math.round(info.illum * 100) + "%</span>"));
-    q(self, ".wx-details").innerHTML = html.join("");
+    html.push(item("湿度", escapeHtml(dash(round(model.now.hum) === null ? null : round(model.now.hum) + "%"))));
+    html.push(item("风", escapeHtml(dash(level === null ? null : level + " 级")) + " " + escapeHtml(wind.name), windValue));
+    html.push(item("AQI", escapeHtml(air && air.aqi !== null ? Math.round(air.aqi) + " " + aqiWord(air.aqi) : "—")));
+    html.push(item("能见度", escapeHtml(visText)));
+    html.push(item("UV", escapeHtml(uv === null ? "—" : Math.round(uv) + " " + uvWord(uv))));
+    html.push(item("气压", escapeHtml(dash(round(model.now.pressure) === null ? null : round(model.now.pressure) + "hPa"))));
+    q(self, ".wx-metrics").innerHTML = html.join("");
   }
 
   function renderFoot(self, entry) {
-    var now = Date.now();
+    var model = entry.model;
+    var day = model.days.length ? model.days[0] : null;
     var stale = entry.stale ? "缓存 · " : "";
+    var left = day ? "日出 " + escapeHtml(day.rise) + " · 日落 " + escapeHtml(day.set) : "";
     q(self, ".wx-foot").innerHTML = [
-      "<span>" + escapeHtml(stale + relTime(entry.at, now)) + "</span>",
-      '<span class="wx-mute wx-hide-tight">数据 open-meteo</span>',
+      "<span>" + escapeHtml(left) + "</span>",
+      '<span class="wx-foot-right">' + escapeHtml(stale + relTime(entry.at, Date.now())) + " · open-meteo</span>",
     ].join("");
+  }
+
+  /* ---- 尺寸 / 布局（块级降级）-------------------------------------------- */
+
+  // 变体：保留哪些块（按价值从高到低）。丢弃顺序 = metrics → days → hours（先丢紧凑的、再丢曲线）。
+  var VARIANT_SETS = [
+    ["hours", "days", "metrics"],
+    ["hours", "days"],
+    ["hours"],
+    [],
+  ];
+
+  function setBlocks(self, set) {
+    var blocks = ["hours", "days", "metrics"];
+    for (var i = 0; i < blocks.length; i++) {
+      var el = q(self, ".wx-" + blocks[i]);
+      if (el) {
+        el.classList.toggle("is-off", set.indexOf(blocks[i]) < 0);
+      }
+    }
+    self.blocks = set.slice();
+    self.variant = indexOfSet(set);
+  }
+
+  function indexOfSet(set) {
+    for (var i = 0; i < VARIANT_SETS.length; i++) {
+      if (VARIANT_SETS[i].join(",") === set.join(",")) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  /// 各段的自然高度（逐段量，不靠 flex 布局反推 —— 那样量出来的值不可信）。
+  ///
+  /// 关键：被隐藏（is-off）的块必须**先显示再量**（display:none 的元素量出来是 0），
+  /// 否则「完整布局需要多高」会被当前变体污染 → 降档判断失真。
+  function measurePieces(self) {
+    var out = { meta: 0, hero: 0, hours: 0, days: 0, metrics: 0, foot: 0 };
+    var meta = q(self, ".wx-meta");
+    var hero = q(self, ".wx-hero");
+    var foot = q(self, ".wx-foot");
+    if (meta) {
+      out.meta = meta.getBoundingClientRect().height;
+    }
+    if (hero) {
+      // Hero 是 flex:1（会拉伸），量它的自然高度需临时脱钩。
+      var prevFlex = hero.style.flex;
+      hero.style.flex = "0 0 auto";
+      out.hero = hero.getBoundingClientRect().height;
+      hero.style.flex = prevFlex;
+    }
+    if (foot) {
+      out.foot = foot.getBoundingClientRect().height;
+    }
+    var blocks = ["hours", "days", "metrics"];
+    var hidden = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var el = q(self, ".wx-" + blocks[i]);
+      if (!el) {
+        continue;
+      }
+      if (el.classList.contains("is-off")) {
+        el.classList.remove("is-off");
+        hidden.push(el);
+      }
+      out[blocks[i]] = el.getBoundingClientRect().height;
+    }
+    for (var h = 0; h < hidden.length; h++) {
+      hidden[h].classList.add("is-off");
+    }
+    return out;
+  }
+
+  /// 某个块组合下，内容区需要的总高（累加各段 + 间隙 + 内边距）。
+  function requiredHeight(pieces, set) {
+    var h = pieces.meta + pieces.hero + pieces.foot;
+    h += 32; // .wx-content 的上下内边距
+    h += 8; // Hero 底部内边距
+    h += 8; // 页脚顶部内边距
+    for (var i = 0; i < set.length; i++) {
+      h += pieces[set[i]] || 0;
+    }
+    h += Math.max(0, set.length - 1) * 12; // 数据块之间的间隙
+    return h;
+  }
+
+  /// 选块组合：**默认保持完整布局**，只在卡片被用户主动缩小时降档。
+  ///
+  /// **防塌缩**（关键）：网格模式下宿主按插件上报的自然高度给 iframe，于是
+  /// bodyH ≈ 我们自己的自然高度 → 一旦因「装不下」丢块 → 上报变矮 → 宿主变矮 → 更装不下 → 无限塌缩。
+  /// 所以降档的判据不是「bodyH 比完整高度小多少」，而是「bodyH 是不是被**外部**压小了」：
+  /// 用一个高水位（self.cap）记住“用户当时把卡缩到多高”，只有 bodyH 超过它才允许升档。
+  /// 网格模式下 bodyH 始终跟随我们自己的高度 → 永远不会越过 cap → 不会塌缩。
+  function syncLayout(self) {
+    var el = self.el;
+    if (!el) {
+      return;
+    }
+    var size = self.ctx.size || {};
+    var bodyH = size.h || 0;
+    if (bodyH <= 0) {
+      return;
+    }
+    var pieces = measurePieces(self);
+    var full = requiredHeight(pieces, VARIANT_SETS[0]);
+    var idx = indexOfSet(self.blocks || VARIANT_SETS[0]);
+    var last = VARIANT_SETS.length - 1;
+
+    // 被外部压缩过？= bodyH 明显小于完整布局所需高度（差距 > 20%）。
+    var squeezed = bodyH < full * 0.8;
+    if (squeezed) {
+      // 记住用户压到的高度（高水位只会变低）→ 升档要跨过它。
+      self.cap = self.cap === null || bodyH < self.cap ? bodyH : self.cap;
+    }
+
+    if (squeezed || self.cap !== null) {
+      // 降档：装不下就丢一块（块级，绝不露半行）。到最后一档仍装不下就停（不再越界）。
+      while (idx < last && requiredHeight(pieces, VARIANT_SETS[idx]) > bodyH + FIT_TOLERANCE) {
+        idx++;
+        setBlocks(self, VARIANT_SETS[idx]);
+      }
+      // 升档：只有卡片被放大回高水位以上才升（否则会卡在低档 / 塌缩），
+      // 且上一档必须**装得下**（防抖由高水位提供，这里不再重复要求富余）。
+      while (idx > 0 && bodyH > (self.cap || 0) + PROMOTE_SLACK &&
+        requiredHeight(pieces, VARIANT_SETS[idx - 1]) <= bodyH) {
+        idx--;
+        setBlocks(self, VARIANT_SETS[idx]);
+      }
+    }
+    applyScene(self);
+  }
+
+  /* ---- 外观 -------------------------------------------------------------- */
+
+  function syncAppearance(self) {
+    var a = self.ctx.appearance || {};
+    self.el.classList.toggle("static", !!a.reducedMotion || !animationsOn(self.ctx));
+    self.el.classList.toggle("saver", a.performanceTier === "saver");
+    self.el.classList.toggle("hc", !!a.highContrast);
+  }
+
+  /* ---- 闪电节奏（局部、偶发）-------------------------------------------- */
+
+  function lightningTick(self) {
+    if (!self.el || self.el.classList.contains("static") || self.el.classList.contains("saver")) {
+      return;
+    }
+    if (!self.scene || self.scene.storm !== 1) {
+      return;
+    }
+    if (Math.random() > 0.05) {
+      return;
+    }
+    if (self.flashTimer) {
+      return;
+    }
+    self.el.classList.add("flashing");
+    self.flashTimer = setTimeout(function () {
+      self.flashTimer = null;
+      if (self.el) {
+        self.el.classList.remove("flashing");
+      }
+    }, 620);
+  }
+
+  /// 秒级节拍：1/30 拍做「过期重拉 + 脚注刷新」，其余拍只管闪电随机节奏。
+  function tick(self) {
+    self.ticks++;
+    lightningTick(self);
+    if (self.ticks % 30 !== 0) {
+      return;
+    }
+    var now = Date.now();
+    self.entries.forEach(function (entry) {
+      var limit = entry.key === self.active ? 10 * 60000 : 30 * 60000;
+      if (!entry.loading && (!entry.model || now - entry.at > limit)) {
+        refreshEntry(self, entry);
+      }
+    });
+    renderFoot(self, activeEntry(self) || { at: 0, stale: false });
   }
 
   /* ---- 数据调度 ---------------------------------------------------------- */
@@ -1135,7 +1641,7 @@
       }
       seen[key] = true;
       out.push({ key: key, query: isAuto ? "自动定位" : item, auto: isAuto });
-      if (out.length >= 8) {
+      if (out.length >= CACHE_LIMIT) {
         break;
       }
     }
@@ -1147,21 +1653,22 @@
 
   function resolvePlace(self, spec, cachedPlace) {
     if (spec.auto) {
-      return locateAuto(self.ctx).then(function (place) {
-        return { key: spec.key, query: spec.query, label: place.label, lat: place.lat, lon: place.lon };
-      }).catch(function (err) {
-        if (cachedPlace) {
-          return cachedPlace;
-        }
-        throw err;
-      });
+      return locateAuto(self.ctx)
+        .then(function (place) {
+          return { key: spec.key, query: spec.query, label: place.label, lat: place.lat, lon: place.lon };
+        })
+        .catch(function (err) {
+          if (cachedPlace) {
+            return cachedPlace;
+          }
+          throw err;
+        });
     }
     return geocode(self.ctx, spec.query).then(function (place) {
       return { key: spec.key, query: spec.query, label: place.label, lat: place.lat, lon: place.lon };
     });
   }
 
-  /// 拉一个地点的天气 + 空气（空气失败不连坐）。
   function refreshEntry(self, entry) {
     if (entry.loading) {
       return Promise.resolve();
@@ -1196,7 +1703,6 @@
       });
   }
 
-  /// 设置里的地点列表变化 → 重建条目（保留同 key 的缓存），再逐个拉数据。
   function reloadLocations(self) {
     var specs = parseLocations(self.ctx.settings);
     var previous = {};
@@ -1242,18 +1748,20 @@
         return null;
       })
       .then(function (map) {
-        return self.ctx.storage.get(ACTIVE_KEY).catch(function () {
-          return null;
-        }).then(function (active) {
-          self.cache = map && typeof map === "object" ? map : {};
-          if (typeof active === "string" && active) {
-            self.active = active;
-          }
-        });
+        return self.ctx.storage
+          .get(ACTIVE_KEY)
+          .catch(function () {
+            return null;
+          })
+          .then(function (active) {
+            self.cache = map && typeof map === "object" ? map : {};
+            if (typeof active === "string" && active) {
+              self.active = active;
+            }
+          });
       });
   }
 
-  /// 缓存 = 每个地点的上次结果（上限 8，单值 16KB 内的紧凑模型）。
   function writeCache(self) {
     try {
       var map = {};
@@ -1295,132 +1803,6 @@
     }
   }
 
-  /* ---- 外观 / 尺寸 / 闪电 ------------------------------------------------ */
-
-  function syncAppearance(self) {
-    var a = self.ctx.appearance || {};
-    self.el.classList.toggle("static", !!a.reducedMotion || !animationsOn(self.ctx));
-    self.el.classList.toggle("saver", a.performanceTier === "saver");
-    self.el.classList.toggle("hc", !!a.highContrast);
-  }
-
-  /* 尺寸自适应 = 变体阶梯（0=完整 → 1=h-md → 2=h-sm → 3=h-xs，隐藏规则在 CSS）。
-     只选「塞得进当前高度」的最大变体：
-     - 挤压超出预算才降档（预算 = max(24px, 高度×22%)；小挤压靠渐隐收边不丢内容）；
-     - 富余超 PROMOTE_SLACK 才升档（迟滞，防边界上反复抖）。
-     阶梯跟着**实际栈高**走（宽度变化会改栈高），不写死高度阈值 ——
-     旧实现的固定阈值（560/420/220）比各变体的自然高度高一截，内容提前降级、
-     剩下的内容只占上方，卡片下方出现大片空白（2026-12-17 拖拽目检）。 */
-  var VARIANT_MAX = 3;
-  var SQUEEZE_BUDGET = 24;
-  var SQUEEZE_RATIO = 0.28;
-  var PROMOTE_SLACK = 48;
-
-  function setVariant(self, level) {
-    self.el.classList.toggle("h-md", level >= 1);
-    self.el.classList.toggle("h-sm", level >= 2);
-    self.el.classList.toggle("h-xs", level >= 3);
-  }
-
-  /// 变体栈高：临时脱钩 flex 拉伸（flex: 0 0 auto + height: auto）同步量一次再恢复。
-  /// 只设 height:auto 不够 —— 父链是 flex 列布局，拉伸会压过 inline height，
-  /// 量到的是「被压扁的高」（降级阶梯会永不降档）。
-  function stackHeight(el) {
-    var prevFlex = el.style.flex;
-    var prevHeight = el.style.height;
-    el.style.flex = "0 0 auto";
-    el.style.height = "auto";
-    var h = el.scrollHeight;
-    el.style.flex = prevFlex;
-    el.style.height = prevHeight;
-    return Math.ceil(h);
-  }
-
-  /// 被裁掉的段尾挂 .clipped（CSS 渐隐收边）。
-  function syncClipped(self) {
-    [".wx-hours", ".wx-days", ".wx-details"].forEach(function (sel) {
-      var node = self.el.querySelector(sel);
-      if (!node) return;
-      node.classList.toggle("clipped", node.scrollHeight > node.clientHeight + 1);
-    });
-  }
-
-  function syncSize(self) {
-    var el = self.el;
-    if (!el) return;
-    var size = self.ctx.size || {};
-    var bodyH = size.h || 0;
-    if (bodyH <= 0) return;
-    var level = self.variantLevel == null ? 0 : self.variantLevel;
-    var budget = Math.max(SQUEEZE_BUDGET, Math.round(bodyH * SQUEEZE_RATIO));
-    if (stackHeight(el) > bodyH + budget) {
-      while (level < VARIANT_MAX && stackHeight(el) > bodyH + budget) {
-        level++;
-        setVariant(self, level);
-      }
-    } else {
-      while (level > 0) {
-        setVariant(self, level - 1);
-        if (stackHeight(el) + PROMOTE_SLACK <= bodyH) {
-          level--;
-        } else {
-          setVariant(self, level);
-          break;
-        }
-      }
-    }
-    self.variantLevel = level;
-    syncClipped(self);
-  }
-
-  /// 雷暴的随机闪电节奏：托管定时器按概率触发一次性 class（dispose 清理）。
-  function lightningTick(self) {
-    if (!self.el || self.el.classList.contains("static") || self.el.classList.contains("saver")) {
-      return;
-    }
-    if (!self.scene || self.scene.family !== "storm") {
-      return;
-    }
-    if (Math.random() > 0.045) {
-      return;
-    }
-    if (self.flashTimer) {
-      return;
-    }
-    self.el.classList.add("flashing");
-    if (Math.random() < 0.35) {
-      self.el.classList.add("bolting");
-      var bolt = q(self, ".wx-bolt");
-      if (bolt) {
-        bolt.style.left = (10 + 55 * Math.random()).toFixed(1) + "%";
-      }
-    }
-    self.flashTimer = setTimeout(function () {
-      self.flashTimer = null;
-      if (self.el) {
-        self.el.classList.remove("flashing");
-        self.el.classList.remove("bolting");
-      }
-    }, 760);
-  }
-
-  /// 秒级节拍：1/30 拍做「过期重拉 + 脚注刷新」，其余拍只管闪电随机节奏。
-  function tick(self) {
-    self.ticks++;
-    lightningTick(self);
-    if (self.ticks % 30 !== 0) {
-      return;
-    }
-    var now = Date.now();
-    self.entries.forEach(function (entry) {
-      var limit = entry.key === self.active ? 10 * 60000 : 30 * 60000;
-      if (!entry.loading && (!entry.model || now - entry.at > limit)) {
-        refreshEntry(self, entry);
-      }
-    });
-    renderFoot(self, activeEntry(self) || { at: 0, stale: false });
-  }
-
   /* ---- 生命周期 ---------------------------------------------------------- */
 
   ScreenMate.register({
@@ -1431,39 +1813,30 @@
       this.cache = {};
       this.scene = null;
       this.sceneKey = null;
+      this.sceneSeed = 0;
+      this.activeModel = null;
       this.ticks = 0;
       this.flashTimer = null;
-      this.activeNowTime = null;
-      this.variantLevel = 0;
+      this.variant = 0;
+      this.blocks = VARIANT_SETS[0];
+      this.cap = null; // 高水位：用户把卡片缩到多高（升档要跨过它）
+      this.skyHeight = 240;
 
       ctx.root.innerHTML = [
         '<div class="weather">',
         '  <div class="wx-scene" aria-hidden="true">',
         '    <div class="wx-sky"></div>',
-        '    <div class="wx-stars wx-stars-a"></div>',
-        '    <div class="wx-stars wx-stars-b"></div>',
-        '    <div class="wx-sun"></div>',
-        '    <div class="wx-rays"></div>',
-        '    <div class="wx-moon"></div>',
-        '    <div class="wx-clouds wx-clouds-a"></div>',
-        '    <div class="wx-clouds wx-clouds-b"></div>',
-        '    <div class="wx-rain wx-rain-a"></div>',
-        '    <div class="wx-rain wx-rain-b"></div>',
-        '    <div class="wx-rain wx-rain-c"></div>',
-        '    <div class="wx-snow wx-snow-a"></div>',
-        '    <div class="wx-snow wx-snow-b"></div>',
-        '    <div class="wx-fog"></div>',
-        '    <div class="wx-lightning"></div>',
-        '    <div class="wx-bolt"></div>',
-        '    <div class="wx-rainbow"><i></i><i></i><i></i><i></i><i></i><i></i></div>',
+        '    <div class="wx-fx"></div>',
         '    <div class="wx-scrim"></div>',
         "  </div>",
         '  <div class="wx-content">',
-        '    <div class="wx-places" role="tablist" aria-label="地点"></div>',
-        '    <div class="wx-now" role="status"></div>',
-        '    <div class="wx-hours"></div>',
-        '    <div class="wx-days"></div>',
-        '    <div class="wx-details"></div>',
+        '    <div class="wx-meta"></div>',
+        '    <div class="wx-hero" role="status"></div>',
+        '    <div class="wx-data">',
+        '      <div class="wx-hours"></div>',
+        '      <div class="wx-days"></div>',
+        '      <div class="wx-metrics"></div>',
+        "    </div>",
         '    <div class="wx-foot"></div>',
         "  </div>",
         "</div>",
@@ -1485,13 +1858,12 @@
         writeCache(self);
         renderAll(self);
       };
-      this.el.querySelector(".wx-places").addEventListener("click", this.onPlacesClick);
+      this.el.querySelector(".wx-meta").addEventListener("click", this.onPlacesClick);
     },
 
     start: function () {
       var self = this;
       syncAppearance(this);
-      syncSize(this);
       readCache(this)
         .then(function () {
           hydrateFromCache(self);
@@ -1518,7 +1890,7 @@
     },
 
     onSizeChanged: function () {
-      syncSize(this);
+      syncLayout(this);
     },
 
     onAppearanceChanged: function () {
@@ -1535,9 +1907,9 @@
         this.flashTimer = null;
       }
       if (this.el && this.onPlacesClick) {
-        var places = this.el.querySelector(".wx-places");
-        if (places) {
-          places.removeEventListener("click", this.onPlacesClick);
+        var meta = this.el.querySelector(".wx-meta");
+        if (meta) {
+          meta.removeEventListener("click", this.onPlacesClick);
         }
       }
     },

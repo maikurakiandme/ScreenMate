@@ -3,9 +3,9 @@
   "name": "天气",
   "icon": "🌤",
   "iconGlyph": "E706",
-  "description": "完整天气面板：实况、逐时、7 天、空气质量，天气场景动画随真实天气变化",
+  "description": "完整天气面板：实况、逐时、7 天、空气质量，整卡连续天气场景随真实天气变化",
   "author": "ScreenMate",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
@@ -32,38 +32,38 @@
     "providers": {
       "sky-day": {
         "name": "白日天空",
-        "accent": "#3A6FA8",
-        "accentTo": "#86B4DF"
+        "accent": "#2E5E96",
+        "accentTo": "#9CC6E8"
       },
       "sky-dusk": {
         "name": "暮色天空",
-        "accent": "#3D4E82",
-        "accentTo": "#E98A5B"
+        "accent": "#2B3358",
+        "accentTo": "#E89A6B"
       },
       "sky-night": {
         "name": "夜空",
-        "accent": "#0D1730",
-        "accentTo": "#2A4270"
+        "accent": "#0A1226",
+        "accentTo": "#2A4374"
       },
       "sky-overcast": {
         "name": "阴天",
-        "accent": "#39444F",
-        "accentTo": "#63727F"
+        "accent": "#323A46",
+        "accentTo": "#7A8794"
       },
       "sky-rain": {
         "name": "雨天",
-        "accent": "#3E4C5E",
-        "accentTo": "#728CA3"
+        "accent": "#28323F",
+        "accentTo": "#6A8093"
       },
       "sky-snow": {
         "name": "雪天",
-        "accent": "#445E7A",
-        "accentTo": "#8AA2B8"
+        "accent": "#3A5268",
+        "accentTo": "#B4C8D8"
       },
       "sky-storm": {
         "name": "雷暴",
-        "accent": "#1C2436",
-        "accentTo": "#44506B"
+        "accent": "#151A26",
+        "accentTo": "#434D64"
       },
       "sun": {
         "name": "日光",
@@ -77,8 +77,8 @@
       },
       "cloud": {
         "name": "云层",
-        "accent": "#A8B8C9",
-        "accentTo": "#64768C"
+        "accent": "#D6E1EC",
+        "accentTo": "#8394A8"
       },
       "rain": {
         "name": "雨丝",
@@ -99,6 +99,11 @@
         "name": "闪电",
         "accent": "#FFF6CC",
         "accentTo": "#BFD9FF"
+      },
+      "rainbow": {
+        "name": "彩虹",
+        "accent": "#E85D75",
+        "accentTo": "#5D9BE8"
       },
       "temp-cool": {
         "name": "低温端",
