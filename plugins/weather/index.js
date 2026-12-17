@@ -79,6 +79,9 @@
   var PROMOTE_SLACK = 40;
   // 地平线在卡片高度上的位置（百分比）→ 日月弧与辉光都围着它走。
   var HORIZON_PCT = 44;
+  // 日 / 月（及其光晕）允许到达的最高位置（百分比）→ 不得掉进数据区
+  // （离 24h 曲线太近会被误读成图表数据点 → 截图实证）。
+  var SKY_MAX_PCT = 24;
   // 降水/雪的循环 tile 高（用户单位）→ 必须与 CSS 里的 translateY 数值一致（无缝循环）。
   var TILE = 56;
 
@@ -1069,9 +1072,11 @@
     var hz = scene.dusk ? mix(horizon, mid, 0.32) : horizon;
 
     // 太阳 / 月亮的位置（横向偏右，避开左侧大温度；纵向沿日弧）。
+    // **钳制在天区**（≤ SKY_MAX_PCT）：否则黄昏的落日会落进 24h 图表区，
+    // 被误读成图表数据点（截图实证）。
     var p = scene.progress;
     var lightX = 60 + 28 * p;
-    var lightY = HORIZON_PCT - 30 * Math.sin(Math.PI * p);
+    var lightY = clamp(HORIZON_PCT - 30 * Math.sin(Math.PI * p), 8, SKY_MAX_PCT);
 
     var glowColor = scene.night ? providerHex(ctx, "moon") : scene.dusk ? providerToHex(ctx, "sun") : providerHex(ctx, "sun");
     var glow = glowColor || horizon;
@@ -1472,6 +1477,27 @@
     return 0;
   }
 
+  /// 与 SDK 的 measureNaturalHeight() **同源**的量法：把 scope 临时脱钩撑满（data-fill=0）
+  /// 后量它的高度 → 得到的正是「内容自然高度」（我们上报给宿主、宿主又回灌给我们的那个值）。
+  function measureNaturalHeight(self) {
+    var root = self.el;
+    var scope = root && root.parentElement ? root.parentElement.parentElement : null;
+    if (!scope) {
+      return 0;
+    }
+    var doc = scope.ownerDocument || document;
+    var html = doc.documentElement;
+    var prevFill = html.dataset ? html.dataset.fill : undefined;
+    if (html.dataset) {
+      html.dataset.fill = "0";
+    }
+    var h = scope.getBoundingClientRect().height;
+    if (html.dataset) {
+      html.dataset.fill = prevFill === undefined ? "1" : prevFill;
+    }
+    return Math.ceil(h);
+  }
+
   /// 各段的自然高度（逐段量，不靠 flex 布局反推 —— 那样量出来的值不可信）。
   ///
   /// 关键：被隐藏（is-off）的块必须**先显示再量**（display:none 的元素量出来是 0），
@@ -1544,31 +1570,35 @@
       return;
     }
     var pieces = measurePieces(self);
-    var full = requiredHeight(pieces, VARIANT_SETS[0]);
     var idx = indexOfSet(self.blocks || VARIANT_SETS[0]);
     var last = VARIANT_SETS.length - 1;
 
-    // 被外部压缩过？= bodyH 明显小于完整布局所需高度（差距 > 20%）。
-    var squeezed = bodyH < full * 0.8;
-    if (squeezed) {
-      // 记住用户压到的高度（高水位只会变低）→ 升档要跨过它。
-      self.cap = self.cap === null || bodyH < self.cap ? bodyH : self.cap;
-    }
+    // **区分网格模式与自由布局**（真实契约的关键，见 docs/design/43 §九.5）：
+    // - 网格模式：宿主把 iframe 高度设成**我们上报的自然高度** → 收到的 bodyH 与我们
+    //   当前的自然高度一致 → 这是「我们自己造成的高度」，**不能据此降档**（否则自激塌缩）。
+    // - 自由布局：宿主给的是用户拖出来的高度，与我们的自然高度无关 → 这才是该降档的信号。
+    //
+    // 「我们的自然高度」用与 SDK measureNaturalHeight() **同源**的量法（scope 脱钩撑满后量），
+    // 否则两个数不在同一坐标系上，比不出来。
+    var natural = measureNaturalHeight(self);
+    var echoed = natural > 0 && Math.abs(bodyH - natural) <= 3;
+    var userShaped = !echoed;
 
-    if (squeezed || self.cap !== null) {
-      // 降档：装不下就丢一块（块级，绝不露半行）。到最后一档仍装不下就停（不再越界）。
+    if (userShaped) {
+      // 用户把卡片缩到了我们自然高度以下 → 降档（块级，绝不露半行）。
       while (idx < last && requiredHeight(pieces, VARIANT_SETS[idx]) > bodyH + FIT_TOLERANCE) {
         idx++;
         setBlocks(self, VARIANT_SETS[idx]);
       }
-      // 升档：只有卡片被放大回高水位以上才升（否则会卡在低档 / 塌缩），
-      // 且上一档必须**装得下**（防抖由高水位提供，这里不再重复要求富余）。
-      while (idx > 0 && bodyH > (self.cap || 0) + PROMOTE_SLACK &&
-        requiredHeight(pieces, VARIANT_SETS[idx - 1]) <= bodyH) {
-        idx--;
-        setBlocks(self, VARIANT_SETS[idx]);
-      }
     }
+    // 升档：只在用户给的高度确实变大了、且上一档装得下时才升（不能因为降过就卡在低档）。
+    while (idx > 0 && requiredHeight(pieces, VARIANT_SETS[idx - 1]) <= bodyH &&
+      bodyH > (self.lastBodyH || 0) + PROMOTE_SLACK) {
+      idx--;
+      setBlocks(self, VARIANT_SETS[idx]);
+    }
+    self.lastBodyH = bodyH;
+    self.reportedHeight = natural;
     applyScene(self);
   }
 

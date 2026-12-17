@@ -44,12 +44,15 @@
 }
 
 /* 云：独立的定位块（背景由 JS 注入 = 多个柔和径向渐变 blob 堆叠）。
-   不用 SVG path：硬边会读成「卡通积木」；规范又禁滤镜模糊（docs/design/42 §六）。 */
+   不用 SVG path：硬边会读成「卡通积木」；规范又禁滤镜模糊（docs/design/42 §六）。
+   水平羽化：blob 堆叠的渐变在盒子边缘会被切断 → 罩一层左右遮罩消除硬边。 */
 .wx-cloud {
   position: absolute;
   pointer-events: none;
   background-repeat: no-repeat;
   background-size: 100% 100%;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 14%, black 86%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, black 14%, black 86%, transparent 100%);
   animation: wx-drift 170s linear infinite;
 }
 
