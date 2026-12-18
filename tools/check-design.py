@@ -169,6 +169,10 @@ RUNTIME_CSS_VARS = {
     "grid-cols", "grid-rows",      # 编辑器网格密度
     "card-backdrop",               # 预烤的模糊壁纸纹理（js/backdrop.js 写入，docs/research/10）
     "sm-light-color", "sm-light-x", "sm-light-y", "sm-light-strength",  # 光效层写入的每卡光强（js/effects.js）
+    # 天气插件按风况注入的场景动画变量（plugins/weather）
+    "wx-cloud-dur", "wx-cloud-dir",
+    "wx-fog-dur", "wx-fog-dir",
+    "wx-rain-k", "wx-sway-x",
 }
 
 

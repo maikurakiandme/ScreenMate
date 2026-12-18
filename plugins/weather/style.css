@@ -70,7 +70,9 @@
 .wx-cloud {
   position: absolute;
   pointer-events: none;
-  animation: wx-drift 170s linear infinite;
+  /* 时长/方向由 JS 按风况注入（--wx-cloud-dur / --wx-cloud-dir）；缺省保持旧节奏。 */
+  animation: wx-drift var(--wx-cloud-dur, 170s) linear infinite;
+  animation-direction: var(--wx-cloud-dir, normal);
 }
 
 .wx-cloud-inner {
@@ -153,7 +155,8 @@
   inset: 0;
   pointer-events: none;
   opacity: 0.9;
-  animation: wx-fog-drift 80s ease-in-out infinite alternate;
+  animation: wx-fog-drift var(--wx-fog-dur, 80s) ease-in-out infinite alternate;
+  animation-direction: var(--wx-fog-dir, normal);
 }
 
 /* 彩虹：等比 SVG，不拉伸。 */
@@ -204,15 +207,15 @@
 }
 
 .wx-rain .wx-fall {
-  animation: wx-fall 1.05s linear infinite;
+  animation: wx-fall calc(1.05s * var(--wx-rain-k, 1)) linear infinite;
 }
 
 .wx-rain-1 .wx-fall {
-  animation-duration: 1.6s;
+  animation-duration: calc(1.6s * var(--wx-rain-k, 1));
 }
 
 .wx-rain-2 .wx-fall {
-  animation-duration: 2.4s;
+  animation-duration: calc(2.4s * var(--wx-rain-k, 1));
 }
 
 .wx-snow .wx-fall {
@@ -231,7 +234,7 @@
   }
 
   50% {
-    transform: translateX(0.6em);
+    transform: translateX(var(--wx-sway-x, 0.6em));
   }
 }
 
@@ -539,6 +542,7 @@
 
 .wx-hours,
 .wx-days,
+.wx-atmos,
 .wx-metrics {
   flex: none;
   min-height: 0;
@@ -546,6 +550,7 @@
 
 .wx-hours.is-off,
 .wx-days.is-off,
+.wx-atmos.is-off,
 .wx-metrics.is-off {
   display: none;
 }
@@ -804,6 +809,80 @@
   background: var(--info);
 }
 
+/* 风与空气：独立一行（比指标行更大一档、带风向箭头/空气等级色点），
+   风 = 方向 + 等级 + km/h + 阵风；空气 = AQI + 等级 + PM2.5/PM10/O₃。 */
+.wx-atmos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6) var(--space-16);
+  min-width: 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.wx-atmos-item {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.wx-atmos-k {
+  font-style: normal;
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+}
+
+.wx-atmos-main {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semi-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.wx-atmos-sub {
+  font-size: var(--font-size-caption);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wx-wind-arrow {
+  width: var(--icon-size-small);
+  height: var(--icon-size-small);
+  flex: none;
+  fill: none;
+  stroke: var(--text-secondary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wx-air-dot {
+  width: var(--space-6);
+  height: var(--space-6);
+  flex: none;
+  border-radius: var(--radius-circular);
+  background: var(--text-tertiary);
+}
+
+.wx-air-dot.is-good {
+  background: var(--success);
+}
+
+.wx-air-dot.is-moderate {
+  background: var(--warning);
+}
+
+.wx-air-dot.is-bad {
+  background: var(--danger);
+}
+
+.wx-air-dot.is-none {
+  background: var(--text-tertiary);
+}
+
 /* 关键指标行：同权重、同基线、无盒子 */
 .wx-metrics {
   display: flex;
@@ -832,17 +911,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.wx-wind {
-  width: var(--icon-size-small);
-  height: var(--icon-size-small);
-  fill: none;
-  stroke: var(--text-tertiary);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  align-self: center;
-}
-
 /* 页脚 */
 .wx-foot {
   display: flex;
@@ -864,14 +932,14 @@
 
 /* ---- 宽度降级（@container；越窄越先丢次要信息）------------------------- */
 
-/* 宽卡：指标行只留 4 项。 */
+/* 宽卡：指标行只留 3 项（湿度 / 能见度 / UV）；风与空气保持完整。 */
 @container (max-width: 34em) {
-  .wx-metric:nth-child(n + 5) {
+  .wx-metric:nth-child(n + 4) {
     display: none;
   }
 }
 
-/* 中等宽：7 天改 2 行（4+3）；指标行只留 3 项。 */
+/* 中等宽：7 天改 2 行（4+3）；指标行只留 2 项；风收起步速后的阵风。 */
 @container (max-width: 26em) {
   .wx-day-list {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -881,18 +949,29 @@
     display: none;
   }
 
-  .wx-metric:nth-child(n + 4) {
+  .wx-metric:nth-child(n + 3) {
+    display: none;
+  }
+
+  .wx-wind-gust {
     display: none;
   }
 }
 
-/* 窄卡：指标行只留 2 项；图例收起（刻度本身已是两行，不藏刻度以免分布错位）。 */
+/* 窄卡：指标行只留 1 项（湿度）；风/空气只留主读数（收风速、污染物分项）；
+   图例收起（刻度本身已是两行，不藏刻度以免分布错位）。 */
 @container (max-width: 20em) {
   .wx-day-list {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .wx-metric:nth-child(n + 3) {
+  .wx-metric:nth-child(n + 2) {
+    display: none;
+  }
+
+  .wx-wind-gust,
+  .wx-wind-speed,
+  .wx-air-parts {
     display: none;
   }
 
@@ -905,7 +984,7 @@
   }
 }
 
-/* 很窄：图表隐藏；7 天改 2 列（与旧版一致）；主体文字不隐藏。 */
+/* 很窄：图表隐藏；7 天改 2 列（与旧版一致）；风/空气缩小到 caption；主体文字不隐藏。 */
 @container (max-width: 14em) {
   .wx-hours {
     display: none;
@@ -913,6 +992,12 @@
 
   .wx-day-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wx-atmos {
+    gap: var(--space-4) var(--space-10);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
   }
 
   .wx-hilo {
@@ -938,7 +1023,10 @@
     display: none;
   }
 
-  .wx-days {
+  .wx-days,
+  .wx-atmos,
+  .wx-metrics,
+  .wx-foot {
     display: none;
   }
 

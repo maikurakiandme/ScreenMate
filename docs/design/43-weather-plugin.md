@@ -367,3 +367,60 @@ v4 的 18 条用例覆盖：主路径、顶栏地点/时间、昼夜边界、天
 - `tests/frontend/weather-plugin.test.mjs` 20 项：新增刻度温度 / 图例 / 全周标注 / 无 day-now 圆点 /
   场景无 `preserveAspectRatio="none"` / 雨丝固定像素瓦片 / 云等比 viewBox / 华氏不二次换算。
 - `tools/check.ps1` 全绿（含 dotnet format、设计门禁、插件规范门禁）；无头 Edge 多场景多尺寸截图目检。
+
+
+## 十一、v6：风感联动 + 风 / 空气独立行（2026-12-18）
+
+### 十一.1 风感联动（只做氛围，不承载读数）
+
+结论：风向/风速只改变**动画的方向与节奏**，精确数值交给下方「风 / 空气」行（不在动画里编码数据）。
+
+- 风况字段来自 `model.now`（open-meteo `wind_speed_10m` / `wind_direction_10m` / `wind_gusts_10m`），
+  在 `sceneOf()` 里换算成 `windHorizontal`（`-sin(方向)`，气象风向是**来向**：西风 270° 向右、
+  东风 90° 向左）、`windStrength`（`(风速 + 0.35 × 阵风) / 50`，钳到 0..1）。
+- **雨**：雨丝倾斜 = `windHorizontal × (0.10 + 0.28 × windStrength)`（带正负号，`rainTilePath` 补了
+  负斜率的跨边界平铺）；雨速由 CSS 变量 `--wx-rain-k = 1 - 0.22 × windStrength` 驱动
+  （`calc(1.05s * var(--wx-rain-k, 1))`）。风向缺失时保留旧版轻微右斜。
+- **雪**：横向摆幅 = `0.25 + 0.85 × windStrength × |windHorizontal|` em，方向取 `windHorizontal` 符号；
+  `@keyframes wx-sway` 改用 `var(--wx-sway-x, 0.6em)`。
+- **云 / 雾**：横向风越大漂得越快（云 170s → 最快约 85s；雾 80s → 最快约 45s），
+  东风（向左）改 `animation-direction: reverse`。变量：`--wx-cloud-dur` / `--wx-cloud-dir` /
+  `--wx-fog-dur` / `--wx-fog-dir`（运行时变量登记在 `tools/check-design.py` 的 `RUNTIME_CSS_VARS`）。
+- 场景 key 拆两层：**天气形态**（family / 云雨雪 / 日月星等）与**量化风况**。
+  - 形态变了才重建 fx 子树（随机种子只按形态算，与风无关）；
+  - 形态没变、只有风况刷新时走 `updateWindVisuals()` **原地更新** CSS 变量和雨丝瓦片
+    （不替换节点 → 云 / 雨 / 雪动画相位不重来、粒子位置不整片跳）；
+  - 拖拽尺寸不重建。
+- saver / static / reduced-motion 的降级规则仍由 CSS 控制（变量只提供默认值，不写内联 animation 属性）。
+
+### 十一.2 「风 / 空气」独立数据行
+
+- 从原指标行移出「风」「AQI」，新增 `.wx-atmos`（位于 `.wx-days` 与 `.wx-metrics` 之间）：
+  - **风**：风向箭头（与旧版同一 `compass().turn`，指向来向）+ `风向名 风力级` + `风速 km/h` + `阵风 N`；
+    静风（<1 km/h）不画箭头，写「静风」。
+  - **空气**：色点（优 `--success` / 良 `--warning` / 污染 `--danger` / 缺数据 `--text-tertiary`）
+    + `AQI 数值 等级` + `PM2.5 / PM10 / O₃`（缺项省略；单位 μg/m³ 在 title / aria-label 说明）。
+    数据字段是接口的 `us_aqi`（美国 AQI 标准）；等级词是同一套粗粒度中文档位，
+    title / aria-label 写明「US AQI」。
+  - 旧指标行只留：湿度 / 能见度 / UV / 气压。
+- **不新增数据源**：只用现有天气与空气质量接口的 `wind_speed_10m`、`wind_direction_10m`、
+  `wind_gusts_10m`、`us_aqi`、`pm2_5`、`pm10`、`ozone`。
+- **高度降级**：块变体新增 `atmos` 且排在 `metrics` 之前 →
+  `[hours, days, atmos, metrics] → [hours, days, atmos] → [hours, days] → [hours] → []`
+  （卡片缩小时先收辅助指标，风 / 空气保留更久）。
+- **宽度降级**（容器查询）：≤26em 收起阵风；≤20em 收起风速与污染物分项（保留风向/等级 + AQI）；
+  ≤14em 整行缩到 caption；≤10em 隐藏（与 days / metrics / foot 一起只留温度与现象）。
+- manifest 版本 `3.2.0`（功能增强，设置 schema 未变）。
+
+### 十一.3 验证
+
+- `tests/frontend/weather-plugin.test.mjs` 22 项：新增「风 / 空气独立行」断言（方向/等级/风速/阵风/
+  AQI 等级/三项污染物），并把布局变体测试更新到新的五档组合；新增「风感联动」：
+  东风 ↔ 西风的 `windHorizontal` 符号、云漂移方向、雨丝瓦片斜向不同、雪摆幅方向、强风加速云漂移；
+  新增边界用例：北风 360° 不当缺失、静风（0 km/h）不画箭头、阵风 0 不显示、污染物部分缺失省略、
+  title / aria-label 注明 US AQI。
+- 门禁：`node --check plugins/weather/index.js`、`python tools/check-design.py`、
+  `python tools/check-plugins.py`、`tools/check.ps1` 全绿。
+- 无头 Edge 目检：网格自然高度模式 clear / rain / snow / cloudy / fog 720×520，
+  260×300、300×700、150×140；**自由布局固定高度**（`fixedh`）420×520（完整）、420×420（只有 hours + 页脚）、
+  420×360、300×700、720×520 均无裁切 / 无滚动条（调试读数 `root scrollH == root h`，420×480 降为 `[hours, days]`）。

@@ -701,6 +701,16 @@
       skyId = "sky-storm";
     }
 
+    // 风况（驱动动画的「风感」）：气象风向 = 风的来向（0° 北 / 90° 东 / 270° 西），
+    // 屏幕横向分量取「来向的反方向」→ 西风（270°）云雨向右飘，东风（90°）向左。
+    var windSpeed = num(now.wind);
+    var windGust = num(now.gust);
+    var windDir = num(now.dir);
+    var windHorizontal = windDir === null ? null : -Math.sin((windDir * Math.PI) / 180);
+    var windSpeedFor = windSpeed === null ? 0 : Math.max(0, windSpeed);
+    var windGustFor = windGust === null ? windSpeedFor : Math.max(0, windGust);
+    var windStrength = clamp((windSpeedFor + windGustFor * 0.35) / 50, 0, 1);
+
     return {
       family: family,
       label: hit ? hit[0] : "未知",
@@ -719,7 +729,11 @@
       sun: !night && rain < 2 && snow < 1 && clouds <= 1 ? 1 : 0,
       moon: night && clouds <= 2 ? 1 : 0,
       rainbow: !night && rain === 1 && clouds <= 1 ? 1 : 0,
-      wind: (now.gust || 0) >= 45 ? 1 : 0,
+      windSpeed: windSpeed,
+      windGust: windGust,
+      windDir: windDir,
+      windHorizontal: windHorizontal,
+      windStrength: windStrength,
       moonInfo: moonPhase(new Date()),
     };
   }
@@ -810,6 +824,9 @@
       var dy = len;
       var xs = [0];
       var ys = [0];
+      if (x + dx < 0) {
+        xs.push(w);
+      }
       if (x + dx > w) {
         xs.push(-w);
       }
@@ -923,6 +940,29 @@
     return d;
   }
 
+  /// 风况 → 场景动画参数（只做氛围编码，不承载精确读数）。
+  function windParams(scene) {
+    var dirKnown = scene.windDir !== null && scene.windDir !== undefined;
+    var horizontal = dirKnown ? scene.windHorizontal : null;
+    var abs = dirKnown ? Math.abs(horizontal) : 0;
+    var strength = scene.windStrength || 0;
+    var factor = 0.35 + 0.65 * abs;
+    var swayDir = dirKnown ? (horizontal < 0 ? -1 : 1) : 1;
+    var swayAmp = dirKnown ? 0.25 + 0.85 * strength * abs : 0.6;
+    return {
+      dirKnown: dirKnown,
+      horizontal: horizontal,
+      abs: abs,
+      strength: strength,
+      right: !dirKnown || horizontal >= 0,
+      cloudDur: Math.round(170 - 85 * strength * factor),
+      fogDur: Math.round(80 - 35 * strength * factor),
+      slant: dirKnown ? horizontal * (0.10 + 0.28 * strength) : 0.12,
+      rainK: (1 - 0.22 * strength).toFixed(2),
+      swayX: (swayDir * swayAmp).toFixed(2) + "em",
+    };
+  }
+
   /// 场景的形状层（HTML + 固定像素平铺背景 + 小 SVG）。
   /// 所有有形状的层都不做非等比缩放：粒子用固定像素瓦片平铺，云用固定宽高比盒子，
   /// 日月用方形 SVG，闪电用等比 SVG → 卡片怎么变形，形状比例都不变。
@@ -935,6 +975,12 @@
     var saver = (ctx.appearance || {}).performanceTier === "saver";
     sceneSeedGlobal = self.sceneSeed || 0;
     var html = [];
+
+    // 风驱动动画（只做「风感」，不承载精确数值）：
+    // - 云/雾：横向风越大越快，风从东边来 → 反向漂（西风向右、东风向左）；
+    // - 雨：雨丝斜向 = 横向风分量，风越大越斜、下得越快；
+    // - 雪：横向摆动方向与幅度随风变。
+    var wind = windParams(scene);
 
     // ---- 星（固定像素瓦片，两层错开闪烁）----
     if (scene.stars) {
@@ -1012,7 +1058,8 @@
           var delay = -(10 + rand2() * 120);
           html.push(
             '<div class="wx-cloud" style="left:' + left.toFixed(1) + "%;top:" + top.toFixed(1) +
-            "%;width:" + width.toFixed(1) + "%;animation-delay:" + delay.toFixed(0) + 's">' +
+            "%;width:" + width.toFixed(1) + "%;animation-delay:" + delay.toFixed(0) +
+            "s;--wx-cloud-dur:" + wind.cloudDur + "s;--wx-cloud-dir:" + (wind.right ? "normal" : "reverse") + '">' +
             cloudSvg(c, cloudTop, cloudBase || cloudTop) + "</div>"
           );
         }
@@ -1024,11 +1071,12 @@
       var rainColor = providerHex(ctx, "rain");
       if (rainColor) {
         var rainLayers = saver ? 1 : scene.rain >= 3 ? 3 : 2;
-        var slant = 0.16 + ((self.activeModel && self.activeModel.now.gust) || 0) / 280;
+        // 斜向 = 横向风分量 ×（基础 0.10 + 风强 0.28）→ 无风约 0.10（最大约 0.38）；
+        // 风向缺失时保留旧版的轻微右斜，不让雨看起来像静止贴图。
         for (var r = 0; r < rainLayers; r++) {
           html.push(
-            '<div class="wx-rain wx-rain-' + r + '"><div class="wx-fall" style="background-image:' +
-            rainTile(rainColor, r, scene.rain, slant) + ";background-size:" + RAIN_TILE_W + "px " + TILE + 'px"></div></div>'
+            '<div class="wx-rain wx-rain-' + r + '" style="--wx-rain-k:' + wind.rainK + '"><div class="wx-fall" style="background-image:' +
+            rainTile(rainColor, r, scene.rain, wind.slant) + ";background-size:" + RAIN_TILE_W + "px " + TILE + 'px"></div></div>'
           );
         }
       }
@@ -1041,7 +1089,7 @@
         var snowLayers = saver ? 1 : 2;
         for (var w = 0; w < snowLayers; w++) {
           html.push(
-            '<div class="wx-snow wx-snow-' + w + '"><div class="wx-fall"><div class="wx-sway" style="background-image:' +
+            '<div class="wx-snow wx-snow-' + w + '"><div class="wx-fall"><div class="wx-sway" style="--wx-sway-x:' + wind.swayX + ';background-image:' +
             snowTile(snowColor, w, scene.snow) + ";background-size:" + SNOW_TILE_W + "px " + TILE + 'px"></div></div></div>'
           );
         }
@@ -1060,7 +1108,10 @@
             alpha(fogColor, "2a") + " 58%," +
             alpha(fogTo || fogColor, "14") + " 100%)",
         ];
-        html.push('<div class="wx-fog" style="background-image:' + fogLayers.join(",") + '"></div>');
+        html.push(
+          '<div class="wx-fog" style="--wx-fog-dur:' + wind.fogDur + "s;--wx-fog-dir:" + (wind.right ? "normal" : "reverse") +
+          ";background-image:" + fogLayers.join(",") + '"></div>'
+        );
       }
     }
 
@@ -1097,6 +1148,43 @@
     }
 
     return html.join("");
+  }
+
+  /// 天气形态没变、只有风况刷新时：**原地改 CSS 变量与雨丝瓦片**，
+  /// 不重建 fx 子树 → 云/雨/雪的动画相位不重来、不跳。
+  function updateWindVisuals(self) {
+    var fx = q(self, ".wx-fx");
+    var scene = self.scene;
+    if (!fx || !scene) {
+      return;
+    }
+    var wind = windParams(scene);
+    var clouds = fx.querySelectorAll(".wx-cloud");
+    for (var c = 0; c < clouds.length; c++) {
+      clouds[c].style.setProperty("--wx-cloud-dur", wind.cloudDur + "s");
+      clouds[c].style.setProperty("--wx-cloud-dir", wind.right ? "normal" : "reverse");
+    }
+    var fogs = fx.querySelectorAll(".wx-fog");
+    for (var f = 0; f < fogs.length; f++) {
+      fogs[f].style.setProperty("--wx-fog-dur", wind.fogDur + "s");
+      fogs[f].style.setProperty("--wx-fog-dir", wind.right ? "normal" : "reverse");
+    }
+    var rains = fx.querySelectorAll(".wx-rain");
+    var rainColor = scene.rain > 0 ? providerHex(self.ctx, "rain") : null;
+    for (var r = 0; r < rains.length; r++) {
+      rains[r].style.setProperty("--wx-rain-k", wind.rainK);
+      var fall = rains[r].querySelector(".wx-fall");
+      if (fall && rainColor) {
+        fall.style.backgroundImage = rainTile(rainColor, r, scene.rain, wind.slant);
+      }
+    }
+    var snows = fx.querySelectorAll(".wx-snow");
+    for (var w = 0; w < snows.length; w++) {
+      var sway = snows[w].querySelector(".wx-sway");
+      if (sway) {
+        sway.style.setProperty("--wx-sway-x", wind.swayX);
+      }
+    }
   }
 
   /* ---- 场景应用（天空渐变 + 元素位置）------------------------------------- */
@@ -1171,12 +1259,27 @@
     );
     sky.style.backgroundImage = layers.join(",");
 
-    // 粒子 / 形状层
-    var key = [scene.family, scene.skyId, scene.rain, scene.snow, scene.clouds, scene.fog, scene.storm, scene.rainbow, scene.stars, scene.sun, scene.moon].join("|");
+    // 粒子 / 形状层（风况也进 key：风向/风速变了要换雨丝倾角与动画节奏；
+    // 但种子只按天气形态算 → 同一天气刷新风况时粒子位置不会整片跳变）。
+    var baseKey = [scene.family, scene.skyId, scene.rain, scene.snow, scene.clouds, scene.fog, scene.storm, scene.rainbow, scene.stars, scene.sun, scene.moon].join("|");
+    var windKey = [
+      scene.windDir === null ? "x" : Math.round(scene.windDir / 22.5),
+      Math.round((scene.windSpeed || 0) / 5),
+      Math.round((scene.windGust || 0) / 5),
+      Math.round((scene.windStrength || 0) * 20),
+    ].join(",");
+    var key = baseKey + "|w:" + windKey;
     if (key !== self.sceneKey) {
+      var windOnly = baseKey === self.sceneBaseKey && !!fx.innerHTML;
       self.sceneKey = key;
-      self.sceneSeed = hashKey(key);
-      fx.innerHTML = sceneSvg(self);
+      if (windOnly) {
+        // 风况刷新：原地更新变量/瓦片，保留现有节点与动画相位。
+        updateWindVisuals(self);
+      } else {
+        self.sceneBaseKey = baseKey;
+        self.sceneSeed = hashKey(baseKey);
+        fx.innerHTML = sceneSvg(self);
+      }
     }
 
     // 日 / 月本体：落在辉光中心。
@@ -1224,6 +1327,7 @@
     renderHero(self, entry);
     renderHours(self, entry);
     renderDays(self, entry);
+    renderAtmos(self, entry);
     renderMetrics(self, entry);
     renderFoot(self, entry);
     applyScene(self);
@@ -1234,6 +1338,7 @@
     q(self, ".wx-hero").innerHTML = '<div class="wx-empty">' + escapeHtml(entry && entry.error ? "暂时拿不到天气（检查网络）" : "正在获取天气…") + "</div>";
     q(self, ".wx-hours").innerHTML = "";
     q(self, ".wx-days").innerHTML = "";
+    q(self, ".wx-atmos").innerHTML = "";
     q(self, ".wx-metrics").innerHTML = "";
     q(self, ".wx-foot").innerHTML = "";
   }
@@ -1515,27 +1620,98 @@
   }
 
   /// 关键指标行（不是 11 瓷砖）：同权重、同基线、无盒子。
+  /// 风与空气（单独一行，比底部指标行更醒目）：
+  /// - 风：风向箭头 + 风向名 + 风力等级 + 风速 km/h（+ 阵风）；
+  /// - 空气：AQI + 等级（色点）+ PM2.5 / PM10 / O₃ 主要污染物。
+  /// 窄卡由容器查询收起次要读数（阵风/风速/污染物），不会挤成乱行。
+  function renderAtmos(self, entry) {
+    var model = entry.model;
+    var air = entry.air || null;
+    var speed = round(model.now.wind);
+    var gust = round(model.now.gust);
+    var dir = model.now.dir;
+    var calm = speed !== null && speed < 1;
+    var compassInfo = compass(dir);
+    var level = windLevel(model.now.wind);
+    var windName = dir === null ? "—" : calm ? "静风" : compassInfo.name;
+
+    var head = [];
+    if (windName && windName !== "—") {
+      head.push(windName);
+    }
+    if (!calm && level !== null) {
+      head.push(level + " 级");
+    }
+    var windMain = head.length ? head.join(" ") : "—";
+    var arrow =
+      dir !== null && !calm
+        ? '<svg class="wx-wind-arrow" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(' +
+          compassInfo.turn + 'deg)"><path d="M12 4v13M12 17l-4-4M12 17l4-4"/></svg>'
+        : "";
+
+    var windSub = [];
+    if (speed !== null) {
+      windSub.push('<span class="wx-atmos-sub wx-wind-speed">' + speed + " km/h</span>");
+    }
+    var showGust = gust !== null && gust > 0 && (speed === null || gust > speed);
+    if (showGust) {
+      windSub.push('<span class="wx-atmos-sub wx-wind-gust">阵风 ' + gust + "</span>");
+    }
+    var windTitle =
+      "风：" + windMain +
+      (speed === null ? "" : " · 风速 " + speed + " km/h") +
+      (showGust ? " · 阵风 " + gust + " km/h" : "") +
+      (dir === null ? "" : " · 来向 " + Math.round(dir) + "°");
+
+    var aqi = air && air.aqi !== null && air.aqi !== undefined ? round(air.aqi) : null;
+    var airMain = aqi === null ? "AQI —" : "AQI " + aqi + " " + aqiWord(aqi);
+    var airDot = aqi === null ? "is-none" : aqi <= 50 ? "is-good" : aqi <= 100 ? "is-moderate" : "is-bad";
+    var airParts = [];
+    if (air && air.pm25 !== null && air.pm25 !== undefined) {
+      airParts.push("PM2.5 " + round(air.pm25));
+    }
+    if (air && air.pm10 !== null && air.pm10 !== undefined) {
+      airParts.push("PM10 " + round(air.pm10));
+    }
+    if (air && air.o3 !== null && air.o3 !== undefined) {
+      airParts.push("O₃ " + round(air.o3));
+    }
+    var airSub = airParts.length ? '<span class="wx-atmos-sub wx-air-parts">' + escapeHtml(airParts.join(" · ")) + "</span>" : "";
+    // 接口字段是 us_aqi（美国 AQI 标准）；等级词沿用同一套粗粒度中文档位。
+    var airTitle = "空气：US AQI " + (aqi === null ? "—" : aqi + " " + aqiWord(aqi)) +
+      (airParts.length ? " · " + airParts.join(" · ") + "（污染物浓度单位 μg/m³）" : "");
+
+    var html = [
+      '<span class="wx-atmos-item" title="' + escapeHtml(windTitle) + '">',
+      '<i class="wx-atmos-k">风</i>',
+      arrow,
+      '<b class="wx-atmos-main">' + escapeHtml(windMain) + "</b>",
+      windSub.join(""),
+      "</span>",
+      '<span class="wx-atmos-item" title="' + escapeHtml(airTitle) + '">',
+      '<i class="wx-atmos-k">空气</i>',
+      '<i class="wx-air-dot ' + airDot + '" aria-hidden="true"></i>',
+      '<b class="wx-atmos-main">' + escapeHtml(airMain) + "</b>",
+      airSub,
+      "</span>",
+    ];
+    var container = q(self, ".wx-atmos");
+    container.innerHTML = html.join("");
+    container.setAttribute("aria-label", windTitle + "；" + airTitle);
+  }
+
   function renderMetrics(self, entry) {
     var model = entry.model;
-    var air = entry.air;
-    var unit = unitOf(self.ctx);
     var vis = model.hours.length ? model.hours[0].vis : null;
     var visText = vis === null ? "—" : vis >= 10000 ? "10km+" : (vis / 1000).toFixed(1) + "km";
     var uv = model.days.length ? model.days[0].uv : null;
-    var wind = compass(model.now.dir);
-    var level = windLevel(model.now.wind);
 
-    function item(label, value, extra) {
-      return '<span class="wx-metric"><i>' + escapeHtml(label) + "</i><b>" + value + "</b>" + (extra || "") + "</span>";
+    function item(label, value) {
+      return '<span class="wx-metric"><i>' + escapeHtml(label) + "</i><b>" + value + "</b></span>";
     }
-
-    var windValue =
-      '<svg class="wx-wind" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(' + wind.turn + 'deg)"><path d="M12 4v13M12 17l-4-4M12 17l4-4"/></svg>';
 
     var html = [];
     html.push(item("湿度", escapeHtml(dash(round(model.now.hum) === null ? null : round(model.now.hum) + "%"))));
-    html.push(item("风", escapeHtml(dash(level === null ? null : level + " 级")) + " " + escapeHtml(wind.name), windValue));
-    html.push(item("AQI", escapeHtml(air && air.aqi !== null ? Math.round(air.aqi) + " " + aqiWord(air.aqi) : "—")));
     html.push(item("能见度", escapeHtml(visText)));
     html.push(item("UV", escapeHtml(uv === null ? "—" : Math.round(uv) + " " + uvWord(uv))));
     html.push(item("气压", escapeHtml(dash(round(model.now.pressure) === null ? null : round(model.now.pressure) + "hPa"))));
@@ -1555,16 +1731,18 @@
 
   /* ---- 尺寸 / 布局（块级降级）-------------------------------------------- */
 
-  // 变体：保留哪些块（按价值从高到低）。丢弃顺序 = metrics → days → hours（先丢紧凑的、再丢曲线）。
+  // 变体：保留哪些块（按价值从高到低）。丢弃顺序 = metrics → atmos → days → hours
+  // （先丢湿度/能见度等辅助指标，再丢风/空气，然后 7 天，最后曲线）。
   var VARIANT_SETS = [
-    ["hours", "days", "metrics"],
+    ["hours", "days", "atmos", "metrics"],
+    ["hours", "days", "atmos"],
     ["hours", "days"],
     ["hours"],
     [],
   ];
 
   function setBlocks(self, set) {
-    var blocks = ["hours", "days", "metrics"];
+    var blocks = ["hours", "days", "atmos", "metrics"];
     for (var i = 0; i < blocks.length; i++) {
       var el = q(self, ".wx-" + blocks[i]);
       if (el) {
@@ -1610,7 +1788,7 @@
   /// 关键：被隐藏（is-off）的块必须**先显示再量**（display:none 的元素量出来是 0），
   /// 否则「完整布局需要多高」会被当前变体污染 → 降档判断失真。
   function measurePieces(self) {
-    var out = { meta: 0, hero: 0, hours: 0, days: 0, metrics: 0, foot: 0 };
+    var out = { meta: 0, hero: 0, hours: 0, days: 0, atmos: 0, metrics: 0, foot: 0 };
     var meta = q(self, ".wx-meta");
     var hero = q(self, ".wx-hero");
     var foot = q(self, ".wx-foot");
@@ -1627,7 +1805,7 @@
     if (foot) {
       out.foot = foot.getBoundingClientRect().height;
     }
-    var blocks = ["hours", "days", "metrics"];
+    var blocks = ["hours", "days", "atmos", "metrics"];
     var hidden = [];
     for (var i = 0; i < blocks.length; i++) {
       var el = q(self, ".wx-" + blocks[i]);
@@ -1974,6 +2152,7 @@
         '    <div class="wx-data">',
         '      <div class="wx-hours"></div>',
         '      <div class="wx-days"></div>',
+        '      <div class="wx-atmos"></div>',
         '      <div class="wx-metrics"></div>',
         "    </div>",
         '    <div class="wx-foot"></div>',

@@ -19,12 +19,13 @@ const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "plugins", "weat
 /* ---- 假 DOM -------------------------------------------------------------- */
 
 // 假 DOM 里各段的默认高度（v4 的布局判定依赖 getBoundingClientRect）。
-// 数值取自真实渲染的量级：顶栏 20 / Hero 110 / 24h 130 / 7天 104 / 指标 18 / 页脚 16。
+// 数值取自真实渲染的量级：顶栏 20 / Hero 110 / 24h 130 / 7天 104 / 风与空气 20 / 指标 18 / 页脚 16。
 const DEFAULT_HEIGHTS = {
   ".wx-meta": 20,
   ".wx-hero": 110,
   ".wx-hours": 130,
   ".wx-days": 104,
+  ".wx-atmos": 20,
   ".wx-metrics": 18,
   ".wx-foot": 16,
 };
@@ -170,7 +171,10 @@ function makeBridge(options = {}) {
         return Promise.resolve({ ok: true, body: JSON.stringify({ results: [{ name: "武侯区", admin1: "成都市", admin2: "成都市", latitude: 30.64, longitude: 104.04 }] }) });
       }
       if (url.includes("air-quality-api")) {
-        return Promise.resolve({ ok: true, body: JSON.stringify({ current: { us_aqi: 42, pm2_5: 12, pm10: 20, ozone: 60 } }) });
+        return Promise.resolve({
+          ok: true,
+          body: JSON.stringify(options.air || { current: { us_aqi: 42, pm2_5: 12, pm10: 20, ozone: 60 } }),
+        });
       }
       if (url.includes("api.open-meteo.com")) {
         return Promise.resolve({ ok: true, body: JSON.stringify(options.forecast || forecastFixture(options.scenario || "clear-day")) });
@@ -208,7 +212,7 @@ function boot({ settings, bridge, scenario, heights, size } = {}) {
   const ctx = {
     root: rootEl,
     settings: Object.assign({ locations: "自动定位", unit: "C", animations: true }, settings),
-    size: size || { w: 688, h: 500 },
+    size: size || { w: 688, h: 520 },
     plugin: { id: "weather", name: "天气", version: "3.0.0" },
     theme: { providers: manifest.theme.providers },
     appearance: { performanceTier: "balanced", reducedMotion: false, highContrast: false, colorScheme: "dark" },
@@ -273,9 +277,25 @@ test("主路径：实况 / 24h 曲线 / 7 天 / 指标行 / 场景", async () =>
   assert.ok(!days.includes("wx-day-now"), "不再画读不懂的当前温度圆点");
 
   const metrics = app.weatherEl.querySelector(".wx-metrics").innerHTML;
-  assert.match(metrics, /湿度/, "指标行");
-  assert.match(metrics, /AQI/, "AQI");
-  assert.match(metrics, /风/, "风");
+  assert.match(metrics, /湿度/, "指标行湿度");
+  assert.match(metrics, /能见度/, "指标行能见度");
+  assert.match(metrics, /UV/, "指标行 UV");
+  assert.match(metrics, /气压/, "指标行气压");
+  assert.ok(!metrics.includes("AQI"), "AQI 不再挤在小指标行");
+  assert.ok(!/wx-metric[^]*风/.test(metrics), "风不再挤在小指标行");
+
+  const atmos = app.weatherEl.querySelector(".wx-atmos").innerHTML;
+  assert.match(atmos, /风/, "风 / 空气独立行：风");
+  assert.match(atmos, /东北/, "风向名（45° → 东北）");
+  assert.match(atmos, /3 级/, "风力等级（12 km/h → 3 级）");
+  assert.match(atmos, /12 km\/h/, "风速");
+  assert.match(atmos, /阵风 30/, "阵风");
+  assert.match(atmos, /空气/, "风 / 空气独立行：空气");
+  assert.match(atmos, /AQI 42 优/, "AQI 数值 + 等级");
+  assert.match(atmos, /PM2\.5 12/, "主要污染物 PM2.5");
+  assert.match(atmos, /PM10 20/, "主要污染物 PM10");
+  assert.match(atmos, /O₃ 60/, "主要污染物 O₃");
+  assert.match(app.weatherEl.querySelector(".wx-atmos").attrs["aria-label"], /东北 3 级/, "独立行有完整可访问名");
 });
 
 test("顶栏：地点名常驻（单地点也显示）+ 当地时间", async () => {
@@ -415,20 +435,20 @@ test("雷暴：闪电随机节奏走一次性 class（dispose 清理）", async 
 
 test("降级不塌缩：宿主给的高度接近自然高度时保持完整布局", async () => {
   // 网格模式：宿主按插件上报的自然高度给 iframe → bodyH ≈ 自然高度。
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 500 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
   await settle();
-  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "metrics"], "完整布局");
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "atmos", "metrics"], "完整布局");
 
   // 连续多轮同样高度上报 → 不能逐轮丢块（塌缩）。
   for (let i = 0; i < 5; i++) {
-    app.ctx.size.h = 500;
+    app.ctx.size.h = 520;
     app.def.onSizeChanged.call(app.def);
   }
-  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "metrics"], "反复上报不丢块");
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "atmos", "metrics"], "反复上报不丢块");
 });
 
 test("用户缩小卡片：按块降级，且放大后能恢复", async () => {
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 500 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
   await settle();
 
   // 缩到只够 Hero + 页脚 → 指标行与 7 天、曲线都该丢掉。
@@ -437,13 +457,13 @@ test("用户缩小卡片：按块降级，且放大后能恢复", async () => {
   assert.deepEqual(Array.from(app.def.blocks), [], "极窄 → 只留 Hero");
 
   // 放大回来 → 恢复完整布局（升档必须独立于降档条件）。
-  app.ctx.size.h = 500;
+  app.ctx.size.h = 520;
   app.def.onSizeChanged.call(app.def);
-  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "metrics"], "放大后恢复完整布局");
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "atmos", "metrics"], "放大后恢复完整布局");
 });
 
 test("降级是块级的：绝不丢半行（7 天永远整组保留或整组丢弃）", async () => {
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 500 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
   await settle();
 
   for (const h of [500, 400, 300, 200, 150, 120]) {
@@ -456,7 +476,8 @@ test("降级是块级的：绝不丢半行（7 天永远整组保留或整组丢
     );
     // 块集合必须是预定义变体之一（不能出现「只有 7 天没有曲线」这种半截组合）。
     const known = [
-      ["hours", "days", "metrics"],
+      ["hours", "days", "atmos", "metrics"],
+      ["hours", "days", "atmos"],
       ["hours", "days"],
       ["hours"],
       [],
@@ -486,6 +507,9 @@ test("缺数据：字段缺失时显「—」不写 0、不抛错", async () => 
   base.current.temperature_2m = null;
   base.current.relative_humidity_2m = null;
   base.current.pressure_msl = null;
+  base.current.wind_speed_10m = null;
+  base.current.wind_direction_10m = null;
+  base.current.wind_gusts_10m = null;
   base.hourly.visibility = base.hourly.visibility.map(() => null);
   base.hourly.uv_index = base.hourly.uv_index.map(() => null);
   const app = boot({ bridge: makeBridge({ forecast: base }) });
@@ -496,6 +520,10 @@ test("缺数据：字段缺失时显「—」不写 0、不抛错", async () => 
   const metrics = app.weatherEl.querySelector(".wx-metrics").innerHTML;
   assert.match(metrics, /—/, "缺失指标显「—」");
   assert.ok(!/>0%</.test(metrics), "缺失值不写 0");
+  const atmos = app.weatherEl.querySelector(".wx-atmos").innerHTML;
+  assert.match(atmos, /风/, "风项仍在");
+  assert.match(atmos, /—/, "缺风况时显「—」");
+  assert.ok(!atmos.includes("0 km/h"), "缺风速不写 0");
 });
 
 test("跨午夜：逐时序列跨日仍连续且不报错", async () => {
@@ -537,6 +565,94 @@ test("月相几何：亮面比例与相位一致（栅格化实测）", async ()
   const waxing = fn(20, 0.25);
   const waning = fn(20, 0.75);
   assert.notEqual(waxing, waning, "上下弦的亮面方向不同");
+});
+
+test("风感联动：风向决定云/雨/雪方向，风速影响动画节奏", async () => {
+  // 东风（90°）：风从东边来 → 横向风向左、云反向漂、雪向左摆。
+  const east = forecastFixture("rain-day");
+  east.current.wind_direction_10m = 90;
+  east.current.wind_speed_10m = 30;
+  east.current.wind_gusts_10m = 45;
+  const eastApp = boot({ scenario: "rain-day", bridge: makeBridge({ scenario: "rain-day", forecast: east }) });
+  await settle();
+  assert.ok(eastApp.def.scene.windHorizontal < -0.9, "东风 → 横向风向左");
+  assert.ok(eastApp.def.scene.windStrength > 0.8, "大风 → 风强接近 1");
+  const eastFx = eastApp.weatherEl.querySelector(".wx-fx").innerHTML;
+  assert.match(eastFx, /--wx-cloud-dir:reverse/, "东风 → 云反向漂");
+  assert.match(eastFx, /--wx-rain-k:0\.\d+/, "雨速随强风加快");
+  const eastDur = Number((eastFx.match(/--wx-cloud-dur:(\d+)s/) || [])[1]);
+  assert.ok(eastDur > 0 && eastDur < 170, `强风时云更快（实际 ${eastDur}s）`);
+
+  // 西风（270°）：风从西边来 → 横向风向右、云正常方向漂。
+  const west = forecastFixture("rain-day");
+  west.current.wind_direction_10m = 270;
+  west.current.wind_speed_10m = 30;
+  west.current.wind_gusts_10m = 45;
+  const westApp = boot({ scenario: "rain-day", bridge: makeBridge({ scenario: "rain-day", forecast: west }) });
+  await settle();
+  assert.ok(westApp.def.scene.windHorizontal > 0.9, "西风 → 横向风向右");
+  const westFx = westApp.weatherEl.querySelector(".wx-fx").innerHTML;
+  assert.match(westFx, /--wx-cloud-dir:normal/, "西风 → 云正常方向漂");
+
+  // 雨丝瓦片带斜向（tile 的 svg data URI 东西风不同 → 倾角相反）。
+  const tileOf = (html) => (html.match(/wx-rain-0[^]*?background-image:url\('([^']+)'\)/) || [])[1];
+  assert.ok(tileOf(eastFx) && tileOf(westFx), "找到雨丝瓦片");
+  assert.notEqual(tileOf(eastFx), tileOf(westFx), "东风 / 西风 → 雨丝斜向不同");
+
+  // 小雪：东风 → 横向摆动为负（向左）。
+  const snow = forecastFixture("snow-day");
+  snow.current.wind_direction_10m = 90;
+  snow.current.wind_speed_10m = 25;
+  snow.current.wind_gusts_10m = 35;
+  const snowApp = boot({ scenario: "snow-day", bridge: makeBridge({ scenario: "snow-day", forecast: snow }) });
+  await settle();
+  const snowFx = snowApp.weatherEl.querySelector(".wx-fx").innerHTML;
+  assert.match(snowFx, /--wx-sway-x:-\d+\.\d+em/, "东风 → 雪向左摆");
+  assert.ok(!/--wx-sway-x:\+?\.5[0-9]em/.test(snowFx), "摆动幅度随风变大");
+});
+
+test("边界：北风 360°、静风、缺阵风、污染物部分缺", async () => {
+  const north = forecastFixture("cloudy-day");
+  north.current.wind_direction_10m = 360;
+  north.current.wind_speed_10m = 10;
+  north.current.wind_gusts_10m = 0;
+  const northApp = boot({ scenario: "cloudy-day", bridge: makeBridge({ scenario: "cloudy-day", forecast: north }) });
+  await settle();
+  assert.equal(northApp.def.scene.windDir, 360, "360° 不当缺失");
+  assert.ok(Math.abs(northApp.def.scene.windHorizontal) < 0.01, "360° ≈ 北风（横向分量 0）");
+  const northAtmos = northApp.weatherEl.querySelector(".wx-atmos").innerHTML;
+  assert.match(northAtmos, /北/, "360° → 北风");
+  assert.ok(!northAtmos.includes("阵风"), "阵风 0 不显示");
+
+  const calm = forecastFixture("clear-day");
+  calm.current.wind_speed_10m = 0;
+  calm.current.wind_direction_10m = 0;
+  calm.current.wind_gusts_10m = null;
+  const calmApp = boot({ scenario: "clear-day", bridge: makeBridge({ scenario: "clear-day", forecast: calm }) });
+  await settle();
+  const calmAtmos = calmApp.weatherEl.querySelector(".wx-atmos").innerHTML;
+  assert.match(calmAtmos, /静风/, "0 km/h → 静风");
+  assert.ok(!calmAtmos.includes("wx-wind-arrow"), "静风不画方向箭头");
+
+  const partial = boot({
+    scenario: "clear-day",
+    bridge: makeBridge({
+      scenario: "clear-day",
+      air: { current: { us_aqi: 120, pm2_5: 70, pm10: null, ozone: null } },
+    }),
+  });
+  await settle();
+  const airHtml = partial.weatherEl.querySelector(".wx-atmos").innerHTML;
+  assert.match(airHtml, /AQI 120/, "AQI 数值");
+  assert.match(airHtml, /PM2\.5 70/, "保留有值的污染物");
+  assert.ok(!airHtml.includes("PM10"), "缺项省略");
+  assert.ok(!airHtml.includes("O₃"), "缺项省略");
+  assert.match(airHtml, /is-bad/, "高 AQI 用危险色点");
+  assert.match(
+    partial.weatherEl.querySelector(".wx-atmos").attrs["aria-label"],
+    /US AQI 120/,
+    "可访问名注明 US AQI"
+  );
 });
 
 test("reduced-motion：静态类 + 无闪电", async () => {
