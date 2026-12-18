@@ -75,11 +75,11 @@
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="卡片不透明度"
-                                         Description="调整所有卡片的底版深浅；越低越透出壁纸。">
+                                         Description="调整所有卡片的底版深浅；0 为完全透明，越低越透出壁纸。">
                         <StackPanel Orientation="Horizontal">
                             <Slider x:Name="CardOpacitySlider"
                                     Width="{DynamicResource InputWidthValue}"
-                                    Minimum="40"
+                                    Minimum="0"
                                     Maximum="100"
                                     TickFrequency="1"
                                     SmallChange="1"
@@ -118,13 +118,17 @@
                                          Description="给每张卡片保留一圈细描边，边界更清楚。">
                         <CheckBox x:Name="CardBorderBox" Style="{DynamicResource ToggleSwitchStyle}" />
                     </settings:SettingRow>
+                    <settings:SettingRow Header="智能卡片底色"
+                                         Description="从当前壁纸取色作为卡片底色，文字随底色自动调整，与壁纸更协调。">
+                        <CheckBox x:Name="CardSmartColorBox" Style="{DynamicResource ToggleSwitchStyle}" />
+                    </settings:SettingRow>
                     <settings:SettingRow Header="恢复默认外观"
-                                         Description="把不透明度、模糊与外框线恢复成默认值（90% / 30px / 显示）。">
+                                         Description="把不透明度、模糊、外框线与智能底色恢复成默认值（90% / 30px / 显示 / 智能底色关）。">
                         <Button Content="恢复默认" Click="OnResetCardAppearance" />
                     </settings:SettingRow>
                     <settings:DetailsExpander Header="技术细节">
                         <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
-                                   Text="副屏卡片始终是深色玻璃层。模糊只在换壁纸或改这一项时烘焙一次（整屏共用一张纹理）；省电档与系统「减少透明度」会自动关掉模糊。不透明度调得太低时，亮色壁纸上的文字会变淡。" />
+                                   Text="副屏卡片始终是深色玻璃层。模糊只在换壁纸或改这一项时烘焙一次（整屏共用一张纹理）；省电档与系统「减少透明度」会自动关掉模糊。智能底色会从壁纸里取出两组主色，派生成比默认玻璃更暗的同色系深色底，并据此调整文字、描边与高光颜色，保证文字对比度不低于 4.5:1；壁纸轮播或换图时自动跟随。不透明度低于 70% 时会加一层文字阴影保护可读性，并根据实际背景自动切换浅字 / 深字；0% 表示底版完全透明（要连磨砂也去掉，请同时把模糊调到 0），此时智能底色只影响文字与描边颜色，不改变透明底版。" />
                     </settings:DetailsExpander>
                 </StackPanel>
             </Border>

@@ -32,9 +32,21 @@ function boot() {
 
   const scopeEl = { getBoundingClientRect: () => ({ height: 42 }) };
   const rootEl = { parentElement: scopeEl };
+  const rootStyle = {
+    _props: {},
+    setProperty(name, value) {
+      this._props[name] = String(value);
+    },
+    removeProperty(name) {
+      delete this._props[name];
+    },
+    getPropertyValue(name) {
+      return this._props[name] || "";
+    },
+  };
   const document = {
     getElementById: (id) => (id === "sm-root" ? rootEl : null),
-    documentElement: { dataset: {}, style: { setProperty() {} } },
+    documentElement: { dataset: {}, style: rootStyle },
   };
 
   const sandbox = {
@@ -72,6 +84,7 @@ function boot() {
 
   return {
     parentMessages,
+    rootStyle,
     register: (definition) => sandbox.window.ScreenMate.register(definition),
     /// 向 iframe 投递宿主页面消息（校验 source/origin 与真实链路一致）。
     deliver(data) {
@@ -207,6 +220,25 @@ test("托管定时器回调以注册对象为 this（42 §4.2 契约）", async 
     env.deliver({ sm: true, type: "sm.state", settings: {}, visible: true });
     await sleep(450);
     assert.ok(def.ticks >= 1, `回调 this 应是注册对象（ticks=${def.ticks}）`);
+  } finally {
+    env.dispose();
+  }
+});
+
+test("themeVars 取消的变量要从 inline 样式移除（关掉智能卡片底色后文字回到默认）", async () => {
+  const env = boot();
+  try {
+    mountTicker(env);
+    env.deliver({
+      sm: true,
+      type: "sm.themeVars",
+      themeVars: { "--text-primary": "#FFF4E0", "--card-tint": "linear-gradient(red, blue)" },
+    });
+    assert.equal(env.rootStyle.getPropertyValue("--text-primary"), "#FFF4E0");
+
+    env.deliver({ sm: true, type: "sm.themeVars", themeVars: { "--text-primary": "#EEEEEE" } });
+    assert.equal(env.rootStyle.getPropertyValue("--text-primary"), "#EEEEEE");
+    assert.equal(env.rootStyle.getPropertyValue("--card-tint"), "");
   } finally {
     env.dispose();
   }

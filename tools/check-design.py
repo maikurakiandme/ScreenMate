@@ -168,6 +168,9 @@ RUNTIME_CSS_VARS = {
     "columns",                     # 宿主以 URL 参数传入的网格列数
     "grid-cols", "grid-rows",      # 编辑器网格密度
     "card-backdrop",               # 预烤的模糊壁纸纹理（js/backdrop.js 写入，docs/research/10）
+    "card-tint",                   # 智能卡片底色的两色轻渐变（js/card-tint.js 派生，docs/design/45）
+    "glass-text-shadow",           # 低不透明度 / 智能底色的文字保护阴影（仪表盘按不透明度写入，docs/design/45）
+    "wx-scene-opacity",            # 亮底深字极性时天气场景的衰减系数（js/card-tint.js 写入，docs/design/45）
     "sm-light-color", "sm-light-x", "sm-light-y", "sm-light-strength",  # 光效层写入的每卡光强（js/effects.js）
     # 天气插件按风况注入的场景动画变量（plugins/weather）
     "wx-cloud-dur", "wx-cloud-dir",

@@ -59,10 +59,7 @@ public sealed class ThemeService : IDisposable
         _paths = paths;
         _dashboard = dashboard;
         _log = log;
-        _cardAppearance = cardAppearance ?? (() => new CardAppearanceValues(
-            CardAppearance.DefaultOpacityPercent,
-            CardAppearance.DefaultBlurPx,
-            true));
+        _cardAppearance = cardAppearance ?? (() => CardAppearance.Defaults);
 
         var surface = ThemeTokens.ColorOf("SurfaceBase", ThemeVariant.Dark)!.Value;
         _accent = ThemeAccent.Derive(ThemeTokens.AccentDarkDefault, surface);
@@ -331,7 +328,7 @@ public sealed class ThemeService : IDisposable
     {
         PushToPage();
         var values = _cardAppearance();
-        _log?.Invoke($"副屏卡片外观：不透明度 {values.OpacityPercent}%、模糊 {values.BlurPx}px、外框线 {(values.Border ? "开" : "关")}。");
+        _log?.Invoke($"副屏卡片外观：不透明度 {values.OpacityPercent}%、模糊 {values.BlurPx}px、外框线 {(values.Border ? "开" : "关")}、智能底色 {(values.SmartColor ? "开" : "关")}。");
     }
 
     /// <summary>给页面的载荷（强调色 + 变体名 + 卡片外观）。</summary>
@@ -347,8 +344,10 @@ public sealed class ThemeService : IDisposable
             card = new
             {
                 fill = CardAppearance.FillCss(card.OpacityPercent),
+                opacity = card.OpacityPercent,
                 blur = card.BlurPx,
                 border = card.Border,
+                smart = card.SmartColor,
             },
             accent = new
             {

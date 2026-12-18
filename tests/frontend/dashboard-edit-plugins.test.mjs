@@ -15,6 +15,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const layoutEngineSrc = fs.readFileSync(path.join(root, "src/frontend/js/layout-engine.js"), "utf8");
 const pluginHostSrc = fs.readFileSync(path.join(root, "src/frontend/js/plugin-host.js"), "utf8");
 const dashboardSrc = fs.readFileSync(path.join(root, "src/frontend/js/dashboard.js"), "utf8");
+const cardTintSrc = fs.readFileSync(path.join(root, "src/frontend/js/card-tint.js"), "utf8");
 
 const sleep = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -40,6 +41,9 @@ function createFakeDom() {
         _props: {},
         setProperty(k, v) {
           this._props[k] = String(v);
+        },
+        removeProperty(k) {
+          delete this._props[k];
         },
         getPropertyValue(k) {
           return this._props[k] || "";
@@ -326,10 +330,26 @@ function createFakeDom() {
   };
 }
 
-function bootDashboard() {
+function bootDashboard(options = {}) {
   const dom = createFakeDom();
   const bridgeCalls = [];
   const eventHandlers = new Map();
+  const backdropCalls = [];
+  let paletteListener = null;
+  const cardBackdrop = {
+    setPaletteListener(fn) {
+      paletteListener = fn;
+    },
+    apply(url) {
+      backdropCalls.push({ type: "apply", url });
+    },
+    reapply() {
+      backdropCalls.push({ type: "reapply" });
+    },
+    clear() {
+      backdropCalls.push({ type: "clear" });
+    },
+  };
 
   const enabledPlugins = [
     { id: "clock", name: "时钟", host: "p-clock.screenmate.local", size: { w: 2, h: 1 }, minSize: { w: 120, h: 80 } },
@@ -345,6 +365,9 @@ function bootDashboard() {
     }
     if (url.includes("plugins.json")) {
       return { ok: true, json: async () => enabledPlugins.slice() };
+    }
+    if (url.includes("theme.json") && options.theme) {
+      return { ok: true, json: async () => options.theme };
     }
     return { ok: false, json: async () => null };
   };
@@ -425,6 +448,7 @@ function bootDashboard() {
       lightClear() {},
       currentTier: () => "balanced",
     },
+    CardBackdrop: cardBackdrop,
     addEventListener: dom.addWindowListener,
     removeEventListener() {},
   };
@@ -432,6 +456,7 @@ function bootDashboard() {
 
   vm.createContext(sandbox);
   vm.runInContext(layoutEngineSrc, sandbox, { filename: "layout-engine.js" });
+  vm.runInContext(cardTintSrc, sandbox, { filename: "card-tint.js" });
   vm.runInContext(pluginHostSrc, sandbox, { filename: "plugin-host.js" });
   vm.runInContext(dashboardSrc, sandbox, { filename: "dashboard.js" });
 
@@ -448,7 +473,23 @@ function bootDashboard() {
     liveTimers.clear();
   }
 
-  return { dom, sandbox, bridgeCalls, emit, enabledPlugins, disabledPlugins, dispose };
+  function emitPalette(palette) {
+    if (paletteListener) paletteListener(palette);
+  }
+
+  return {
+    dom,
+    sandbox,
+    rootStyle: dom.document.documentElement.style,
+    cardStyle: dom.grid.style,
+    bridgeCalls,
+    backdropCalls,
+    emit,
+    emitPalette,
+    enabledPlugins,
+    disabledPlugins,
+    dispose,
+  };
 }
 
 test("编辑模式：卡片右上角有移除叉号（壁纸没有），点击禁用并移除卡片", async (t) => {
@@ -554,4 +595,59 @@ test("编辑模式：工具条「添加插件」打开面板、启用新卡片�
 
   env.emit("layoutEditMode", { enabled: false });
   assert.equal(env.dom.document.querySelector(".sm-card-remove"), null);
+});
+
+
+test("智能卡片底色：theme + 壁纸调色板写入根变量，关掉后回退默认与文字阴影", async (t) => {
+  const accent = {
+    base: "#0078D4",
+    hover: "#1A88DC",
+    pressed: "#006ABC",
+    subtle: "#002848",
+    onAccent: "#FFFFFF",
+    foreground: "#2899F5",
+    foregroundOnGlass: "#2899F5",
+  };
+  const theme = {
+    variant: "dark",
+    accent,
+    card: { fill: "rgba(26, 26, 26, 0.9)", opacity: 90, blur: 30, border: true, smart: true },
+  };
+  const env = bootDashboard({ theme });
+  t.after(() => env.dispose());
+  await sleep(20);
+
+  const cardStyle = env.cardStyle;
+  assert.equal(cardStyle.getPropertyValue("--glass-fill"), "rgba(26, 26, 26, 0.9)");
+  assert.equal(env.rootStyle.getPropertyValue("--text-primary"), "", "卡片变量不应写到根节点（避免污染工具条 / 弹层）");
+  assert.ok(env.backdropCalls.some((c) => c.type === "reapply"), "theme 到达后应让 backdrop 按新模糊重烤");
+
+  // 壁纸切换 → 取色调色板回调 → 智能底色变量落根
+  env.emit("wallpaperChanged", { url: "https://screenmate.wall.local/a.jpg", fit: "cover" });
+  assert.ok(env.backdropCalls.some((c) => c.type === "apply"));
+  env.emitPalette({
+    chromatic: true,
+    primary: { h: 222, s: 0.85, v: 0.78 },
+    secondary: { h: 240, s: 0.61, v: 0.78 },
+    average: { r: 30, g: 80, b: 200 },
+    averageLuminance: 0.1,
+    pixelCount: 100,
+  });
+  assert.match(cardStyle.getPropertyValue("--card-tint"), /^linear-gradient\(135deg, /);
+  assert.match(cardStyle.getPropertyValue("--text-primary"), /^#[0-9a-f]{6}$/);
+  assert.equal(env.rootStyle.getPropertyValue("--text-primary"), "");
+  const smartFill = cardStyle.getPropertyValue("--glass-fill");
+  assert.match(smartFill, /^rgba\(\d+, \d+, \d+, 0\.9\)$/);
+  assert.notEqual(smartFill, "rgba(26, 26, 26, 0.9)");
+
+  // 关掉智能底色 + 把不透明度调到 0（模拟设置保存后的 theme 事件）：覆盖变量要清掉，改走默认填充 + 文字阴影
+  env.emit("theme", {
+    variant: "dark",
+    accent,
+    card: { fill: "rgba(26, 26, 26, 0)", opacity: 0, blur: 30, border: true, smart: false },
+  });
+  assert.equal(cardStyle.getPropertyValue("--card-tint"), "");
+  assert.equal(cardStyle.getPropertyValue("--text-primary"), "");
+  assert.equal(cardStyle.getPropertyValue("--glass-fill"), "rgba(26, 26, 26, 0)");
+  assert.match(cardStyle.getPropertyValue("--glass-text-shadow"), /var\(--surface-overlay\)/);
 });

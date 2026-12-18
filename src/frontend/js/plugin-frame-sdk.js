@@ -222,6 +222,7 @@
     visible: true,
   };
   var themeVars = {};
+  var appliedThemeVarNames = [];
 
   var root = document.getElementById("sm-root");
   var scopeEl = root ? root.parentElement : null;
@@ -251,9 +252,20 @@
 
   function applyThemeVars() {
     var el = document.documentElement;
-    Object.keys(themeVars).forEach(function (name) {
-      if (typeof themeVars[name] === "string" && themeVars[name]) {
-        el.style.setProperty(name, themeVars[name]);
+    // 上一轮设过、这一轮没有的变量要清掉（例如关掉智能卡片底色后文字颜色要回到 tokens.css 默认值）。
+    appliedThemeVarNames.forEach(function (name) {
+      if (!themeVars || !Object.prototype.hasOwnProperty.call(themeVars, name)) {
+        if (el.style.removeProperty) el.style.removeProperty(name);
+      }
+    });
+    appliedThemeVarNames = [];
+    Object.keys(themeVars || {}).forEach(function (name) {
+      var value = themeVars[name];
+      if (typeof value === "string" && value) {
+        el.style.setProperty(name, value);
+        appliedThemeVarNames.push(name);
+      } else if (el.style.removeProperty) {
+        el.style.removeProperty(name);
       }
     });
   }

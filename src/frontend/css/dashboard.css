@@ -184,7 +184,8 @@ body {
   display: flex;
   flex-direction: column;
   background-color: transparent;
-  background-image: linear-gradient(var(--glass-fill), var(--glass-fill)), var(--card-backdrop, none);
+  /* 第一层是玻璃底色：默认纯色填充；智能卡片底色开启时由 --card-tint 换成两色轻渐变（docs/design/45）。 */
+  background-image: var(--card-tint, linear-gradient(var(--glass-fill), var(--glass-fill))), var(--card-backdrop, none);
   background-size: auto, cover;
   background-position: center, center;
   background-repeat: no-repeat, no-repeat;
@@ -194,6 +195,8 @@ body {
   padding: var(--space-16);
   pointer-events: auto;
   overflow: hidden;
+  /* 低不透明度 / 智能底色的文字保护阴影（默认 none；由宿主页面按不透明度写入） */
+  text-shadow: var(--glass-text-shadow, none);
   /* 描边抬起卡片（Windows 的做法），阴影只给贴地的一层 ambient */
   box-shadow: var(--shadow-2);
   transition: border-color var(--duration-normal) var(--easing-standard);
@@ -216,9 +219,9 @@ body {
   transition: opacity var(--duration-normal) var(--easing-standard);
 }
 
-/* 省电档：不烘烤背景模糊（纯色半透明玻璃） */
+/* 省电档：不烘烤背景模糊（半透明玻璃底色；智能底色开启时仍是那层轻渐变） */
 [data-perf="saver"] .plugin {
-  background-image: linear-gradient(var(--glass-fill), var(--glass-fill));
+  background-image: var(--card-tint, linear-gradient(var(--glass-fill), var(--glass-fill)));
 }
 
 /* 高对比度下光效层没有意义 */
@@ -858,15 +861,15 @@ body.sm-editing #wallpaper-layer img {
   }
 }
 
-/* 用户要求「减少透明度」或宿主关掉模糊时：退化为半透明纯色（不模糊） */
+/* 用户要求「减少透明度」或宿主关掉模糊时：退化为半透明底色（不模糊；智能底色仍保留轻渐变） */
 @media (prefers-reduced-transparency: reduce) {
   .plugin {
-    background-image: linear-gradient(var(--glass-fill), var(--glass-fill));
+    background-image: var(--card-tint, linear-gradient(var(--glass-fill), var(--glass-fill)));
   }
 }
 
 body.sm-no-blur .plugin {
-  background-image: linear-gradient(var(--glass-fill), var(--glass-fill));
+  background-image: var(--card-tint, linear-gradient(var(--glass-fill), var(--glass-fill)));
 }
 
 /* 宿主设置「卡片外框线」关掉：去掉描边（保留盒尺寸，避免挤压内容），

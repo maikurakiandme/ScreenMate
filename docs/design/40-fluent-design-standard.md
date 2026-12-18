@@ -102,14 +102,20 @@ whiteAlpha / blackAlpha    …                                …               
   **为什么默认是 0.90 而不是更透**：实测 0.72 时次要文字压在纯白壁纸上只有 3.07:1（不达 4.5）；
   玻璃感靠**模糊 + 描边 + 高光**，不靠透明度。
   **全局卡片外观**（设置 → 外观 → 副屏仪表盘；2026-12-16 用户要求）：
-  底版不透明度（40%–100%，默认 90%）、模糊程度（0–60px，默认 30px，0 = 关闭）、是否显示外框线（默认开）。
-  由宿主 `ThemeService` 随 `theme.json` 下发（`card.fill` 取 `GlassFillValue` 的 RGB + 用户不透明度），
-  页面写 `--glass-fill` / `--glass-blur` 并切换 `body.sm-no-card-border`；
-  模糊改动后 `CardBackdrop` 用新半径重烤一次（仍是一张图，不回到每卡模糊）。
-  两个滑块最小调整量都是 1（1% / 1px）；卡片区提供「恢复默认」一键拨回 90% / 30px / 显示（默认值唯一来源
-  `CardAppearance.Defaults`，页面只读它）。关掉外框线时除透明描边外，还去掉顶部高光与投影
+  底版不透明度（**0%–100%**，默认 90%；0 = 完全透明）、模糊程度（0–60px，默认 30px，0 = 关闭）、
+  是否显示外框线（默认开）、**智能卡片底色**（默认关，从当前壁纸取色派生深色玻璃色调 + 文字 / 描边适配，
+  详见 [45](45-smart-card-color.md)）。
+  由宿主 `ThemeService` 随 `theme.json` 下发（`card.fill` 取 `GlassFillValue` 的 RGB + 用户不透明度，
+  另带 `opacity` / `smart`）；页面写 `--glass-fill` / `--card-tint` / `--glass-blur` 并切换
+  `body.sm-no-card-border`；模糊改动后 `CardBackdrop` 用新半径重烤一次（仍是一张图，不回到每卡模糊）。
+  智能底色开启时，`--text-primary` / `--text-secondary` / `--text-tertiary` / `--glass-stroke*` /
+  `--glass-highlight` / `--glass-text-shadow` 由前端按壁纸取色结果运行时覆盖（并中继进插件 iframe），
+  对比度保证 ≥4.5:1；关闭后移除覆盖、回到 tokens.css 默认值。
+  不透明度 < 70% 时额外加文字阴影（与智能底色无关），0% 时不至于完全看不清。
+  两个滑块最小调整量都是 1（1% / 1px）；卡片区提供「恢复默认」一键拨回 90% / 30px / 显示 / 智能底色关
+  （默认值唯一来源 `CardAppearance.Defaults`，页面只读它）。关掉外框线时除透明描边外，还去掉顶部高光与投影
   （只去描边时投影 + 高光仍会画出边缘，肉眼看不出开关差别）。
-  默认值仍须通过「玻璃压纯白壁纸」对比度单测；用户主动调低不透明度是用户的选择（滑块下限 40%）。
+  默认值仍须通过「玻璃压纯白壁纸」对比度单测；用户主动调低不透明度（含 0%）是用户的选择。
 - 数据色板（语义 =「哪一路指标」，不随主题变）：`DataCpu`（blue tint30）/ `DataMem`（marigold tint30）/
   `DataGpu`（seafoam tint30）/ `DataHot`（red tint30）。
 - 品牌色（插件 manifest 的 `theme.providers`）优先级最高，**不被主题覆盖**；与强调色撞色时品牌色优先。

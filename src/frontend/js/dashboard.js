@@ -133,14 +133,166 @@
   const MANIFEST_URL = "https://screenmate.data.local/plugins.json";
   const LAYOUT_URL = "https://screenmate.data.local/layout.json";
 
-  // ---- 宿主主题（强调色）----------------------------------------------------
+  // ---- 宿主主题（强调色 + 卡片外观 / 智能底色）--------------------------------
   // 仪表盘的强调色**跟随系统**（Windows「个性化 → 颜色」），但 WebView2 读不到注册表，
   // 所以由宿主写入 web-data/theme.json 并在变化时推事件（docs/design/38 §4.2）。
   // 深浅色不推：副屏恒定深色玻璃层（要压在任意壁纸上都能看清，docs/design/38 §4.1）。
+  // 智能卡片底色（docs/design/45）：壁纸取色在页面侧（canvas 读像素）；主色派生的 CSS 变量
+  // 与强调色一起中继进插件 iframe（setThemeVars）。
   const THEME_URL = "https://screenmate.data.local/theme.json";
+  let hostTheme = null;
+  let accentThemeVars = {};
+  let cardThemeVars = {};
+  let wallpaperPalette = null;
+  let lastCardBackdropKey = null;
+  const SMART_CARD_VARS = [
+    "--card-tint",
+    "--glass-fill",
+    "--glass-stroke",
+    "--glass-stroke-hover",
+    "--glass-highlight",
+    "--text-primary",
+    "--text-secondary",
+    "--text-tertiary",
+    "--glass-text-shadow",
+    "--data-cpu",
+    "--data-mem",
+    "--data-gpu",
+    "--data-hot",
+    "--warning",
+    "--danger",
+    "--success",
+    "--info",
+    "--surface-overlay",
+    "--wx-scene-opacity",
+  ];
+
+  // 语义色 / 文字 token 的基准值来自 tokens.css（只读一次，避免读到上一轮运行时改写值）。
+  const BASE_SEMANTIC_COLORS = (function () {
+    const out = {};
+    if (typeof getComputedStyle !== "function") return out;
+    const style = getComputedStyle(document.documentElement);
+    if (!style || typeof style.getPropertyValue !== "function") return out;
+    ["--data-cpu", "--data-mem", "--data-gpu", "--data-hot", "--warning", "--danger", "--success", "--info"]
+      .forEach(function (name) {
+        const value = (style.getPropertyValue(name) || "").trim();
+        if (value) out[name] = value;
+      });
+    return out;
+  })();
+
+  const BASE_TEXT_COLORS = (function () {
+    const out = {};
+    if (typeof getComputedStyle !== "function") return out;
+    const style = getComputedStyle(document.documentElement);
+    if (!style || typeof style.getPropertyValue !== "function") return out;
+    ["--text-primary", "--text-secondary", "--text-tertiary"]
+      .forEach(function (name) {
+        const value = (style.getPropertyValue(name) || "").trim();
+        if (value) out[name] = value;
+      });
+    return out;
+  })();
+
+  function pushThemeVars() {
+    if (!window.PluginHost || !window.PluginHost.setThemeVars) return;
+    window.PluginHost.setThemeVars(Object.assign({}, accentThemeVars, cardThemeVars));
+  }
+
+  function cardOpacityOf(card) {
+    const numeric = Number(card && card.opacity);
+    if (isFinite(numeric) && card.opacity !== null && card.opacity !== undefined && card.opacity !== "") {
+      return Math.max(0, Math.min(100, Math.round(numeric)));
+    }
+    if (window.CardTint && card && card.fill) {
+      const parsed = window.CardTint.alphaPercentOf(card.fill);
+      if (typeof parsed === "number") return parsed;
+    }
+    return 90;
+  }
+
+  /// 卡片外观（不透明度 / 模糊 / 外框线 / 智能底色）落到 CSS 变量 + 中继进 iframe。
+  function applyCardLook() {
+    const theme = hostTheme;
+    if (!theme || !theme.card) return;
+    const card = theme.card;
+    const root = document.documentElement;
+    // 卡片变量写在 #grid（所有卡片都是它的后代），不写根节点：
+    // 否则亮壁纸 + 低不透明度的深色字会继承到编辑工具条 / 弹层等固定深色界面（docs/design/45 §三）。
+    const cardRoot = grid || root;
+    const opacity = cardOpacityOf(card);
+    const blur = Math.max(0, Math.min(60, Number(card.blur) || 0));
+    root.style.setProperty("--glass-blur", blur + "px");
+    document.body.classList.toggle("sm-no-blur", blur <= 0);
+    document.body.classList.toggle("sm-no-card-border", card.border === false);
+
+    const smart = card.smart === true && !!window.CardTint;
+
+    SMART_CARD_VARS.forEach(function (name) {
+      cardRoot.style.removeProperty(name);
+    });
+
+    const vars = {};
+    function putVars(source) {
+      Object.keys(source || {}).forEach(function (name) {
+        cardRoot.style.setProperty(name, source[name]);
+        vars[name] = source[name];
+      });
+    }
+
+    let lightText = true;
+    if (smart && wallpaperPalette) {
+      const derived = window.CardTint.buildSmartTheme(wallpaperPalette, {
+        opacityPercent: opacity,
+        defaultFill: card.fill,
+        semanticColors: BASE_SEMANTIC_COLORS,
+      });
+      lightText = derived.lightText;
+      putVars(derived.vars);
+    } else {
+      if (typeof card.fill === "string" && card.fill) {
+        cardRoot.style.setProperty("--glass-fill", card.fill);
+        vars["--glass-fill"] = card.fill;
+      }
+      // 关闭智能底色：填充保持默认，但默认文字 token 在实际合成背景上不达标时也要适配
+      // （例如 0% 透明 + 亮壁纸 → 浅色字改用深色字），并保留低不透明度文字阴影。
+      if (wallpaperPalette && window.CardTint && window.CardTint.buildNeutralCardTheme) {
+        const neutral = window.CardTint.buildNeutralCardTheme(wallpaperPalette, {
+          opacityPercent: opacity,
+          defaultFill: card.fill,
+          baseColors: BASE_TEXT_COLORS,
+          semanticColors: BASE_SEMANTIC_COLORS,
+        });
+        lightText = neutral.lightText;
+        putVars(neutral.vars);
+      }
+      const shadow = window.CardTint ? window.CardTint.neutralTextShadow(opacity, lightText) : null;
+      if (shadow) {
+        cardRoot.style.setProperty("--glass-text-shadow", shadow);
+        vars["--glass-text-shadow"] = shadow;
+      }
+    }
+    cardThemeVars = vars;
+    pushThemeVars();
+
+    // 模糊半径变了才重烤壁纸（换强调色之类的 theme 事件不重复烘焙；取色始终要做）。
+    const backdropKey = String(blur);
+    if (window.CardBackdrop && window.CardBackdrop.reapply && lastCardBackdropKey !== backdropKey) {
+      window.CardBackdrop.reapply();
+    }
+    lastCardBackdropKey = backdropKey;
+  }
+
+  if (window.CardBackdrop && window.CardBackdrop.setPaletteListener) {
+    window.CardBackdrop.setPaletteListener(function (palette) {
+      wallpaperPalette = palette || null;
+      applyCardLook();
+    });
+  }
 
   function applyHostTheme(theme) {
     if (!theme || !theme.accent) return;
+    hostTheme = theme;
     const accent = theme.accent;
     const root = document.documentElement;
     root.style.setProperty("--accent-base", accent.base);
@@ -154,38 +306,29 @@
     if (accent.foregroundOnGlass) root.style.setProperty("--accent-foreground-on-glass", accent.foregroundOnGlass);
 
     // 插件 iframe 是独立文档（R8）：把主题覆盖的 CSS 变量中继过去（tokens.css 默认值之外的覆盖）。
-    if (window.PluginHost && window.PluginHost.setThemeVars) {
-      const vars = { "--accent-base": accent.base };
-      if (accent.hover) vars["--accent-hover"] = accent.hover;
-      if (accent.pressed) vars["--accent-pressed"] = accent.pressed;
-      if (accent.subtle) vars["--accent-subtle"] = accent.subtle;
-      if (accent.onAccent) vars["--on-accent"] = accent.onAccent;
-      if (accent.foreground) vars["--accent-foreground"] = accent.foreground;
-      if (accent.foregroundOnGlass) vars["--accent-foreground-on-glass"] = accent.foregroundOnGlass;
-      window.PluginHost.setThemeVars(vars);
-    }
+    const accentVars = { "--accent-base": accent.base };
+    if (accent.hover) accentVars["--accent-hover"] = accent.hover;
+    if (accent.pressed) accentVars["--accent-pressed"] = accent.pressed;
+    if (accent.subtle) accentVars["--accent-subtle"] = accent.subtle;
+    if (accent.onAccent) accentVars["--on-accent"] = accent.onAccent;
+    if (accent.foreground) accentVars["--accent-foreground"] = accent.foreground;
+    if (accent.foregroundOnGlass) accentVars["--accent-foreground-on-glass"] = accent.foregroundOnGlass;
+    accentThemeVars = accentVars;
 
     root.setAttribute("data-theme", theme.variant || "dark");
     pushAppearance();
 
-    // 副屏卡片全局外观（宿主设置：不透明度 / 模糊程度 / 外框线，docs/design/40 §2.5）。
-    // 旧载荷只有 glassBlur 布尔值 → 兼容。
+    // 副屏卡片全局外观（宿主设置：不透明度 / 模糊程度 / 外框线 / 智能底色，docs/design/40 §2.5）。
     if (theme.card) {
-      if (typeof theme.card.fill === "string" && theme.card.fill) {
-        root.style.setProperty("--glass-fill", theme.card.fill);
-      }
-      const blur = Math.max(0, Math.min(60, Number(theme.card.blur) || 0));
-      root.style.setProperty("--glass-blur", blur + "px");
-      document.body.classList.toggle("sm-no-blur", blur <= 0);
-      document.body.classList.toggle("sm-no-card-border", theme.card.border === false);
-      if (window.CardBackdrop && window.CardBackdrop.reapply) {
-        window.CardBackdrop.reapply();
-      }
-    } else if (typeof theme.glassBlur === "boolean") {
+      applyCardLook();
+    } else {
       // 旧版载荷：玻璃模糊开关（关掉时退化成半透明纯色）。
-      document.body.classList.toggle("sm-no-blur", !theme.glassBlur);
-      if (window.CardBackdrop && window.CardBackdrop.reapply) {
-        window.CardBackdrop.reapply();
+      pushThemeVars();
+      if (typeof theme.glassBlur === "boolean") {
+        document.body.classList.toggle("sm-no-blur", !theme.glassBlur);
+        if (window.CardBackdrop && window.CardBackdrop.reapply) {
+          window.CardBackdrop.reapply();
+        }
       }
     }
   }
@@ -1858,11 +2001,16 @@
     if (!payload || !payload.url) return;
     wallpaper.style.backgroundImage = 'url("' + payload.url + '")';
     wallpaper.style.backgroundSize = payload.fit === "contain" ? "contain" : "cover";
-    // 预烤模糊纹理（--card-backdrop）：100 张卡共用一张图，不再每卡 backdrop-filter。
+    // 旧壁纸的取色结果立即作废（新图加载完由 CardBackdrop 的调色板回调补上）。
+    wallpaperPalette = null;
+    applyCardLook();
+    // 预烤模糊纹理（--card-backdrop）+ 智能底色取色：同一次加载里做完。
     if (window.CardBackdrop) window.CardBackdrop.apply(payload.url);
   });
   window.ScreenMate.on("wallpaperCleared", function () {
     wallpaper.style.backgroundImage = "";
+    wallpaperPalette = null;
+    applyCardLook();
     if (window.CardBackdrop) window.CardBackdrop.clear();
   });
 

@@ -85,11 +85,13 @@ internal sealed class WallpaperResourceServer
                 stream.ReadExactly(bytes);
             }
 
+            // Access-Control-Allow-Origin：壁纸主机是独立源，页面用 crossOrigin=anonymous 加载图片后
+            // 要往 canvas 里画（预烤模糊纹理 + 智能卡片底色取色）。没有这个头会被 CORS 拦掉。
             e.Response = core.Environment.CreateWebResourceResponse(
                 new MemoryStream(bytes),
                 200,
                 "OK",
-                $"Content-Type: {mime}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+                $"Content-Type: {mime}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nAccess-Control-Allow-Origin: https://{DashboardHost.BuiltInHost}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

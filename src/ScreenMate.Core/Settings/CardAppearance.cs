@@ -4,10 +4,11 @@ using ScreenMate.Core.Themes;
 namespace ScreenMate.Core.Settings;
 
 /// <summary>副屏卡片的全局外观（归一化后的生效值）。</summary>
-/// <param name="OpacityPercent">底版不透明度（百分比，40–100）。</param>
+/// <param name="OpacityPercent">底版不透明度（百分比，0–100；0 = 完全透明）。</param>
 /// <param name="BlurPx">背景模糊半径（px，0–60；0 = 关闭）。</param>
 /// <param name="Border">是否显示卡片外框线。</param>
-public readonly record struct CardAppearanceValues(int OpacityPercent, int BlurPx, bool Border);
+/// <param name="SmartColor">是否启用智能卡片底色（从当前壁纸取色，docs/design/45）。</param>
+public readonly record struct CardAppearanceValues(int OpacityPercent, int BlurPx, bool Border, bool SmartColor);
 
 /// <summary>
 /// 副屏卡片全局外观的取值约束与派生（纯逻辑，有单测；docs/design/40 §2.5）。
@@ -16,8 +17,8 @@ public readonly record struct CardAppearanceValues(int OpacityPercent, int BlurP
 /// </summary>
 public static class CardAppearance
 {
-    /// <summary>不透明度下限（再低文字在亮色壁纸上就不可读了）。</summary>
-    public const int MinOpacityPercent = 40;
+    /// <summary>不透明度下限（0 = 完全透明；低不透明度由文字适配 / 文字阴影兜底，docs/design/45）。</summary>
+    public const int MinOpacityPercent = 0;
 
     /// <summary>不透明度上限。</summary>
     public const int MaxOpacityPercent = 100;
@@ -37,11 +38,15 @@ public static class CardAppearance
     /// <summary>默认显示卡片外框线。</summary>
     public const bool DefaultBorder = true;
 
+    /// <summary>默认不启用智能卡片底色（不改变既有观感，用户主动开启）。</summary>
+    public const bool DefaultSmartColor = false;
+
     /// <summary>默认卡片外观（设置页「恢复默认」用这份唯一来源）。</summary>
     public static readonly CardAppearanceValues Defaults = new(
         DefaultOpacityPercent,
         DefaultBlurPx,
-        DefaultBorder);
+        DefaultBorder,
+        DefaultSmartColor);
 
     /// <summary>把不透明度钳到合法范围（未知 / 越界按默认或边界处理）。</summary>
     public static int NormalizeOpacity(int? percent)
@@ -65,7 +70,7 @@ public static class CardAppearance
             ? NormalizeBlur(settings.DashboardCardBlur.Value)
             : (settings.DashboardBlur ? DefaultBlurPx : 0);
 
-        return new CardAppearanceValues(opacity, blur, settings.DashboardCardBorder);
+        return new CardAppearanceValues(opacity, blur, settings.DashboardCardBorder, settings.DashboardCardSmartColor);
     }
 
     /// <summary>

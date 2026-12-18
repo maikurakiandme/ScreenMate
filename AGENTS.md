@@ -440,8 +440,19 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     `.sm-scope { height: 100% }` 的父链没有高度时百分比不解析 → 内容链全程 auto 高 →
     iframe（撑满卡片）里内容顶部对齐、下方大片空白（天气卡片「拖动就出现大空白」的真凶）。
     插件内容里 `height: 100%` 链同理都依赖它；量自然高度时靠 `data-fill=0` 临时脱钩（SDK `measureNaturalHeight`）。
-  - **卡片外观全局设置**（2026-12-16）：设置 → 外观 → 副屏仪表盘可调所有卡片的**底版不透明度**
-    （40%–100%，默认 90%）、**模糊程度**（0–60px，默认 30px，0 = 关闭）与**外框线显隐**（默认开）。
+  - **卡片外观全局设置**（2026-12-16；2026-12-18 扩充）：设置 → 外观 → 副屏仪表盘可调所有卡片的**底版不透明度**
+    （**0%–100%**，默认 90%；0 = 完全透明）、**模糊程度**（0–60px，默认 30px，0 = 关闭）、**外框线显隐**（默认开）
+    与**智能卡片底色**（默认关；docs/design/45）。
+    智能底色硬约束：壁纸取色在页面侧（`js/card-tint.js` 纯逻辑 + node 单测；`backdrop.js` 同一次加载采样 64px），
+    宿主只下发 `card.smart` / `opacity` / `fill`；派生底色的相对亮度**不得超过默认玻璃**（既有 token 对比度门禁继续成立），
+    文字 / 描边 / 高光按壁纸平均色合成后的背景选浅 / 深极性并保证 ≥4.5:1；
+    运行时变量（`--card-tint` / `--text-*` / `--glass-stroke*` / `--glass-text-shadow` / 语义色 / `--surface-overlay`）
+    写在 `#grid` 上（**不写根节点**，不污染工具条 / 弹层）并经 `setThemeVars` 中继进插件 iframe，
+    SDK 取消变量时必须 `removeProperty`；壁纸取色**始终做**（关闭智能底色时的前景保护也要用）：
+    默认 token 不达标就适配（如 0% + 亮壁纸换深色字 + 浅色遮罩，天气场景 `--wx-scene-opacity` 同步衰减）；
+    低不透明度（<70%）自动加文字阴影（默认 90% 不出现，深字用浅色阴影）；
+    壁纸虚拟主机响应必须带 `Access-Control-Allow-Origin: https://screenmate.local`（canvas 读像素 / 预烤模糊的前提）；
+    设计门禁 `RUNTIME_CSS_VARS` 已登记 `card-tint` / `glass-text-shadow`。
     取值 / 归一化 / 填充色拼接只在 Core 的 `CardAppearance`（有单测）；宿主随 `theme.json` 下发
     `card: { fill, blur, border }`，页面写 `--glass-fill` / `--glass-blur` + `body.sm-no-card-border`；
     模糊改动后 `CardBackdrop` 用新半径重烤（仍是一张预烤图，**不许退回每卡 backdrop-filter**）。

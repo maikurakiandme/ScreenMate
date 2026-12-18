@@ -83,6 +83,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
             CardOpacitySlider.Value = card.OpacityPercent;
             CardBlurSlider.Value = card.BlurPx;
             CardBorderBox.IsChecked = card.Border;
+            CardSmartColorBox.IsChecked = card.SmartColor;
             FluentMenuBox.IsChecked = settings.UseFluentTrayMenu;
 
             var tier = PerformanceTiers.Normalize(settings.PerformanceTier);
@@ -126,6 +127,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
         settings.DashboardCardOpacity = opacity;
         settings.DashboardCardBlur = blur;
         settings.DashboardCardBorder = CardBorderBox.IsChecked == true;
+        settings.DashboardCardSmartColor = CardSmartColorBox.IsChecked == true;
         // 旧字段同步写一份，回退或旧版读取时不丢含义。
         settings.DashboardBlur = blur > 0;
         settings.UseFluentTrayMenu = FluentMenuBox.IsChecked == true;
@@ -163,7 +165,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
         UpdateCardLabels();
     }
 
-    /// <summary>把卡片外观三项拨回默认值（只改草稿，点「保存」后生效）。</summary>
+    /// <summary>把卡片外观四项拨回默认值（只改草稿，点「保存」后生效）。</summary>
     private void OnResetCardAppearance(object sender, RoutedEventArgs e)
     {
         var defaults = CardAppearance.Defaults;
@@ -173,6 +175,7 @@ public partial class AppearancePage : UserControl, ISettingsPage
             CardOpacitySlider.Value = defaults.OpacityPercent;
             CardBlurSlider.Value = defaults.BlurPx;
             CardBorderBox.IsChecked = defaults.Border;
+            CardSmartColorBox.IsChecked = defaults.SmartColor;
         }
         finally
         {

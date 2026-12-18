@@ -190,7 +190,7 @@ public sealed class AppSettings
     public bool DashboardBlur { get; set; } = true;
 
     /// <summary>
-    /// 全部副屏卡片的底版不透明度（百分比，40–100；默认 90）。
+    /// 全部副屏卡片的底版不透明度（百分比，0–100；默认 90；0 = 完全透明）。
     /// 取值 / 钳制 / 填充色拼接见 <see cref="CardAppearance" />（docs/design/40 §2.5）。
     /// </summary>
     public int DashboardCardOpacity { get; set; } = CardAppearance.DefaultOpacityPercent;
@@ -203,6 +203,9 @@ public sealed class AppSettings
 
     /// <summary>全部副屏卡片是否显示外框线（默认显示）。</summary>
     public bool DashboardCardBorder { get; set; } = CardAppearance.DefaultBorder;
+
+    /// <summary>是否启用智能卡片底色（从当前壁纸取色并适配文字 / 描边；默认关，docs/design/45）。</summary>
+    public bool DashboardCardSmartColor { get; set; } = CardAppearance.DefaultSmartColor;
 
     /// <summary>
     /// 副屏渲染性能档位（<c>performance</c> / <c>balanced</c> / <c>saver</c>，见
