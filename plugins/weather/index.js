@@ -1353,8 +1353,8 @@
       '<span class="wx-updated">' + escapeHtml(updated) + " 更新</span>";
   }
 
-  /// 其他地点块：除当前地点外的其他地点集中成卡片（名称 + 当前温度 / 图标 + 现象 + 高低温）。
-  /// 只配置一个地点时整块隐藏（is-empty）；点卡片切换到该地点。
+  /// 其他地点块：除当前地点外的其他地点，紧凑的文字 + 天气图标行（名称 / 图标 / 现象 / 当前温度 / 高低温）。
+  /// 只配置一个地点时整块隐藏（is-empty）；点一行切换到该地点。
   function renderPlaces(self) {
     var container = q(self, ".wx-places");
     if (!container) {
@@ -1373,7 +1373,7 @@
     }
 
     var unit = unitOf(self.ctx);
-    var cards = [];
+    var rows = [];
     for (var j = 0; j < others.length; j++) {
       var e = others[j];
       var label = (e.place && e.place.label) || e.query;
@@ -1383,33 +1383,33 @@
       var day = hasModel && e.model.days && e.model.days.length ? e.model.days[0] : null;
       var tint = scene ? providerHex(self.ctx, scene.tint) : null;
       var glyph = scene
-        ? '<span class="wx-pcard-glyph"' + (tint ? ' style="color:' + tint + '"' : "") +
+        ? '<span class="wx-prow-glyph"' + (tint ? ' style="color:' + tint + '"' : "") +
           ">" + glyphSvg(scene.glyph, "wx-glyph-svg") + "</span>"
         : "";
       var desc = hasModel ? scene.label : e.error ? "暂无数据" : "获取中…";
       var hl = "";
       if (day && day.tmax !== null && day.tmin !== null) {
-        var hi = fmtTemp(day.tmax, unit);
-        var lo = fmtTemp(day.tmin, unit);
         hl =
-          '<span class="wx-pcard-hl" title="最高 ' + escapeHtml(hi) + "°，最低 " + escapeHtml(lo) + '°">' +
-          '<span class="wx-pcard-hl-item"><i class="wx-pcard-hk">高</i>' + escapeHtml(hi) + "°</span>" +
-          '<span class="wx-pcard-hl-item"><i class="wx-pcard-hk">低</i>' + escapeHtml(lo) + "°</span></span>";
+          '<span class="wx-prow-hl">' +
+          '<span class="wx-prow-hl-item"><i class="wx-prow-hk">高</i>' + escapeHtml(fmtTemp(day.tmax, unit)) + "°</span>" +
+          '<span class="wx-prow-hl-item"><i class="wx-prow-hk">低</i>' + escapeHtml(fmtTemp(day.tmin, unit)) + "°</span>" +
+          "</span>";
       }
-      cards.push(
-        '<button class="wx-pcard" type="button" data-key="' + escapeHtml(e.key) +
-        '" title="切换到 ' + escapeHtml(label) + '">',
-        '<span class="wx-pcard-top"><span class="wx-pcard-name">' + escapeHtml(label) +
-        '</span><span class="wx-pcard-temp">' + escapeHtml(temp) + "</span></span>",
-        '<span class="wx-pcard-sub">' + glyph + '<span class="wx-pcard-desc">' + escapeHtml(desc) + "</span>" +
-        hl + "</span>",
+      rows.push(
+        '<button class="wx-prow" type="button" data-key="' + escapeHtml(e.key) +
+        '" title="切换到 ' + escapeHtml(label) + '">' +
+        glyph +
+        '<span class="wx-prow-name">' + escapeHtml(label) + "</span>" +
+        '<span class="wx-prow-desc">' + escapeHtml(desc) + "</span>" +
+        '<span class="wx-prow-temp">' + escapeHtml(temp) + "</span>" +
+        hl +
         "</button>"
       );
     }
     container.innerHTML =
       '<div class="wx-sec-head"><span class="wx-sec-title">其他地点</span>' +
-      '<span class="wx-sec-range">' + others.length + " 个 · 点击切换</span></div>" +
-      '<div class="wx-place-grid" role="group" aria-label="其他地点">' + cards.join("") + "</div>";
+      '<span class="wx-sec-range">点击切换</span></div>' +
+      '<div class="wx-place-list" role="group" aria-label="其他地点">' + rows.join("") + "</div>";
   }
 
   /// Hero：巨大温度 + 天气图标 + 现象 + 体感 + 高低温。
@@ -2295,7 +2295,7 @@
       var self = this;
       this.onPlacesClick = function (event) {
         var target = event.target;
-        var button = target && target.closest ? target.closest(".wx-pcard") : null;
+        var button = target && target.closest ? target.closest(".wx-prow") : null;
         if (!button || !self.el || !self.el.contains(button)) {
           return;
         }
@@ -2308,10 +2308,10 @@
         writeCache(self);
         renderAll(self);
         // 切换后原当前地点进入「其他地点」块：把键盘焦点交给它，别让焦点掉到 body。
-        var cards = self.el.querySelectorAll ? self.el.querySelectorAll(".wx-pcard") : [];
-        for (var i = 0; i < cards.length; i++) {
-          if (cards[i].getAttribute("data-key") === previous && cards[i].focus) {
-            cards[i].focus();
+        var rows = self.el.querySelectorAll ? self.el.querySelectorAll(".wx-prow") : [];
+        for (var i = 0; i < rows.length; i++) {
+          if (rows[i].getAttribute("data-key") === previous && rows[i].focus) {
+            rows[i].focus();
             break;
           }
         }

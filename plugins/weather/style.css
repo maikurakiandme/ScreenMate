@@ -517,22 +517,23 @@
   display: none;
 }
 
-/* 其他地点：集中展示非当前地点（名称 + 当前温度 / 图标 + 现象 + 高低温），点击切换。 */
-.wx-place-grid {
+/* 其他地点：紧凑的文字 + 天气图标行（不是卡片），点击切换。 */
+.wx-place-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12em, 1fr));
-  gap: var(--space-8);
+  grid-template-columns: repeat(auto-fit, minmax(16em, 1fr));
+  gap: var(--space-2) var(--space-12);
+  min-width: 0;
 }
 
-.wx-pcard {
+.wx-prow {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  align-items: center;
+  gap: var(--space-6);
   min-width: 0;
-  padding: var(--space-8) var(--space-10);
-  border: var(--stroke-width-thin) solid transparent;
-  border-radius: var(--radius-large);
-  background: var(--surface-overlay);
+  padding: var(--space-2) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-medium);
+  background: transparent;
   color: var(--text-primary);
   font-family: inherit;
   text-align: left;
@@ -540,85 +541,71 @@
   transition: background var(--duration-fast) var(--easing-standard);
 }
 
-.wx-pcard:hover {
-  background: var(--surface-card-hover);
+.wx-prow:hover {
+  background: var(--surface-overlay);
 }
 
-.wx-pcard:focus-visible {
+.wx-prow:focus-visible {
   outline: var(--focus-stroke-width) solid var(--accent-foreground);
-  outline-offset: var(--stroke-width-thick);
+  outline-offset: var(--stroke-width-thin);
   box-shadow: 0 0 0 var(--stroke-width-thin) var(--focus-inner);
 }
 
-.wx-pcard-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-8);
-  min-width: 0;
+.wx-prow-glyph {
+  display: inline-flex;
+  flex: none;
 }
 
-.wx-pcard-name {
+.wx-prow-glyph .wx-glyph-svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.wx-prow-name {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-size-body);
-  font-weight: var(--font-weight-semi-bold);
+  color: var(--text-primary);
 }
 
-.wx-pcard-temp {
+.wx-prow-desc {
   flex: none;
-  font-size: var(--font-size-body-large);
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.wx-pcard-sub {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  min-width: 0;
   font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
   color: var(--text-secondary);
-}
-
-.wx-pcard-glyph {
-  display: inline-flex;
-  flex: none;
-}
-
-.wx-pcard-glyph .wx-glyph-svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
-.wx-pcard-desc {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.wx-pcard-hl {
+.wx-prow-temp {
+  flex: none;
+  min-width: 2.4em;
+  text-align: right;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semi-bold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wx-prow-hl {
+  flex: none;
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-6);
-  flex: none;
-  margin-left: auto;
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.wx-pcard-hl-item {
+.wx-prow-hl-item {
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-2);
 }
 
-.wx-pcard-hk {
+.wx-prow-hk {
   font-style: normal;
   color: var(--text-tertiary);
 }
@@ -1033,6 +1020,14 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .wx-place-list {
+    grid-template-columns: 1fr;
+  }
+
+  .wx-prow-hl {
+    display: none;
+  }
+
   .wx-metric:nth-child(n + 2) {
     display: none;
   }
@@ -1050,22 +1045,15 @@
   .wx-feels {
     display: none;
   }
-
-  .wx-place-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* 窄地点卡片：高/低字样收起，只留「15° / 4°」。 */
-@container (max-width: 13em) {
-  .wx-pcard-hk {
-    display: none;
-  }
 }
 
 /* 很窄：图表隐藏；7 天改 2 列（与旧版一致）；风/空气缩小到 caption；主体文字不隐藏。 */
 @container (max-width: 14em) {
   .wx-hours {
+    display: none;
+  }
+
+  .wx-prow-desc {
     display: none;
   }
 

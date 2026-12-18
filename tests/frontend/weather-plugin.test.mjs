@@ -413,9 +413,11 @@ test("多地点（places 数组）：其他地点集中到专属块，含图标/
   assert.ok(!placesEl.classes.has("is-empty"), "多地点时块可见");
   const html = placesEl.innerHTML;
   assert.match(html, /其他地点/, "块标题");
-  assert.match(html, /1 个 · 点击切换/, "数量 + 切换提示");
+  assert.match(html, /点击切换/, "切换提示");
   assert.match(html, /北京市 · 朝阳区/, "其他地点标签（地区 · 名称）");
-  assert.match(html, /wx-pcard-temp/, "当前温度");
+  assert.match(html, /wx-prow/, "紧凑文字行");
+  assert.ok(!html.includes("wx-pcard"), "不再是卡片块");
+  assert.match(html, /wx-prow-temp/, "当前温度");
   assert.match(html, /24°/, "温度值");
   assert.match(html, /<svg/, "天气图标");
   assert.match(html, /晴/, "天气现象");
@@ -518,7 +520,7 @@ test("长地点名：标签可省略但 title 保留全名", async () => {
   await settle();
 
   const html = app.weatherEl.querySelector(".wx-places").innerHTML;
-  assert.match(html, /wx-pcard-name/, "名称元素");
+  assert.match(html, /wx-prow-name/, "名称元素");
   assert.ok(html.includes('title="切换到 ' + longRegion + " · " + longName + '"'), "title 保留完整地点名");
 });
 
@@ -555,9 +557,9 @@ test("多地点（8 个）与降级变体：仍可降档与恢复", async () => 
   await settle();
 
   const html = app.weatherEl.querySelector(".wx-places").innerHTML;
-  assert.match(html, /7 个 · 点击切换/, "7 个其他地点");
+  assert.equal((html.match(/class="wx-prow"/g) || []).length, 7, "7 行其他地点");
   for (let i = 0; i < 7; i++) {
-    assert.match(html, new RegExp("地区" + i + " · 地点" + i), "每个地点都有卡片");
+    assert.match(html, new RegExp("地区" + i + " · 地点" + i), "每个地点都有一行");
   }
   assert.deepEqual(Array.from(app.def.blocks), ["places", "hours", "days", "atmos", "metrics"], "700 高完整布局");
 

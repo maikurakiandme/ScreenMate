@@ -5,7 +5,7 @@
   "iconGlyph": "E706",
   "description": "完整天气面板：实况、逐时、7 天、空气质量，整卡连续天气场景随真实天气变化",
   "author": "ScreenMate",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
