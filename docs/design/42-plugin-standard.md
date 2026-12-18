@@ -97,7 +97,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 - `default`：必填，且类型必须与 `type` 一致；`select` 的 `default` 必须在 `options` 里；
   宿主解析时会把缺省值归一化为类型默认值（boolean=false / number=0 / string="" / select=第一个选项 /
   places=空数组）；
-- `places`（2026-12-19，地点列表）：值是**地点条目数组**（1..8 项）：
+- `places`（2026-12-18，地点列表）：值是**地点条目数组**（1..8 项）：
   - 「自动定位」条目：`{ "kind": "auto" }`（整个列表最多一项；**只有声明 `allowAuto: true` 的插件才允许**）；
   - 具体地点条目：`{ "kind": "place", "name": "成都", "region": "四川", "lat": 30.66667, "lon": 104.06667 }`
     （`name` 1..40 字、`region` 可选 ≤60 字、`lat` ∈ [-90, 90]、`lon` ∈ [-180, 180]）；
