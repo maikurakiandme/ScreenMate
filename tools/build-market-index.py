@@ -30,6 +30,8 @@ import sys
 import zipfile
 
 # 内置插件 id 永久保留（不从市场安装 / 更新，见 docs/design/42 与 research/11 §五）。
+# countdown / lamp 已退役（插件目录已删除），但 id 仍保留：旧布局 / 场景 / 设置里可能还有引用，
+# 不允许新插件顶替同名 id 接管旧位置。
 RESERVED_IDS = {"clock", "calendar", "countdown", "lamp", "sysmon", "weather", "token-usage"}
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")

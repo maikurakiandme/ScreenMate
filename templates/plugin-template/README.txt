@@ -46,7 +46,7 @@ ScreenMate 插件模板（规范：docs/design/42-plugin-standard.md）
   ctx.storage.get/set/remove      按插件隔离的键值存储（JSON 值，异步）
   ctx.bridge.call(method, params) 数据桥（需要 manifest 声明对应 permissions）
   ctx.setInterval / clearInterval 托管定时器
-  ctx.light.set / clear           氛围光源（参考 plugins/lamp）
+  ctx.light.set / clear           氛围光源（规范 docs/design/42 §4.2）
 
 生命周期回调（都可选，除 init 必须）：
   init(ctx) · start() · onSettingsChanged(settings) · onSizeChanged({w,h})

@@ -91,7 +91,7 @@ ScreenMate.register({
   新插件一律用它，不要在插件里裸调 `setInterval`。
 - `ctx.light.set({ color, intensity, radius, falloff })` / `ctx.light.clear()`：注册 / 清掉**自己的氛围光源**
   （宿主画光场并照亮附近卡片；同时最多 4 个光源；省电档自动关闭）。不能改别的卡片。
-  参考实现：内置插件 `plugins/lamp`（台灯：设置里开关 / 选光色 / 亮度 / 照射范围）。
+  颜色同样不写死：放 manifest 的 `theme.providers`（如光色），插件里用 `ctx.theme` 读。
 - **隔离（R8，2026-12-16）**：插件在独立源 iframe 里运行（样式 / DOM / 全局对象 / 存储都不与宿主或别的插件共享）；脚本在独立作用域里执行
   （顶层声明不会泄漏到页面全局）。设计 token（`var(--space-16)` 等）用 CSS 自定义属性从宿主继承，照旧可用。
 - **自适应**：内容容器带 `container-type: inline-size` → 插件 CSS 可用 `@container (max-width: …)`；

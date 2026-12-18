@@ -31,7 +31,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销/**编辑模式下增删插件卡片**）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
   系统监控（CPU/内存/GPU/温度/风扇，docs/design/33）、
-  规模化插件运行时（100 卡：容量/自适应/光效/性能档位/暂停状态机，docs/research/10；内置插件 7 个含台灯）；
+  规模化插件运行时（100 卡：容量/自适应/光效/性能档位/暂停状态机，docs/research/10；内置插件 5 个——时钟 / 月历 / 系统监控 / 天气 / Token 用量）；
   **天气插件（v4 设计 + v5 反馈修正 + v6 风感/风与空气行 + v7 地点列表编辑器 + v8 图表/7天/图标重做 + 交叉淡入淡出）**（完整天气面板 + 整卡连续天气场景
   （固定像素粒子瓦片 + 等比 SVG 云 + CSS 动画，场景/天空双槽交叉淡入淡出）+ IP 自动定位 / 多地点（区县级，设置里逐条添加 + 候选搜索；当前地点 = 列表第一项，其余地点竖向最多 2 行轮换、无点击交互）
   + 24h 图内刻度和竖向虚线 + 日出日落小竖线 + 7 天左右式竖向温标条 + 风兜/口罩/水滴/太阳/眼睛/气压表图标，
@@ -504,7 +504,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
       （权限**逐条**校验）；`PluginSettingsStore` 读缓存 + 文件戳校验（UI 线程不做每插件同步读盘）。
     - **光效只有一个全屏低分辨率 canvas + 每卡 CSS 变量**（`--sm-light-*`，`js/effects.js`）；插件只能
       `ctx.light.set/clear` 自己的光源（≤4 个）；不要用 `mix-blend-mode` 叠在卡片上（会触发回读）。
-      参考实现见内置插件 `plugins/lamp`（台灯，设置里可开关 / 调光色亮度范围）。
+      契约见 docs/design/42 §4.2（内置台灯示例已退役，平台能力保留）。
     - **暂停状态机**：宿主 `Coordinators/RuntimeStateCoordinator`（容器 `SurfaceVisibilityChanged` +
       `SystemStateWatcher` 的休眠/锁屏/电池信号）是 `visibilityChanged` / `powerState` 的**唯一发送方**，
       页面收到后暂停托管定时器 / 动画 / 光效、电池供电把动画预算减半。`DashboardReady` 要 `Resend()` 补发
@@ -890,7 +890,7 @@ ScreenMate/
 │   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理（Content/Hosting）
 │   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、安装器（导入/卸载/排序）、JS 桥
 │   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
-├── plugins/                   # 内置插件（clock、calendar、countdown、lamp、sysmon、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
+├── plugins/                   # 内置插件（clock、calendar、sysmon、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
 ├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
 ├── tests/                     # 单元测试（ScreenMate.Tests，覆盖 Core / Content / Plugins 三层；App/WPF 层无自动化测试）
 │   └── fixtures/              # 共享契约 fixture（如 token-usage 孪生解析器：C# 与 node 读同一份）
@@ -991,7 +991,7 @@ ScreenMate/
 - **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径**两轮**并打印增量，判据是「第二轮增量 ≤ 2」（一次性分配 / 懒缓存只在第一轮出现，卡 Δ=0 会误报）；**不收敛自动复测一轮再判**（瞬时抖动实测造出过 Δ3 假信号；真泄漏每轮都涨，复测照样不收敛）；退出码 1 = 有泄漏嫌疑；段内异常不连坐其它段；**CI 会话里「菜单重建」「光标换图」两段自动跳过**（无 shell 服务会话里动全局光标 / shell 资源会无规律硬崩、死点会漂移，2026-12-13 三次 CI 实测；防泄漏判据本体照跑，本地自检照跑，真机回归另有覆盖）；改了 Win32 互操作路径必跑，**CI 每次也跑这一步**（docs/design/28）
 - **100 卡压测 / 插件链路探针**（docs/research/10）：`ScreenMate.App.exe --perf-probe [n]`（默认 100 张合成卡片；
   R8 后在临时目录生成 n 个真实插件目录走完整 iframe 链路，1920×1080 窗口基线，日志看 `[perf-probe] report`：
-  帧时间 p50/p95、长任务、JS 堆）；`ScreenMate.App.exe --plugins-probe`（不接管、不进托盘，验证 7 个内置插件在
+  帧时间 p50/p95、长任务、JS 堆）；`ScreenMate.App.exe --plugins-probe`（不接管、不进托盘，验证 5 个内置插件在
   iframe 隔离链路下能注册并渲染出内容——插件文本由宿主 `CollectFrameReportAsync` 代读；
   并隔 2.5 秒比对两帧时钟文本，`clock ticks: True` 才算托管定时器真的在走）。
   两者都在单实例互斥体之前分流，不影响正在跑的实例。

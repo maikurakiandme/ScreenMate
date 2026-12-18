@@ -176,6 +176,13 @@ RUNTIME_CSS_VARS = {
     "wx-cloud-dur", "wx-cloud-dir",
     "wx-fog-dur", "wx-fog-dir",
     "wx-rain-k", "wx-sway-x",
+    # 时钟 / 月历插件的调色板（manifest theme.providers → JS 注入到插件根节点）
+    "ck-case", "ck-case-edge", "ck-flap-top", "ck-flap-bottom", "ck-hinge",
+    "ck-ink", "ck-ink-muted", "ck-accent", "ck-on-accent",
+    "ck-size", "ck-lh",
+    "cal-paper", "cal-paper-edge", "cal-paper-shade",
+    "cal-ink", "cal-ink-muted", "cal-accent", "cal-on-accent",
+    "cal-metal", "cal-metal-hi",
 }
 
 

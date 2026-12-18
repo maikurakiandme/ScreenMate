@@ -1,31 +1,509 @@
-/* 时钟插件样式：读数用官方 Display 字阶（68/92），字重 Regular —— 层级靠字号，不靠颜色。 */
+/*
+ * 时钟插件 v2 样式：深色机械翻页钟（哑光机身 + 缎面页片 + 暖白数字 + 黄铜强调）。
+ *
+ * 合规（docs/design/40 / 42）：
+ * - 颜色只用 token 与 manifest theme.providers 注入的 --ck-* 变量（JS 注入到 .clock）；
+ * - px 只取官方 ramp / token；颜色派生用 color-mix（不含颜色字面量）；
+ * - 动效只动 transform；prefers-reduced-motion 关掉翻页；
+ * - 文字保护：自带表面（机身 / 页片）不透明，关闭继承的文字阴影；0% 卡片不透明度下仍可读。
+ */
+
 .clock {
+  /* 调色板默认回退到宿主 token（正常情况下 JS 已把 manifest 颜色写进这些变量） */
+  --ck-case: var(--surface-secondary);
+  --ck-case-edge: var(--stroke-default);
+  --ck-flap-top: var(--surface-card);
+  --ck-flap-bottom: var(--surface-secondary);
+  --ck-hinge: var(--surface-tertiary);
+  --ck-ink: var(--text-primary);
+  --ck-ink-muted: var(--text-secondary);
+  --ck-accent: var(--accent-base);
+  --ck-on-accent: var(--on-accent);
+
+  --ck-size: var(--font-size-display);
+  --ck-lh: var(--line-height-display);
+
   display: flex;
   align-items: center;
   justify-content: center;
   height: 100%;
-  font-size: var(--font-size-display);
-  line-height: var(--line-height-display);
-  font-weight: var(--font-weight-regular);
-  letter-spacing: var(--space-2);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  color: var(--text-primary);
+  min-height: 0;
+  color: var(--ck-ink);
+  text-shadow: none;
 }
 
-/* 自适应（docs/research/10）：容器 = 宿主内容区（inline-size）。
-   卡片变窄时字阶降档，避免 68px 的读数被裁切。 */
-@container (max-width: 12em) {
-  .clock {
-    font-size: var(--font-size-large-title);
-    line-height: var(--line-height-large-title);
+/* ---- 机身 ---- */
+
+.ck-plate {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-12);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 26em;
+  padding: var(--space-12);
+  border-radius: var(--radius-x-large);
+  border: var(--stroke-width-thin) solid color-mix(in srgb, var(--ck-case-edge) 70%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ck-case) 86%, var(--ck-case-edge)) 0%,
+    var(--ck-case) 22%,
+    color-mix(in srgb, var(--ck-case) 92%, var(--ck-case-edge)) 100%
+  );
+  box-shadow:
+    inset 0 var(--stroke-width-thin) 0 0 color-mix(in srgb, var(--ck-case-edge) 60%, transparent),
+    var(--shadow-8);
+}
+
+/* ---- 翻页数字 ---- */
+
+.ck-display {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ck-pair {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: 0 0 auto;
+}
+
+.ck-digit {
+  flex: 0 0 auto;
+}
+
+.ck-card {
+  position: relative;
+  width: calc(var(--ck-size) * 0.74);
+  height: var(--ck-lh);
+  border-radius: var(--radius-x-large);
+  background: var(--ck-flap-bottom);
+  overflow: hidden;
+  isolation: isolate;
+  /* 翻页的透视放在页片卡片上（直接作用于 .ck-flap 子元素） */
+  perspective: calc(var(--ck-size) * 2.6);
+  box-shadow:
+    var(--shadow-4),
+    inset 0 var(--stroke-width-thin) 0 0 color-mix(in srgb, var(--ck-ink) 12%, transparent);
+}
+
+.ck-half,
+.ck-flap {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 50%;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.ck-top,
+.ck-flap-top {
+  top: 0;
+  border-radius: var(--radius-x-large) var(--radius-x-large) 0 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ck-flap-top) 88%, var(--ck-ink) 12%) 0%,
+    var(--ck-flap-top) 100%
+  );
+}
+
+.ck-bottom,
+.ck-flap-bottom {
+  top: 50%;
+  border-radius: 0 0 var(--radius-x-large) var(--radius-x-large);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ck-flap-bottom) 88%, var(--ck-flap-top)) 0%,
+    var(--ck-flap-bottom) 70%
+  );
+}
+
+.ck-glyph {
+  display: block;
+  height: var(--ck-lh);
+  line-height: var(--ck-lh);
+  font-family: var(--font-family-display);
+  font-size: var(--ck-size);
+  font-weight: var(--font-weight-semi-bold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  color: var(--ck-ink);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ck-bottom .ck-glyph,
+.ck-flap-bottom .ck-glyph {
+  transform: translateY(-50%);
+}
+
+/* 中缝：暗线 + 下缘一丝反光；左右各一个铰链小缺口 */
+.ck-seam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  z-index: 3;
+  height: var(--stroke-width-thin);
+  background: var(--ck-hinge);
+  box-shadow: 0 var(--stroke-width-thin) 0 0 color-mix(in srgb, var(--ck-ink) 10%, transparent);
+  pointer-events: none;
+}
+
+.ck-seam::before,
+.ck-seam::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--stroke-width-thin) * -1);
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: var(--radius-circular);
+  background: var(--ck-hinge);
+}
+
+.ck-seam::before {
+  left: 0;
+}
+
+.ck-seam::after {
+  right: 0;
+}
+
+/* 翻页页片：默认藏起来，仅在 .is-flip 时显示并跑动画 */
+.ck-flap {
+  visibility: hidden;
+  backface-visibility: hidden;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.ck-flap-top {
+  transform-origin: 50% 100%;
+}
+
+.ck-flap-bottom {
+  transform-origin: 50% 0%;
+}
+
+.ck-digit.is-flip .ck-flap {
+  visibility: visible;
+}
+
+.ck-digit.is-flip .ck-flap-top {
+  animation: ck-fold var(--duration-normal) var(--easing-standard) both;
+}
+
+.ck-digit.is-flip .ck-flap-bottom {
+  animation: ck-unfold var(--duration-normal) var(--easing-standard) var(--duration-normal) both;
+}
+
+@keyframes ck-fold {
+  0% {
+    transform: rotateX(0deg);
+  }
+  100% {
+    transform: rotateX(-90deg);
   }
 }
 
-@container (max-width: 8em) {
+@keyframes ck-unfold {
+  0% {
+    transform: rotateX(90deg);
+  }
+  100% {
+    transform: rotateX(0deg);
+  }
+}
+
+/* ---- 冒号 ---- */
+
+.ck-colon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-10);
+  flex: 0 0 auto;
+  width: var(--space-8);
+  height: var(--ck-lh);
+}
+
+.ck-dot {
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-circular);
+  background: var(--ck-accent);
+  box-shadow: 0 0 var(--space-4) 0 color-mix(in srgb, var(--ck-accent) 50%, transparent);
+}
+
+/* ---- 侧栏：日期 / 星期 / 秒窗 / 上午下午 ---- */
+
+.ck-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--space-6);
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.ck-dateline {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+}
+
+.ck-date {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--ck-ink);
+  white-space: nowrap;
+}
+
+.ck-week {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: var(--ck-ink-muted);
+  white-space: nowrap;
+}
+
+.ck-chips {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.ck-ampm {
+  display: inline-flex;
+  align-items: center;
+  height: var(--space-24);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-medium);
+  background: var(--ck-accent);
+  color: var(--ck-on-accent);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-weight: var(--font-weight-semi-bold);
+  white-space: nowrap;
+}
+
+.ck-ampm.ck-off,
+.clock.ck-hide-sec .ck-sec {
+  display: none;
+}
+
+.ck-sec {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--space-24);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-medium);
+  background: color-mix(in srgb, var(--ck-hinge) 78%, var(--ck-case));
+  box-shadow: inset 0 var(--stroke-width-thin) var(--space-2) 0 var(--ck-hinge);
+}
+
+.ck-sec-num {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--ck-ink);
+}
+
+.ck-sec-unit {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: var(--ck-ink-muted);
+}
+
+/* ---- 自适应：宽度用容器查询，高度紧凑态用 onSizeChanged 的 .is-short ---- */
+
+@container (max-width: 24em) {
+  .ck-plate {
+    flex-direction: column;
+    gap: var(--space-8);
+  }
+
+  .ck-side {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .ck-dateline {
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--space-8);
+  }
+}
+
+@container (max-width: 15em) {
   .clock {
-    font-size: var(--font-size-title);
-    line-height: var(--line-height-title);
-    letter-spacing: 0;
+    --ck-size: var(--font-size-large-title);
+    --ck-lh: var(--line-height-large-title);
+  }
+
+  .ck-plate {
+    padding: var(--space-8);
+  }
+
+  .ck-seam::before,
+  .ck-seam::after {
+    width: var(--space-2);
+    height: var(--space-2);
+  }
+}
+
+@container (max-width: 11em) {
+  .ck-side {
+    display: none;
+  }
+
+  .ck-plate {
+    padding: var(--space-8);
+  }
+}
+
+@container (max-width: 10em) {
+  .clock {
+    --ck-size: var(--font-size-title);
+    --ck-lh: var(--line-height-title);
+  }
+
+  .ck-display {
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .ck-colon {
+    display: none;
+  }
+}
+
+/* 高度很矮（自由布局被压扁）：优先保住数字，收起侧栏与内边距 */
+.clock.is-short {
+  --ck-size: var(--font-size-large-title);
+  --ck-lh: var(--line-height-large-title);
+}
+
+.clock.is-short .ck-plate {
+  padding: var(--space-8);
+}
+
+.clock.is-short .ck-side {
+  display: none;
+}
+
+/* ---- 减少动态效果：翻页直接落定（JS 也会跳过翻页） ---- */
+
+@media (prefers-reduced-motion: reduce) {
+  .ck-digit.is-flip .ck-flap-top,
+  .ck-digit.is-flip .ck-flap-bottom {
+    animation: none;
+  }
+
+  .ck-flap {
+    display: none;
+  }
+}
+
+/* ---- 高对比度：去掉渐变 / 阴影，改用实色与清晰描边 ---- */
+
+.clock.is-hc .ck-plate,
+.clock.is-hc .ck-card {
+  box-shadow: none;
+}
+
+.clock.is-hc .ck-plate {
+  background: var(--surface-base);
+  border-color: var(--stroke-accessible);
+}
+
+.clock.is-hc .ck-top,
+.clock.is-hc .ck-flap-top {
+  background: var(--surface-card);
+}
+
+.clock.is-hc .ck-bottom,
+.clock.is-hc .ck-flap-bottom {
+  background: var(--surface-secondary);
+}
+
+.clock.is-hc .ck-glyph,
+.clock.is-hc .ck-date {
+  color: var(--text-primary);
+}
+
+.clock.is-hc .ck-week,
+.clock.is-hc .ck-sec-unit {
+  color: var(--text-secondary);
+}
+
+.clock.is-hc .ck-dot {
+  box-shadow: none;
+  background: var(--accent-base);
+}
+
+.clock.is-hc .ck-sec {
+  box-shadow: none;
+  background: var(--surface-tertiary);
+}
+
+.clock.is-hc .ck-ampm {
+  background: var(--accent-base);
+  color: var(--on-accent);
+}
+
+@media (forced-colors: active) {
+  .ck-plate,
+  .ck-top,
+  .ck-bottom,
+  .ck-flap-top,
+  .ck-flap-bottom {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+
+  .ck-glyph,
+  .ck-date,
+  .ck-week,
+  .ck-sec-num,
+  .ck-sec-unit {
+    color: CanvasText;
+  }
+
+  .ck-seam {
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  .ck-dot {
+    background: Highlight;
+    box-shadow: none;
+  }
+
+  .ck-sec {
+    background: Canvas;
+    border: var(--stroke-width-thin) solid CanvasText;
+    box-shadow: none;
+  }
+
+  .ck-ampm {
+    background: Highlight;
+    color: HighlightText;
   }
 }

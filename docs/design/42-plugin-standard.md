@@ -138,7 +138,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 ### 2.4 主题（`theme.providers`）
 
 - 颜色**只能**在这里声明（`#RRGGBB`；`accentTo` 可选，表示渐变终点）；
-- 用途：品牌标识（如 MiniMax / MiMo）、数据/设备标识（如 NVIDIA / AMD / Intel、台灯光色）；
+- 用途：品牌标识（如 MiniMax / MiMo）、数据/设备标识（如 NVIDIA / AMD / Intel）、插件自有材质调色板（如时钟 / 月历）；
 - 插件通过 `ctx.theme` 读（宿主把 manifest 原样透传给页面）；
 - **不允许**在插件 JS / CSS 里写颜色字面量（门禁扫；CSS 用设计 token，JS 用 tokens 或 `ctx.theme`）。
 
@@ -217,7 +217,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | `ctx.bridge` | 已按插件 id 作用域化的桥：`ctx.bridge.call(method, params)`（自动带 `pluginId`；SDK 会把同一微任务里的多次调用合并成一批） |
 | `ctx.storage` | 私有存储：`get(key)` / `set(key, value)` / `remove(key)`（均返回 Promise；值必须可 JSON 序列化） |
 | `ctx.setInterval(fn, ms)` / `ctx.clearInterval(handle)` | **托管定时器**：全页一个调度器；页面遮挡自动暂停、恢复不补跑；间隔下限 100ms；**回调以注册对象（`ScreenMate.register` 的对象）为 `this` 调用**（回调里可以直接写 `this.ctx` / `this.el`；建议再 `.bind(this)` 双保险） |
-| `ctx.light.set({ color, intensity, radius, falloff })` / `ctx.light.clear()` | 自己的氛围光源（全页最多 4 个；省电档关闭；参考 `plugins/lamp`） |
+| `ctx.light.set({ color, intensity, radius, falloff })` / `ctx.light.clear()` | 自己的氛围光源（全页最多 4 个；省电档关闭） |
 
 ### 4.3 `ctx.storage` 边界（宿主强制）
 
@@ -268,7 +268,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 
 1. **必须声明 `minSize`**：自由布局缩放下限（CSS 像素）；同时向宿主说明「多小还能看」。
 2. **宽度自适应用容器查询**：`.sm-scope` 是 `container-type: inline-size`，用
-   `@container (max-width: …em)` 降字阶、收次要信息（参考 `clock` / `weather` / `lamp`）。
+   `@container (max-width: …em)` 降字阶、收次要信息（参考 `clock` / `weather` / `sysmon`）。
 3. **高度 / 紧凑态用 `ctx.size` / `onSizeChanged`**（参考 `sysmon`），或用宽高综合判断切换 `.compact` 样式。
 4. **紧凑时先丢次要信息**：说明文字、来源标签、时间戳、图例 → 保住主读数（数字/进度条/状态）。
 5. **不要依赖固定像素**：不写死卡片宽高，不出现横向滚动条；文本溢出用 `ellipsis` 或换行；
@@ -346,7 +346,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 插件身份与版本（严格 semver、id 字符集）、元信息（author / license / homepage / category / tags /
 description / iconGlyph）、宿主版本要求（`minAppVersion`）、能力白名单与最小权限、
 密钥边界（hosts + urlPrefixes + 频率上限）、私有存储隔离（`ctx.storage`）、统一门禁脚本、
-模板与 7 个内置插件全部按新规范迁移。
+模板与 5 个内置插件全部按新规范迁移。
 
 **开放第三方插件市场前仍然必须做（未做，别跳过）**：
 1. ~~**R8 插件隔离**~~ **已完成（2026-12-16）**：每插件独立源 iframe，宿主按消息来源反推真实 `pluginId`
@@ -364,11 +364,12 @@ description / iconGlyph）、宿主版本要求（`minAppVersion`）、能力白
 
 | 插件 | id | 版本 | 分类 | 权限 | 说明 |
 |---|---|---|---|---|---|
-| 时钟 | `clock` | 1.1.0 | time | `time` | 字阶随容器降档；tabular-nums 读数 |
-| 月历 | `calendar` | 1.1.0 | calendar | — | 实例级状态（修重挂空白）；紧凑态收注记 |
-| 倒数日 | `countdown` | 1.1.0 | productivity | — | 设置文本转义；紧凑态收提示 |
-| 台灯 | `lamp` | 1.1.0 | ambient | — | 光色来自 manifest `theme.providers`；`ctx.light`；reduced-motion |
+| 时钟 | `clock` | 2.0.0 | time | `time` | 机械翻页风格（4 位翻页页片 + 秒窗 + 日期）；12/24 小时制；调色板来自 `theme.providers`；容器查询降档 + `onSizeChanged` 紧凑态；reduced-motion 关翻页 |
+| 月历 | `calendar` | 2.0.0 | calendar | — | 桌面纸质月历（今日大号日期 + 固定 6 行整月网格）；今日圆形强调标记 + `aria-current="date"`；周起始日设置；调色板来自 `theme.providers` |
 | 系统监控 | `sysmon` | 1.2.0 | system | `system-stats` | 实例级定时器/GPU 节点；厂商标识色来自 `theme.providers`；`onSizeChanged` 紧凑态 |
 | 天气 | `weather` | 3.0.0 | weather | `net` | 完整天气面板（实况/逐时/7 天/空气/天文）+ 整卡连续天气场景（内联 SVG 形状 + CSS 动画，颜色来自 17 项 `theme.providers` 调色板）；IP 自动定位 + 多地点（区县级地理编码）；设计记录见 [43](43-weather-plugin.md) |
 | Token 用量 | `token-usage` | 1.3.0 | finance | `net` | 缓存迁到 `ctx.storage`；品牌色来自 `theme.providers`（去掉 JS 颜色常量）；实例级状态 |
 | 模板 | `my-plugin` | 0.1.0 | other | — | 完整规范示例（元信息 / 生命周期 / 容器查询 / 转义 / README 清单） |
+
+已退役的内置插件：`countdown`（倒数日）、`lamp`（台灯）——插件目录已删除；两个 id 仍属保留 id
+（旧布局 / 场景里可能还有引用，不允许新插件顶替同名 id）。`ctx.light` 平台能力保留，不随台灯示例退役。

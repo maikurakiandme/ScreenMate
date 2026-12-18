@@ -146,7 +146,7 @@ internal static class PerfProbe
 
     /// <summary>
     /// 内置插件冒烟探针（<c>--plugins-probe</c>）：不接管、不进托盘，只在临时窗口里
-    /// 用真实 WebRoot 加载 7 个内置插件，验证隔离 iframe / 托管定时器链路是否跑通，
+    /// 用真实 WebRoot 加载 5 个内置插件，验证隔离 iframe / 托管定时器链路是否跑通，
     /// 把每张卡渲染出的文字打到日志，并**隔 2.5 秒比对两帧时钟文本**（时钟不走 = 托管定时器断了；
     /// 2026-12-16 踩过：只看首帧渲染的探针看不见「停在首帧」的时钟）。
     /// </summary>
@@ -159,12 +159,6 @@ internal static class PerfProbe
         var logSink = new CallbackLog(message => log?.Invoke(message));
         var bridge = new BridgeDispatcher(logSink);
         bridge.Register("log", _ => true);
-
-        // 打开台灯（临时目录里的设置，不碰用户数据）：验证 ctx.light 在真实插件里的链路。
-        new PluginSettingsStore(paths.PluginSettingsRoot).Save("lamp", new Dictionary<string, System.Text.Json.JsonElement>
-        {
-            ["enabled"] = System.Text.Json.JsonSerializer.SerializeToElement(true),
-        });
 
         var host = new DashboardHost(
             paths,

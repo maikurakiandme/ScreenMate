@@ -153,7 +153,7 @@ whiteAlpha / blackAlpha    …                                …               
    `IconSizeLarge` 20 / `IconSizeXLarge` 24。**不画 Path、不写 `✓` / `×` / `＋` 这类字符当图标。**
 2. **码位必须渲染验证后登记**到 `tools/design/icon-glyphs.json`（豆腐块只有肉眼能发现）。
    已验证清单（2026-12）：`E70D` `E70F` `E710` `E711` `E713` `E71D` `E739` `E73A` `E73E` `E74D` `E762` `E76B` `E76C` `E787` `E790`
-   `E7BA` `E7F4` `E80F` `E814` `E823` `E897` `E8A9` `E8B9` `E8BD` `E8F1` `E916` `E917` `E946` `E9D2` `E9D9` `E706` `E708` `E82F`（灯泡，台灯插件，2026-12-13 渲染验证）。
+   `E7BA` `E7F4` `E80F` `E814` `E823` `E897` `E8A9` `E8B9` `E8BD` `E8F1` `E916` `E917` `E946` `E9D2` `E9D9` `E706` `E708` `E82F`（灯泡，2026-12-13 渲染验证）。
 3. **插件图标**：manifest 的 `iconGlyph`（四位十六进制码位）是宿主 chrome 的首选；
    `icon`（emoji）只作为老插件的兼容回退。**宿主 chrome 里不混排 emoji**。
    插件**内容区**可以用 emoji（如天气状况），但那属于插件自己的表达。

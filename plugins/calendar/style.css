@@ -1,65 +1,448 @@
-/* 日历插件样式：中性色走 token（docs/design/38），数据/状态色保留语义。 */
+/*
+ * 月历插件 v2 样式：桌面纸质月历页（暖白纸面 + 墨色数字 + 朱红今日标记 + 金属装订环）。
+ *
+ * 合规（docs/design/40 / 42）：
+ * - 颜色只用 token 与 manifest theme.providers 注入的 --cal-* 变量（JS 注入到 .calendar）；
+ * - px 只取官方 ramp / token；颜色派生用 color-mix（不含颜色字面量）；
+ * - 纸面自带不透明底色、关闭继承阴影 → 卡片 0% 不透明 / 复杂壁纸下文字依然可读；
+ * - 无动画 / 无过渡（不需要 reduced-motion 例外）；高对比度与 forced-colors 有不透明兜底。
+ */
+
 .calendar {
+  /* 调色板默认回退到宿主 token（正常情况下 JS 已把 manifest 颜色写进这些变量） */
+  --cal-paper: var(--surface-card);
+  --cal-paper-edge: var(--stroke-default);
+  --cal-paper-shade: var(--surface-secondary);
+  --cal-ink: var(--text-primary);
+  --cal-ink-muted: var(--text-secondary);
+  --cal-accent: var(--accent-base);
+  --cal-on-accent: var(--on-accent);
+  --cal-metal: var(--stroke-default);
+  --cal-metal-hi: var(--text-primary);
+
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  height: 100%;
+  min-height: 0;
+  color: var(--cal-ink);
+  text-shadow: none;
+}
+
+/* ---- 纸页 ---- */
+
+.cal-sheet {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 42em;
   height: 100%;
+  padding: var(--space-6) var(--space-16) var(--space-16);
+  border-radius: var(--radius-x-large);
+  border: var(--stroke-width-thin) solid var(--cal-paper-edge);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cal-paper) 94%, var(--cal-paper-edge)) 0%,
+    var(--cal-paper) 22%,
+    color-mix(in srgb, var(--cal-paper) 94%, var(--cal-paper-edge)) 100%
+  );
+  box-shadow:
+    inset 0 var(--stroke-width-thin) 0 0 color-mix(in srgb, var(--cal-on-accent) 70%, transparent),
+    var(--shadow-8);
+  overflow: hidden;
 }
 
-.cal-head {
+/* 底部叠页边缘：纸张下面还有几页的暗示（不伸出边界，避免滚动 / 裁切问题） */
+.cal-sheet::after {
+  content: "";
+  position: absolute;
+  left: var(--space-8);
+  right: var(--space-8);
+  bottom: 0;
+  height: var(--space-4);
+  border-radius: var(--radius-medium) var(--radius-medium) 0 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cal-paper-edge) 70%, var(--cal-paper-shade)) 0%,
+    var(--cal-paper-shade) 100%
+  );
+  pointer-events: none;
+}
+
+/* ---- 装订孔（金属护圈 + 深色孔洞）：两枚小圆孔，比「环」更干净、不抢日期 ---- */
+
+.cal-rings {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-28);
+  flex: 0 0 auto;
+  height: var(--space-16);
+  padding-top: var(--space-2);
+  box-sizing: border-box;
 }
 
-.cal-title {
-  font-size: var(--font-size-subtitle);
-  font-weight: var(--font-weight-semi-bold);
+.cal-ring {
+  display: block;
+  box-sizing: border-box;
+  width: var(--space-12);
+  height: var(--space-12);
+  border-radius: var(--radius-circular);
+  border: var(--stroke-width-thin) solid color-mix(in srgb, var(--cal-metal) 70%, var(--cal-ink));
+  background: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--cal-ink) 62%, var(--cal-paper-shade)) 0 36%,
+    color-mix(in srgb, var(--cal-metal) 82%, var(--cal-paper-shade)) 37% 100%
+  );
+  box-shadow:
+    inset 0 var(--stroke-width-thin) 0 0 color-mix(in srgb, var(--cal-metal-hi) 75%, transparent),
+    0 var(--stroke-width-thin) var(--space-2) 0 color-mix(in srgb, var(--cal-ink) 18%, transparent);
 }
 
-.cal-today {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-}
+/* ---- 主体：宽卡左右分栏，窄卡上下堆叠 ---- */
 
-.cal-week,
-.cal-grid {
+.cal-inner {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: var(--space-16);
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: var(--space-4);
+}
+
+.cal-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding-right: var(--space-16);
+  border-right: var(--stroke-width-thin) solid color-mix(in srgb, var(--cal-ink) 12%, transparent);
+  min-width: 0;
+}
+
+.cal-hero-month {
+  font-size: var(--font-size-subtitle);
+  line-height: var(--line-height-subtitle);
+  font-weight: var(--font-weight-semi-bold);
+  color: var(--cal-accent);
+  white-space: nowrap;
+}
+
+.cal-hero-num {
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-display);
+  line-height: var(--line-height-display);
+  font-weight: var(--font-weight-semi-bold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--cal-ink);
+}
+
+.cal-hero-week {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  color: var(--cal-ink);
+  white-space: nowrap;
+}
+
+.cal-hero-year {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: var(--cal-ink-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 月网格 ---- */
+
+.cal-main {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-4);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cal-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding-bottom: var(--space-4);
+  border-bottom: var(--stroke-width-thin) solid color-mix(in srgb, var(--cal-ink) 16%, transparent);
 }
 
 .cal-week span {
   text-align: center;
   font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
-}
-
-.cal-grid .cell {
-  text-align: center;
-  font-size: var(--font-size-body);
-  padding: var(--space-4) 0;
-  border-radius: var(--radius-medium);
-}
-
-.cal-grid .cell.blank {
-  visibility: hidden;
-}
-
-/* 「今天」是界面状态，不是数据 → 用强调色弱背景。 */
-.cal-grid .cell.today {
-  background: var(--accent-subtle);
-  color: var(--accent-base);
+  line-height: var(--line-height-caption);
   font-weight: var(--font-weight-semi-bold);
+  color: var(--cal-ink-muted);
 }
 
-/* 紧凑卡片（minSize 声明 160×160；更窄时先收起「今天」注记与多余内边距，保住日历网格）。 */
-@container (max-width: 12em) {
-  .cal-today {
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  /* 行数按月份由 JS 渲染（5 或 6 行）；行高在可用高度里均分，自然高度时取 24px 下限 */
+  grid-auto-rows: minmax(var(--space-24), 1fr);
+  align-items: center;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cal-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.cal-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-28);
+  height: var(--space-28);
+  border-radius: var(--radius-circular);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--cal-ink);
+}
+
+/* 相邻月日期：用较轻的墨色，保留完整网格（不隐藏、不额外换行） */
+.cal-cell.is-out .cal-num {
+  color: var(--cal-ink-muted);
+  font-weight: var(--font-weight-regular);
+}
+
+/* 今日：强调色圆形 + 加粗 + 外圈细环（颜色 + 字重双重表达，不只靠颜色） */
+.cal-cell.is-today .cal-num {
+  background: var(--cal-accent);
+  color: var(--cal-on-accent);
+  font-weight: var(--font-weight-bold);
+  box-shadow:
+    inset 0 var(--stroke-width-thin) 0 0 color-mix(in srgb, var(--cal-on-accent) 28%, transparent),
+    0 0 0 var(--stroke-width-thick) color-mix(in srgb, var(--cal-accent) 26%, transparent);
+}
+
+/* ---- 宽卡（≥ 34em）：网格更舒展，数字与今日圆点升一档 ---- */
+
+@container (min-width: 34em) {
+  .cal-grid {
+    grid-auto-rows: minmax(var(--space-32), 1fr);
+  }
+
+  .cal-num {
+    width: var(--space-32);
+    height: var(--space-32);
+    font-size: var(--font-size-subtitle);
+    line-height: var(--line-height-subtitle);
+  }
+
+  .cal-week span {
+    font-size: var(--font-size-body);
+    line-height: var(--line-height-body);
+  }
+}
+
+/* ---- 窄卡（< 22em）：今日收起顶部横条，月网格放下方 ---- */
+
+@container (max-width: 22em) {
+  .cal-sheet {
+    padding: var(--space-6) var(--space-12) var(--space-12);
+  }
+
+  .cal-inner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+  }
+
+  .cal-hero {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: var(--space-8);
+    padding-right: 0;
+    padding-bottom: var(--space-6);
+    border-right: 0;
+    border-bottom: var(--stroke-width-thin) solid color-mix(in srgb, var(--cal-ink) 12%, transparent);
+  }
+
+  .cal-hero-num {
+    order: 1;
+    font-size: var(--font-size-large-title);
+    line-height: var(--line-height-large-title);
+  }
+
+  .cal-hero-month {
+    order: 2;
+    font-size: var(--font-size-body-large);
+    line-height: var(--line-height-body-large);
+  }
+
+  .cal-hero-week {
+    order: 3;
+    font-size: var(--font-size-body);
+    line-height: var(--line-height-body);
+    color: var(--cal-ink-muted);
+  }
+
+  .cal-hero-year {
+    order: 4;
+  }
+
+  .cal-grid {
+    grid-auto-rows: minmax(var(--space-20), 1fr);
+  }
+
+  .cal-num {
+    width: var(--space-24);
+    height: var(--space-24);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+  }
+}
+
+/* ---- 很窄（< 15em）：收起年份，进一步收紧 ---- */
+
+@container (max-width: 15em) {
+  .cal-hero-year {
     display: none;
   }
 
-  .cal-grid .cell {
-    padding: 0;
+  .cal-hero-num {
+    font-size: var(--font-size-title);
+    line-height: var(--line-height-title);
+  }
+
+  .cal-hero-month {
+    font-size: var(--font-size-body);
+    line-height: var(--line-height-body);
+  }
+
+  .cal-hero-week {
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+  }
+
+  .cal-num {
+    width: var(--space-20);
+    height: var(--space-20);
+  }
+
+  .cal-rings {
+    gap: var(--space-16);
+  }
+
+  .cal-ring {
+    width: var(--space-10);
+    height: var(--space-10);
+  }
+}
+
+/* ---- 极窄（minSize 附近）：数字圆点缩到 16，7 列仍可读 ---- */
+
+@container (max-width: 12em) {
+  .cal-sheet {
+    padding: var(--space-4) var(--space-8) var(--space-12);
+  }
+
+  .cal-grid {
+    grid-auto-rows: minmax(var(--space-20), 1fr);
+  }
+
+  .cal-num {
+    width: var(--space-16);
+    height: var(--space-16);
+  }
+
+  .cal-week span {
+    font-size: var(--font-size-caption);
+  }
+}
+
+/* ---- 高对比度：实色 + 描边，去掉纸面渐变 / 阴影 / 装饰环 ---- */
+
+.calendar.is-hc .cal-sheet {
+  background: var(--surface-base);
+  border-color: var(--stroke-accessible);
+  box-shadow: none;
+}
+
+.calendar.is-hc .cal-sheet::after,
+.calendar.is-hc .cal-ring {
+  display: none;
+}
+
+.calendar.is-hc .cal-hero {
+  border-right-color: var(--stroke-divider);
+}
+
+.calendar.is-hc .cal-hero-month {
+  color: var(--text-primary);
+}
+
+.calendar.is-hc .cal-hero-num,
+.calendar.is-hc .cal-hero-week {
+  color: var(--text-primary);
+}
+
+.calendar.is-hc .cal-hero-year,
+.calendar.is-hc .cal-week span,
+.calendar.is-hc .cal-cell.is-out .cal-num {
+  color: var(--text-secondary);
+}
+
+.calendar.is-hc .cal-week {
+  border-bottom-color: var(--stroke-divider);
+}
+
+.calendar.is-hc .cal-cell.is-today .cal-num {
+  background: var(--accent-base);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  .cal-sheet {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+
+  .cal-sheet::after,
+  .cal-ring {
+    display: none;
+  }
+
+  .cal-hero {
+    border-color: CanvasText;
+  }
+
+  .cal-hero-month,
+  .cal-hero-num,
+  .cal-hero-week,
+  .cal-hero-year,
+  .cal-week span,
+  .cal-num {
+    color: CanvasText;
+  }
+
+  .cal-cell.is-out .cal-num {
+    color: GrayText;
+  }
+
+  .cal-week {
+    border-bottom-color: CanvasText;
+  }
+
+  .cal-cell.is-today .cal-num {
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
   }
 }

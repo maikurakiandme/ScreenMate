@@ -3,14 +3,19 @@
   "name": "时钟",
   "icon": "🕒",
   "iconGlyph": "E823",
-  "description": "副屏时钟，可切换 12 / 24 小时制",
+  "description": "机械翻页风格时钟：大号翻页数字、日期与秒窗，支持 12 / 24 小时制",
   "author": "ScreenMate",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
   "category": "time",
   "license": "MIT",
+  "tags": [
+    "时钟",
+    "翻页钟",
+    "时间"
+  ],
   "size": {
     "w": 2,
     "h": 1
@@ -22,12 +27,60 @@
   "permissions": [
     "time"
   ],
+  "theme": {
+    "providers": {
+      "case": {
+        "name": "机身",
+        "accent": "#15161A"
+      },
+      "case-edge": {
+        "name": "机身受光边",
+        "accent": "#3A3E47"
+      },
+      "flap-top": {
+        "name": "页片上半",
+        "accent": "#2C3037"
+      },
+      "flap-bottom": {
+        "name": "页片下半",
+        "accent": "#1F2228"
+      },
+      "hinge": {
+        "name": "中缝",
+        "accent": "#0A0B0D"
+      },
+      "ink": {
+        "name": "数字",
+        "accent": "#F5F0E6"
+      },
+      "ink-muted": {
+        "name": "次要文字",
+        "accent": "#BDB6A8"
+      },
+      "accent": {
+        "name": "强调色",
+        "accent": "#E8B45C"
+      },
+      "on-accent": {
+        "name": "强调色上的文字",
+        "accent": "#1F1808"
+      }
+    }
+  },
   "settings": [
     {
       "key": "format24h",
       "type": "boolean",
       "label": "24 小时制",
-      "default": true
+      "default": true,
+      "description": "关闭后按 12 小时制显示，并标出上午 / 下午"
+    },
+    {
+      "key": "showSeconds",
+      "type": "boolean",
+      "label": "显示秒",
+      "default": true,
+      "description": "在时钟旁显示一个小秒窗"
     }
   ]
 }
