@@ -39,6 +39,7 @@
 
 | 版本 | 说明 |
 |---|---|
+| v1.23.2 | [release-notes-1.23.2.md](release-notes-1.23.2.md) |
 | v1.23.1 | [release-notes-1.23.1.md](release-notes-1.23.1.md) |
 | v1.23.0 | [release-notes-1.23.0.md](release-notes-1.23.0.md) |
 | v1.22.3 | [release-notes-1.22.3.md](release-notes-1.22.3.md) |
