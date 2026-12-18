@@ -462,6 +462,68 @@ test("用户缩小卡片：按块降级，且放大后能恢复", async () => {
   assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "atmos", "metrics"], "放大后恢复完整布局");
 });
 
+test("逐帧拖拽：拖小再一帧一帧拖回原大小，能恢复完整布局", async () => {
+  // 2026-12-18 真机回归：真实拖拽每帧只变几像素。旧实现的升档条件要求
+  // `bodyH > lastBodyH + 40`（单次增量超过 40px），逐帧拖拽永远跨不过去 →
+  // 拖小一次就把卡片永久锁在低档（拖回原大小也不恢复，只有重启前一直丢信息）。
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
+  await settle();
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "atmos", "metrics"], "初始完整布局");
+
+  for (let h = 520; h >= 120; h -= 20) {
+    app.ctx.size.h = h;
+    app.def.onSizeChanged.call(app.def);
+  }
+  assert.ok(app.def.blocks.length < 4, "缩小过程中确实降了档");
+
+  for (let h = 120; h <= 520; h += 20) {
+    app.ctx.size.h = h;
+    app.def.onSizeChanged.call(app.def);
+  }
+  assert.deepEqual(
+    Array.from(app.def.blocks),
+    ["hours", "days", "atmos", "metrics"],
+    "逐帧拖回原大小 → 恢复完整布局"
+  );
+});
+
+test("升档只判「现在装得下吗」：小幅多步放大也能逐档升回来", async () => {
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
+  await settle();
+
+  // 只降一档（去掉指标行）：完整布局 502、无指标 472 → 体高 480 时降档。
+  for (let h = 500; h >= 480; h -= 5) {
+    app.ctx.size.h = h;
+    app.def.onSizeChanged.call(app.def);
+  }
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "atmos"], "480 只丢指标行");
+
+  // 每次只放大 2px（远小于旧的 40px 余量）→ 到 520 时必须回到完整布局。
+  for (let h = 482; h <= 520; h += 2) {
+    app.ctx.size.h = h;
+    app.def.onSizeChanged.call(app.def);
+  }
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "atmos", "metrics"], "逐档升回完整布局");
+
+  // 升档后重复上报同一高度不能又降回去（阈值附近不许抖）。
+  for (let i = 0; i < 5; i++) {
+    app.def.onSizeChanged.call(app.def);
+  }
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "atmos", "metrics"], "同高度重复上报不抖");
+});
+
+test("重启后高卡片直接是完整布局（不被历史状态锁住）", async () => {
+  // 真机尺寸：1920×1080 副屏上卡片 487×877（体高 ~800）→ 远高于完整布局需求。
+  const app = boot({ scenario: "clear-day", size: { w: 455, h: 800 } });
+  await settle();
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "atmos", "metrics"], "大卡片完整布局");
+
+  for (let i = 0; i < 3; i++) {
+    app.def.onSizeChanged.call(app.def);
+  }
+  assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "atmos", "metrics"], "反复上报仍是完整布局");
+});
+
 test("降级是块级的：绝不丢半行（7 天永远整组保留或整组丢弃）", async () => {
   const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
   await settle();

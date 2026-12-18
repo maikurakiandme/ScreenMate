@@ -76,7 +76,6 @@
 
   // 高度降级：块级（不是行级）→ 不可能露半行（变体集合定义见「尺寸 / 布局」段）。
   var FIT_TOLERANCE = 8;
-  var PROMOTE_SLACK = 40;
   // 地平线在卡片高度上的位置（百分比）→ 日月弧与辉光都围着它走。
   var HORIZON_PCT = 44;
   // 日 / 月（及其光晕）允许到达的最高位置（百分比）→ 不得掉进数据区
@@ -1837,13 +1836,16 @@
     return h;
   }
 
-  /// 选块组合：**默认保持完整布局**，只在卡片被用户主动缩小时降档。
+  /// 选块组合：**默认保持完整布局**，只在卡片被用户主动缩小时降档；装得下就立刻升回来。
   ///
-  /// **防塌缩**（关键）：网格模式下宿主按插件上报的自然高度给 iframe，于是
-  /// bodyH ≈ 我们自己的自然高度 → 一旦因「装不下」丢块 → 上报变矮 → 宿主变矮 → 更装不下 → 无限塌缩。
-  /// 所以降档的判据不是「bodyH 比完整高度小多少」，而是「bodyH 是不是被**外部**压小了」：
-  /// 用一个高水位（self.cap）记住“用户当时把卡缩到多高”，只有 bodyH 超过它才允许升档。
-  /// 网格模式下 bodyH 始终跟随我们自己的高度 → 永远不会越过 cap → 不会塌缩。
+  /// **防塌缩**（关键，docs/design/43 §九.4）：网格模式下宿主按插件上报的自然高度给
+  /// iframe，bodyH ≈ 我们自己的自然高度 → 一旦因「装不下」丢块 → 上报变矮 → 宿主变矮 →
+  /// 更装不下 → 无限塌缩。所以**降档**只认外部压力：bodyH 与我们当前变体的自然高度
+  /// 不相等（不是我们自己造成的「回声」）。
+  /// **升档**不需要额外守卫：升档让「需要的高度」变大，而网格模式下 bodyH 恰好等于当前
+  /// 变体的自然高度 → 上一档永远「装不下」→ 自激升档不可能发生；自由布局下装得下就该升。
+  /// 旧实现升档还要求 bodyH 单次增量 > 40px —— 拖拽是一帧一帧来的（每帧几像素），
+  /// 永远跨不过去 → 拖小再拖回原大小就永久卡在低档（2026-12-18 真机：重启前都不恢复）。
   function syncLayout(self) {
     var el = self.el;
     if (!el) {
@@ -1876,13 +1878,12 @@
         setBlocks(self, VARIANT_SETS[idx]);
       }
     }
-    // 升档：只在用户给的高度确实变大了、且上一档装得下时才升（不能因为降过就卡在低档）。
-    while (idx > 0 && requiredHeight(pieces, VARIANT_SETS[idx - 1]) <= bodyH &&
-      bodyH > (self.lastBodyH || 0) + PROMOTE_SLACK) {
+    // 升档：只要上一档装得下就升（与降档同一容差 → 不会在阈值上来回抖）。
+    // 逐帧拖拽是常态 → 判据只能是「现在装得下吗」，不能是「这一帧比上一帧涨了多少」。
+    while (idx > 0 && requiredHeight(pieces, VARIANT_SETS[idx - 1]) <= bodyH + FIT_TOLERANCE) {
       idx--;
       setBlocks(self, VARIANT_SETS[idx]);
     }
-    self.lastBodyH = bodyH;
     self.reportedHeight = natural;
     applyScene(self);
   }
@@ -2134,7 +2135,6 @@
       this.flashTimer = null;
       this.variant = 0;
       this.blocks = VARIANT_SETS[0];
-      this.cap = null; // 高水位：用户把卡片缩到多高（升档要跨过它）
       this.skyHeight = 240;
 
       ctx.root.innerHTML = [
