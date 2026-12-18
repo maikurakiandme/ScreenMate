@@ -514,3 +514,83 @@ v4 的 18 条用例覆盖：主路径、顶栏地点/时间、昼夜边界、天
   高低温、温度用等宽数字。容器查询：≤20em 单列 + 收起高低温；≤14em 再收起现象文字；
   ≤10em 整块隐藏（原有规则）。降级变体与单地点隐藏逻辑不变。
 - manifest 版本 `3.3.0 → 3.3.1`；前端测试断言同步（紧凑行、不再有卡片类、7 行计数）。
+
+## 十五、v8：图表/7 天/其他地点/图标重做 + 场景交叉淡入淡出（2026-12-19）
+
+> 用户 6 条真机反馈（v1.25.1-dev 期间）：
+> ① 24h 刻度文字移到图表内、竖向虚线分隔；② 其他地点竖向排、最多同屏 2 行轮换、删掉点击切换；
+> ③ 7 天改左右式（左信息 / 右竖向温标条）；④ 风/空气/湿度/UV/气压等都要有对应图标；
+> ⑤ 日出日落用小竖线标进 24h 图表；⑥ 场景动画要淡入淡出，别让云突然消失。
+
+### 十五.1 24 小时图表：标签进图 + 虚线分隔 + 日出日落小竖线
+
+- `.wx-chart` 高度 56 → 72（`calc(--space-48 + --space-8 + --space-16)`，viewBox `240×72`，y 单位 = 像素）：
+  y 4..26 温度曲线带、y 30..48 刻度标签带、y 56..70 降水柱带、y 70 基线。
+- 刻度文字（时间 + 该时刻温度）从图下方的独立刻度条（`.wx-chart-axis` 已删）移进 `.wx-chart-labels`
+  （绝对定位在图内、`top: 41%`，首尾用 `is-start` / `is-end` 对齐防越界）。
+- 竖向虚线 `.wx-chart-div`：画在**相邻刻度 x 的中点**（低对比度 `--stroke-subtle` + dash）→
+  每个刻度文字刚好落在两条虚线中间（首尾刻度贴边）。
+- 日出 / 日落：`sunMarksOf()` 用 `hours[0].time` 与 `days[].date + rise/set` 的分钟差把事件映射到
+  24h x 轴（窗口内的才画，跨日 / 多天通用）；图内 `.wx-sunmark` 小竖线只占降水柱带（y 50..70，
+  不穿刻度标签带；日出 `sun.accent` / 日落 `sun.accentTo`，dash、暖色低对比）+ 图顶 `.wx-sun-tag`
+  小标签（≤22em 收起文字只留竖线）。
+- 模型 `hours[]` 新增 `time`；旧缓存缺该字段时用 `now.time` 的整点回退（离线首帧也能画出标记）。
+
+### 十五.2 其他地点：竖向单列 + 最多 2 行轮换（删除点击切换）
+
+- 当前地点 = **配置列表第一项**（`self.active = entries[0].key`）；删掉 `ACTIVE_KEY` 读写、
+  `onPlacesClick` 与 click 监听——副屏鼠标过不去，点击切换是无效交互。
+- `.wx-prow` 从 `<button>` 改为 `<div role="listitem">`（无 hover / 焦点 / cursor 样式、无 `data-key`）；
+  `.wx-place-list` 改为竖向 flex 单列。
+- 同屏最多 `PLACES_PAGE_SIZE = 2` 行：`renderPlaces` 只渲染当前页的 2 条；
+  其他地点 > 2 时由秒级 `tick` 每 `PLACES_ROTATE_TICKS = 8` 拍翻页（≈8 秒，托管定时器，暂停时自然停）；
+  末页不足 2 行补 `.wx-prow.is-ghost` 占位行 → 块高度恒定，轮换不顶动布局。
+  标题右侧在 > 2 个时显示「共 N 个」；行有淡入（`wx-row-in`）。
+- 宽度降级：删掉旧的单列规则；≤14em 收起现象文字；≤10em 整块隐藏（不变）。
+- 7 天宽度断点：左右式每格约需 60px → 新增 `@container (max-width: 46em)` 改 2 行（4+3，含竖放的 487px 真机卡）；
+  3 列断点从 20em 调到 22em；≤14em 2 列不变；7 列只在 ≥736px 的宽卡出现。
+
+### 十五.3 7 天：左右式（左信息 / 右竖向温标条）
+
+- 每格 `.wx-day` 改横向 flex：左 `.wx-day-info`（星期 / 天气图标 20px / 降水概率，纵向堆叠）；
+  右 `.wx-day-vwrap` = `.wx-day-vbar`（竖条，宽 `--space-6`、高 56）+ `.wx-day-vnums`（高温在上、低温在下）。
+- 竖条 = **全周公共温标**：底槽整周温区，填充段 `.wx-day-vfill` 用 `bottom = (low-lo)/range`、
+  `height = (high-low)/range` 定位（冷蓝 `temp-cool` / 暖橙 `temp-warm` 由当天温区中点在周内的位置决定；
+  颜色只做辅助，数字独立可读）。旧的 `.wx-day-range/.wx-day-scale/.wx-day-bar` 与标题 `· 低温 → 高温` 已删。
+- 异常数据：全周 lo==hi 时 `hi = lo + 1`；缺失 / 倒置时保底 8% 高度并钳到 100% 以内；单位换算不变。
+
+### 十五.4 指标图标
+
+- 气象图标全部自绘 SVG 线性图标（`iconSvg()` 外壳，单色 currentColor，JS 零颜色字面量）：
+  - **风** `windsockSvg(speed, dir)`：风向袋指向**风吹去的方向**（屏幕角 = dir + 90°）；
+    展开度按蒲福风级归一 `u = clamp(windLevel(speed)/6)`：0 级静风靠重力垂向下方（短）、6 级完全展平（最长）；
+    袋身有两条环纹；风 / 空气行图标 24px（`--icon-size-x-large`）。替换旧的 `.wx-wind-arrow`。
+  - **空气** `airGlyphSvg(level)`：0 优 = 清新叶片；1..3 = 口罩逐级变大 / 加阀 / 加滤罐；
+    4..5 = 呼吸器（双侧滤罐，5 更大 + 头带）。档位 `airLevel(aqi)` 按 50/100/150/200/300 分 6 档；
+    `aqiWord` 补「重度污染（≤300）/ 严重污染（>300）」。颜色沿用 is-good / is-moderate / is-bad / is-none。
+  - **湿度** `humiditySvg(hum)`：水滴 + clipPath 内的填充矩形（高度 = 湿度%）。
+  - **UV** `uvSvg(uv)`：太阳 + 盘面填充浓度随 UV/11 变深。
+  - **能见度** `eyeSvg()`；**气压** `gaugeSvg()`。
+- 指标行 / 风·空气行保留可见文字（`湿度 56%` / `AQI 42 优` 等）：副屏不能悬停看 title，图标不做唯一信息源；
+  `title` 与 `aria-label` 仍写全（含 US AQI）。
+
+### 十五.5 场景动画：交叉淡入淡出
+
+- **根因**：旧的 `applyScene` 在场景 key 变化时直接 `fx.innerHTML = sceneSvg(self)` —— 天气码 / 云量 /
+  昼夜 / 风况任一变化都会瞬间替换整棵子树（云的位置、延迟重新随机 → 旧云骤然消失、新云凭空出现）。
+- 修法：`.wx-sky` 与 `.wx-fx` 各拆 a / b 两个 `.wx-*-layer` 槽；`swapSlot(self, kind, value)` 把新内容写到
+  **另一槽**并加 `is-on`、旧槽摘 `is-on`（CSS `opacity` 0.8s + `visibility` 延迟隐藏 → 淡出结束后不再绘制；
+  淡出中的旧层子动画 `animation-play-state: paused`，不白耗 GPU）；
+  天空渐变同样双槽交叉（值没变不切槽）。风况单独变化（baseKey 相同）仍走 `updateWindVisuals` 原地改活动层，
+  不换层、不改动画相位。
+- `.weather.static` 同时关掉 transition（reduced-motion 双保险）。
+
+### 十五.6 验证
+
+- `tests/frontend/weather-plugin.test.mjs` 37 项全绿：更新既有断言（图内标签 / 虚线 / 竖条 / 非按钮列表 /
+  活跃层读取），新增：其他地点无点击逻辑、7 天竖条定位与高度、风兜风向/风量差异、空气 4 档图标与
+  重度/严重等级词、湿度水滴填充、交叉淡入淡出（换层保留旧层 + 同场景刷新不换层）、日出日落落点。
+- 门禁：`node --check`、`python tools/check-plugins.py`、`python tools/check-design.py`、`tools/check.ps1`。
+- manifest `3.3.1 → 3.4.0`；设置项 `locations` 说明同步（去掉「点地点卡片切换」）。
+- **剩余观察**：真副屏目检（7 天左右式在窄卡的排布、24px 风兜/口罩图标的可读性、24h 图内标签与
+  日出日落标签是否和曲线打架、其他地点轮换节奏 8s 是否合适）。

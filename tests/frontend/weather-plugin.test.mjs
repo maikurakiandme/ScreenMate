@@ -249,6 +249,15 @@ function settle(ms = 20) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// 交叉淡入淡出：天空 / 粒子各有 a、b 两个槽，当前可见的是带 is-on 的那个。
+function activeLayer(app, kind) {
+  for (const slot of ["a", "b"]) {
+    const el = app.weatherEl.querySelector(`.wx-${kind}-${slot}`);
+    if (el.classes.has("is-on")) return el;
+  }
+  return null;
+}
+
 /* ---- 用例 --------------------------------------------------------------- */
 
 test("主路径：实况 / 24h 曲线 / 7 天 / 指标行 / 场景", async () => {
@@ -271,13 +280,22 @@ test("主路径：实况 / 24h 曲线 / 7 天 / 指标行 / 场景", async () =>
   assert.match(hours, /wx-tick-temp/, "刻度带该时刻温度（曲线可读）");
   assert.match(hours, /wx-key-line/, "图例说明曲线是气温");
   assert.match(hours, /wx-now-dot/, "当前时刻圆点");
+  assert.match(hours, /wx-chart-labels/, "刻度标签与曲线共用图表空间（图内标签层）");
+  assert.ok(!hours.includes("wx-chart-axis"), "不再有图下方独立刻度条");
+  assert.ok((hours.match(/class="wx-chart-div"/g) || []).length >= 2, "刻度之间有竖向虚线分隔");
+  assert.match(hours, /wx-sunmark/, "日出日落用图表内小竖线标出");
+  assert.match(hours, /wx-sun-tag[^>]*>日出 05:42<|wx-sun-tag[^>]*>日落 19:18</, "日出日落有小标签");
 
   const days = app.weatherEl.querySelector(".wx-days").innerHTML;
   assert.match(days, /今天/, "7 天预报");
-  assert.match(days, /wx-day-scale/, "温标条");
+  assert.match(days, /wx-day-info/, "左右式：左侧信息列");
+  assert.match(days, /wx-day-vwrap/, "左右式：右侧竖条列");
+  assert.match(days, /wx-day-vbar/, "竖条温标");
+  assert.match(days, /wx-day-vfill/, "竖条填充段 = 当日温区");
   assert.match(days, /全周/, "7 天标题写明全周公共温区");
-  assert.match(days, /wx-day-low/, "低温在条左侧");
-  assert.match(days, /wx-day-high/, "高温在条右侧");
+  assert.match(days, /wx-day-low/, "低温数字");
+  assert.match(days, /wx-day-high/, "高温数字");
+  assert.ok(!days.includes("wx-day-scale"), "不再用旧的横向温区条");
   assert.ok(!days.includes("wx-day-now"), "不再画读不懂的当前温度圆点");
 
   const metrics = app.weatherEl.querySelector(".wx-metrics").innerHTML;
@@ -285,6 +303,10 @@ test("主路径：实况 / 24h 曲线 / 7 天 / 指标行 / 场景", async () =>
   assert.match(metrics, /能见度/, "指标行能见度");
   assert.match(metrics, /UV/, "指标行 UV");
   assert.match(metrics, /气压/, "指标行气压");
+  assert.match(metrics, /wx-hum-ico/, "湿度图标");
+  assert.match(metrics, /wx-eye-ico/, "能见度图标");
+  assert.match(metrics, /wx-uv-ico/, "UV 图标");
+  assert.match(metrics, /wx-gauge-ico/, "气压图标");
   assert.ok(!metrics.includes("AQI"), "AQI 不再挤在小指标行");
   assert.ok(!/wx-metric[^]*风/.test(metrics), "风不再挤在小指标行");
 
@@ -294,11 +316,13 @@ test("主路径：实况 / 24h 曲线 / 7 天 / 指标行 / 场景", async () =>
   assert.match(atmos, /3 级/, "风力等级（12 km/h → 3 级）");
   assert.match(atmos, /12 km\/h/, "风速");
   assert.match(atmos, /阵风 30/, "阵风");
+  assert.match(atmos, /wx-windsock/, "风用风向袋图标");
   assert.match(atmos, /空气/, "风 / 空气独立行：空气");
   assert.match(atmos, /AQI 42 优/, "AQI 数值 + 等级");
   assert.match(atmos, /PM2\.5 12/, "主要污染物 PM2.5");
   assert.match(atmos, /PM10 20/, "主要污染物 PM10");
   assert.match(atmos, /O₃ 60/, "主要污染物 O₃");
+  assert.match(atmos, /wx-air-ico/, "空气用口罩图标");
   assert.match(app.weatherEl.querySelector(".wx-atmos").attrs["aria-label"], /东北 3 级/, "独立行有完整可访问名");
 });
 
@@ -356,8 +380,8 @@ test("场景色来自 manifest theme.providers（JS 源码零颜色字面量）"
   const app = boot({ scenario: "clear-day" });
   await settle();
 
-  const sky = app.weatherEl.querySelector(".wx-sky").style.backgroundImage;
-  assert.ok(sky && sky.includes("linear-gradient"), "天空渐变由 JS 注入");
+  const sky = activeLayer(app, "sky").style.backgroundImage;
+  assert.ok(sky && sky.includes("linear-gradient"), "天空渐变由 JS 注入（活动天空层）");
   assert.match(sky, /rgba|#/, "渐变使用注入的颜色");
 
   const source = fs.readFileSync(pluginPath, "utf8");
@@ -368,7 +392,7 @@ test("场景形状不被拉伸：云是等比 SVG，雨雪是固定像素瓦片"
   const app = boot({ scenario: "rain-day" });
   await settle();
 
-  const fx = app.weatherEl.querySelector(".wx-fx").innerHTML;
+  const fx = activeLayer(app, "fx").innerHTML;
   assert.match(fx, /wx-rain/, "有雨层");
   assert.match(fx, /background-size:480px 56px/, "雨丝瓦片按固定像素平铺（不随卡片拉伸）");
   assert.match(fx, /wx-cloud-inner/, "云是等比 SVG");
@@ -376,7 +400,7 @@ test("场景形状不被拉伸：云是等比 SVG，雨雪是固定像素瓦片"
 
   const storm = boot({ scenario: "storm-night" });
   await settle();
-  const stormFx = storm.weatherEl.querySelector(".wx-fx").innerHTML;
+  const stormFx = activeLayer(storm, "fx").innerHTML;
   assert.match(stormFx, /viewBox="0 0 120 56"/, "云有固定比例 viewBox");
   assert.match(stormFx, /wx-lightning/, "雷暴闪电是等比 SVG");
 });
@@ -413,7 +437,9 @@ test("多地点（places 数组）：其他地点集中到专属块，含图标/
   assert.ok(!placesEl.classes.has("is-empty"), "多地点时块可见");
   const html = placesEl.innerHTML;
   assert.match(html, /其他地点/, "块标题");
-  assert.match(html, /点击切换/, "切换提示");
+  assert.ok(!html.includes("点击切换"), "副屏不能点击 → 不再有切换提示");
+  assert.ok(!html.includes("<button"), "不再是可点按钮");
+  assert.ok(!html.includes("data-key"), "没有切换用的 data-key");
   assert.match(html, /北京市 · 朝阳区/, "其他地点标签（地区 · 名称）");
   assert.match(html, /wx-prow/, "紧凑文字行");
   assert.ok(!html.includes("wx-pcard"), "不再是卡片块");
@@ -424,7 +450,8 @@ test("多地点（places 数组）：其他地点集中到专属块，含图标/
   assert.match(html, /高/, "高温标签");
   assert.match(html, /28°/, "今日高温");
   assert.match(html, /21°/, "今日低温");
-  assert.match(html, /role="group"/, "分组容器（普通按钮，不冒充 tab）");
+  assert.match(html, /role="list"/, "列表容器");
+  assert.match(html, /role="listitem"/, "竖向列表项");
   assert.ok(!html.includes('role="tab"'), "不用 tab 语义");
 
   // 带坐标的条目直接用坐标；不触发地理编码请求。
@@ -521,7 +548,7 @@ test("长地点名：标签可省略但 title 保留全名", async () => {
 
   const html = app.weatherEl.querySelector(".wx-places").innerHTML;
   assert.match(html, /wx-prow-name/, "名称元素");
-  assert.ok(html.includes('title="切换到 ' + longRegion + " · " + longName + '"'), "title 保留完整地点名");
+  assert.ok(html.includes('title="' + longRegion + " · " + longName + '"'), "title 保留完整地点名");
 });
 
 test("地点名里的 HTML / 属性注入被转义", async () => {
@@ -556,12 +583,32 @@ test("多地点（8 个）与降级变体：仍可降档与恢复", async () => 
   const app = boot({ size: { w: 688, h: 700 }, settings: { locations } });
   await settle();
 
-  const html = app.weatherEl.querySelector(".wx-places").innerHTML;
-  assert.equal((html.match(/class="wx-prow"/g) || []).length, 7, "7 行其他地点");
-  for (let i = 0; i < 7; i++) {
-    assert.match(html, new RegExp("地区" + i + " · 地点" + i), "每个地点都有一行");
-  }
+  const htmlOf = () => app.weatherEl.querySelector(".wx-places").innerHTML;
+  let html = htmlOf();
+  assert.equal((html.match(/class="wx-prow"/g) || []).length, 2, "同屏最多 2 行（7 个其他地点时轮换）");
+  assert.match(html, /地区0 · 地点0/, "第 1 页第 1 行");
+  assert.match(html, /地区1 · 地点1/, "第 1 页第 2 行");
+  assert.ok(!html.includes("地点2"), "其余地点不占同屏空间");
+  assert.match(html, /共 7 个/, "标题右侧显示总数");
   assert.deepEqual(Array.from(app.def.blocks), ["places", "hours", "days", "atmos", "metrics"], "700 高完整布局");
+
+  // 轮换：每 8 个托管节拍（≈8 秒）翻一页；7 个其他地点 = 4 页（最后一页 1 行 + 占位行）。
+  const tick = app.intervals[0].fn;
+  for (let i = 0; i < 7; i++) tick();
+  assert.match(htmlOf(), /地区0 · 地点0/, "不到 8 拍不翻页");
+  tick();
+  html = htmlOf();
+  assert.match(html, /地区2 · 地点2/, "第 2 页第 1 行");
+  assert.match(html, /地区3 · 地点3/, "第 2 页第 2 行");
+  for (let i = 0; i < 8; i++) tick();
+  assert.match(htmlOf(), /地区4 · 地点4/, "第 3 页");
+  for (let i = 0; i < 8; i++) tick();
+  html = htmlOf();
+  assert.match(html, /地区6 · 地点6/, "末页只有 1 个真实地点");
+  assert.equal((html.match(/class="wx-prow"/g) || []).length, 1, "末页 1 行真实");
+  assert.equal((html.match(/wx-prow is-ghost/g) || []).length, 1, "占位行保持块高度");
+  for (let i = 0; i < 8; i++) tick();
+  assert.match(htmlOf(), /地区0 · 地点0/, "轮换回到第 1 页");
 
   // 缩到只剩「其他地点」：places 块 48 + 基础 194 = 242；体高 250 只装得下它。
   app.ctx.size.h = 250;
@@ -817,7 +864,7 @@ test("风感联动：风向决定云/雨/雪方向，风速影响动画节奏", 
   await settle();
   assert.ok(eastApp.def.scene.windHorizontal < -0.9, "东风 → 横向风向左");
   assert.ok(eastApp.def.scene.windStrength > 0.8, "大风 → 风强接近 1");
-  const eastFx = eastApp.weatherEl.querySelector(".wx-fx").innerHTML;
+  const eastFx = activeLayer(eastApp, "fx").innerHTML;
   assert.match(eastFx, /--wx-cloud-dir:reverse/, "东风 → 云反向漂");
   assert.match(eastFx, /--wx-rain-k:0\.\d+/, "雨速随强风加快");
   const eastDur = Number((eastFx.match(/--wx-cloud-dur:(\d+)s/) || [])[1]);
@@ -831,7 +878,7 @@ test("风感联动：风向决定云/雨/雪方向，风速影响动画节奏", 
   const westApp = boot({ scenario: "rain-day", bridge: makeBridge({ scenario: "rain-day", forecast: west }) });
   await settle();
   assert.ok(westApp.def.scene.windHorizontal > 0.9, "西风 → 横向风向右");
-  const westFx = westApp.weatherEl.querySelector(".wx-fx").innerHTML;
+  const westFx = activeLayer(westApp, "fx").innerHTML;
   assert.match(westFx, /--wx-cloud-dir:normal/, "西风 → 云正常方向漂");
 
   // 雨丝瓦片带斜向（tile 的 svg data URI 东西风不同 → 倾角相反）。
@@ -846,7 +893,7 @@ test("风感联动：风向决定云/雨/雪方向，风速影响动画节奏", 
   snow.current.wind_gusts_10m = 35;
   const snowApp = boot({ scenario: "snow-day", bridge: makeBridge({ scenario: "snow-day", forecast: snow }) });
   await settle();
-  const snowFx = snowApp.weatherEl.querySelector(".wx-fx").innerHTML;
+  const snowFx = activeLayer(snowApp, "fx").innerHTML;
   assert.match(snowFx, /--wx-sway-x:-\d+\.\d+em/, "东风 → 雪向左摆");
   assert.ok(!/--wx-sway-x:\+?\.5[0-9]em/.test(snowFx), "摆动幅度随风变大");
 });
@@ -917,4 +964,207 @@ test("saver / 高对比度：降级类正确挂上", async () => {
   app.ctx.appearance.highContrast = true;
   app.def.onAppearanceChanged.call(app.def);
   assert.ok(app.weatherEl.classes.has("hc"), "高对比度类");
+});
+
+test("其他地点：删掉点击切换逻辑（源码无 click 监听 / 无 active 写回）", async () => {
+  const src = fs.readFileSync(pluginPath, "utf8");
+  assert.ok(!src.includes("onPlacesClick"), "不再有点击切换处理器");
+  assert.ok(!/addEventListener\(\s*"click"/.test(src), "不再注册点击监听");
+  assert.ok(!src.includes("weather.active") && !src.includes("ACTIVE_KEY"), "不再读写旧的当前地点状态");
+
+  const app = boot({
+    size: { w: 688, h: 700 },
+    settings: {
+      locations: [
+        { kind: "auto" },
+        { kind: "place", name: "朝阳区", region: "北京市", lat: 39.9204, lon: 116.4369 },
+      ],
+    },
+  });
+  await settle();
+  // 即使手动改 active 也不会被旧缓存 / 点击带偏：当前地点固定为配置列表第一项。
+  assert.equal(app.def.active, "auto", "当前地点 = 列表第一项");
+  const html = app.weatherEl.querySelector(".wx-places").innerHTML;
+  assert.match(html, /北京市 · 朝阳区/, "其他地点为第 2 项");
+  assert.ok(!html.includes("<button"), "非交互元素");
+});
+
+test("7 天竖条：当日温区在全周温标里的位置与高度（低温在下、高温在上）", async () => {
+  const app = boot({ scenario: "clear-day" });
+  await settle();
+  const days = app.weatherEl.querySelector(".wx-days").innerHTML;
+  // fixture clear-day（temp 24）：全周 low=16°、high=31°；今天 21°..28°
+  // → bottom=(21-16)/15=33.3%、height=(28-21)/15=46.7%
+  assert.match(days, /wx-day-vfill" style="bottom:33\.3%;height:46\.7%;background:#/, "今天竖条定位与高度");
+  // 冷色 / 暖色仍由 manifest provider 提供（最热那天 → 暖色）
+  assert.match(days, /background:#[0-9a-f]{6}/i, "竖条颜色来自主题 provider");
+  assert.match(days, /wx-day-info[^]*wx-day-name/, "左侧信息列含星期");
+  assert.match(days, /wx-day-info[^]*wx-day-glyph/, "左侧信息列含天气图标");
+  assert.match(days, /wx-day-info[^]*wx-day-pop/, "左侧信息列含降水概率");
+});
+
+test("图标：风兜随风向/风速变化，空气口罩随 AQI 分级，湿度水滴填充随湿度变", async () => {
+  const sockOf = (app) => {
+    const html = app.weatherEl.querySelector(".wx-atmos").innerHTML;
+    return (html.match(/<svg class="wx-ico-svg wx-windsock"[\s\S]*?<\/svg>/) || [""])[0];
+  };
+  const forecastWith = (mutate) => {
+    const f = forecastFixture("clear-day");
+    mutate(f);
+    return f;
+  };
+  const calm = boot({ scenario: "clear-day", bridge: makeBridge({ forecast: forecastWith((f) => { f.current.wind_speed_10m = 0; f.current.wind_direction_10m = 0; }) }) });
+  const east = boot({ scenario: "clear-day", bridge: makeBridge({ forecast: forecastWith((f) => { f.current.wind_speed_10m = 30; f.current.wind_direction_10m = 90; }) }) });
+  const west = boot({ scenario: "clear-day", bridge: makeBridge({ forecast: forecastWith((f) => { f.current.wind_speed_10m = 30; f.current.wind_direction_10m = 270; }) }) });
+  await settle();
+  const sCalm = sockOf(calm);
+  const sEast = sockOf(east);
+  const sWest = sockOf(west);
+  assert.ok(sCalm && sEast && sWest, "风兜图标存在");
+  assert.notEqual(sEast, sWest, "不同风向 → 风兜朝向不同");
+  assert.notEqual(sCalm, sEast, "静风下垂 vs 大风展开 → 形状不同");
+
+  // 风兜几何：指向「风吹去的方向」（来向的反方向）。
+  // SVG 坐标：x 向右、y 向下；极点 (4.2, 4.6)。
+  const sockDir = (dir, speed) => {
+    const f = forecastFixture("clear-day");
+    f.current.wind_speed_10m = speed;
+    f.current.wind_direction_10m = dir;
+    return boot({ scenario: "clear-day", bridge: makeBridge({ forecast: f }) });
+  };
+  const centroid = (svg) => {
+    const outline = (svg.match(/<path d="(M[^"]+Z)"/) || [])[1] || "";
+    const nums = (outline.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+    let sx = 0, sy = 0, n = 0;
+    for (let i = 0; i + 1 < nums.length; i += 2) {
+      sx += nums[i];
+      sy += nums[i + 1];
+      n++;
+    }
+    return { x: sx / n, y: sy / n };
+  };
+  const fromNorth = sockDir(0, 40); // 北风 → 吹向南（屏幕下方）
+  const fromEast = sockDir(90, 40); // 东风 → 吹向西（屏幕左方）
+  const fromSouth = sockDir(180, 40); // 南风 → 吹向北（屏幕上方）
+  const fromWest = sockDir(270, 40); // 西风 → 吹向东（屏幕右方）
+  await settle();
+  const cN = centroid(sockOf(fromNorth));
+  const cE = centroid(sockOf(fromEast));
+  const cS = centroid(sockOf(fromSouth));
+  const cW = centroid(sockOf(fromWest));
+  assert.ok(cN.y > 9 && Math.abs(cN.x - 4.2) < 3, "北风 → 风兜朝下（吹向南）");
+  assert.ok(cS.y < 1 && Math.abs(cS.x - 4.2) < 3, "南风 → 风兜朝上（吹向北）");
+  assert.ok(cE.x < 2 && Math.abs(cE.y - 4.6) < 3, "东风 → 风兜朝左（吹向西）");
+  assert.ok(cW.x > 10 && cW.x < 16 && Math.abs(cW.y - 4.6) < 3, "西风 → 风兜朝右（吹向东）");
+  const cCalm = centroid(sockOf(calm));
+  assert.ok(cCalm.y > 5.2 && cCalm.y < 11 && Math.abs(cCalm.x - 4.2) < 2, "静风 → 风兜垂落（短）");
+  const span = (svg) => {
+    const outline = (svg.match(/<path d="(M[^"]+Z)"/) || [])[1] || "";
+    const nums = (outline.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+    const xs = nums.filter((_, i) => i % 2 === 0);
+    const ys = nums.filter((_, i) => i % 2 === 1);
+    return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  };
+  assert.ok(span(sockOf(fromWest)) > span(sockOf(calm)) * 1.3, "风速越大风兜越长/越展开");
+  assert.ok(!calm.weatherEl.querySelector(".wx-atmos").innerHTML.includes("wx-wind-arrow"), "旧的箭头图标已移除");
+
+  const airOf = (aqi) =>
+    boot({
+      scenario: "clear-day",
+      bridge: makeBridge({ scenario: "clear-day", air: { current: { us_aqi: aqi, pm2_5: 20, pm10: 30, ozone: 40 } } }),
+    });
+  const good = airOf(42);
+  const light = airOf(120);
+  const heavy = airOf(260);
+  const severe = airOf(360);
+  await settle();
+  const iconOf = (app) => {
+    const html = app.weatherEl.querySelector(".wx-atmos").innerHTML;
+    return (html.match(/<svg class="wx-ico-svg wx-air-ico-svg"[\s\S]*?<\/svg>/) || [""])[0];
+  };
+  const iGood = iconOf(good);
+  const iLight = iconOf(light);
+  const iHeavy = iconOf(heavy);
+  const iSevere = iconOf(severe);
+  assert.ok(iGood && iLight && iHeavy && iSevere, "空气图标存在");
+  assert.notEqual(iGood, iLight, "优（清新叶片）vs 良（轻口罩）图标不同");
+  assert.notEqual(iLight, iHeavy, "轻度 vs 重度图标不同");
+  assert.notEqual(iHeavy, iSevere, "重度 vs 严重图标不同");
+  assert.match(heavy.weatherEl.querySelector(".wx-atmos").innerHTML, /重度污染/, "250+ → 重度污染");
+  assert.match(severe.weatherEl.querySelector(".wx-atmos").innerHTML, /严重污染/, "300+ → 严重污染");
+
+  const humOf = (hum) => {
+    const f = forecastFixture("clear-day");
+    f.current.relative_humidity_2m = hum;
+    return boot({ scenario: "clear-day", bridge: makeBridge({ forecast: f }) });
+  };
+  const dry = humOf(20);
+  const wet = humOf(90);
+  await settle();
+  const humIcon = (app) =>
+    (app.weatherEl.querySelector(".wx-metrics").innerHTML.match(/<svg class="wx-ico-svg wx-hum-ico"[\s\S]*?<\/svg>/) || [""])[0];
+  assert.ok(humIcon(dry) && humIcon(wet), "湿度水滴图标存在");
+  assert.notEqual(humIcon(dry), humIcon(wet), "湿度不同 → 水滴填充高度不同");
+});
+
+test("场景切换：交叉淡入淡出（旧层保留淡出、新层切 is-on）；同场景只更新风况不换层", async () => {
+  const app = boot({ scenario: "clear-day" });
+  await settle();
+
+  const fxBefore = activeLayer(app, "fx");
+  assert.equal(fxBefore, app.weatherEl.querySelector(".wx-fx-a"), "首次场景写在 a 层");
+  assert.ok(activeLayer(app, "sky"), "天空层也是双槽切换");
+  const oldHtml = fxBefore.innerHTML;
+  assert.match(oldHtml, /wx-sun|wx-cloud|wx-stars/, "旧场景内容存在");
+
+  // 模拟 10 分钟后刷新：天气从晴变成中雨 → 换层，旧层保留内容（淡出）。
+  const base = app.ctx.bridge;
+  const originalCall = base.call.bind(base);
+  let forecast = forecastFixture("rain-day");
+  base.call = (method, params) => {
+    const url = (params && params.url) || "";
+    if (url.includes("api.open-meteo.com")) {
+      return Promise.resolve({ ok: true, body: JSON.stringify(forecast) });
+    }
+    return originalCall(method, params);
+  };
+  app.def.entries.forEach((e) => (e.at = 0));
+  const tick = app.intervals[0].fn;
+  for (let i = 0; i < 30; i++) tick();
+  await settle(40);
+
+  const fxAfter = activeLayer(app, "fx");
+  assert.equal(fxAfter, app.weatherEl.querySelector(".wx-fx-b"), "新场景写到 b 层并切 is-on");
+  assert.match(fxAfter.innerHTML, /wx-rain/, "新层是雨天场景");
+  assert.ok(!fxBefore.classes.has("is-on"), "旧层摘掉 is-on（CSS 淡出）");
+  assert.equal(fxBefore.innerHTML, oldHtml, "旧层内容保留到淡出结束");
+
+  // 同一场景只变风速：不换层（保留动画相位），仍停在 b 层。
+  forecast = forecastFixture("rain-day");
+  forecast.current.wind_speed_10m = 22;
+  forecast.current.wind_gusts_10m = 40;
+  app.def.entries.forEach((e) => (e.at = 0));
+  for (let i = 0; i < 30; i++) tick();
+  await settle(40);
+  assert.equal(activeLayer(app, "fx"), app.weatherEl.querySelector(".wx-fx-b"), "同场景刷新不换层");
+});
+
+test("旧缓存缺 hours[].time：日出日落用 now.time 回退仍能落点", async () => {
+  const base = forecastFixture("clear-day");
+  base.hourly.time = base.hourly.time.map(() => null);
+  const app = boot({ bridge: makeBridge({ forecast: base }) });
+  await settle();
+  const hours = app.weatherEl.querySelector(".wx-hours").innerHTML;
+  assert.match(hours, /wx-sunmark/, "旧缓存也有日出日落小竖线");
+  assert.match(hours, /wx-sun-tag[^>]*>日落 19:18</, "旧缓存也显示日落标签");
+});
+
+test("24h 图表：日出日落按真实时间落点（今日日落 + 明日日出都在窗口内）", async () => {
+  const app = boot({ scenario: "clear-day" });
+  await settle();
+  const hours = app.weatherEl.querySelector(".wx-hours").innerHTML;
+  assert.match(hours, /wx-sun-tag[^>]*>日落 19:18</, "今日日落落在窗口内");
+  assert.match(hours, /wx-sun-tag[^>]*>日出 05:42</, "明日日出落在窗口内");
+  assert.equal((hours.match(/class="wx-sunmark"/g) || []).length, 2, "两条小竖线");
+  assert.match(app.weatherEl.querySelector(".wx-hours").attrs["aria-label"], /日出 05:42/, "可访问名含日出时间");
 });
