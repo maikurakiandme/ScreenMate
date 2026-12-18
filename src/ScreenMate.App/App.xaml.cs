@@ -340,7 +340,7 @@ public partial class App : Application
             if (wasVisible && !target.IsEmpty)
             {
                 // WebView2 跟着重建：仪表盘会重新加载（DashboardReady 会补发接管/编辑状态）。
-                await window.ShowOnScreenAsync(target, _appSettings.DashboardColumns, _wallpaper?.RootFolder);
+                await window.ShowOnScreenAsync(target, _appSettings.DashboardColumns);
             }
 
             _log?.Warn("渲染目标已恢复：容器窗口已重建。");
@@ -470,7 +470,6 @@ public partial class App : Application
             () => _container,
             () => _secondaryProvider,
             () => _appSettings.DashboardColumns,
-            () => _wallpaper?.RootFolder,
             shown =>
             {
                 if (_topologyCoordinator is not null)
@@ -607,8 +606,7 @@ public partial class App : Application
         var surface = new ContainerSurface(
             // 取活的窗口引用：渲染目标死掉后整个窗口会被换新（docs/design/26）。
             () => _container!,
-            () => _appSettings.DashboardColumns,
-            () => _wallpaper?.RootFolder);
+            () => _appSettings.DashboardColumns);
 
         var clipper = new Win32CursorClipper();
 
@@ -1028,6 +1026,7 @@ public partial class App : Application
                 Theme = _theme,
                 OnSaved = (before, after) => ApplySettings(before, after),
                 SettingsMutator = _settingsMutator!,
+                NetworkWallpaper = _networkWallpaper,
                 EditLayout = () => _layoutCoordinator?.SetEditMode(true),
                 EnabledPluginIds = () => _pluginCatalogCoordinator?.EnabledInUiOrder() ?? new List<string>(),
                 Market = _pluginMarket?.Service,

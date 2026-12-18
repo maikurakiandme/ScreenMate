@@ -31,14 +31,23 @@ public enum WallpaperNetworkSource
     /// <summary>不用网络壁纸（本地图片 / 文件夹）。</summary>
     None,
 
-    /// <summary>必应每日图片（近 8 天，含版权说明）。</summary>
+    /// <summary>必应每日一图（cn.bing.com，UHD 4K，近 8 天，含版权说明）。</summary>
     BingDaily,
 
-    /// <summary>随机美图（Unsplash 摄影，按日期取种子）。</summary>
+    /// <summary>旧「随机美图」（Picsum，国外链路不稳，已停用；读取旧设置时归一化到国内来源）。</summary>
     PicsumRandom,
 
-    /// <summary>地球每日照（NASA EPIC 卫星，DSCOVR 拍的地球全景）。</summary>
+    /// <summary>旧「地球每日照」（NASA EPIC，国外链路不稳，已停用；读取旧设置时归一化到必应）。</summary>
     NasaEpic,
+
+    /// <summary>小鸟壁纸 · 风景大片（国内图库，4K 原图）。</summary>
+    BirdPaperScenery,
+
+    /// <summary>小鸟壁纸 · 小清新（国内图库，4K 原图）。</summary>
+    BirdPaperFresh,
+
+    /// <summary>小鸟壁纸 · 萌宠动物（国内图库，4K 原图）。</summary>
+    BirdPaperAnimals,
 }
 
 /// <summary>

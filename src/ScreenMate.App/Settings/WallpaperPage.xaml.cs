@@ -11,18 +11,26 @@ namespace ScreenMate.App.Settings;
 /// <summary>壁纸设置：单张图片 / 图片文件夹轮播 / 网络壁纸（视频 / 网页壁纸 2026-12-12 已删）。</summary>
 public partial class WallpaperPage : UserControl, ISettingsPage
 {
-    /// <summary>网络来源的下拉项（值取 <see cref="WallpaperNetworkSource" /> 同序）。</summary>
+    /// <summary>网络来源的下拉项（只列现行来源；旧枚举值在 Load 里归一化到这些项）。</summary>
     private static readonly (WallpaperNetworkSource Source, string Label, string Hint)[] NetworkChoices =
     {
         (WallpaperNetworkSource.None, "不用（用本地壁纸）", "壁纸来自上面的本地图片 / 文件夹。"),
-        (WallpaperNetworkSource.BingDaily, "必应每日图片", "微软每天精选的风景摄影（近 8 天轮播，含署名）。"),
-        (WallpaperNetworkSource.PicsumRandom, "随机美图", "每天一批高质量摄影图（Unsplash 图库）。"),
-        (WallpaperNetworkSource.NasaEpic, "地球每日照", "NASA 卫星每天拍的地球全景（深色星空底）。"),
+        (WallpaperNetworkSource.BingDaily, "必应每日一图", "每天一张精选风景人文摄影，国内直连，4K 画质，近 8 天轮播。"),
+        (WallpaperNetworkSource.BirdPaperScenery, "风景大片（小鸟壁纸）", "国内图库的高清自然风光，4K 原图，每次刷新换一批。"),
+        (WallpaperNetworkSource.BirdPaperFresh, "小清新（小鸟壁纸）", "国内图库的治愈系清新壁纸，4K 原图，每次刷新换一批。"),
+        (WallpaperNetworkSource.BirdPaperAnimals, "萌宠动物（小鸟壁纸）", "国内图库的野生动物与萌宠，4K 原图，每次刷新换一批。"),
     };
+
+    private readonly SettingsContext _context;
+    private bool _statusSubscribed;
 
     public WallpaperPage(SettingsContext context)
     {
+        _context = context;
         InitializeComponent();
+        Loaded += (_, _) => SubscribeStatus();
+        Unloaded += (_, _) => UnsubscribeStatus();
+        SubscribeStatus();
 
         // 轮播间隔：常见预设 + 自定义（单位 秒 / 分钟 / 小时）；换算与范围校验在 Core 的 WallpaperInterval。
         foreach (var (label, _) in WallpaperInterval.Presets)
@@ -89,12 +97,14 @@ public partial class WallpaperPage : UserControl, ISettingsPage
         WallpaperOrderBox.SelectedIndex = settings.WallpaperOrder == WallpaperOrder.Random ? 1 : 0;
         WallpaperFitBox.SelectedIndex = settings.WallpaperFit == WallpaperFit.Contain ? 1 : 0;
 
-        var networkIndex = Array.FindIndex(NetworkChoices, c => c.Source == settings.WallpaperNetworkSource);
+        var normalizedSource = NetworkWallpaperSources.NormalizeSource(settings.WallpaperNetworkSource);
+        var networkIndex = Array.FindIndex(NetworkChoices, c => c.Source == normalizedSource);
         NetworkSourceBox.SelectedIndex = networkIndex >= 0 ? networkIndex : 0;
         UpdateCustomIntervalVisibility();
         UpdateIntervalHint();
         UpdateWallpaperHint();
         UpdateNetworkHint();
+        UpdateNetworkStatus();
     }
 
     public void Capture(AppSettings settings)
@@ -103,9 +113,7 @@ public partial class WallpaperPage : UserControl, ISettingsPage
         settings.WallpaperIntervalSeconds = CurrentIntervalSeconds();
         settings.WallpaperOrder = WallpaperOrderBox.SelectedIndex == 1 ? WallpaperOrder.Random : WallpaperOrder.Sequential;
         settings.WallpaperFit = WallpaperFitBox.SelectedIndex == 1 ? WallpaperFit.Contain : WallpaperFit.Cover;
-        settings.WallpaperNetworkSource = NetworkSourceBox.SelectedIndex >= 0
-            ? NetworkChoices[NetworkSourceBox.SelectedIndex].Source
-            : WallpaperNetworkSource.None;
+        settings.WallpaperNetworkSource = CurrentSelectedSource();
     }
 
     public void OnShown()
@@ -245,6 +253,7 @@ public partial class WallpaperPage : UserControl, ISettingsPage
     private void OnNetworkSourceChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateNetworkHint();
+        UpdateNetworkStatus();
     }
 
     /// <summary>来源说明（行说明只说用途，技术细节不进设置页）。</summary>
@@ -254,5 +263,141 @@ public partial class WallpaperPage : UserControl, ISettingsPage
         NetworkHint.Text = index >= 0
             ? NetworkChoices[index].Hint
             : string.Empty;
+    }
+
+    private WallpaperNetworkSource CurrentSelectedSource()
+        => NetworkSourceBox.SelectedIndex >= 0
+            ? NetworkChoices[NetworkSourceBox.SelectedIndex].Source
+            : WallpaperNetworkSource.None;
+
+    private static string LabelFor(WallpaperNetworkSource source)
+    {
+        foreach (var choice in NetworkChoices)
+        {
+            if (choice.Source == source)
+            {
+                return choice.Label;
+            }
+        }
+
+        return "网络壁纸";
+    }
+
+    private void SubscribeStatus()
+    {
+        if (_statusSubscribed || _context.NetworkWallpaper is null)
+        {
+            return;
+        }
+
+        _context.NetworkWallpaper.StatusChanged += OnNetworkWallpaperStatusChanged;
+        _statusSubscribed = true;
+        UpdateNetworkStatus();
+    }
+
+    private void UnsubscribeStatus()
+    {
+        if (!_statusSubscribed || _context.NetworkWallpaper is null)
+        {
+            return;
+        }
+
+        _context.NetworkWallpaper.StatusChanged -= OnNetworkWallpaperStatusChanged;
+        _statusSubscribed = false;
+    }
+
+    private void OnNetworkWallpaperStatusChanged(NetworkWallpaperStatus status)
+    {
+        if (Dispatcher.CheckAccess())
+        {
+            UpdateNetworkStatus();
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(new Action(UpdateNetworkStatus));
+        }
+    }
+
+    /// <summary>来源 + 状态行（只说人话，不甩术语）。</summary>
+    private void UpdateNetworkStatus()
+    {
+        var coordinator = _context.NetworkWallpaper;
+        var selected = CurrentSelectedSource();
+        RefreshNetworkButton.IsEnabled = coordinator is not null
+            && selected != WallpaperNetworkSource.None
+            && !coordinator.Status.Refreshing;
+
+        if (coordinator is null)
+        {
+            NetworkStatusText.Text = string.Empty;
+            return;
+        }
+
+        var status = coordinator.Status;
+        if (status.Source == WallpaperNetworkSource.None && !status.Refreshing && status.LastAttemptLocal is null)
+        {
+            NetworkStatusText.Text = "选了网络来源并保存后会自动刷新；也可以之后点「立即刷新」。";
+            return;
+        }
+
+        if (status.Refreshing)
+        {
+            NetworkStatusText.Text = $"正在刷新「{LabelFor(status.Source)}」…";
+            return;
+        }
+
+        if (status.LastAttemptLocal is null)
+        {
+            NetworkStatusText.Text = "还没刷新过。";
+            return;
+        }
+
+        if (status.LastSuccess)
+        {
+            NetworkStatusText.Text = $"上次刷新成功：{status.LastSuccessLocal:MM-dd HH:mm}，共 {status.Count} 张。";
+            return;
+        }
+
+        var time = status.LastAttemptLocal.Value.ToString("MM-dd HH:mm");
+        var suffix = status.ActiveDirectory is null ? string.Empty : "（继续用已有的壁纸）";
+        NetworkStatusText.Text = $"上次刷新没成功（{time}）：{status.Error ?? "网络不通"}{suffix}";
+    }
+
+    private async void OnRefreshNetwork(object sender, RoutedEventArgs e)
+    {
+        var coordinator = _context.NetworkWallpaper;
+        if (coordinator is null)
+        {
+            return;
+        }
+
+        var selected = CurrentSelectedSource();
+        if (selected == WallpaperNetworkSource.None)
+        {
+            NetworkStatusText.Text = "先在「来源」里选一个网络来源。";
+            return;
+        }
+
+        var saved = NetworkWallpaperSources.NormalizeSource(_context.Settings.WallpaperNetworkSource);
+        if (selected != saved)
+        {
+            NetworkStatusText.Text = "先点「保存」应用这个来源，再刷新。";
+            return;
+        }
+
+        RefreshNetworkButton.IsEnabled = false;
+        try
+        {
+            await coordinator.RefreshNowAsync();
+            UpdateNetworkStatus();
+        }
+        catch (Exception ex)
+        {
+            NetworkStatusText.Text = $"刷新失败：{ex.Message}";
+        }
+        finally
+        {
+            UpdateNetworkStatus();
+        }
     }
 }

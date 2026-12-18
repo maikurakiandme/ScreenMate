@@ -92,7 +92,7 @@ internal static class PerfProbe
                     + $"dpiScale={scale:0.##} windowDip={window.ActualWidth:0}x{window.ActualHeight:0} "
                     + $"viewDip={view.ActualWidth:0}x{view.ActualHeight:0}");
 
-                await host.EnsureReadyAsync(view, 4, wallpaperFolder: null, stress: count);
+                await host.EnsureReadyAsync(view, 4, stress: count);
                 var core = view.CoreWebView2;
                 if (core is not null)
                 {

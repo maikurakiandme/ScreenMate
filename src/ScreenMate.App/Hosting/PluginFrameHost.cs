@@ -180,8 +180,14 @@ internal sealed class PluginFrameHost
         }
 
         var pluginId = _hosts.ResolvePluginId(uri.Host);
-        FramePluginInfo? info = null;
-        if (pluginId is null || !_plugins.TryGetValue(pluginId, out info))
+        if (pluginId is null)
+        {
+            // 不是插件主机（例如壁纸主机 screenmate.wall.local）→ 直接放过，
+            // 不能回 404 把别的处理器已经设好的响应覆盖掉（WebResourceRequested 是全体订阅者广播）。
+            return;
+        }
+
+        if (!_plugins.TryGetValue(pluginId, out var info))
         {
             RespondText(core, e, 404, "Not Found", "unknown plugin host");
             return;

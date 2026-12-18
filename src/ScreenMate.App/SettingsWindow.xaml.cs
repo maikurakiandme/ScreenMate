@@ -82,6 +82,9 @@ public sealed class SettingsContext
     /// </summary>
     public Themes.ThemeService? Theme { get; init; }
 
+    /// <summary>网络壁纸协调器（壁纸页显示刷新状态 / 手动刷新用；可空）。</summary>
+    public Coordinators.NetworkWallpaperCoordinator? NetworkWallpaper { get; init; }
+
     /// <summary>开启副屏布局编辑（光标解锁，用户直接在副屏上拖卡片）。</summary>
     public Action? EditLayout { get; init; }
 

@@ -30,6 +30,7 @@ public sealed class DashboardHost
     private readonly Dispatcher _dispatcher;
     private readonly bool _diagnostics;
     private readonly PluginFrameHost _frameHost;
+    private readonly WallpaperResourceServer _wallpaperServer;
     private CoreWebView2? _core;
     private Microsoft.Web.WebView2.Wpf.WebView2? _view;
 
@@ -57,12 +58,15 @@ public sealed class DashboardHost
         _dispatcher = dispatcher;
         _diagnostics = diagnostics;
         _frameHost = new PluginFrameHost(paths, bridge, log);
+        _wallpaperServer = new WallpaperResourceServer(() => WallpaperFolderProvider?.Invoke(), log);
     }
+
+    /// <summary>壁纸当前素材根目录的回调（WallpaperHost 构造时接上；动态资源服务用它找文件）。</summary>
+    public Func<string?>? WallpaperFolderProvider { get; set; }
 
     public async Task EnsureReadyAsync(
         Microsoft.Web.WebView2.Wpf.WebView2 view,
         int columns = 4,
-        string? wallpaperFolder = null,
         int stress = 0)
     {
         if (_core is not null && ReferenceEquals(_core, view.CoreWebView2))
@@ -96,14 +100,9 @@ public sealed class DashboardHost
             _paths.WebDataRoot,
             CoreWebView2HostResourceAccessKind.Allow);
 
-        // 壁纸素材目录（可为空）；必须在导航前映射，否则页面首次取图会 404。
-        if (!string.IsNullOrWhiteSpace(wallpaperFolder) && Directory.Exists(wallpaperFolder))
-        {
-            core.SetVirtualHostNameToFolderMapping(
-                WallpaperHost.VirtualHost,
-                wallpaperFolder,
-                CoreWebView2HostResourceAccessKind.Allow);
-        }
+        // 壁纸主机不建目录映射：映射运行时改目录要刷新文档才生效（换来源 404 黑屏）→
+        // 由 WallpaperResourceServer 走 WebResourceRequested 动态提供（docs/design/44 §二）。
+        _wallpaperServer.Attach(core);
 
         var descriptors = _loaderFactory().Load(_sources());
 
@@ -383,20 +382,6 @@ public sealed class DashboardHost
         {
             _log.Warn($"释放 WebView2 失败：{ex.Message}");
         }
-    }
-
-    /// <summary>重新映射一个虚拟主机目录（运行时换壁纸素材目录时用）。</summary>
-    public void MapVirtualFolder(string host, string folder)
-    {
-        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-        {
-            return;
-        }
-
-        // WebView2 对象只能在 UI 线程使用。
-        _dispatcher.InvokeAsync(() => TryUseCore(
-            core => core.SetVirtualHostNameToFolderMapping(host, folder, CoreWebView2HostResourceAccessKind.Allow),
-            "重映射虚拟目录"));
     }
 
     /// <summary>

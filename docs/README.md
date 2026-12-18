@@ -27,6 +27,7 @@
 | 31 | [设置保存：写时复制草稿 + 变更判定下沉](design/31-settings-draft-and-change-plan.md) | 现行 | 保存走草稿（写盘失败不污染生效值）；变更判定下沉 Core；**修「换副屏后接管不迁移」** |
 | 32 | [2026-12-04 review 后的加固](design/32-review-2026-12-hardening.md) | 现行 | 引擎并发锁 / 控制器重入保护 / WebView2 导航守卫 + CSP / 设置唯一写入口 / 插件排序唯一实现 / 门禁与发版脚本；**含每条的不变式与回归网** |
 | 41 | [托管模式（应用「钉」副屏）](design/41-hosted-app-mode.md) | 现行 | 2026-12-12 重做：按应用托管（含新窗口）、保持大小挪屏、与接管互斥；**旧版抢 z 序方案废弃**（托盘无响应 bug 根源） |
+| 44 | [网络壁纸 v2：国内来源 + 黑屏根因 + 刷新链路](design/44-network-wallpaper.md) | 现行 | 必应 cn UHD + 小鸟壁纸三个静态分类；动态资源服务取代虚拟目录 remap；图片校验 / 兜底缓存 / 立即刷新 |
 
 ### 插件体系
 
@@ -85,7 +86,6 @@
 | — | [回归原始报告](research/regression-reports/README.md) | 现行 | 每次真机回归跑出来的断言表（`.pi/` 不进版本库，有价值的要归档到这里） |
 | 07 | [真机回归清单：v1.6.0 之后](research/07-regression-checklist-v1.7plus.md) | 现行 | **手动回归清单**：脚本覆盖不到的部分逐条列出（手工步骤 + 通过标准） |
 | 06 | [光标跨屏溢出调研](research/06-cursor-spill-across-monitors.md) | 现行 | MPO 硬件光标平面的根因分析 |
-| 08 | [网络壁纸来源选型](research/08-network-wallpaper-sources.md) | 现行 | 零配置三来源（必应每日 / Picsum / NASA EPIC）的实测对比；下载到缓存复用文件夹轮播 |
 | 09 | [覆盖率基线与补测优先级](research/09-coverage-baseline.md) | 现行 | 2026-12-13 基线 89.9%；补测优先级（NetProxy 安全边界第一）与合理盲区清单 |
 | 10 | [规模化到 100 张插件卡片](research/10-scale-to-100-plugins.md) | 现行 | 100 卡 + 全局光效 + 4K@60 的架构评估与改造方案：单次模糊、Shadow DOM 隔离、SDK v2 批量桥、托管定时器、光效层、动画预算 |
 | 11 | [插件市场：GitHub 当后端](research/11-plugin-market.md) | 现行 | 方案已拍板：集中索引仓库 + Actions 门禁 + 静态 `index.json`；客户端市场页；**P0 = R8 插件隔离已落地（2026-12-16，每插件独立源 iframe + 按来源判身份）**，P1 市场 MVP 未开工；更新语义、撤下与治理规则 |
@@ -108,6 +108,7 @@
 |---|---|---|
 | [06 网页壁纸](archive/06-web-wallpaper.md) | **已退役** | 网页壁纸功能整体删除；虚拟主机挂素材目录的做法仍有效 |
 | [04 视频壁纸解码管线选型](archive/04-video-decode-pipeline.md) | **已退役** | 视频壁纸功能整体删除；实测数据留作将来视频类内容的参考 |
+| [08 网络壁纸来源选型](archive/08-network-wallpaper-sources.md) | **已被 44 取代（2026-12-18）** | [44 网络壁纸 v2](design/44-network-wallpaper.md) |
 
 ## 给使用者与插件作者的文档
 

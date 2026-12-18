@@ -29,14 +29,19 @@
             <Border Style="{DynamicResource SettingCardStyle}">
                 <StackPanel>
                     <settings:SettingRow Header="来源"
-                                         Description="选了就自动每天换新图，不用注册也不用填任何密钥；选「不用」则用上面的本地壁纸。">
+                                         Description="选了就自动换新图，不用注册也不用填任何密钥；选「不用」则用上面的本地壁纸。">
                         <ComboBox x:Name="NetworkSourceBox" Width="{DynamicResource InputWidthValue}"
                                   SelectionChanged="OnNetworkSourceChanged" />
                     </settings:SettingRow>
                     <TextBlock x:Name="NetworkHint" Style="{DynamicResource HintTextStyle}" />
+                    <settings:SettingRow Header="刷新"
+                                         Description="想换一批图，或网络恢复后手动拉一次。">
+                        <Button x:Name="RefreshNetworkButton" Content="立即刷新" Click="OnRefreshNetwork" />
+                    </settings:SettingRow>
+                    <TextBlock x:Name="NetworkStatusText" Style="{DynamicResource HintTextStyle}" TextWrapping="Wrap" />
                     <settings:DetailsExpander Header="技术细节" Margin="0,8,0,0">
                         <TextBlock Style="{DynamicResource SettingDescriptionStyle}"
-                                   Text="下载的图放在这台电脑的 wallpaper-cache 缓存文件夹里（%APPDATA%\ScreenMate\wallpaper-cache）：每个来源只留当天的一批（8 张左右），换天自动替换、断网时继续用上一批；关掉网络壁纸或换来源时，不用的缓存会自动清掉，不会越积越多。" />
+                                   Text="图片下载到本机缓存（%APPDATA%\ScreenMate\wallpaper-cache），每个来源保留最近一批约 8 张，自动换天更新、每 12 小时检查一次；下载后会验证图片是否有效，坏了或断网时继续用上一批，不会黑屏。换来源失败会继续用上一个来源的图；新来源刷新成功后才清掉不用的缓存。刷新的是点「保存」后生效的来源。" />
                     </settings:DetailsExpander>
                 </StackPanel>
             </Border>

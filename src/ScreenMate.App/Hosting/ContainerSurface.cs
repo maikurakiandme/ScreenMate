@@ -14,23 +14,20 @@ public sealed class ContainerSurface : ITakeoverSurface
 {
     private readonly Func<ScreenContainerWindow> _window;
     private readonly Func<int> _columnsProvider;
-    private readonly Func<string?> _wallpaperFolderProvider;
 
     public ContainerSurface(
         Func<ScreenContainerWindow> window,
-        Func<int> columnsProvider,
-        Func<string?> wallpaperFolderProvider)
+        Func<int> columnsProvider)
     {
         _window = window;
         _columnsProvider = columnsProvider;
-        _wallpaperFolderProvider = wallpaperFolderProvider;
     }
 
     public Task ShowAsync(ScreenRect target, CancellationToken cancellationToken = default)
     {
         var window = _window();
         return window.Dispatcher
-            .InvokeAsync(() => window.ShowOnScreenAsync(target, _columnsProvider(), _wallpaperFolderProvider()))
+            .InvokeAsync(() => window.ShowOnScreenAsync(target, _columnsProvider()))
             .Task.Unwrap();
     }
 

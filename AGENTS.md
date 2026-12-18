@@ -344,10 +344,19 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     以前 App 层写了两份（组合根 + 设置窗口），都没测试。
     它是**副屏网格模式的卡片顺序**（页面按清单顺序排卡片）——设置里的「上移 / 下移」
     既改设置列表顺序、也改副屏网格顺序；自由布局下位置由布局编辑器的 `layout.json` 决定，与顺序无关。
-  - **网络壁纸缓存要自动清理**（2026-12-13 补）：下载存 `%APPDATA%\ScreenMate\wallpaper-cache\<来源>\`，
-    每来源只留当前一批图（换天替换旧图；断网时旧缓存保留，壁纸不消失）；
-    超过 1 天的 `.tmp` 半成品、以及「换来源 / 关网络壁纸」后不再使用的缓存目录
-    由 `NetworkWallpaperCache.ClearExcept` 清掉，不许无限累积。
+  - **网络壁纸（2026-12-18 重做，docs/design/44）**：来源只留国内可达、零配置、无时政的四个条目
+    （必应每日一图 `cn.bing.com` UHD + 小鸟壁纸 风景 / 小清新 / 萌宠；旧枚举 `PicsumRandom` / `NasaEpic`
+    保留读取但归一化到新来源）。硬约束：
+    ① **壁纸虚拟主机不走 `SetVirtualHostNameToFolderMapping`**（运行时改目录要刷新文档才生效 → 换来源 404 黑屏），
+    由 `Hosting/WallpaperResourceServer` 经 `WebResourceRequested` 按当前素材根目录动态提供，
+    路径越界拒绝用 `Content/WallpaperPathResolver`（有单测）；
+    ② **换来源 / 刷新失败绝不先删旧缓存**：先用当前或兜底来源的可用缓存上屏，新批次校验成功后才
+      `ClearExcept`（单测 `NetworkWallpaperCacheTests`）；关掉网络壁纸才清全部缓存；
+    ③ **下载与复用都校验图片魔数 + 最小字节数**（拒收 HTML 错误页 / 空文件 / 坏缓存），
+    只有当前计划拿到足够可用图（≥ min(4, 计划数)）才清计划外旧图；
+    ④ 刷新失败按 15 / 30 / 60 分钟退避重试、成功 12 小时后刷新；定时刷新必须沿用最新设置快照（间隔 / 填充 / 顺序）；
+    ⑤ `WallpaperHost.Apply` 只停定时器、不清 `_rotating`（否则运行时 apply 后轮播永久死掉）；
+    ⑥ 设置页提供「立即刷新」与状态行（刷新的是已保存来源）。
   - **轮播间隔走 `Core/Settings/WallpaperInterval`**（纯逻辑有单测）：预设 + 自定义（秒 / 分钟 / 小时），
     预设只留常用的 5 档（1 / 5 / 10 / 30 分钟、1 小时），范围 5 秒 ~ 24 小时；
     存储仍是秒（`WallpaperIntervalSeconds`，不改 settings schema）。

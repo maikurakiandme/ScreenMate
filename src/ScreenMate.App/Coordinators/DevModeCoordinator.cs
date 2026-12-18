@@ -17,7 +17,6 @@ public sealed class DevModeCoordinator
     private readonly Func<ScreenContainerWindow?> _container;
     private readonly Func<SecondaryScreenProvider?> _secondaryProvider;
     private readonly Func<int> _dashboardColumns;
-    private readonly Func<string?> _wallpaperRootFolder;
     private readonly Action<bool> _setDevPreviewShown;
     private readonly Action<string> _logInfo;
     private readonly Action<string, Exception> _logError;
@@ -27,7 +26,6 @@ public sealed class DevModeCoordinator
     /// <param name="container">副屏容器（预览形态切换 / 上屏）。</param>
     /// <param name="secondaryProvider">副屏选择器（「当前选中的那块」模拟屏）。</param>
     /// <param name="dashboardColumns">仪表盘列数（上屏用）。</param>
-    /// <param name="wallpaperRootFolder">壁纸根目录（上屏用）。</param>
     /// <param name="setDevPreviewShown">预览窗已显示的标记（拓扑清理要补偿它）。</param>
     /// <param name="logInfo">日志。</param>
     /// <param name="logError">错误日志。</param>
@@ -37,7 +35,6 @@ public sealed class DevModeCoordinator
         Func<ScreenContainerWindow?> container,
         Func<SecondaryScreenProvider?> secondaryProvider,
         Func<int> dashboardColumns,
-        Func<string?> wallpaperRootFolder,
         Action<bool> setDevPreviewShown,
         Action<string> logInfo,
         Action<string, Exception> logError,
@@ -47,7 +44,6 @@ public sealed class DevModeCoordinator
         _container = container ?? throw new ArgumentNullException(nameof(container));
         _secondaryProvider = secondaryProvider ?? throw new ArgumentNullException(nameof(secondaryProvider));
         _dashboardColumns = dashboardColumns ?? throw new ArgumentNullException(nameof(dashboardColumns));
-        _wallpaperRootFolder = wallpaperRootFolder ?? throw new ArgumentNullException(nameof(wallpaperRootFolder));
         _setDevPreviewShown = setDevPreviewShown ?? throw new ArgumentNullException(nameof(setDevPreviewShown));
         _logInfo = logInfo ?? throw new ArgumentNullException(nameof(logInfo));
         _logError = logError ?? throw new ArgumentNullException(nameof(logError));
@@ -115,8 +111,7 @@ public sealed class DevModeCoordinator
             container.SetPreviewMode(true, topology.SimulatedSecondary);
             await container.ShowOnScreenAsync(
                 topology.SimulatedSecondary,
-                _dashboardColumns(),
-                _wallpaperRootFolder());
+                _dashboardColumns());
             _setDevPreviewShown(true);
             _logInfo("开发预览窗口已显示（未进入接管模式）。");
         }

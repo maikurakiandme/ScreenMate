@@ -47,7 +47,7 @@ public partial class ScreenContainerWindow : Window
     private ScreenRect _lastTarget;
     private bool _surfaceVisible;
 
-    public async Task ShowOnScreenAsync(ScreenRect target, int columns = 4, string? wallpaperFolder = null)
+    public async Task ShowOnScreenAsync(ScreenRect target, int columns = 4)
     {
         _lastTarget = target;
         if (!IsVisible)
@@ -67,7 +67,7 @@ public partial class ScreenContainerWindow : Window
             PlaceOnScreen(target);
         }
 
-        await _dashboard.EnsureReadyAsync(Browser, columns, wallpaperFolder);
+        await _dashboard.EnsureReadyAsync(Browser, columns);
     }
 
     /// <summary>切换开发预览模式：容器以普通窗口形态摆在主屏上，而不是全屏盖副屏。</summary>
