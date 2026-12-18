@@ -82,8 +82,16 @@
   // 日 / 月（及其光晕）允许到达的最高位置（百分比）→ 不得掉进数据区
   // （离 24h 曲线太近会被误读成图表数据点 → 截图实证）。
   var SKY_MAX_PCT = 24;
-  // 降水/雪的循环 tile 高（用户单位）→ 必须与 CSS 里的 translateY 数值一致（无缝循环）。
+  // 降水/雪的循环 tile 高（CSS 像素）→ 必须与 CSS 里的 translateY 数值一致（无缝循环）。
   var TILE = 56;
+  // 粒子瓦片宽度（CSS 像素）：平铺重复的周期。固定像素 = 不随卡片宽高比拉伸/压扁。
+  var RAIN_TILE_W = 480;
+  var SNOW_TILE_W = 320;
+  var STAR_TILE_W = 280;
+  var STAR_TILE_H = 160;
+  // 云的盒子宽高比（CSS aspect-ratio）→ 云团形状永远不被卡片比例拉扁。
+  var CLOUD_ASPECT = 2.4;
+  var sceneSeedGlobal = 0;
 
   /* ---- 小工具 ------------------------------------------------------------ */
 
@@ -718,74 +726,147 @@
 
   /* ---- 场景绘制（SVG，形状优先）------------------------------------------ */
 
-  /// 云 = 若干**柔和径向渐变** blob 堆叠（不是硬边 path）。
+  /// 云 = 一个**可辨认的云形**（多个圆 + 圆角矩形并成一个轮廓）+ 柔和光晕。
   ///
-  /// 为什么不用 path：SVG path 的边缘是硬的，而规范禁 backdrop-filter / 滤镜模糊
-  /// （docs/design/42 §六）→ 硬边云会读成「卡通积木」。径向渐变天然柔边 →
-  /// 同一层 CSS 里堆几个 blob 就是一团雾状薄云。
-  /// 返回 background-image 字符串（颜色来自 provider，运行时注入）。
-  function cloudBackground(rand, count, top, base) {
-    var parts = [];
-    for (var i = 0; i < count; i++) {
-      var cx = 12 + rand() * 76;
-      var cy = 26 + rand() * 26;
-      var rx = 14 + rand() * 16;
-      var ry = rx * (0.5 + rand() * 0.3);
-      // 上方受光、底部背光 → 颜色随 y 变。
-      var color = cy < 46 ? top : base;
-      parts.push(
-        "radial-gradient(ellipse " + rx.toFixed(1) + "% " + ry.toFixed(1) + "% at " + cx.toFixed(1) + "% " + cy.toFixed(1) + "%," +
-        alpha(color, "b0") + " 0%," +
-        alpha(color, "70") + " 44%," +
-        alpha(color, "26") + " 68%," +
-        alpha(color, "00") + " 100%)"
-      );
-    }
-    return parts.join(",");
+  /// v5（2026-12-18）：以前用一堆径向渐变 blob 直接铺在卡片上，既随宽高比被压扁，
+  /// 读起来也只是一团「糊掉的白斑」。现在改成 viewBox 固定比例的 SVG 云：
+  /// 形状永远等比、轮廓一眼是云；颜色仍来自 manifest provider（零字面量）。
+  function cloudSvg(uid, top, base) {
+    return (
+      "<svg class=\"wx-cloud-inner\" viewBox=\"0 0 120 56\" preserveAspectRatio=\"xMidYMid meet\" aria-hidden=\"true\">" +
+      "<defs>" +
+      "<linearGradient id=\"wx-cloud-g-" + uid + "\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"10\" x2=\"0\" y2=\"52\">" +
+      "<stop offset=\"0\" stop-color=\"" + alpha(top, "ff") + "\"/>" +
+      "<stop offset=\"1\" stop-color=\"" + alpha(base || top, "ff") + "\"/>" +
+      "</linearGradient>" +
+      "<radialGradient id=\"wx-cloud-h-" + uid + "\">" +
+      "<stop offset=\"0\" stop-color=\"" + alpha(top, "40") + "\"/>" +
+      "<stop offset=\"1\" stop-color=\"" + alpha(top, "00") + "\"/>" +
+      "</radialGradient>" +
+      "</defs>" +
+      "<ellipse cx=\"60\" cy=\"34\" rx=\"58\" ry=\"22\" fill=\"url(#wx-cloud-h-" + uid + ")\"/>" +
+      "<g opacity=\"0.62\" fill=\"url(#wx-cloud-g-" + uid + ")\">" +
+      "<rect x=\"12\" y=\"34\" width=\"96\" height=\"16\" rx=\"8\"/>" +
+      "<circle cx=\"36\" cy=\"36\" r=\"14\"/>" +
+      "<circle cx=\"56\" cy=\"27\" r=\"19\"/>" +
+      "<circle cx=\"78\" cy=\"32\" r=\"15\"/>" +
+      "<circle cx=\"94\" cy=\"38\" r=\"11\"/>" +
+      "</g></svg>"
+    );
   }
 
-  /// 一条 path 里塞多个小圆点（星星 / 雪花）：子路径拼装 → DOM 节点数几乎不增。
-  /// tileH = 一个循环周期的高；调用方负责铺两份 + 平移一个 tile（无缝）。
-  function dotsPath(rand, count, minR, maxR, w, tileH) {
+  /// 把一段 SVG 包成 data URI（CSP 的 img-src 允许 data:；源码里不出现颜色字面量）。
+  function svgDataUri(svg) {
+    return "url('data:image/svg+xml," + encodeURIComponent(svg).replace(/'/g, "%27") + "')";
+  }
+
+  /// 一个圆点的子路径（与 dotsPath 同一套写法：两段半圆弧拼一个圆）。
+  function dotSub(cx, cy, r) {
+    return "M" + (cx - r).toFixed(2) + " " + cy.toFixed(2) +
+      "a" + r.toFixed(2) + " " + r.toFixed(2) + " 0 1 0 " + (r * 2).toFixed(2) + " 0" +
+      "a" + r.toFixed(2) + " " + r.toFixed(2) + " 0 1 0 " + (-r * 2).toFixed(2) + " 0";
+  }
+
+  /// 瓦片内的圆点阵（星 / 雪）：跨边界的点在对侧补一份 → 平铺无缝。
+  /// 尺寸全是 CSS 像素（瓦片按原始像素平铺，不做等比拉伸）。
+  function dotsTilePath(rand, count, minR, maxR, w, h) {
     var d = "";
     for (var i = 0; i < count; i++) {
       var cx = rand() * w;
-      var cy = rand() * tileH;
+      var cy = rand() * h;
       var r = minR + rand() * (maxR - minR);
-      d += "M" + (cx - r).toFixed(2) + " " + cy.toFixed(2);
-      d += "a" + r.toFixed(2) + " " + r.toFixed(2) + " 0 1 0 " + (r * 2).toFixed(2) + " 0";
-      d += "a" + r.toFixed(2) + " " + r.toFixed(2) + " 0 1 0 " + (-r * 2).toFixed(2) + " 0";
+      var xs = [0];
+      var ys = [0];
+      if (cx - r < 0) {
+        xs.push(w);
+      }
+      if (cx + r > w) {
+        xs.push(-w);
+      }
+      if (cy - r < 0) {
+        ys.push(h);
+      }
+      if (cy + r > h) {
+        ys.push(-h);
+      }
+      for (var xi = 0; xi < xs.length; xi++) {
+        for (var yi = 0; yi < ys.length; yi++) {
+          d += dotSub(cx + xs[xi], cy + ys[yi], r);
+        }
+      }
     }
     return d;
   }
 
-  /// 把一份 path 整体平移 dy（用于无缝循环：图案画在 [-TILE, TILE)，向下平移一个 tile）。
-  function shiftPath(d, dy) {
-    return d.replace(/M([\d.]+) ([\d.]+)/g, function (m, x, y) {
-      return "M" + x + " " + (parseFloat(y) + dy).toFixed(1);
-    });
-  }
-
-  /// 无缝循环的内容：同一 tile 画在 [-TILE, 0) 与 [0, TILE) 两处。
-  /// 配合 CSS 的 translateY(0 → TILE) → 图案持续向下落、接缝处不跳。
-  function tileLoop(d, tileH) {
-    return shiftPath(d, -tileH) + d;
-  }
-
-  /// 一条 path 里塞多条雨丝（长度不一、角度有微小差异）。
-  /// tile 高 = TILE（与 CSS 的 translateY 对应），上下各铺一份 → 平移一个 tile 无缝。
-  function rainPath(rand, count, w, tileH, slant, minLen, maxLen) {
-    var one = "";
+  /// 瓦片内的雨丝：长短不一、倾角略有差异；跨上下/左右边界的雨丝在对侧补一份 → 平铺无缝。
+  function rainTilePath(rand, count, w, h, slant, minLen, maxLen) {
+    var d = "";
     for (var i = 0; i < count; i++) {
       var x = rand() * w;
-      var y = rand() * tileH;
+      var y = rand() * h;
       var len = minLen + rand() * (maxLen - minLen);
-      // 每根雨丝的倾角略有差异（±15%）→ 不再像百叶窗。
       var s = slant * (0.85 + rand() * 0.3);
-      one += "M" + x.toFixed(1) + " " + y.toFixed(1) + "l" + (len * s).toFixed(1) + " " + len.toFixed(1);
+      var dx = len * s;
+      var dy = len;
+      var xs = [0];
+      var ys = [0];
+      if (x + dx > w) {
+        xs.push(-w);
+      }
+      if (y + dy > h) {
+        ys.push(-h);
+      }
+      for (var xi = 0; xi < xs.length; xi++) {
+        for (var yi = 0; yi < ys.length; yi++) {
+          d += "M" + (x + xs[xi]).toFixed(1) + " " + (y + ys[yi]).toFixed(1) +
+            "l" + dx.toFixed(1) + " " + dy.toFixed(1);
+        }
+      }
     }
-    // 上下各铺一份 → 平移一个 tile 后图案完全重合（无缝）。
-    return one;
+    return d;
+  }
+
+  /// 星点瓦片（两层不同尺寸/透明度 → 不规则闪烁）。
+  function starsTile(color, layer, saver) {
+    var w = layer === 0 ? STAR_TILE_W : 340;
+    var h = layer === 0 ? STAR_TILE_H : 190;
+    var rand = rng((layer + 1) * 101 + 7);
+    var d = dotsTilePath(rand, saver ? 34 : 52, 0.4, 1.05, w, h);
+    return svgDataUri(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='" + w + "' height='" + h + "' viewBox='0 0 " + w + " " + h + "'>" +
+      "<path d='" + d + "' fill='" + alpha(color, layer === 0 ? "c8" : "72") + "'/></svg>"
+    );
+  }
+
+  /// 雨丝瓦片：固定像素尺寸 + 平铺 → 卡片再宽再窄，雨丝粗细与倾角都不变。
+  function rainTile(color, layer, rain, slant) {
+    var rand = rng(seedOf(layer, 701));
+    var dens = rain >= 3 ? 26 : rain === 2 ? 18 : 11;
+    var count = Math.round(dens * (RAIN_TILE_W / 260));
+    var d = rainTilePath(rand, count, RAIN_TILE_W, TILE, slant, 5 + layer * 2, 16 + layer * 7);
+    var a = layer === 0 ? "66" : layer === 1 ? "44" : "2c";
+    var sw = (1.1 - layer * 0.25).toFixed(2);
+    return svgDataUri(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='" + RAIN_TILE_W + "' height='" + TILE + "' viewBox='0 0 " + RAIN_TILE_W + " " + TILE + "'>" +
+      "<path d='" + d + "' fill='none' stroke='" + alpha(color, a) + "' stroke-width='" + sw + "' stroke-linecap='round'/></svg>"
+    );
+  }
+
+  /// 雪点瓦片：同上，固定像素平铺。
+  function snowTile(color, layer, snow) {
+    var rand = rng(seedOf(layer, 907));
+    var dens = snow >= 3 ? 54 : snow === 2 ? 38 : 22;
+    var count = Math.round(dens * (SNOW_TILE_W / 200));
+    var d = dotsTilePath(rand, count, 0.6, 1.8, SNOW_TILE_W, TILE);
+    return svgDataUri(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='" + SNOW_TILE_W + "' height='" + TILE + "' viewBox='0 0 " + SNOW_TILE_W + " " + TILE + "'>" +
+      "<path d='" + d + "' fill='" + alpha(color, layer === 0 ? "d8" : "9c") + "'/></svg>"
+    );
+  }
+
+  /// 瓦片随机种子（与场景种子组合 → 不同场景形状稳定、刷新不跳）。
+  function seedOf(layer, base) {
+    return ((sceneSeedGlobal || 0) + base + layer * 71) >>> 0;
   }
 
   /// 月相路径：**亮面** = 明暗界圆弧 + 终止线椭圆弧。
@@ -842,7 +923,9 @@
     return d;
   }
 
-  /// 场景的 SVG 内容（形状 + 颜色，位置由 CSS / JS 决定）。
+  /// 场景的形状层（HTML + 固定像素平铺背景 + 小 SVG）。
+  /// 所有有形状的层都不做非等比缩放：粒子用固定像素瓦片平铺，云用固定宽高比盒子，
+  /// 日月用方形 SVG，闪电用等比 SVG → 卡片怎么变形，形状比例都不变。
   function sceneSvg(self) {
     var scene = self.scene;
     if (!scene) {
@@ -850,21 +933,20 @@
     }
     var ctx = self.ctx;
     var saver = (ctx.appearance || {}).performanceTier === "saver";
-    var seed = self.sceneSeed || 0;
+    sceneSeedGlobal = self.sceneSeed || 0;
     var html = [];
 
-    // ---- 星 ----
+    // ---- 星（固定像素瓦片，两层错开闪烁）----
     if (scene.stars) {
       var starColor = providerHex(ctx, "moon");
       if (starColor) {
         var starLayers = saver ? 1 : 2;
         for (var s = 0; s < starLayers; s++) {
-          var rand = rng(seed + 101 + s * 37);
-          // 半径小（0.3~0.9 用户单位）→ 细碎星点，不读成灰药丸。
+          var sw = s === 0 ? STAR_TILE_W : 340;
+          var sh = s === 0 ? STAR_TILE_H : 190;
           html.push(
-            '<svg class="wx-stars wx-stars-' + s + '" viewBox="0 0 200 120" preserveAspectRatio="none" aria-hidden="true">',
-            '<path d="' + dotsPath(rand, saver ? 40 : 60, 0.3, 0.9, 200, 120) + '" fill="' + alpha(starColor, s === 0 ? "c8" : "72") + '"/>',
-            "</svg>"
+            '<div class="wx-stars wx-stars-' + s + '" style="background-image:' + starsTile(starColor, s, saver) +
+            ";background-size:" + sw + "px " + sh + 'px"></div>'
           );
         }
       }
@@ -878,7 +960,7 @@
       var disc = scene.dusk ? sunTo || sunColor : sunColor;
       if (disc) {
         html.push(
-          '<svg class="wx-sun" viewBox="0 0 100 100" aria-hidden="true">',
+          '<svg class="wx-sun" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true">',
           '<defs><radialGradient id="wx-sun-glow">',
           '<stop offset="0" stop-color="' + alpha(disc, "ff") + '"/>',
           '<stop offset="0.14" stop-color="' + alpha(disc, "b4") + '"/>',
@@ -897,24 +979,22 @@
       var moonColor = providerHex(ctx, "moon");
       var moonTo = providerToHex(ctx, "moon");
       if (moonColor) {
-        // 亮面 = 相位路径；暗面 = 整圆压暗但**先画**（亮面盖在上面）。
         var dark = shade(moonTo || moonColor, 0.34);
         html.push(
-          '<svg class="wx-moon" viewBox="0 0 100 100" aria-hidden="true">',
+          '<svg class="wx-moon" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true">',
           '<defs><radialGradient id="wx-moon-glow">',
           '<stop offset="0" stop-color="' + alpha(moonColor, "5c") + '"/>',
           '<stop offset="1" stop-color="' + alpha(moonColor, "00") + '"/>',
           "</radialGradient></defs>",
           '<circle cx="50" cy="50" r="44" fill="url(#wx-moon-glow)"/>',
           '<circle cx="50" cy="50" r="21" fill="' + dark + '"/>',
-          // 相位路径以月盘中心为原点 → 平移到 (50,50)。
           '<g transform="translate(50,50)"><path d="' + moonPhasePath(21, scene.moonInfo.phase) + '" fill="' + alpha(moonColor, "f4") + '"/></g>',
           "</svg>"
         );
       }
     }
 
-    // ---- 云 ----
+    // ---- 云（固定宽高比盒子 + 径向渐变 blob）----
     if (scene.clouds > 0) {
       var cloudTop = providerHex(ctx, "cloud");
       var cloudBase = providerToHex(ctx, "cloud");
@@ -923,68 +1003,52 @@
         cloudBase = providerToHex(ctx, "cloud") || cloudBase;
       }
       if (cloudTop) {
-        // 云量 → 云层数（阴天是「一整片」，不是「几朵大云」）。
         var cloudCount = scene.clouds >= 3 ? 4 : scene.clouds === 2 ? 3 : 2;
         for (var c = 0; c < cloudCount; c++) {
-          var rand2 = rng(seed + 401 + c * 53);
-          // 位置：**均布**在天空宽度上（随机会堆到一角），纵向落在天区上半。
-          var left = -8 + (c / Math.max(1, cloudCount)) * 96 + rand2() * 8;
-          var top = 2 + rand2() * 20;
-          var width = 30 + rand2() * 26;
-          var height = width * 0.42;
+          var rand2 = rng(sceneSeedGlobal + 401 + c * 53);
+          var left = -8 + (c / Math.max(1, cloudCount)) * 94 + rand2() * 6;
+          var top = 2 + rand2() * 16;
+          var width = 22 + rand2() * 12;
+          var delay = -(10 + rand2() * 120);
           html.push(
-            '<div class="wx-cloud" style="left:' + left.toFixed(1) + "%;top:" + top.toFixed(1) + "%;width:" + width.toFixed(1) +
-            "%;height:" + height.toFixed(1) + '%;background-image:' +
-            cloudBackground(rand2, 5 + Math.floor(rand2() * 3), cloudTop, cloudBase || cloudTop) + '"></div>'
+            '<div class="wx-cloud" style="left:' + left.toFixed(1) + "%;top:" + top.toFixed(1) +
+            "%;width:" + width.toFixed(1) + "%;animation-delay:" + delay.toFixed(0) + 's">' +
+            cloudSvg(c, cloudTop, cloudBase || cloudTop) + "</div>"
           );
         }
       }
     }
 
-    // ---- 雨 ----
+    // ---- 雨（固定像素瓦片平铺 + 下沉动画；不拉伸）----
     if (scene.rain > 0) {
       var rainColor = providerHex(ctx, "rain");
       if (rainColor) {
         var rainLayers = saver ? 1 : scene.rain >= 3 ? 3 : 2;
         var slant = 0.16 + ((self.activeModel && self.activeModel.now.gust) || 0) / 280;
         for (var r = 0; r < rainLayers; r++) {
-          var rand3 = rng(seed + 701 + r * 71);
-          // 密度：宁可稀也不要「百叶窗」（等距条纹是机器感的主要来源）。
-          var dens = scene.rain >= 3 ? 26 : scene.rain === 2 ? 18 : 11;
-          // 长度跨度大 → 每根雨丝不一样长（真实雨就是这样）。
-          var d3 = tileLoop(rainPath(rand3, dens, 260, TILE, slant, 5 + r * 2, 16 + r * 7), TILE);
           html.push(
-            '<svg class="wx-rain wx-rain-' + r + '" viewBox="0 0 260 ' + TILE + '" preserveAspectRatio="none" aria-hidden="true">',
-            '<g class="wx-fall"><path d="' + d3 + '" fill="none" stroke="' + alpha(rainColor, r === 0 ? "66" : r === 1 ? "44" : "2c") +
-            '" stroke-width="' + (1.1 - r * 0.25).toFixed(2) + '" stroke-linecap="round"/></g>',
-            "</svg>"
+            '<div class="wx-rain wx-rain-' + r + '"><div class="wx-fall" style="background-image:' +
+            rainTile(rainColor, r, scene.rain, slant) + ";background-size:" + RAIN_TILE_W + "px " + TILE + 'px"></div></div>'
           );
         }
       }
     }
 
-    // ---- 雪 ----
+    // ---- 雪（固定像素瓦片 + 下落 + 轻摆）----
     if (scene.snow > 0) {
       var snowColor = providerHex(ctx, "snow");
       if (snowColor) {
         var snowLayers = saver ? 1 : 2;
         for (var w = 0; w < snowLayers; w++) {
-          var rand4 = rng(seed + 907 + w * 61);
-          var dens = scene.snow >= 3 ? 54 : scene.snow === 2 ? 38 : 22;
-          // 半径小（0.35~1.15 用户单位）→ 细碎雪粒，不读成白色药丸。
           html.push(
-            '<svg class="wx-snow wx-snow-' + w + '" viewBox="0 0 200 ' + TILE + '" preserveAspectRatio="none" aria-hidden="true">',
-            '<g class="wx-fall"><g class="wx-sway"><path d="' + tileLoop(dotsPath(rand4, dens, 0.35, 1.15, 200, TILE), TILE) +
-            '" fill="' + alpha(snowColor, w === 0 ? "d8" : "9c") + '"/></g></g>',
-            "</svg>"
+            '<div class="wx-snow wx-snow-' + w + '"><div class="wx-fall"><div class="wx-sway" style="background-image:' +
+            snowTile(snowColor, w, scene.snow) + ";background-size:" + SNOW_TILE_W + "px " + TILE + 'px"></div></div></div>'
           );
         }
       }
     }
 
-    // ---- 雾 ----
-    // 雾 = **弥散的光罩**，不是几个可见的椭圆（椭圆会露出硬边 → 看着像色斑）。
-    // 用多层极淡的横向渐变 → 整体读作「空气里全是水汽」。
+    // ---- 雾（弥散光罩）----
     if (scene.fog) {
       var fogColor = providerHex(ctx, "fog");
       var fogTo = providerToHex(ctx, "fog");
@@ -1015,14 +1079,14 @@
       }
     }
 
-    // ---- 闪电（局部，绝不全卡闪白）----
+    // ---- 闪电（局部，等比 SVG，不再被 preserveAspectRatio=none 拉变形）----
     if (scene.storm) {
       var boltColor = providerHex(ctx, "bolt");
       if (boltColor) {
-        var rand6 = rng(seed + 1301);
+        var rand6 = rng(sceneSeedGlobal + 1301);
         var bx = 20 + rand6() * 60;
         html.push(
-          '<svg class="wx-lightning" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">',
+          '<svg class="wx-lightning" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true">',
           '<g class="wx-flash">',
           '<ellipse cx="' + bx.toFixed(0) + '" cy="14" rx="30" ry="22" fill="' + alpha(boltColor, "52") + '"/>',
           '<path class="wx-bolt" d="' + boltPath(rand6, bx, 4, 52, 12) + '" fill="none" stroke="' + alpha(boltColor, "f2") +
@@ -1239,7 +1303,9 @@
     );
   }
 
-  /// 24 小时：温度曲线（带极值标注）+ 同一 x 轴上的降水概率柱（柱贴底部基线）。
+  /// 24 小时：温度曲线 + 同一 x 轴上的降水概率柱（贴在底部基线上）。
+  /// 2026-12-18：曲线旁补齐「怎么读」——刻度两行（时间 + 该时刻温度）、
+  /// 图例「— 气温 / 水滴 降水概率」、当前时刻有独立标注（现在 + 温度 + 圆点）。
   function renderHours(self, entry) {
     var model = entry.model;
     var unit = unitOf(self.ctx);
@@ -1250,23 +1316,25 @@
       return;
     }
 
-    var lo = Infinity;
-    var hi = -Infinity;
+    var minT = Infinity;
+    var maxT = -Infinity;
     hours.forEach(function (h) {
       var t = toUnit(h.temp, unit);
       if (t === null) {
         return;
       }
-      lo = Math.min(lo, t);
-      hi = Math.max(hi, t);
+      minT = Math.min(minT, t);
+      maxT = Math.max(maxT, t);
     });
-    if (!isFinite(lo) || !isFinite(hi) || hi - lo < 1) {
-      if (!isFinite(lo)) {
-        lo = 0;
-        hi = 1;
-      } else {
-        hi = lo + 1;
-      }
+    if (!isFinite(minT) || !isFinite(maxT)) {
+      minT = 0;
+      maxT = 1;
+    }
+    // 作图时至少留 1° 的纵向跨度（全是同温时曲线不贴边）；标注仍用真实极值。
+    var lo = minT;
+    var hi = maxT;
+    if (hi - lo < 1) {
+      hi = lo + 1;
     }
 
     var n = hours.length;
@@ -1297,17 +1365,35 @@
       );
     }
 
+    // 刻度：每 6 小时一个（含末项），两行 = 时间 + 温度 → 曲线立刻读得懂。
+    // 只有 4~5 个刻度 → 窄卡也不会挤成「现在6时」重叠（以前是排 9 个再靠 CSS 藏尾部）。
+    var tickIdx = [];
+    for (var ti = 0; ti < n; ti += 6) {
+      tickIdx.push(ti);
+    }
+    if (n > 1 && tickIdx[tickIdx.length - 1] !== n - 1) {
+      tickIdx.push(n - 1);
+    }
     var ticks = [];
-    for (var j = 0; j < n; j += 3) {
-      var left = (((j * 230) / span + 5) / 240) * 100;
+    for (var tj = 0; tj < tickIdx.length; tj++) {
+      var j = tickIdx[tj];
+      var tx = pts[j] ? pts[j][0] : 5;
+      var left = (tx / 240) * 100;
       ticks.push(
-        '<span class="wx-tick' + (j === 0 ? " is-now" : "") + '" style="left:' + left.toFixed(1) + '%">' + escapeHtml(j === 0 ? "现在" : hours[j].label) + "</span>"
+        '<span class="wx-tick' + (j === 0 ? " is-now" : "") + '" style="left:' + left.toFixed(1) + '%">' +
+        '<span class="wx-tick-time">' + escapeHtml(j === 0 ? "现在" : hours[j].label) + "</span>" +
+        '<span class="wx-tick-temp">' + escapeHtml(fmtTemp(hours[j].temp, unit)) + "°</span></span>"
       );
+    }
+
+    var key = ["<span class=\"wx-key-line\"></span><span>气温</span>"];
+    if (maxPop >= 10) {
+      key.push('<span class="wx-key-drop"></span><span>降水概率（柱越高概率越大）</span>');
     }
 
     section.innerHTML = [
       '<div class="wx-sec-head"><span class="wx-sec-title">未来 24 小时</span>',
-      '<span class="wx-sec-range">' + escapeHtml(fmtTemp(lo, unit)) + "° ~ " + escapeHtml(fmtTemp(hi, unit)) + "°</span></div>",
+      '<span class="wx-sec-range">气温 ' + escapeHtml(String(Math.round(minT))) + "° ~ " + escapeHtml(String(Math.round(maxT))) + "°</span></div>",
       '<div class="wx-chart">',
       '  <svg class="wx-chart-svg" viewBox="0 0 240 74" preserveAspectRatio="none" aria-hidden="true">',
       '    <defs><linearGradient id="wx-area-fade" x1="0" y1="0" x2="0" y2="1">',
@@ -1319,15 +1405,15 @@
       '    <line class="wx-chart-base" x1="0" y1="72" x2="240" y2="72" vector-effect="non-scaling-stroke"/>',
       bars.join(""),
       "  </svg>",
-      '  <span class="wx-now-dot" style="left:' + ((pts[0][0] / 240) * 100).toFixed(1) + "%;top:" + ((pts[0][1] / 74) * 100).toFixed(1) + '%"></span>',
+      '  <span class="wx-now-dot" aria-hidden="true" style="left:' + ((pts[0][0] / 240) * 100).toFixed(1) + "%;top:" + ((pts[0][1] / 74) * 100).toFixed(1) + '%"></span>',
       "</div>",
-      '<div class="wx-chart-key">' + (maxPop >= 10 ? '<span class="wx-key-drop"></span>降水概率' : "") + "</div>",
+      '<div class="wx-chart-key">' + key.join("") + "</div>",
       '<div class="wx-chart-axis">' + ticks.join("") + "</div>",
     ].join("");
 
     section.setAttribute(
       "aria-label",
-      "24 小时预报：" +
+      "未来 24 小时气温曲线与降水概率：" +
       hours.slice(0, 6).map(function (h) {
         return h.label + " " + fmtTemp(h.temp, unit) + " 度";
       }).join("，") + "；最低 " + Math.round(toUnit(lo, unit)) + " 度，最高 " + Math.round(toUnit(hi, unit)) + " 度"
@@ -1353,8 +1439,11 @@
     return d;
   }
 
-  /// 7 天：横向 7 格。每格一条**水平温度范围条**（全周公共温标）——
-  /// 竖条太细读不出「形状」，水平条能一眼看出当天冷暖在整周里的位置。
+  /// 7 天：横向 7 格。每格一行「低温 — 温区条 — 高温」：
+  /// - 温区条按**全周公共温标**定位（标题右侧写明全周温区），7 格可以直接对比；
+  /// - 颜色按**绝对温度**取色（冷端 cool → 热端 warm，插值位置 = 在全周温区里的位置），
+  ///   不再「每天都铺一条完整的冷→暖渐变」（那会让颜色失去含义）；
+  /// - 低温在左、高温在右，数字与条两端一一对应；不再画「当前温度圆点」（用户读不懂，且当前温度 hero 已有）。
   function renderDays(self, entry) {
     var model = entry.model;
     var unit = unitOf(self.ctx);
@@ -1376,35 +1465,53 @@
     }
     var range = hi - lo;
 
+    function colorFor(low, high) {
+      if (!cool || !warm) {
+        return "currentColor";
+      }
+      // 用当天温度区间的中点在全周温区里的位置分冷 / 暖两色（蓝 → 橙）。
+      // 不做蓝橙插值（中点会混成灰）；精确数值由两侧数字负责，颜色只做一眼冷热。
+      var mid = (low === null ? high : high === null ? low : (low + high) / 2);
+      if (mid === null) {
+        return cool;
+      }
+      return clamp((mid - lo) / range, 0, 1) < 0.5 ? cool : warm;
+    }
+
     var html = [];
+    var cells = [];
     for (var i = 0; i < model.days.length; i++) {
       var d = model.days[i];
       var low = toUnit(d.tmin, unit);
       var high = toUnit(d.tmax, unit);
-      // 范围条：整条 = 全周温区，实心段 = 当天 [最低, 最高]。
       var left = low === null ? 0 : clamp(((low - lo) / range) * 100, 0, 100);
-      var width = low === null || high === null ? 10 : Math.max(10, ((high - low) / range) * 100);
-      var nowMark = "";
-      if (i === 0 && model.now.temp !== null) {
-        // 当前温度在**全周温标**上的位置（与范围条同一坐标系）。
-        var nowPct = clamp(((toUnit(model.now.temp, unit) - lo) / range) * 100, 0, 100);
-        nowMark = '<b class="wx-day-now" style="left:' + nowPct.toFixed(1) + '%"></b>';
+      var width = low === null || high === null ? 8 : Math.max(6, ((high - low) / range) * 100);
+      if (left + width > 100) {
+        width = Math.max(4, 100 - left);
       }
-      var pop = d.pop === null || d.pop < 20 ? "" : '<span class="wx-day-pop"><i class="wx-drop"></i>' + Math.round(d.pop) + "</span>";
-      html.push(
-        '<div class="wx-day' + (i === 0 ? " is-today" : "") + '">',
-        '<div class="wx-day-name">' + escapeHtml(i === 0 ? "今天" : weekDayOf(d.date)) + "</div>",
-        '<div class="wx-day-glyph">' + glyphSvg(glyphFor(d.code, true), "wx-glyph-svg") + "</div>",
-        '<div class="wx-day-temps"><b>' + escapeHtml(fmtTemp(d.tmax, unit)) + "°</b><span>" + escapeHtml(fmtTemp(d.tmin, unit)) + "°</span></div>",
-        '<div class="wx-day-scale">' +
-          '<i class="wx-day-bar" style="left:' + left.toFixed(1) + "%;width:" + width.toFixed(1) + "%;background:linear-gradient(90deg," +
-          (cool || "currentColor") + "," + (warm || "currentColor") + ')"></i>' + nowMark + "</div>",
+      var fill = low === null && high === null ? "var(--text-tertiary)" : colorFor(low, high);
+      var pop = d.pop === null || d.pop < 20 ? "" : '<span class="wx-day-pop" title="降水概率 ' + Math.round(d.pop) + '%"><i class="wx-drop"></i>' + Math.round(d.pop) + "</span>";
+      cells.push(
+        '<div class="wx-day' + (i === 0 ? " is-today" : "") + '" role="listitem">',
+        '<span class="wx-day-name">' + escapeHtml(i === 0 ? "今天" : weekDayOf(d.date)) + "</span>",
+        '<span class="wx-day-glyph">' + glyphSvg(glyphFor(d.code, true), "wx-glyph-svg") + "</span>",
+        '<span class="wx-day-range">',
+        '<span class="wx-day-low">' + escapeHtml(fmtTemp(d.tmin, unit)) + "°</span>",
+        '<span class="wx-day-scale" role="img" aria-label="当天气温范围"><i class="wx-day-bar" style="left:' + left.toFixed(1) +
+          "%;width:" + width.toFixed(1) + "%;background:" + fill + '"></i></span>',
+        '<span class="wx-day-high">' + escapeHtml(fmtTemp(d.tmax, unit)) + "°</span>",
+        "</span>",
         pop,
         "</div>"
       );
     }
+    html.push(
+      '<div class="wx-sec-head"><span class="wx-sec-title">未来 7 天</span>',
+      '<span class="wx-sec-range">全周 ' + escapeHtml(String(Math.round(lo))) + "° ~ " + escapeHtml(String(Math.round(hi))) + '°<span class="wx-sec-hint"> · 低温 → 高温</span></span></div>',
+      '<div class="wx-day-list" role="list">' + cells.join("") + "</div>"
+    );
     q(self, ".wx-days").innerHTML = html.join("");
-    q(self, ".wx-days").setAttribute("aria-label", "未来 7 天预报");
+    q(self, ".wx-days").setAttribute("aria-label", "未来 7 天预报：每天显示最低到最高温度，温区条按全周 " + Math.round(lo) + " 到 " + Math.round(hi) + " 度定位");
   }
 
   /// 关键指标行（不是 11 瓷砖）：同权重、同基线、无盒子。
@@ -1855,9 +1962,11 @@
       ctx.root.innerHTML = [
         '<div class="weather">',
         '  <div class="wx-scene" aria-hidden="true">',
-        '    <div class="wx-sky"></div>',
-        '    <div class="wx-fx"></div>',
-        '    <div class="wx-scrim"></div>',
+        '    <div class="wx-clip">',
+        '      <div class="wx-sky"></div>',
+        '      <div class="wx-fx"></div>',
+        '      <div class="wx-scrim"></div>',
+        "    </div>",
         "  </div>",
         '  <div class="wx-content">',
         '    <div class="wx-meta"></div>',

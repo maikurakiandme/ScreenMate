@@ -38,13 +38,29 @@ public sealed record PluginSetting(
     string Type,
     string Label,
     JsonElement Default,
-    IReadOnlyList<string> Options)
+    IReadOnlyList<string> Options,
+    string? Description = null,
+    IReadOnlyDictionary<string, string>? OptionLabels = null)
 {
     public bool IsBoolean => string.Equals(Type, "boolean", StringComparison.OrdinalIgnoreCase);
 
     public bool IsNumber => string.Equals(Type, "number", StringComparison.OrdinalIgnoreCase);
 
     public bool IsSelect => string.Equals(Type, "select", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// select 选项的用户可读名称（manifest 的 <c>optionLabels</c>；缺省或漏项时回退为存储值本身）。
+    /// 存储与插件拿到的 <c>ctx.settings</c> 始终是原始 option 值。
+    /// </summary>
+    public string OptionLabel(string optionValue)
+    {
+        if (OptionLabels is not null && OptionLabels.TryGetValue(optionValue, out var label) && !string.IsNullOrWhiteSpace(label))
+        {
+            return label;
+        }
+
+        return optionValue;
+    }
 }
 
 /// <summary>
@@ -366,11 +382,76 @@ public static class PluginManifestParser
                 throw new PluginManifestException($"插件 {id} 的设置项 {key} 是 select，必须提供非空的 options。");
             }
 
+            var description = OptionalString(item, "description")?.Trim();
+            if (description is { Length: > PluginStandard.MaxSettingDescriptionLength })
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的设置项 {key} 的 description 过长（≤{PluginStandard.MaxSettingDescriptionLength} 字）。");
+            }
+
+            var optionLabels = ParseOptionLabels(id, key, type, item, options);
             var def = NormalizeSettingDefault(id, key, type, item, options);
-            settings.Add(new PluginSetting(key, type, label, def, options));
+            settings.Add(new PluginSetting(
+                key,
+                type,
+                label,
+                def,
+                options,
+                string.IsNullOrEmpty(description) ? null : description,
+                optionLabels));
         }
 
         return settings;
+    }
+
+    private static IReadOnlyDictionary<string, string>? ParseOptionLabels(
+        string id,
+        string key,
+        string type,
+        JsonElement item,
+        IReadOnlyList<string> options)
+    {
+        if (!item.TryGetProperty("optionLabels", out var labels) || labels.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (type != "select")
+        {
+            throw new PluginManifestException($"插件 {id} 的设置项 {key} 不是 select，不能声明 optionLabels。");
+        }
+
+        if (labels.ValueKind != JsonValueKind.Object)
+        {
+            throw new PluginManifestException($"插件 {id} 的设置项 {key} 的 optionLabels 必须是对象。");
+        }
+
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var property in labels.EnumerateObject())
+        {
+            if (!options.Contains(property.Name, StringComparer.Ordinal))
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的设置项 {key} 的 optionLabels 含未知选项：{property.Name}（必须是 options 里的值）。");
+            }
+
+            if (property.Value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(property.Value.GetString()))
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的设置项 {key} 的 optionLabels.{property.Name} 必须是非空字符串。");
+            }
+
+            var label = property.Value.GetString()!.Trim();
+            if (label.Length > PluginStandard.MaxOptionLabelLength)
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的设置项 {key} 的 optionLabels.{property.Name} 过长（≤{PluginStandard.MaxOptionLabelLength} 字）。");
+            }
+
+            result[property.Name] = label;
+        }
+
+        return result.Count == 0 ? null : result;
     }
 
     /// <summary>按声明类型校验并归一化 default（保证宿主设置界面与插件拿到的值类型一致）。</summary>

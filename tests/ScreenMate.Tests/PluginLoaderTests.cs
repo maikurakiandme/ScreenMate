@@ -51,6 +51,122 @@ public class PluginLoaderTests
     }
 
     [Fact]
+    public void Manifest_ParsesSettingDescriptionAndOptionLabels()
+    {
+        const string json = """
+        {
+          "id": "weather",
+          "name": "天气",
+          "version": "1.0.0",
+          "apiVersion": 1,
+          "entry": "index.js",
+          "settings": [
+            {
+              "key": "unit",
+              "type": "select",
+              "label": "温度单位",
+              "description": "卡片里温度的显示单位。",
+              "default": "C",
+              "options": ["C", "F"],
+              "optionLabels": { "C": "摄氏度（°C）", "F": "华氏度（°F）" }
+            }
+          ]
+        }
+        """;
+
+        var manifest = PluginManifestParser.Parse(json);
+
+        var setting = Assert.Single(manifest.Settings);
+        Assert.Equal("卡片里温度的显示单位。", setting.Description);
+        Assert.Equal("摄氏度（°C）", setting.OptionLabel("C"));
+        Assert.Equal("华氏度（°F）", setting.OptionLabel("F"));
+        Assert.Equal("C", setting.Default.GetString());
+    }
+
+    [Fact]
+    public void Manifest_OptionLabelFallsBackToValueWhenMissing()
+    {
+        const string json = """
+        {
+          "id": "weather",
+          "name": "天气",
+          "version": "1.0.0",
+          "apiVersion": 1,
+          "entry": "index.js",
+          "settings": [
+            { "key": "unit", "type": "select", "label": "温度单位", "default": "C", "options": ["C", "F"], "optionLabels": { "F": "华氏度" } }
+          ]
+        }
+        """;
+
+        var setting = Assert.Single(PluginManifestParser.Parse(json).Settings);
+
+        Assert.Equal("C", setting.OptionLabel("C"));
+        Assert.Equal("华氏度", setting.OptionLabel("F"));
+    }
+
+    [Fact]
+    public void Manifest_OptionLabelsWithUnknownOption_IsRejected()
+    {
+        const string json = """
+        {
+          "id": "weather",
+          "name": "天气",
+          "version": "1.0.0",
+          "apiVersion": 1,
+          "entry": "index.js",
+          "settings": [
+            { "key": "unit", "type": "select", "label": "温度单位", "default": "C", "options": ["C", "F"], "optionLabels": { "K": "开尔文" } }
+          ]
+        }
+        """;
+
+        var ex = Assert.Throws<PluginManifestException>(() => PluginManifestParser.Parse(json));
+        Assert.Contains("optionLabels", ex.Message);
+    }
+
+    [Fact]
+    public void Manifest_OptionLabelsOnNonSelect_IsRejected()
+    {
+        const string json = """
+        {
+          "id": "weather",
+          "name": "天气",
+          "version": "1.0.0",
+          "apiVersion": 1,
+          "entry": "index.js",
+          "settings": [
+            { "key": "animate", "type": "boolean", "label": "动画", "default": true, "optionLabels": { "true": "开" } }
+          ]
+        }
+        """;
+
+        var ex = Assert.Throws<PluginManifestException>(() => PluginManifestParser.Parse(json));
+        Assert.Contains("optionLabels", ex.Message);
+    }
+
+    [Fact]
+    public void Manifest_SettingDescriptionTooLong_IsRejected()
+    {
+        var description = new string('长', PluginStandard.MaxSettingDescriptionLength + 1);
+        var json = $$"""
+        {
+          "id": "weather",
+          "name": "天气",
+          "version": "1.0.0",
+          "apiVersion": 1,
+          "entry": "index.js",
+          "settings": [
+            { "key": "note", "type": "string", "label": "备注", "description": "{{description}}", "default": "" }
+          ]
+        }
+        """;
+
+        var ex = Assert.Throws<PluginManifestException>(() => PluginManifestParser.Parse(json));
+        Assert.Contains("description", ex.Message);
+    }
+
+    [Fact]
     public void Manifest_ParsesOptionalMinSize()
     {
         const string json = """

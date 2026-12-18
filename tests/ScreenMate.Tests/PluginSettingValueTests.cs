@@ -102,6 +102,38 @@ public class PluginSettingValueTests
         Assert.Equal("hello", PluginSettingValue.ToDisplayText(Setting("string"), value));
     }
 
+    [Fact]
+    public void OptionIndex_按存储值找下标_缺失回退第0项()
+    {
+        var setting = Setting("select", "C", "F");
+
+        Assert.Equal(1, PluginSettingValue.OptionIndex(setting, "F"));
+        Assert.Equal(0, PluginSettingValue.OptionIndex(setting, "C"));
+        Assert.Equal(0, PluginSettingValue.OptionIndex(setting, "K"));
+        Assert.Equal(0, PluginSettingValue.OptionIndex(setting, null));
+    }
+
+    [Fact]
+    public void OptionValueAt_越界返回空串()
+    {
+        var setting = Setting("select", "C", "F");
+
+        Assert.Equal("C", PluginSettingValue.OptionValueAt(setting, 0));
+        Assert.Equal("F", PluginSettingValue.OptionValueAt(setting, 1));
+        Assert.Equal(string.Empty, PluginSettingValue.OptionValueAt(setting, -1));
+        Assert.Equal(string.Empty, PluginSettingValue.OptionValueAt(setting, 9));
+    }
+
+    [Fact]
+    public void OptionLabel_有显示名用显示名_否则回退存储值()
+    {
+        var labels = new Dictionary<string, string> { ["C"] = "摄氏度（°C）" };
+        var setting = new PluginSetting("unit", "select", "温度单位", default, new[] { "C", "F" }, "说明", labels);
+
+        Assert.Equal("摄氏度（°C）", setting.OptionLabel("C"));
+        Assert.Equal("F", setting.OptionLabel("F"));
+    }
+
     [Theory]
     [InlineData(JsonValueKind.True, true)]
     [InlineData(JsonValueKind.False, false)]

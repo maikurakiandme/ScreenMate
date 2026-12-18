@@ -19,12 +19,12 @@ const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "plugins", "weat
 /* ---- 假 DOM -------------------------------------------------------------- */
 
 // 假 DOM 里各段的默认高度（v4 的布局判定依赖 getBoundingClientRect）。
-// 数值取自真实渲染的量级：顶栏 20 / Hero 110 / 24h 130 / 7天 90 / 指标 18 / 页脚 16。
+// 数值取自真实渲染的量级：顶栏 20 / Hero 110 / 24h 130 / 7天 104 / 指标 18 / 页脚 16。
 const DEFAULT_HEIGHTS = {
   ".wx-meta": 20,
   ".wx-hero": 110,
   ".wx-hours": 130,
-  ".wx-days": 90,
+  ".wx-days": 104,
   ".wx-metrics": 18,
   ".wx-foot": 16,
 };
@@ -208,7 +208,7 @@ function boot({ settings, bridge, scenario, heights, size } = {}) {
   const ctx = {
     root: rootEl,
     settings: Object.assign({ locations: "自动定位", unit: "C", animations: true }, settings),
-    size: size || { w: 688, h: 460 },
+    size: size || { w: 688, h: 500 },
     plugin: { id: "weather", name: "天气", version: "3.0.0" },
     theme: { providers: manifest.theme.providers },
     appearance: { performanceTier: "balanced", reducedMotion: false, highContrast: false, colorScheme: "dark" },
@@ -260,10 +260,17 @@ test("主路径：实况 / 24h 曲线 / 7 天 / 指标行 / 场景", async () =>
   assert.match(hours, /wx-chart-line/, "温度曲线");
   assert.match(hours, /现在/, "当前时刻标记");
   assert.match(hours, /° ~/, "最高/最低区间标注");
+  assert.match(hours, /wx-tick-temp/, "刻度带该时刻温度（曲线可读）");
+  assert.match(hours, /wx-key-line/, "图例说明曲线是气温");
+  assert.match(hours, /wx-now-dot/, "当前时刻圆点");
 
   const days = app.weatherEl.querySelector(".wx-days").innerHTML;
   assert.match(days, /今天/, "7 天预报");
   assert.match(days, /wx-day-scale/, "温标条");
+  assert.match(days, /全周/, "7 天标题写明全周公共温区");
+  assert.match(days, /wx-day-low/, "低温在条左侧");
+  assert.match(days, /wx-day-high/, "高温在条右侧");
+  assert.ok(!days.includes("wx-day-now"), "不再画读不懂的当前温度圆点");
 
   const metrics = app.weatherEl.querySelector(".wx-metrics").innerHTML;
   assert.match(metrics, /湿度/, "指标行");
@@ -333,6 +340,23 @@ test("场景色来自 manifest theme.providers（JS 源码零颜色字面量）"
   assert.ok(!/#[0-9A-Fa-f]{6}\b/.test(source), "插件 JS 里不得出现颜色字面量");
 });
 
+test("场景形状不被拉伸：云是等比 SVG，雨雪是固定像素瓦片", async () => {
+  const app = boot({ scenario: "rain-day" });
+  await settle();
+
+  const fx = app.weatherEl.querySelector(".wx-fx").innerHTML;
+  assert.match(fx, /wx-rain/, "有雨层");
+  assert.match(fx, /background-size:480px 56px/, "雨丝瓦片按固定像素平铺（不随卡片拉伸）");
+  assert.match(fx, /wx-cloud-inner/, "云是等比 SVG");
+  assert.ok(!/preserveAspectRatio="none"/.test(fx), "场景里没有非等比缩放的 SVG");
+
+  const storm = boot({ scenario: "storm-night" });
+  await settle();
+  const stormFx = storm.weatherEl.querySelector(".wx-fx").innerHTML;
+  assert.match(stormFx, /viewBox="0 0 120 56"/, "云有固定比例 viewBox");
+  assert.match(stormFx, /wx-lightning/, "雷暴闪电是等比 SVG");
+});
+
 test("24h 降水柱：编码概率 %，零值不画", async () => {
   const dry = boot({ scenario: "clear-day" });
   await settle();
@@ -362,6 +386,12 @@ test("单位 F：温度换算", async () => {
   const expected = Math.round((24 * 9) / 5 + 32);
   assert.match(app.weatherEl.querySelector(".wx-hero").innerHTML, new RegExp(`>${expected}<`), `24°C → ${expected}°F`);
   assert.match(app.weatherEl.querySelector(".wx-hero").innerHTML, /°F/, "单位显示 F");
+  // 段标题 / 温区标注同样只换算一次（曾经把已换算的值再 fmtTemp 一次）
+  const hours = app.weatherEl.querySelector(".wx-hours").innerHTML;
+  assert.ok(!hours.includes("151°"), "24h 最高温不重复换算");
+  assert.match(hours, /气温 \d+° ~ \d+°/, "24h 温区标注");
+  const days = app.weatherEl.querySelector(".wx-days").innerHTML;
+  assert.match(days, /全周 \d+° ~ \d+°/, "7 天全周温区标注");
 });
 
 test("网络全挂：错误态不空屏", async () => {
@@ -385,20 +415,20 @@ test("雷暴：闪电随机节奏走一次性 class（dispose 清理）", async 
 
 test("降级不塌缩：宿主给的高度接近自然高度时保持完整布局", async () => {
   // 网格模式：宿主按插件上报的自然高度给 iframe → bodyH ≈ 自然高度。
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 460 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 500 } });
   await settle();
   assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "metrics"], "完整布局");
 
   // 连续多轮同样高度上报 → 不能逐轮丢块（塌缩）。
   for (let i = 0; i < 5; i++) {
-    app.ctx.size.h = 460;
+    app.ctx.size.h = 500;
     app.def.onSizeChanged.call(app.def);
   }
   assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "metrics"], "反复上报不丢块");
 });
 
 test("用户缩小卡片：按块降级，且放大后能恢复", async () => {
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 460 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 500 } });
   await settle();
 
   // 缩到只够 Hero + 页脚 → 指标行与 7 天、曲线都该丢掉。
@@ -407,16 +437,16 @@ test("用户缩小卡片：按块降级，且放大后能恢复", async () => {
   assert.deepEqual(Array.from(app.def.blocks), [], "极窄 → 只留 Hero");
 
   // 放大回来 → 恢复完整布局（升档必须独立于降档条件）。
-  app.ctx.size.h = 460;
+  app.ctx.size.h = 500;
   app.def.onSizeChanged.call(app.def);
   assert.deepEqual(Array.from(app.def.blocks), ["hours", "days", "metrics"], "放大后恢复完整布局");
 });
 
 test("降级是块级的：绝不丢半行（7 天永远整组保留或整组丢弃）", async () => {
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 460 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 500 } });
   await settle();
 
-  for (const h of [460, 400, 300, 200, 150, 120]) {
+  for (const h of [500, 400, 300, 200, 150, 120]) {
     app.ctx.size.h = h;
     app.def.onSizeChanged.call(app.def);
     const blocks = Array.from(app.def.blocks);
@@ -477,9 +507,11 @@ test("跨午夜：逐时序列跨日仍连续且不报错", async () => {
   const app = boot({ bridge: makeBridge({ forecast: base }) });
   await settle();
 
-  const hours = app.weatherEl.querySelector(".wx-hours").innerHTML;
+  const hoursEl = app.weatherEl.querySelector(".wx-hours");
+  const hours = hoursEl.innerHTML;
   assert.match(hours, /现在/, "起点标记为「现在」");
-  assert.match(hours, /01时/, "跨到 01 时（跨午夜连续）");
+  assert.match(hoursEl.attrs["aria-label"], /01时/, "跨到 01 时（跨午夜连续）");
+  assert.match(hours, /04时/, "刻度跨午夜到次日");
   assert.match(hours, /wx-chart-line/, "跨午夜仍正常出曲线");
 });
 

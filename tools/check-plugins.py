@@ -24,6 +24,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PERMISSIONS = {"time", "system-stats", "net", "tray"}
 CATEGORIES = {"time", "calendar", "productivity", "system", "weather", "finance", "media", "ambient", "other"}
 SETTING_TYPES = {"boolean", "string", "number", "select"}
+MAX_SETTING_DESCRIPTION = 200
+MAX_OPTION_LABEL = 40
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 SETTING_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
@@ -342,7 +344,15 @@ def check_settings(rel_dir: str, manifest: dict, problems: list[str]) -> None:
         if "default" not in item:
             problems.append(f"{where}.default 必须声明")
 
+        description = item.get("description")
+        if description is not None:
+            if not isinstance(description, str) or not description.strip():
+                problems.append(f"{where}.description 必须是说明文字")
+            elif len(description.strip()) > MAX_SETTING_DESCRIPTION:
+                problems.append(f"{where}.description 过长（≤{MAX_SETTING_DESCRIPTION} 字）")
+
         default = item.get("default")
+        options = item.get("options")
         if kind == "boolean" and not isinstance(default, bool):
             problems.append(f"{where}.default 必须是 true/false")
         elif kind == "number" and (not isinstance(default, (int, float)) or isinstance(default, bool)):
@@ -350,13 +360,28 @@ def check_settings(rel_dir: str, manifest: dict, problems: list[str]) -> None:
         elif kind == "string" and not isinstance(default, str):
             problems.append(f"{where}.default 必须是字符串")
         elif kind == "select":
-            options = item.get("options")
             if not isinstance(options, list) or not options or any(not isinstance(o, str) or not o.strip() for o in options):
                 problems.append(f"{where}.options 必须是非空字符串数组")
+                options = []
             elif len(set(options)) != len(options):
                 problems.append(f"{where}.options 不能重复")
             elif default not in options:
                 problems.append(f"{where}.default 必须在 options 里")
+
+        option_labels = item.get("optionLabels")
+        if option_labels is not None:
+            if kind != "select":
+                problems.append(f"{where}.optionLabels 只能用于 select")
+            elif not isinstance(option_labels, dict):
+                problems.append(f"{where}.optionLabels 必须是对象（option → 显示名）")
+            else:
+                for key_name, label in option_labels.items():
+                    if isinstance(options, list) and options and key_name not in options:
+                        problems.append(f"{where}.optionLabels 含未知选项：{key_name}")
+                    if not isinstance(label, str) or not label.strip():
+                        problems.append(f"{where}.optionLabels.{key_name} 必须是非空字符串")
+                    elif len(label.strip()) > MAX_OPTION_LABEL:
+                        problems.append(f"{where}.optionLabels.{key_name} 过长（≤{MAX_OPTION_LABEL} 字）")
 
 
 def check_secrets(rel_dir: str, manifest: dict, problems: list[str]) -> None:

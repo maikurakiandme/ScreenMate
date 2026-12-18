@@ -25,6 +25,12 @@ public static class PluginStandard
 
     public const int MaxSettingKeyLength = 32;
 
+    /// <summary>设置项说明（manifest settings[].description）最长长度。</summary>
+    public const int MaxSettingDescriptionLength = 200;
+
+    /// <summary>select 选项显示名（manifest settings[].optionLabels）最长长度。</summary>
+    public const int MaxOptionLabelLength = 40;
+
     /// <summary>网格占用（<c>size.w/h</c>）的合法范围：1..4 格。</summary>
     public const int MaxGridSpan = 4;
 

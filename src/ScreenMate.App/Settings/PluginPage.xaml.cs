@@ -7,6 +7,7 @@ using ScreenMate.Core.Settings;
 using ScreenMate.Plugins;
 using CheckBox = System.Windows.Controls.CheckBox;
 using ComboBox = System.Windows.Controls.ComboBox;
+using ComboBoxItem = System.Windows.Controls.ComboBoxItem;
 using Control = System.Windows.Controls.Control;
 using TextBox = System.Windows.Controls.TextBox;
 using UserControl = System.Windows.Controls.UserControl;
@@ -169,24 +170,28 @@ public partial class PluginPage : UserControl, ISettingsPage
             var combo = new ComboBox { Width = (double)FindResource("InputWidthValue") };
             foreach (var option in setting.Options)
             {
-                combo.Items.Add(option);
+                // 显示名走 optionLabels（如「摄氏度（°C）」），Tag 里放真正存进设置的原始值。
+                combo.Items.Add(new ComboBoxItem { Content = setting.OptionLabel(option), Tag = option });
             }
 
             var current = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            combo.SelectedItem = current ?? (setting.Options.Count > 0 ? setting.Options[0] : null);
+            combo.SelectedIndex = setting.Options.Count > 0
+                ? Math.Min(PluginSettingValue.OptionIndex(setting, current), setting.Options.Count - 1)
+                : -1;
             field = combo;
         }
         else
         {
+            // 文本类设置（如地点列表）用标准输入宽度；数字用窄输入。
             field = new TextBox
             {
                 Text = PluginSettingValue.ToDisplayText(setting, value),
-                Width = (double)FindResource("InputWidthNarrowValue"),
+                Width = (double)FindResource(setting.IsNumber ? "InputWidthNarrowValue" : "InputWidthValue"),
             };
         }
 
         _fields[setting.Key] = (field, setting);
-        return new SettingRow { Header = setting.Label, RowContent = field };
+        return new SettingRow { Header = setting.Label, Description = setting.Description, RowContent = field };
     }
 
     // ---- 密钥（宿主代持）-------------------------------------------------------
@@ -483,7 +488,7 @@ public partial class PluginPage : UserControl, ISettingsPage
             case CheckBox checkBox:
                 return PluginSettingValue.ToJson(setting, checkBox.IsChecked == true, null);
             case ComboBox combo:
-                return PluginSettingValue.ToJson(setting, null, combo.SelectedItem?.ToString() ?? string.Empty);
+                return PluginSettingValue.ToJson(setting, null, PluginSettingValue.OptionValueAt(setting, combo.SelectedIndex));
             case TextBox textBox:
                 return PluginSettingValue.ToJson(setting, null, textBox.Text);
             default:

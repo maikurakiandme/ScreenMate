@@ -96,7 +96,12 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 - `label`：非空（用户看到的名称）；
 - `default`：必填，且类型必须与 `type` 一致；`select` 的 `default` 必须在 `options` 里；
   宿主解析时会把缺省值归一化为类型默认值（boolean=false / number=0 / string="" / select=第一个选项）；
-- `options`：`select` 必须有非空、不重复的字符串数组。
+- `options`：`select` 必须有非空、不重复的字符串数组；
+- `description`（可选，2026-12-18）：1..200 字的一句话说明，显示在设置行标题下方。
+  写「这个设置是干什么的 / 怎么填」，不写实现原理（同 [40](40-fluent-design-standard.md) §七文案规范）；
+- `optionLabels`（可选，只用于 `select`）：`{ "<option>": "<显示名>" }`，把存储值映射成用户看得懂的名称
+  （如 `C → 摄氏度（°C）`）；键必须是 `options` 里的值，显示名 1..40 字。缺省或漏项时按存储值原样显示。
+  存储与 `ctx.settings` 里**仍然是原始 option 值**（显示名只用于设置界面）。
 
 设置项只放**用户需要改的配置**；缓存 / 状态走 `ctx.storage`，不要塞进设置。
 

@@ -35,6 +35,31 @@ public static class PluginSettingValue
     }
 
     /// <summary>
+    /// select 的存储值 → 选项下标（找不到 / 空值回退第 0 项，与宿主归一化默认值一致）。
+    /// </summary>
+    public static int OptionIndex(PluginSetting setting, string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return 0;
+        }
+
+        for (var i = 0; i < setting.Options.Count; i++)
+        {
+            if (string.Equals(setting.Options[i], value, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>选项下标 → 存储值（越界返回空串，避免把界面索引写进设置）。</summary>
+    public static string OptionValueAt(PluginSetting setting, int index)
+        => index >= 0 && index < setting.Options.Count ? setting.Options[index] : string.Empty;
+
+    /// <summary>
     /// JSON → 显示文本（加载页面时回填文本框 / 下拉框）。
     /// 数字用「0.##」格式化（整数不带小数点，最多两位小数）；非字符串一律当空串。
     /// </summary>
