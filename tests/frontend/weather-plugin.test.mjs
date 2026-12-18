@@ -23,6 +23,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "plugins", "weat
 const DEFAULT_HEIGHTS = {
   ".wx-meta": 20,
   ".wx-hero": 110,
+  ".wx-places": 48,
   ".wx-hours": 130,
   ".wx-days": 104,
   ".wx-atmos": 20,
@@ -58,6 +59,9 @@ function fakeEl(name = "") {
       el.attrs[key] = String(value);
     },
     getAttribute: (key) => (key in el.attrs ? el.attrs[key] : null),
+    removeAttribute: (key) => {
+      delete el.attrs[key];
+    },
     addEventListener() {},
     removeEventListener() {},
     closest: () => null,
@@ -389,14 +393,186 @@ test("24h 降水柱：编码概率 %，零值不画", async () => {
   assert.match(html, /降水概率/, "柱的含义有图例说明");
 });
 
-test("多地点：概览条含每个地点与温度", async () => {
-  const app = boot({ settings: { locations: "自动定位, 武侯区" } });
+test("多地点（places 数组）：其他地点集中到专属块，含图标/现象/温度/高低温", async () => {
+  const app = boot({
+    size: { w: 688, h: 700 },
+    settings: {
+      locations: [
+        { kind: "auto" },
+        { kind: "place", name: "朝阳区", region: "北京市", lat: 39.9204, lon: 116.4369 },
+      ],
+    },
+  });
   await settle();
 
-  const places = app.weatherEl.querySelector(".wx-meta").innerHTML;
-  assert.match(places, /青羊区/, "自动定位反查到区县标签");
-  assert.match(places, /武侯区/, "手动地点");
-  assert.match(places, /aria-selected="true"/, "当前地点高亮");
+  const meta = app.weatherEl.querySelector(".wx-meta").innerHTML;
+  assert.match(meta, /青羊区/, "顶栏显示当前地点（自动定位反查到区县）");
+  assert.ok(!meta.includes("朝阳区"), "顶栏不再塞其他地点");
+
+  const placesEl = app.weatherEl.querySelector(".wx-places");
+  assert.ok(!placesEl.classes.has("is-empty"), "多地点时块可见");
+  const html = placesEl.innerHTML;
+  assert.match(html, /其他地点/, "块标题");
+  assert.match(html, /1 个 · 点击切换/, "数量 + 切换提示");
+  assert.match(html, /北京市 · 朝阳区/, "其他地点标签（地区 · 名称）");
+  assert.match(html, /wx-pcard-temp/, "当前温度");
+  assert.match(html, /24°/, "温度值");
+  assert.match(html, /<svg/, "天气图标");
+  assert.match(html, /晴/, "天气现象");
+  assert.match(html, /高/, "高温标签");
+  assert.match(html, /28°/, "今日高温");
+  assert.match(html, /21°/, "今日低温");
+  assert.match(html, /role="group"/, "分组容器（普通按钮，不冒充 tab）");
+  assert.ok(!html.includes('role="tab"'), "不用 tab 语义");
+
+  // 带坐标的条目直接用坐标；不触发地理编码请求。
+  const urls = app.ctx.bridge.calls.map((c) => c.params.url || "");
+  assert.ok(!urls.some((u) => u.includes("photon.komoot") || u.includes("geocoding-api.open-meteo.com")), "不重复地理编码");
+  assert.ok(urls.some((u) => u.includes("latitude=39.9204")), "用条目坐标取天气");
+});
+
+test("多地点（旧逗号字符串兼容）：仍能显示其他地点块", async () => {
+  const app = boot({ size: { w: 688, h: 700 }, settings: { locations: "自动定位, 武侯区" } });
+  await settle();
+
+  assert.match(app.weatherEl.querySelector(".wx-meta").innerHTML, /青羊区/, "当前地点");
+  const html = app.weatherEl.querySelector(".wx-places").innerHTML;
+  assert.match(html, /其他地点/, "其他地点块");
+  assert.match(html, /武侯区/, "旧格式的地点也进入其他地点块");
+});
+
+test("单地点：不显示其他地点块", async () => {
+  const app = boot({ scenario: "clear-day" });
+  await settle();
+
+  const placesEl = app.weatherEl.querySelector(".wx-places");
+  assert.ok(placesEl.classes.has("is-empty"), "单地点隐藏其他地点块");
+  assert.equal(placesEl.innerHTML, "", "单地点块内容为空");
+});
+
+test("切换地点：原当前地点进入其他地点块", async () => {
+  const app = boot({
+    size: { w: 688, h: 700 },
+    settings: {
+      locations: [
+        { kind: "auto" },
+        { kind: "place", name: "朝阳区", region: "北京市", lat: 39.9204, lon: 116.4369 },
+      ],
+    },
+  });
+  await settle();
+
+  app.def.active = "place:39.920,116.437";
+  app.def.onSettingsChanged.call(app.def, app.ctx.settings);
+  await settle();
+
+  assert.match(app.weatherEl.querySelector(".wx-meta").innerHTML, /朝阳区/, "顶栏变成新地点");
+  const html = app.weatherEl.querySelector(".wx-places").innerHTML;
+  assert.match(html, /青羊区/, "原当前地点进入其他地点块");
+  assert.ok(!html.includes("朝阳区"), "当前地点不重复出现在其他地点块");
+});
+
+test("多地点部分失败：其他地点失败只影响那一张卡片", async () => {
+  const base = makeBridge({ scenario: "clear-day" });
+  const bridge = {
+    calls: base.calls,
+    call(method, params) {
+      const url = (params && params.url) || "";
+      if (url.includes("latitude=39.9204")) {
+        return Promise.reject(new Error("网络不可用"));
+      }
+      return base.call(method, params);
+    },
+  };
+  const app = boot({
+    size: { w: 688, h: 700 },
+    settings: {
+      locations: [
+        { kind: "auto" },
+        { kind: "place", name: "朝阳区", region: "北京市", lat: 39.9204, lon: 116.4369 },
+      ],
+    },
+    bridge,
+  });
+  await settle();
+
+  assert.match(app.weatherEl.querySelector(".wx-meta").innerHTML, /青羊区/, "当前地点正常");
+  assert.match(app.weatherEl.querySelector(".wx-hero").innerHTML, /24/, "Hero 正常");
+  const html = app.weatherEl.querySelector(".wx-places").innerHTML;
+  assert.match(html, /北京市 · 朝阳区/, "失败地点仍保留卡片");
+  assert.match(html, /暂无数据/, "失败显示暂无数据，不留空白");
+});
+
+test("长地点名：标签可省略但 title 保留全名", async () => {
+  const longName = "一个名字特别长的区县名称用于验证省略显示";
+  const longRegion = "某个省份 · 某个地级市";
+  const app = boot({
+    size: { w: 688, h: 700 },
+    settings: {
+      locations: [
+        { kind: "auto" },
+        { kind: "place", name: longName, region: longRegion, lat: 30.5, lon: 104.1 },
+      ],
+    },
+  });
+  await settle();
+
+  const html = app.weatherEl.querySelector(".wx-places").innerHTML;
+  assert.match(html, /wx-pcard-name/, "名称元素");
+  assert.ok(html.includes('title="切换到 ' + longRegion + " · " + longName + '"'), "title 保留完整地点名");
+});
+
+test("地点名里的 HTML / 属性注入被转义", async () => {
+  const evilName = "<img src=x onerror=alert(1)>\"&";
+  const evilRegion = "<script>alert(1)</script>";
+  const app = boot({
+    size: { w: 688, h: 700 },
+    settings: {
+      locations: [
+        { kind: "auto" },
+        { kind: "place", name: evilName, region: evilRegion, lat: 30.5, lon: 104.1 },
+      ],
+    },
+  });
+  await settle();
+
+  const placesEl = app.weatherEl.querySelector(".wx-places");
+  const html = placesEl.innerHTML;
+  assert.ok(!html.includes("<img src=x"), "不输出原始标签");
+  assert.ok(!html.includes("<script>"), "不输出原始脚本标签");
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/, "名称被转义");
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/, "地区被转义");
+  assert.ok(html.includes("&quot;&amp;"), "引号与 & 被转义");
+  assert.match(app.weatherEl.querySelector(".wx-meta").innerHTML, /wx-place-name/, "顶栏正常");
+});
+
+test("多地点（8 个）与降级变体：仍可降档与恢复", async () => {
+  const locations = [{ kind: "auto" }];
+  for (let i = 0; i < 7; i++) {
+    locations.push({ kind: "place", name: "地点" + i, region: "地区" + i, lat: 20 + i, lon: 100 + i });
+  }
+  const app = boot({ size: { w: 688, h: 700 }, settings: { locations } });
+  await settle();
+
+  const html = app.weatherEl.querySelector(".wx-places").innerHTML;
+  assert.match(html, /7 个 · 点击切换/, "7 个其他地点");
+  for (let i = 0; i < 7; i++) {
+    assert.match(html, new RegExp("地区" + i + " · 地点" + i), "每个地点都有卡片");
+  }
+  assert.deepEqual(Array.from(app.def.blocks), ["places", "hours", "days", "atmos", "metrics"], "700 高完整布局");
+
+  // 缩到只剩「其他地点」：places 块 48 + 基础 194 = 242；体高 250 只装得下它。
+  app.ctx.size.h = 250;
+  app.def.onSizeChanged.call(app.def);
+  assert.deepEqual(Array.from(app.def.blocks), ["places"], "只保留其他地点");
+
+  app.ctx.size.h = 150;
+  app.def.onSizeChanged.call(app.def);
+  assert.deepEqual(Array.from(app.def.blocks), [], "极矮全收");
+
+  app.ctx.size.h = 700;
+  app.def.onSizeChanged.call(app.def);
+  assert.deepEqual(Array.from(app.def.blocks), ["places", "hours", "days", "atmos", "metrics"], "放大恢复完整布局");
 });
 
 test("单位 F：温度换算", async () => {

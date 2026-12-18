@@ -23,9 +23,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 PERMISSIONS = {"time", "system-stats", "net", "tray"}
 CATEGORIES = {"time", "calendar", "productivity", "system", "weather", "finance", "media", "ambient", "other"}
-SETTING_TYPES = {"boolean", "string", "number", "select"}
+SETTING_TYPES = {"boolean", "string", "number", "select", "places"}
 MAX_SETTING_DESCRIPTION = 200
 MAX_OPTION_LABEL = 40
+MAX_PLACE_ITEMS = 8
+MAX_PLACE_NAME = 40
+MAX_PLACE_REGION = 60
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 SETTING_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
@@ -382,6 +385,61 @@ def check_settings(rel_dir: str, manifest: dict, problems: list[str]) -> None:
                         problems.append(f"{where}.optionLabels.{key_name} 必须是非空字符串")
                     elif len(label.strip()) > MAX_OPTION_LABEL:
                         problems.append(f"{where}.optionLabels.{key_name} 过长（≤{MAX_OPTION_LABEL} 字）")
+
+        allow_auto = item.get("allowAuto")
+        if allow_auto is not None:
+            if kind != "places":
+                problems.append(f"{where}.allowAuto 只能用于 places")
+            elif not isinstance(allow_auto, bool):
+                problems.append(f"{where}.allowAuto 必须是 true/false")
+                allow_auto = False
+        else:
+            allow_auto = False
+
+        if kind == "places":
+            check_places_default(where, default, allow_auto, problems)
+
+
+def is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def check_places_default(where: str, default: object, allow_auto: bool, problems: list[str]) -> None:
+    if not isinstance(default, list):
+        problems.append(f"{where}.default 必须是地点条目数组")
+        return
+    if not 1 <= len(default) <= MAX_PLACE_ITEMS:
+        problems.append(f"{where}.default 必须有 1..{MAX_PLACE_ITEMS} 个地点")
+        return
+    seen_auto = False
+    for index, entry in enumerate(default):
+        at = f"{where}.default[{index}]"
+        if not isinstance(entry, dict):
+            problems.append(f"{at} 必须是对象")
+            continue
+        entry_kind = entry.get("kind")
+        if entry_kind == "auto":
+            if not allow_auto:
+                problems.append(f"{at} 使用了自动定位条目，但没有声明 allowAuto: true")
+            elif seen_auto:
+                problems.append(f"{at} 最多只能有一个自动定位条目")
+            seen_auto = True
+            continue
+        if entry_kind != "place":
+            problems.append(f"{at}.kind 必须是 auto 或 place")
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > MAX_PLACE_NAME:
+            problems.append(f"{at}.name 必须是 1..{MAX_PLACE_NAME} 字的字符串")
+        region = entry.get("region")
+        if region is not None and (not isinstance(region, str) or len(region.strip()) > MAX_PLACE_REGION):
+            problems.append(f"{at}.region 必须是不超过 {MAX_PLACE_REGION} 字的字符串")
+        lat = entry.get("lat")
+        lon = entry.get("lon")
+        if not is_number(lat) or not -90 <= lat <= 90:
+            problems.append(f"{at}.lat 必须是 -90..90 的数字")
+        if not is_number(lon) or not -180 <= lon <= 180:
+            problems.append(f"{at}.lon 必须是 -180..180 的数字")
 
 
 def check_secrets(rel_dir: str, manifest: dict, problems: list[str]) -> None:

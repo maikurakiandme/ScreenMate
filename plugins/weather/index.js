@@ -1315,6 +1315,7 @@
     }
     var entry = activeEntry(self);
     renderMeta(self, entry);
+    renderPlaces(self);
     if (!entry || !entry.model) {
       renderEmpty(self, entry);
       self.scene = null;
@@ -1342,30 +1343,73 @@
     q(self, ".wx-foot").innerHTML = "";
   }
 
-  /// 顶栏：地点名（单地点也显示）+ 多地点切换 + 更新时间。
+  /// 顶栏：当前地点名（单地点也显示）+ 更新时间。其他地点集中在 .wx-places 块里。
   function renderMeta(self, entry) {
     var container = q(self, ".wx-meta");
-    var unit = unitOf(self.ctx);
-    var html = [];
-    if (self.entries.length > 1) {
-      for (var i = 0; i < self.entries.length; i++) {
-        var e = self.entries[i];
-        var label = (e.place && e.place.label) || e.query;
-        var temp = e.model ? fmtTemp(e.model.now.temp, unit) + "°" : "--°";
-        html.push(
-          '<button class="wx-place' + (e.key === self.active ? " is-on" : "") + '" type="button" role="tab" data-key="' +
-          escapeHtml(e.key) + '" aria-selected="' + (e.key === self.active ? "true" : "false") + '" title="切换到 ' +
-          escapeHtml(label) + '"><span class="wx-place-name">' + escapeHtml(label) + '</span><span class="wx-place-temp">' +
-          escapeHtml(temp) + "</span></button>"
-        );
-      }
-    } else {
-      var only = entry && ((entry.place && entry.place.label) || entry.query);
-      html.push('<span class="wx-place-name wx-place-single">' + escapeHtml(only || "当前位置") + "</span>");
-    }
+    var only = entry && ((entry.place && entry.place.label) || entry.query);
     var updated = entry && entry.model ? fmtClock(entry.model.now.time) : "—";
-    html.push('<span class="wx-updated">' + escapeHtml(updated) + " 更新</span>");
-    container.innerHTML = html.join("");
+    container.innerHTML =
+      '<span class="wx-place-name wx-place-single">' + escapeHtml(only || "当前位置") + "</span>" +
+      '<span class="wx-updated">' + escapeHtml(updated) + " 更新</span>";
+  }
+
+  /// 其他地点块：除当前地点外的其他地点集中成卡片（名称 + 当前温度 / 图标 + 现象 + 高低温）。
+  /// 只配置一个地点时整块隐藏（is-empty）；点卡片切换到该地点。
+  function renderPlaces(self) {
+    var container = q(self, ".wx-places");
+    if (!container) {
+      return;
+    }
+    var others = [];
+    for (var i = 0; i < self.entries.length; i++) {
+      if (self.entries[i].key !== self.active) {
+        others.push(self.entries[i]);
+      }
+    }
+    container.classList.toggle("is-empty", others.length === 0);
+    if (!others.length) {
+      container.innerHTML = "";
+      return;
+    }
+
+    var unit = unitOf(self.ctx);
+    var cards = [];
+    for (var j = 0; j < others.length; j++) {
+      var e = others[j];
+      var label = (e.place && e.place.label) || e.query;
+      var hasModel = !!(e.model && e.model.now);
+      var temp = hasModel ? fmtTemp(e.model.now.temp, unit) + "°" : "--°";
+      var scene = hasModel ? sceneOf(e.model) : null;
+      var day = hasModel && e.model.days && e.model.days.length ? e.model.days[0] : null;
+      var tint = scene ? providerHex(self.ctx, scene.tint) : null;
+      var glyph = scene
+        ? '<span class="wx-pcard-glyph"' + (tint ? ' style="color:' + tint + '"' : "") +
+          ">" + glyphSvg(scene.glyph, "wx-glyph-svg") + "</span>"
+        : "";
+      var desc = hasModel ? scene.label : e.error ? "暂无数据" : "获取中…";
+      var hl = "";
+      if (day && day.tmax !== null && day.tmin !== null) {
+        var hi = fmtTemp(day.tmax, unit);
+        var lo = fmtTemp(day.tmin, unit);
+        hl =
+          '<span class="wx-pcard-hl" title="最高 ' + escapeHtml(hi) + "°，最低 " + escapeHtml(lo) + '°">' +
+          '<span class="wx-pcard-hl-item"><i class="wx-pcard-hk">高</i>' + escapeHtml(hi) + "°</span>" +
+          '<span class="wx-pcard-hl-item"><i class="wx-pcard-hk">低</i>' + escapeHtml(lo) + "°</span></span>";
+      }
+      cards.push(
+        '<button class="wx-pcard" type="button" data-key="' + escapeHtml(e.key) +
+        '" title="切换到 ' + escapeHtml(label) + '">',
+        '<span class="wx-pcard-top"><span class="wx-pcard-name">' + escapeHtml(label) +
+        '</span><span class="wx-pcard-temp">' + escapeHtml(temp) + "</span></span>",
+        '<span class="wx-pcard-sub">' + glyph + '<span class="wx-pcard-desc">' + escapeHtml(desc) + "</span>" +
+        hl + "</span>",
+        "</button>"
+      );
+    }
+    container.innerHTML =
+      '<div class="wx-sec-head"><span class="wx-sec-title">其他地点</span>' +
+      '<span class="wx-sec-range">' + others.length + " 个 · 点击切换</span></div>" +
+      '<div class="wx-place-grid" role="group" aria-label="其他地点">' + cards.join("") + "</div>";
   }
 
   /// Hero：巨大温度 + 天气图标 + 现象 + 体感 + 高低温。
@@ -1732,6 +1776,7 @@
 
   // 变体：保留哪些块（按价值从高到低）。丢弃顺序 = metrics → atmos → days → hours
   // （先丢湿度/能见度等辅助指标，再丢风/空气，然后 7 天，最后曲线）。
+  // 多地点时最前面还有「其他地点」块：它比预报更晚才丢（最后只剩它与 Hero）。
   var VARIANT_SETS = [
     ["hours", "days", "atmos", "metrics"],
     ["hours", "days", "atmos"],
@@ -1739,26 +1784,39 @@
     ["hours"],
     [],
   ];
+  var VARIANT_SETS_PLACES = [
+    ["places", "hours", "days", "atmos", "metrics"],
+    ["places", "hours", "days", "atmos"],
+    ["places", "hours", "days"],
+    ["places", "hours"],
+    ["places"],
+    [],
+  ];
+  var ALL_BLOCKS = ["places", "hours", "days", "atmos", "metrics"];
+
+  /// 单地点时沿用旧变体集合（places 块隐藏，不参与降级）；多地点才把 places 算进去。
+  function variantSets(self) {
+    return self.entries && self.entries.length > 1 ? VARIANT_SETS_PLACES : VARIANT_SETS;
+  }
 
   function setBlocks(self, set) {
-    var blocks = ["hours", "days", "atmos", "metrics"];
-    for (var i = 0; i < blocks.length; i++) {
-      var el = q(self, ".wx-" + blocks[i]);
+    for (var i = 0; i < ALL_BLOCKS.length; i++) {
+      var el = q(self, ".wx-" + ALL_BLOCKS[i]);
       if (el) {
-        el.classList.toggle("is-off", set.indexOf(blocks[i]) < 0);
+        el.classList.toggle("is-off", set.indexOf(ALL_BLOCKS[i]) < 0);
       }
     }
     self.blocks = set.slice();
-    self.variant = indexOfSet(set);
+    self.variant = indexOfSet(variantSets(self), set);
   }
 
-  function indexOfSet(set) {
-    for (var i = 0; i < VARIANT_SETS.length; i++) {
-      if (VARIANT_SETS[i].join(",") === set.join(",")) {
+  function indexOfSet(sets, set) {
+    for (var i = 0; i < sets.length; i++) {
+      if (sets[i].join(",") === set.join(",")) {
         return i;
       }
     }
-    return 0;
+    return -1;
   }
 
   /// 与 SDK 的 measureNaturalHeight() **同源**的量法：把 scope 临时脱钩撑满（data-fill=0）
@@ -1787,7 +1845,7 @@
   /// 关键：被隐藏（is-off）的块必须**先显示再量**（display:none 的元素量出来是 0），
   /// 否则「完整布局需要多高」会被当前变体污染 → 降档判断失真。
   function measurePieces(self) {
-    var out = { meta: 0, hero: 0, hours: 0, days: 0, atmos: 0, metrics: 0, foot: 0 };
+    var out = { meta: 0, hero: 0, places: 0, hours: 0, days: 0, atmos: 0, metrics: 0, foot: 0 };
     var meta = q(self, ".wx-meta");
     var hero = q(self, ".wx-hero");
     var foot = q(self, ".wx-foot");
@@ -1804,7 +1862,7 @@
     if (foot) {
       out.foot = foot.getBoundingClientRect().height;
     }
-    var blocks = ["hours", "days", "atmos", "metrics"];
+    var blocks = ALL_BLOCKS;
     var hidden = [];
     for (var i = 0; i < blocks.length; i++) {
       var el = q(self, ".wx-" + blocks[i]);
@@ -1857,8 +1915,14 @@
       return;
     }
     var pieces = measurePieces(self);
-    var idx = indexOfSet(self.blocks || VARIANT_SETS[0]);
-    var last = VARIANT_SETS.length - 1;
+    var sets = variantSets(self);
+    var idx = indexOfSet(sets, self.blocks || sets[0]);
+    if (idx < 0) {
+      // 地点列表在单 / 多之间切换后旧变体不在新集合里 → 从完整布局重新判定。
+      idx = 0;
+      setBlocks(self, sets[0]);
+    }
+    var last = sets.length - 1;
 
     // **区分网格模式与自由布局**（真实契约的关键，见 docs/design/43 §九.5）：
     // - 网格模式：宿主把 iframe 高度设成**我们上报的自然高度** → 收到的 bodyH 与我们
@@ -1873,16 +1937,16 @@
 
     if (userShaped) {
       // 用户把卡片缩到了我们自然高度以下 → 降档（块级，绝不露半行）。
-      while (idx < last && requiredHeight(pieces, VARIANT_SETS[idx]) > bodyH + FIT_TOLERANCE) {
+      while (idx < last && requiredHeight(pieces, sets[idx]) > bodyH + FIT_TOLERANCE) {
         idx++;
-        setBlocks(self, VARIANT_SETS[idx]);
+        setBlocks(self, sets[idx]);
       }
     }
     // 升档：只要上一档装得下就升（与降档同一容差 → 不会在阈值上来回抖）。
     // 逐帧拖拽是常态 → 判据只能是「现在装得下吗」，不能是「这一帧比上一帧涨了多少」。
-    while (idx > 0 && requiredHeight(pieces, VARIANT_SETS[idx - 1]) <= bodyH + FIT_TOLERANCE) {
+    while (idx > 0 && requiredHeight(pieces, sets[idx - 1]) <= bodyH + FIT_TOLERANCE) {
       idx--;
-      setBlocks(self, VARIANT_SETS[idx]);
+      setBlocks(self, sets[idx]);
     }
     self.reportedHeight = natural;
     applyScene(self);
@@ -1940,31 +2004,87 @@
 
   /* ---- 数据调度 ---------------------------------------------------------- */
 
+  /// 设置里的地点 → 统一的 spec 列表。
+  /// 2026-12-19：新格式是 places 数组（{kind:"auto"} / {kind:"place", name, region, lat, lon}）；
+  /// 旧设置文件里的逗号分隔字符串仍按原规则兼容（自动定位别名 / 只有名称的条目）。
   function parseLocations(settings) {
-    var raw = String((settings || {}).locations || "");
-    var parts = raw.split(/[,，、;；\n]/);
+    var raw = (settings || {}).locations;
     var out = [];
     var seen = {};
-    for (var i = 0; i < parts.length; i++) {
-      var item = parts[i].trim();
-      if (!item) {
-        continue;
+
+    function push(spec) {
+      if (!spec || seen[spec.key]) {
+        return false;
       }
-      var isAuto = AUTO_ALIASES.indexOf(item.toLowerCase()) >= 0 || AUTO_ALIASES.indexOf(item) >= 0;
-      var key = isAuto ? AUTO_KEY : item;
-      if (seen[key]) {
-        continue;
+      seen[spec.key] = true;
+      out.push(spec);
+      return out.length >= CACHE_LIMIT;
+    }
+
+    if (Array.isArray(raw)) {
+      for (var i = 0; i < raw.length; i++) {
+        var item = raw[i];
+        if (!item || typeof item !== "object") {
+          continue;
+        }
+        if (item.kind === "auto" || item.auto === true) {
+          if (push({ key: AUTO_KEY, query: "自动定位", auto: true })) {
+            break;
+          }
+          continue;
+        }
+        var name = String(item.name || "").trim();
+        var region = String(item.region || "").trim();
+        var lat = num(item.lat);
+        var lon = num(item.lon);
+        if (lat !== null && lon !== null) {
+          var label = name ? joinLabel(region, name) : region;
+          if (push({
+            key: "place:" + lat.toFixed(3) + "," + lon.toFixed(3),
+            query: label || name,
+            auto: false,
+            label: label || name,
+            lat: lat,
+            lon: lon,
+          })) {
+            break;
+          }
+        } else if (name) {
+          if (push({ key: "q:" + name, query: name, auto: false })) {
+            break;
+          }
+        }
       }
-      seen[key] = true;
-      out.push({ key: key, query: isAuto ? "自动定位" : item, auto: isAuto });
-      if (out.length >= CACHE_LIMIT) {
-        break;
+    } else {
+      var parts = String(raw || "").split(/[,，、;；\n]/);
+      for (var j = 0; j < parts.length; j++) {
+        var text = parts[j].trim();
+        if (!text) {
+          continue;
+        }
+        var isAuto = AUTO_ALIASES.indexOf(text.toLowerCase()) >= 0 || AUTO_ALIASES.indexOf(text) >= 0;
+        if (isAuto) {
+          if (push({ key: AUTO_KEY, query: "自动定位", auto: true })) {
+            break;
+          }
+        } else if (push({ key: "q:" + text, query: text, auto: false })) {
+          break;
+        }
       }
     }
+
     if (!out.length) {
       out.push({ key: AUTO_KEY, query: "自动定位", auto: true });
     }
     return out;
+  }
+
+  function locationsKey(settings) {
+    return parseLocations(settings)
+      .map(function (spec) {
+        return spec.key;
+      })
+      .join("|");
   }
 
   function resolvePlace(self, spec, cachedPlace) {
@@ -1979,6 +2099,16 @@
           }
           throw err;
         });
+    }
+    // places 里带坐标的条目直接使用，不再地理编码（设置里选候选时已经解析好）。
+    if (typeof spec.lat === "number" && typeof spec.lon === "number") {
+      return Promise.resolve({
+        key: spec.key,
+        query: spec.query,
+        label: spec.label || spec.query,
+        lat: spec.lat,
+        lon: spec.lon,
+      });
     }
     return geocode(self.ctx, spec.query).then(function (place) {
       return { key: spec.key, query: spec.query, label: place.label, lat: place.lat, lon: place.lon };
@@ -2150,6 +2280,7 @@
         '    <div class="wx-meta"></div>',
         '    <div class="wx-hero" role="status"></div>',
         '    <div class="wx-data">',
+        '      <div class="wx-places"></div>',
         '      <div class="wx-hours"></div>',
         '      <div class="wx-days"></div>',
         '      <div class="wx-atmos"></div>',
@@ -2164,7 +2295,7 @@
       var self = this;
       this.onPlacesClick = function (event) {
         var target = event.target;
-        var button = target && target.closest ? target.closest(".wx-place") : null;
+        var button = target && target.closest ? target.closest(".wx-pcard") : null;
         if (!button || !self.el || !self.el.contains(button)) {
           return;
         }
@@ -2172,11 +2303,23 @@
         if (!key || key === self.active) {
           return;
         }
+        var previous = self.active;
         self.active = key;
         writeCache(self);
         renderAll(self);
+        // 切换后原当前地点进入「其他地点」块：把键盘焦点交给它，别让焦点掉到 body。
+        var cards = self.el.querySelectorAll ? self.el.querySelectorAll(".wx-pcard") : [];
+        for (var i = 0; i < cards.length; i++) {
+          if (cards[i].getAttribute("data-key") === previous && cards[i].focus) {
+            cards[i].focus();
+            break;
+          }
+        }
       };
-      this.el.querySelector(".wx-meta").addEventListener("click", this.onPlacesClick);
+      var placesBlock = this.el.querySelector(".wx-places");
+      if (placesBlock) {
+        placesBlock.addEventListener("click", this.onPlacesClick);
+      }
     },
 
     start: function () {
@@ -2197,10 +2340,10 @@
     },
 
     onSettingsChanged: function (settings) {
-      var previous = String((this.ctx.settings || {}).locations || "");
+      var previous = locationsKey(this.ctx.settings);
       this.ctx.settings = settings;
       syncAppearance(this);
-      if (String((settings || {}).locations || "") !== previous) {
+      if (locationsKey(settings) !== previous) {
         reloadLocations(this).catch(function () {});
       } else {
         renderAll(this);
@@ -2225,9 +2368,9 @@
         this.flashTimer = null;
       }
       if (this.el && this.onPlacesClick) {
-        var meta = this.el.querySelector(".wx-meta");
-        if (meta) {
-          meta.removeEventListener("click", this.onPlacesClick);
+        var placesBlock = this.el.querySelector(".wx-places");
+        if (placesBlock) {
+          placesBlock.removeEventListener("click", this.onPlacesClick);
         }
       }
     },

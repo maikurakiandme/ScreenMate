@@ -36,9 +36,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
   系统监控（CPU/内存/GPU/温度/风扇，docs/design/33）、
   规模化插件运行时（100 卡：容量/自适应/光效/性能档位/暂停状态机，docs/research/10；内置插件 7 个含台灯）；
-  **天气插件（v4 设计 + v5 反馈修正 + v6 风感/风与空气行）**（完整天气面板 + 整卡连续天气场景
-  （固定像素粒子瓦片 + 等比 SVG 云 + CSS 动画）+ IP 自动定位 / 多地点（区县级），docs/design/43 §九/§十/§十一；
-  渲染回归测试 `tests/frontend/weather-plugin.test.mjs`）。
+  **天气插件（v4 设计 + v5 反馈修正 + v6 风感/风与空气行 + v7 地点列表编辑器 / 「其他地点」块）**（完整天气面板 + 整卡连续天气场景
+  （固定像素粒子瓦片 + 等比 SVG 云 + CSS 动画）+ IP 自动定位 / 多地点（区县级，设置里逐条添加 + 候选搜索），
+  docs/design/43 §九/§十/§十一/§十三；渲染回归测试 `tests/frontend/weather-plugin.test.mjs`）。
 - **架构里程碑**：M1–M16 已落地并实测通过（里程碑索引见 docs/design/01「实现进度（里程碑索引）」）。
 - 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤~~宿主应用窗口保留在 v1~~（**2026-12-12 重做为「托管模式」**：按应用「钉」副屏、与接管互斥、不建容器不抢 z 序；见 docs/design/41）；⑥~~视频壁纸~~（**2026-12-12 删除视频与网页壁纸**，壁纸只留图片 / 文件夹轮播，用户要求「更清亮」；当时的选型实测存档在 docs/archive/04-video-decode-pipeline.md）；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）
 - **改引擎 / 控制器 / 导航 / 设置写入前必读 docs/design/32**（2026-12-04 加固的不变式与回归网）。
@@ -50,6 +50,13 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
 - **下一轮待办（2026-12-18 收工交接，按优先级）**：
+  - **待发布 / 待目检（2026-12-19）：天气插件 v7——设置里的地点列表编辑器 + 卡片「其他地点」块**：
+    `places` 设置类型（manifest 规范 42 §2.2、解析/归一化 `PluginManifest`、条目模型 `PluginPlaceList`、
+    宿主候选搜索 `Core/Places/PlaceSearch` 走 NetProxy、WPF `PlaceListEditor` 只做胶水）；
+    天气插件 manifest 3.3.0，`locations` 升 places（旧逗号字符串兼容读取、保存升级为数组；内置插件随宿主升级，回滚旧版不识别数组）；顶栏只留当前地点，
+    多地点时 `.wx-places` 块集中展示其他地点（图标/现象/温度/高低温，点击切换，最晚才降级）。
+    回归网：`PluginPlaceListTests` / `PluginPlacesManifestTests` / `PlaceSearchTests` + 天气前端单测 + 门禁全过。
+    **剩余**：设置页真机目检（添加/搜索候选/移除/上限）与真副屏目检其他地点块；发版走 `release.ps1 -Publish`。
   - **已完成并随 v1.23.3 发布（2026-12-18）：天气卡片拖拽后数据块永久消失修复**：
     根因 = `syncLayout` 升档条件要求「单次高度增量 > 40px」，逐帧拖拽永远不成立 → 降档一次锁死；
     修法 = 升档判据改为 `requiredHeight(prev) <= bodyH + FIT_TOLERANCE`（与降档同容差）；
@@ -680,6 +687,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     「取消」= 关闭且不保存。场景「应用此预设」同理**不关窗**。
     导航项（2026-12-11）：常规 / 外观 / 副屏 / **显示** / 壁纸 / 插件 / 关于
     （「场景」并进「显示」页的「内容预设」区；「定时」功能已整体删除）
+  - **插件设置类型 `places`**（2026-12-19，docs/design/42 §2.2）：数组 1..8 项（`{kind:"auto"}` 至多一个、
+    需 `allowAuto`；`{kind:"place",name,region,lat,lon}`），宿主渲染 `PlaceListEditor` + 候选搜索（NetProxy）；
+    旧逗号字符串兼容读取、保存升级为数组。
   - **插件 manifest 可选字段**：`icon`（emoji/图标文字）与 `description`（一句话说明），
     用来在设置菜单里区分插件；设置项可选 `description`（行说明）与 `optionLabels`（select 显示名，
     存储仍是原始 option 值），缺省也能正常加载（插件 API 版本不变）

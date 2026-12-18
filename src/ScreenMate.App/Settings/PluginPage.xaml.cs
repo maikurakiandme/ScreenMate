@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using ScreenMate.Core.Net;
+using ScreenMate.Core.Places;
 using ScreenMate.Core.Secrets;
 using ScreenMate.Core.Settings;
 using ScreenMate.Plugins;
@@ -26,6 +27,7 @@ public partial class PluginPage : UserControl, ISettingsPage
     private readonly PluginEntryState _state;
     private readonly Dictionary<string, (Control Control, PluginSetting Setting)> _fields = new();
     private readonly Dictionary<string, SecretControls> _secrets = new();
+    private PlaceSearchService? _placeSearch;
     private CheckBox? _enabledBox;
     private TextBlock? _positionText;
 
@@ -156,6 +158,18 @@ public partial class PluginPage : UserControl, ISettingsPage
 
     private UIElement BuildField(PluginSetting setting, JsonElement value)
     {
+        if (setting.IsPlaces)
+        {
+            // 地点列表编辑器占整行（标题 + 说明 + 条目 + 内联搜索），不套 SettingRow 的左右分栏。
+            var editor = new PlaceListEditor(
+                setting,
+                value,
+                SearchPlacesAsync,
+                () => _context.Settings.NetProxyEnabled);
+            _fields[setting.Key] = (editor, setting);
+            return editor;
+        }
+
         Control field;
         if (setting.IsBoolean)
         {
@@ -481,10 +495,18 @@ public partial class PluginPage : UserControl, ISettingsPage
             : $"左 {item.X:P0} · 上 {item.Y:P0} · 宽 {item.W:P0} · 高 {item.H:P0}（相对副屏尺寸）";
     }
 
+    private async Task<IReadOnlyList<PlaceCandidate>> SearchPlacesAsync(string query, CancellationToken cancellationToken)
+    {
+        _placeSearch ??= new PlaceSearchService();
+        return await _placeSearch.SearchAsync(query, cancellationToken);
+    }
+
     private static JsonElement ToJson(Control control, PluginSetting setting)
     {
         switch (control)
         {
+            case PlaceListEditor places:
+                return places.ToJson();
             case CheckBox checkBox:
                 return PluginSettingValue.ToJson(setting, checkBox.IsChecked == true, null);
             case ComboBox combo:

@@ -5,7 +5,7 @@
   "iconGlyph": "E706",
   "description": "完整天气面板：实况、逐时、7 天、空气质量，整卡连续天气场景随真实天气变化",
   "author": "ScreenMate",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
@@ -118,10 +118,13 @@
   "settings": [
     {
       "key": "locations",
-      "type": "string",
+      "type": "places",
       "label": "常看地点",
-      "description": "用逗号分隔多个地点，例如「成都，上海，杭州」。写「自动定位」则按当前网络位置显示。",
-      "default": "自动定位"
+      "description": "卡片里要显示的地点。可以加多个，点地点卡片切换；「自动定位」按当前网络位置显示。",
+      "allowAuto": true,
+      "default": [
+        { "kind": "auto" }
+      ]
     },
     {
       "key": "unit",

@@ -358,42 +358,6 @@
   color: var(--text-secondary);
 }
 
-.wx-place {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-6);
-  min-width: 0;
-  max-width: 15em;
-  padding: var(--space-2) var(--space-10);
-  border: var(--stroke-width-thin) solid transparent;
-  border-radius: var(--radius-large);
-  background: var(--surface-overlay);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-semi-bold);
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  transition: background var(--duration-fast) var(--easing-standard);
-}
-
-.wx-place:hover {
-  background: var(--surface-card-hover);
-}
-
-.wx-place:focus-visible {
-  outline: var(--focus-stroke-width) solid var(--accent-foreground);
-  outline-offset: var(--stroke-width-thick);
-  box-shadow: 0 0 0 var(--stroke-width-thin) var(--focus-inner);
-}
-
-.wx-place.is-on {
-  background: var(--surface-card);
-  border-color: var(--stroke-divider);
-  color: var(--text-primary);
-}
-
 .wx-place-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -411,11 +375,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.wx-place-temp {
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
 }
 
 .wx-updated {
@@ -540,6 +499,7 @@
   overflow: hidden;
 }
 
+.wx-places,
 .wx-hours,
 .wx-days,
 .wx-atmos,
@@ -548,11 +508,119 @@
   min-height: 0;
 }
 
+.wx-places.is-off,
+.wx-places.is-empty,
 .wx-hours.is-off,
 .wx-days.is-off,
 .wx-atmos.is-off,
 .wx-metrics.is-off {
   display: none;
+}
+
+/* 其他地点：集中展示非当前地点（名称 + 当前温度 / 图标 + 现象 + 高低温），点击切换。 */
+.wx-place-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12em, 1fr));
+  gap: var(--space-8);
+}
+
+.wx-pcard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-8) var(--space-10);
+  border: var(--stroke-width-thin) solid transparent;
+  border-radius: var(--radius-large);
+  background: var(--surface-overlay);
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--easing-standard);
+}
+
+.wx-pcard:hover {
+  background: var(--surface-card-hover);
+}
+
+.wx-pcard:focus-visible {
+  outline: var(--focus-stroke-width) solid var(--accent-foreground);
+  outline-offset: var(--stroke-width-thick);
+  box-shadow: 0 0 0 var(--stroke-width-thin) var(--focus-inner);
+}
+
+.wx-pcard-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.wx-pcard-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semi-bold);
+}
+
+.wx-pcard-temp {
+  flex: none;
+  font-size: var(--font-size-body-large);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.wx-pcard-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: var(--text-secondary);
+}
+
+.wx-pcard-glyph {
+  display: inline-flex;
+  flex: none;
+}
+
+.wx-pcard-glyph .wx-glyph-svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.wx-pcard-desc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wx-pcard-hl {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-6);
+  flex: none;
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wx-pcard-hl-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.wx-pcard-hk {
+  font-style: normal;
+  color: var(--text-tertiary);
 }
 
 /* 段标题 */
@@ -982,6 +1050,17 @@
   .wx-feels {
     display: none;
   }
+
+  .wx-place-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 窄地点卡片：高/低字样收起，只留「15° / 4°」。 */
+@container (max-width: 13em) {
+  .wx-pcard-hk {
+    display: none;
+  }
 }
 
 /* 很窄：图表隐藏；7 天改 2 列（与旧版一致）；风/空气缩小到 caption；主体文字不隐藏。 */
@@ -1023,6 +1102,7 @@
     display: none;
   }
 
+  .wx-places,
   .wx-days,
   .wx-atmos,
   .wx-metrics,
@@ -1036,10 +1116,6 @@
 
   .wx-temp-unit {
     font-size: var(--font-size-body);
-  }
-
-  .wx-place:not(.is-on) {
-    display: none;
   }
 
   .wx-updated {

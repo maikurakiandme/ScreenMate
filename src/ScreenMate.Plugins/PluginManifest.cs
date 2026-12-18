@@ -40,13 +40,16 @@ public sealed record PluginSetting(
     JsonElement Default,
     IReadOnlyList<string> Options,
     string? Description = null,
-    IReadOnlyDictionary<string, string>? OptionLabels = null)
+    IReadOnlyDictionary<string, string>? OptionLabels = null,
+    bool AllowAuto = false)
 {
     public bool IsBoolean => string.Equals(Type, "boolean", StringComparison.OrdinalIgnoreCase);
 
     public bool IsNumber => string.Equals(Type, "number", StringComparison.OrdinalIgnoreCase);
 
     public bool IsSelect => string.Equals(Type, "select", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsPlaces => string.Equals(Type, "places", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// select 选项的用户可读名称（manifest 的 <c>optionLabels</c>；缺省或漏项时回退为存储值本身）。
@@ -390,7 +393,8 @@ public static class PluginManifestParser
             }
 
             var optionLabels = ParseOptionLabels(id, key, type, item, options);
-            var def = NormalizeSettingDefault(id, key, type, item, options);
+            var allowAuto = ParseAllowAuto(id, key, type, item);
+            var def = NormalizeSettingDefault(id, key, type, item, options, allowAuto);
             settings.Add(new PluginSetting(
                 key,
                 type,
@@ -398,7 +402,8 @@ public static class PluginManifestParser
                 def,
                 options,
                 string.IsNullOrEmpty(description) ? null : description,
-                optionLabels));
+                optionLabels,
+                allowAuto));
         }
 
         return settings;
@@ -454,13 +459,34 @@ public static class PluginManifestParser
         return result.Count == 0 ? null : result;
     }
 
+    private static bool ParseAllowAuto(string id, string key, string type, JsonElement item)
+    {
+        if (!item.TryGetProperty("allowAuto", out var el) || el.ValueKind == JsonValueKind.Null)
+        {
+            return false;
+        }
+
+        if (type != "places")
+        {
+            throw new PluginManifestException($"插件 {id} 的设置项 {key} 不是 places，不能声明 allowAuto。");
+        }
+
+        if (el.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new PluginManifestException($"插件 {id} 的设置项 {key} 的 allowAuto 必须是 true/false。");
+        }
+
+        return el.GetBoolean();
+    }
+
     /// <summary>按声明类型校验并归一化 default（保证宿主设置界面与插件拿到的值类型一致）。</summary>
     private static JsonElement NormalizeSettingDefault(
         string id,
         string key,
         string type,
         JsonElement item,
-        IReadOnlyList<string> options)
+        IReadOnlyList<string> options,
+        bool allowAuto)
     {
         var hasDefault = item.TryGetProperty("default", out var raw) && raw.ValueKind != JsonValueKind.Null;
 
@@ -507,6 +533,14 @@ public static class PluginManifestParser
 
                 return raw.Clone();
 
+            case "places":
+                if (!hasDefault)
+                {
+                    return JsonSerializer.SerializeToElement(Array.Empty<object>());
+                }
+
+                return NormalizePlacesDefault(id, key, raw, allowAuto);
+
             default:
                 if (!hasDefault)
                 {
@@ -520,6 +554,101 @@ public static class PluginManifestParser
 
                 return raw.Clone();
         }
+    }
+
+    private static JsonElement NormalizePlacesDefault(string id, string key, JsonElement raw, bool allowAuto)
+    {
+        if (raw.ValueKind != JsonValueKind.Array)
+        {
+            throw new PluginManifestException($"插件 {id} 的设置项 {key} 是 places，default 必须是地点条目数组。");
+        }
+
+        var count = raw.GetArrayLength();
+        if (count < 1 || count > PluginStandard.MaxPlaceItems)
+        {
+            throw new PluginManifestException(
+                $"插件 {id} 的设置项 {key} 的 default 必须有 1..{PluginStandard.MaxPlaceItems} 个地点。");
+        }
+
+        var entries = new List<Dictionary<string, object?>>();
+        var sawAuto = false;
+        foreach (var entry in raw.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+            {
+                throw new PluginManifestException($"插件 {id} 的设置项 {key} 的 default 里每个地点条目都必须是对象。");
+            }
+
+            var kind = OptionalString(entry, "kind")?.Trim();
+            if (kind == "auto")
+            {
+                if (!allowAuto)
+                {
+                    throw new PluginManifestException(
+                        $"插件 {id} 的设置项 {key} 使用了自动定位条目，但没有声明 allowAuto: true。");
+                }
+
+                if (sawAuto)
+                {
+                    throw new PluginManifestException($"插件 {id} 的设置项 {key} 的 default 最多只能有一个自动定位条目。");
+                }
+
+                sawAuto = true;
+                entries.Add(new Dictionary<string, object?> { ["kind"] = "auto" });
+                continue;
+            }
+
+            if (kind != "place")
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的设置项 {key} 的地点条目 kind 必须是 auto 或 place。");
+            }
+
+            var name = OptionalString(entry, "name")?.Trim() ?? string.Empty;
+            if (name.Length == 0 || name.Length > PluginStandard.MaxPlaceNameLength)
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的设置项 {key} 的地名 name 必须是 1..{PluginStandard.MaxPlaceNameLength} 字。");
+            }
+
+            var region = OptionalString(entry, "region")?.Trim() ?? string.Empty;
+            if (region.Length > PluginStandard.MaxPlaceRegionLength)
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的设置项 {key} 的地区 region 过长（≤{PluginStandard.MaxPlaceRegionLength} 字）。");
+            }
+
+            var lat = ReadPlaceCoordinate(id, key, entry, "lat", -90, 90);
+            var lon = ReadPlaceCoordinate(id, key, entry, "lon", -180, 180);
+            var normalized = new Dictionary<string, object?>
+            {
+                ["kind"] = "place",
+                ["name"] = name,
+                ["lat"] = lat,
+                ["lon"] = lon,
+            };
+            if (region.Length > 0)
+            {
+                normalized["region"] = region;
+            }
+
+            entries.Add(normalized);
+        }
+
+        return JsonSerializer.SerializeToElement(entries);
+    }
+
+    private static double ReadPlaceCoordinate(string id, string key, JsonElement entry, string field, double min, double max)
+    {
+        if (!entry.TryGetProperty(field, out var el) || el.ValueKind != JsonValueKind.Number
+            || !el.TryGetDouble(out var value) || double.IsNaN(value) || double.IsInfinity(value)
+            || value < min || value > max)
+        {
+            throw new PluginManifestException(
+                $"插件 {id} 的设置项 {key} 的 {field} 必须是 {min}..{max} 的数字。");
+        }
+
+        return value;
     }
 
     private static IReadOnlyList<PluginSecret> ParseSecrets(string id, JsonElement root)

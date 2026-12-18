@@ -47,7 +47,16 @@ public static class PluginStandard
 
     /// <summary>设置项支持的类型。</summary>
     public static readonly IReadOnlyList<string> SupportedSettingTypes =
-        new[] { "boolean", "string", "number", "select" };
+        new[] { "boolean", "string", "number", "select", "places" };
+
+    /// <summary>places 设置最多条目数（自动定位 + 地点合计）。</summary>
+    public const int MaxPlaceItems = 8;
+
+    /// <summary>places 条目名称最长长度。</summary>
+    public const int MaxPlaceNameLength = 40;
+
+    /// <summary>places 条目地区说明最长长度。</summary>
+    public const int MaxPlaceRegionLength = 60;
 
     /// <summary>插件分类白名单（插件市场 / 列表分组用）。</summary>
     public static readonly IReadOnlyList<string> SupportedCategories =
