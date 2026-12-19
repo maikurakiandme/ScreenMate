@@ -61,17 +61,9 @@ public static class PluginStandard
     /// <summary>places 条目地区说明最长长度。</summary>
     public const int MaxPlaceRegionLength = 60;
 
-    /// <summary>插件分类白名单（插件市场 / 列表分组用）。</summary>
+    /// <summary>插件分类白名单（插件清单 / 列表分组用）。</summary>
     public static readonly IReadOnlyList<string> SupportedCategories =
         new[] { "time", "calendar", "productivity", "system", "weather", "finance", "media", "ambient", "other" };
-
-    /// <summary>市场截图允许的扩展名（manifest 可选字段 <c>screenshot</c>，docs/design/42 §二）。</summary>
-    public static readonly IReadOnlySet<string> ScreenshotExtensions = new HashSet<string>(
-        new[] { ".png", ".jpg", ".jpeg", ".webp" },
-        StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>市场截图体积上限（512KB）。</summary>
-    public const long MaxScreenshotBytes = 512 * 1024;
 
     /// <summary>
     /// 插件包内**禁止**出现的可执行文件类型（安装/门禁都会检查）。

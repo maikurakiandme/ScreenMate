@@ -39,6 +39,7 @@
 
 | 版本 | 说明 |
 |---|---|
+| v1.29.3 | [release-notes-1.29.3.md](release-notes-1.29.3.md) |
 | v1.29.2 | [release-notes-1.29.2.md](release-notes-1.29.2.md) |
 | v1.29.1 | [release-notes-1.29.1.md](release-notes-1.29.1.md) |
 | v1.29.0 | [release-notes-1.29.0.md](release-notes-1.29.0.md) |

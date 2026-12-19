@@ -50,17 +50,10 @@ internal static class ProbeDispatcher
             return true;
         }
 
-        // 插件隔离探针：验证每插件独立 iframe（独立 origin）+ 宿主按消息来源反推 pluginId（docs/research/11 §十一.1）。
+        // 插件隔离探针：验证每插件独立 iframe（独立 origin）+ 宿主按消息来源反推 pluginId（docs/archive/11-plugin-market.md §6.1）。
         if (Has(args, "--isolation-probe"))
         {
             IsolationProbe.Run(args, sink);
-            return true;
-        }
-
-        // 插件市场探针：本地假索引跑一遍 检查 → 安装 → 无索引降级（docs/research/11 §十）。
-        if (Has(args, "--market-probe"))
-        {
-            MarketProbe.Run(args, sink);
             return true;
         }
 

@@ -5,7 +5,7 @@ using ScreenMate.Core.Diagnostics;
 namespace ScreenMate.Tests;
 
 /// <summary>
-/// R8 插件身份（docs/research/11 §6.2）：桥调用的 pluginId 由宿主按消息来源注入，
+/// R8 插件身份（docs/archive/11-plugin-market.md §6.2）：桥调用的 pluginId 由宿主按消息来源注入，
 /// 插件自报的 pluginId 无效；宿主页面只能调白名单方法。
 /// </summary>
 public class BridgeCallerTests

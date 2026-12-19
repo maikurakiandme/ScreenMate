@@ -55,7 +55,7 @@
 
 
 ---
-## R8 插件隔离与凭据边界【✅ 已落地（2026-12-16，每插件独立源 iframe）· 详见 docs/research/11 §6.1/§6.2】
+## R8 插件隔离与凭据边界【✅ 已落地（2026-12-16，每插件独立源 iframe）· 详见 docs/archive/11-plugin-market.md §6.1/§6.2】
 
 > 2026-12-16 更新：**隔离已落地**（`--isolation-probe` 验证通过）：每插件独立源 iframe
 > （`p-<label>-<hash8>.screenmate.local`，全部请求由 `WebResourceRequested` 提供 + 宿主生成带 CSP 的 frame.html），
@@ -126,12 +126,11 @@
 
 ---
 
-## R11 插件市场（GitHub 当后端）【方案已拍板 · 未开工 · 见 11-plugin-market.md】
+## R11 插件市场（GitHub 当后端）【已退役（2026-12-19）：插件市场功能整体删除】
 
-2026-12-16 讨论并拍板：集中索引仓库 PR 提交 + GitHub Actions 跑 `check-plugins.py` 打包发布 +
-静态 `index.json`（客户端不碰 GitHub API）；首次准入人工扫一眼、后续版本自动发布；
-客户端手动检查 + 打开插件页静默检查；**前置 = R8 隔离（先做隔离再开市场）**。
-详见 [11-plugin-market.md](11-plugin-market.md)。**P0 隔离 spike 已通过**（`--isolation-probe`，2026-12-16；结论见该文 §6.1），实装未开工；P0 / P1 / P2 与剩余待测见该文第十、十一节。
+2026-12-16 曾讨论并拍板集中索引仓库 + GitHub Actions 门禁/打包 + 静态 `index.json`，并随 v1.20.0 / v1.21.0 实装；
+**2026-12-19 用户决定不再支持插件市场 → 相关客户端功能、索引仓库、探针与构建脚本全部删除**。
+原方案与实测记录归档在 [docs/archive/11-plugin-market.md](../archive/11-plugin-market.md)（其中 §6.1/§6.2 的 R8 隔离记录仍有效）。
 
 ---
 

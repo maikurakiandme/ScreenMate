@@ -319,7 +319,7 @@ body {
   min-height: 0;
 }
 
-/* 插件内容 = 独立源的 iframe（R8 隔离，docs/research/11 §6.2）。
+/* 插件内容 = 独立源的 iframe（R8 隔离，docs/archive/11-plugin-market.md §6.2）。
    网格模式下高度由插件 SDK 上报的自然内容高度定（inline height）；自由布局下撑满卡片。 */
 .plugin-frame {
   display: block;

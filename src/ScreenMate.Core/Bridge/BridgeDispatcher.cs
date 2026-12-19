@@ -6,7 +6,7 @@ using ScreenMate.Core.Diagnostics;
 namespace ScreenMate.Core.Bridge;
 
 /// <summary>
-/// 桥调用方身份（R8 插件隔离，docs/research/11 §6.2）：由**宿主**按消息来源决定，
+/// 桥调用方身份（R8 插件隔离，docs/archive/11-plugin-market.md §6.2）：由**宿主**按消息来源决定，
 /// 与插件在 payload 里自报的 <c>pluginId</c> 无关。
 /// <list type="bullet">
 /// <item>插件 iframe 调用：<see cref="ForPlugin" /> → 宿主用反查到的真实 pluginId 覆盖参数里的

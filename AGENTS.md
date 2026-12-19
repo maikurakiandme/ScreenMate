@@ -17,7 +17,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   上一版 v1.29.1 为补丁版——系统监控 v2.1.0（遥测车道）+ Token 用量 v2.1.0（配额账本）；
   更早 v1.29.0 用量 v2.0.0（7 家国内厂商 + 配速盘 + 余额卡）/ 系统监控 v2.0.0 / 天气 3.5.0 / v1.28.0 时钟极简大字 + 月历农历节日 / v1.27.x 时钟月历拟物重做 / v1.26.0 天气 v8 / v1.25.0 智能卡片底色 / v1.24.0 网络壁纸 v2 / v1.23.x 天气迭代 / v1.20~1.21 插件市场 / v1.19 R8 隔离与插件规范，
   **更早见 [CHANGELOG.md](CHANGELOG.md)**），
-  **开发中的版本号 `1.29.3-dev`**（csproj 里的 `<Version>`）。
+  **开发中的版本号 `1.29.3-dev`**（csproj 里的 `<Version>`）；**开发中未发布**：删除插件市场相关功能（设置 → 插件页市场区 / 索引仓库 / 市场探针 / 来源记录全移除；本地导入与同 id 升级替换保留，归档见 docs/archive/11-plugin-market.md）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -25,7 +25,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   三道门禁（`ThemeTokensTests` / `ThemeArtifactTests` / `tools/check-design.py`）。
   **不做**：文本缩放（Win11 文字大小）——要做等于重排所有行基元，收益低。
 - **已交付能力**：接管闭环（光标裁剪 + 窗口守卫 + 置顶容器）、过界手势（长按 Alt 解锁）、
-  插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`；**每插件独立源 iframe 隔离**；**插件市场**：设置 → 插件页浏览 / 安装 / 更新 / 下架保护，索引仓库 `ScreenMate-Plugins` + 滚动 Release + 静态 `index.json`，见 docs/research/11）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
+  插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`；**每插件独立源 iframe 隔离**；同 id 导入 = 升级替换 + 失败回滚）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
   内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销/**编辑模式下增删插件卡片**）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
   系统监控（CPU/内存/GPU/温度/风扇，v2.1.0 遥测车道 + 每条指标自己的 30 次趋势，docs/design/33）、
@@ -36,7 +36,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   + 24h 图内刻度和竖向虚线 + 日出日落小竖线 + 7 天左右式竖向温标条 + 风兜/口罩/水滴/太阳/眼睛/气压表图标，
   docs/design/43 §九/§十/§十一/§十三/§十五/§十六；渲染回归测试 `tests/frontend/weather-plugin.test.mjs`）。
 - **架构里程碑**：M1–M16 已落地并实测通过（里程碑索引见 docs/design/01「实现进度（里程碑索引）」）。
-- 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤~~宿主应用窗口保留在 v1~~（**2026-12-12 重做为「托管模式」**：按应用「钉」副屏、与接管互斥、不建容器不抢 z 序；见 docs/design/41）；⑥~~视频壁纸~~（**2026-12-12 删除视频与网页壁纸**，壁纸只留图片 / 文件夹轮播，用户要求「更清亮」；当时的选型实测存档在 docs/archive/04-video-decode-pipeline.md）；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）
+- 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤~~宿主应用窗口保留在 v1~~（**2026-12-12 重做为「托管模式」**：按应用「钉」副屏、与接管互斥、不建容器不抢 z 序；见 docs/design/41）；⑥~~视频壁纸~~（**2026-12-12 删除视频与网页壁纸**，壁纸只留图片 / 文件夹轮播，用户要求「更清亮」；当时的选型实测存档在 docs/archive/04-video-decode-pipeline.md）；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）；⑧**插件市场已删除**（2026-12-19 用户确认不再支持：索引仓库 / 市场页 / 来源记录 / 探针全部移除；本地导入、模板、打包工具与 R8 隔离保留，原方案归档见 docs/archive/11-plugin-market.md）
 - **改引擎 / 控制器 / 导航 / 设置写入前必读 docs/design/32**（2026-12-04 加固的不变式与回归网）。
 - **暂缓项（用户 2026-12-03 决定，别当待办催）**：
   - **README 演示动图** → 等产品观感满意了再录屏（现在不做）；
@@ -223,7 +223,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     ① 本地代理联网被 SSRF 内网拦截误杀（`Core/Net/ProxyEndpoints` 代理跳板豁免 + 真 socket 行为测试）；
     ② 托管定时器暂停/恢复双通道死掉（iframe 内 `syncPaused` 单通道，v1.19.1 R8 引入）；
     ③ **时钟停在首帧的真凶** = 定时器回调 `this` 没绑注册对象（v1.19.0 插件迁移引入；42 §4.2 已补契约，
-    内置插件 + 模板 `.bind(this)` 双保险）；④ `--market-probe` 曾把假 clock 桩写进随包 `web\plugins\`（已隔离到临时目录）。
+    内置插件 + 模板 `.bind(this)` 双保险）；④ 旧市场探针曾把假 clock 桩写进随包 `web\plugins\`（已隔离到临时目录）。
     回归网补盲区：SDK 契约测试（回调 `this` = 注册对象）+ `--plugins-probe` 增「clock ticks」两帧比对判据；
     三处修复都做过敏感性验证（去掉修复 → 测试变红）。收工状态（2026-12-16 晚）：工作区干净、CI 绿、
     正式实例跑 v1.21.2；剩余观察项：用户日常目检时钟 / 倒数日。
@@ -234,24 +234,6 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - ~~2026-12-16 布局编辑器两个缩放 bug~~ **已修并随 v1.18.1 发布**：① 缩放只能拖大、拖不回去
     （内容高度下限改为临时 `height: auto` 量自然高度）；② 两张卡重叠时下层缩放手柄画到上层卡上
     （`.plugin` 加 `isolation: isolate`）；记录见 docs/design/23 与 40。
-  0. ~~**P1 插件市场 MVP**~~ **已实装并随 v1.20.0 发布（2026-12-16）**：
-     客户端侧（`ScreenMate.Plugins` 的 `PluginMarketIndex` / `PluginMarketRules` / `PluginMarketClient` /
-     `InstalledPluginStore` / `PluginMarketService`；`PluginInstaller` 升级替代 + 回滚；设置 → 插件页两段市场区；
-     `--market-source` / `--market-probe`）+ 索引仓库 **`ScreenMate-Plugins`**（公开仓库，init `39280ee`；
-     workflow `publish.yml` 的门禁/打包脚本钉在 ScreenMate `4bdafd59fb427d605e4f6592dc3574ab42ae04bc`；
-     首次运行已生成空市场 `index.json` 与滚动 Release `plugins-latest`）。本机增量升级实测通过（delta 5.94s，1.19.1→1.20.0）。
-     **P2 体验（2026-12-16 已随 v1.21.0 发布）**：manifest 可选 `screenshot`（42 §二 + 门禁
-     `check-plugins.py` + `PluginManifestParser`）→ 索引 `screenshotUrl`；索引 `history`（`build-market-index.py`
-     读旧 index.json 自动合并，确定性打包固定时间戳）→ 客户端「已安装」里的「版本…」入口
-     （`PluginVersionPickerWindow` + `PluginMarketRules.AvailableVersions` /
-     `PluginMarketService.InstallVersionAsync`，可回滚 / 同版本重装；下架版本拒绝）；
-     展示页 `site/` + `.github/workflows/pages.yml`（需仓库 Settings → Pages 选 GitHub Actions）；
-     作者 CI 模板 `templates/plugin-ci.yml`。
-     本地索引仓库副本在 `../ScreenMate-Plugins/`（与 ScreenMate 平级，独立 git 仓库）；
-     `dist/ScreenMate-Plugins/` 是同步副本（gitignored）。
-     **下轮可选**：首个第三方插件进市场时走一遍完整链路（PR → 门禁 → Release → 客户端安装 / 回滚）；
-     真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）；
-     自由布局拖拽与编辑模式真机目检。
   1. ~~100 卡规模化改造~~ **已完成并发布 v1.18.0（2026-12-15）**：单次模糊 / Shadow DOM + blob 脚本隔离 /
      SDK v2 批量桥 / 托管定时器 / 增量生命周期 / 性能档位 + 看门狗 / 光效层 + 台灯插件 / 自适应网格
      （autoColumns 上限 16、紧凑卡片隐藏头、manifest `minSize`、clock/weather/sysmon 自适应）/
@@ -263,7 +245,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
        没有 4K 屏时用 `tools\perf-probe.ps1` 测 4K 等效面积（`--size` 是物理像素）。
      - 全屏应用盖住副屏时的「遮挡暂停」检测（当时评估易误报，未做）。
      - 可选性能优化（当前不是瓶颈）：`system.stats` 宿主推送代替每卡轮询、桥处理移出 UI 线程。
-     - 组合根下一批拆分（docs/design/32 §六）仍为可选（R8 隔离已做，见 research/11）。
+     - 组合根下一批拆分（docs/design/32 §六）仍为可选（R8 隔离已做，见 docs/archive/11-plugin-market.md §6.2）。
   3. **旧一轮备忘记事（2026-12-13，均已了结）**：组合根拆分 / PR #5 / 托盘图标目检 / 覆盖补测 /
      CI `--gdi-probe` 全过上收；其余 dependabot 分支（checkout-7 / setup-dotnet-6 / NuGet 五支）未动，下次盘点。
 
@@ -293,13 +275,12 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 - **不做：winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
   我们控制不了节奏，维护成本不划算 → 已关掉两个 PR（#491687 / #491790），清单与提交脚本已删除。
   分发只留两条路：**GitHub Releases 安装包** + **应用内检查更新**（Velopack 差分包）
-- **插件隔离（R8，已落地 2026-12-16，docs/research/11 §6.2）**：每插件跑在自己的 iframe（独立源
+- **插件隔离（R8，已落地 2026-12-16，docs/archive/11-plugin-market.md §6.2）**：每插件跑在自己的 iframe（独立源
     `https://p-<label>-<hash>.screenmate.local`，宿主 `PluginFrameHost` 用 `WebResourceRequested`
     提供文件 + 生成带 CSP 的 frame.html）；**桥身份 = 消息来源 `e.Source` 的 host 反查 pluginId**
     （`BridgeCaller.ForPlugin` 覆盖插件自报的 pluginId；插件不能调 `layout.*`）；
     宿主页面（`screenmate.local`）的桥调用只允许白名单（布局类 + `log`，`BridgeCaller.ForHostPage`）。
     密钥侧维持原边界（宿主代持 + DPAPI + URL 前缀白名单 + 频率上限；`net.fetchSecret` 仅内置插件）。
-    第三方插件市场仍未开放（下一步 P1，见 docs/research/11）
 - **不做**：多副屏同时接管（产品边界：只做一块外屏）
 - **发布边界**：所有正式版本均公开发布（公开仓库 + GitHub Release，https://github.com/maikurakiandme/ScreenMate ）。
   **发版授权（2026-12-03 用户确认）**：
@@ -374,7 +355,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     只在 `--diagnostics`（或环境变量 `SCREENMATE_DIAGNOSTICS=1`）下开启。
     **因此：打包自检与真机回归脚本启动应用时必须带 `--diagnostics`**（它们的断言依赖自检输出）
   - **诊断探针只许写临时目录**：内置插件 / 前端等随包目录（`web\`）是真实运行时文件，
-    探针往里写桩会覆盖真插件（`--market-probe` 曾把假 clock 写进 `web\plugins\clock\`，
+    探针往里写桩会覆盖真插件（旧市场探针曾把假 clock 写进 `web\plugins\clock\`，
     真插件入口被顶掉 → 时钟卡空白，2026-12-16）；探针自己的假数据一律放
     `Path.GetTempPath()` 下的专属目录，用完删
   - **WPF 对象只能在 UI 线程访问**：启动类 / 后台类任务一律走 `App.RunInBackground`
@@ -828,8 +809,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     主题：副屏恒定深色玻璃，**颜色只来自 CSS token 或 manifest `theme.providers`**（JS/CSS 不写颜色字面量）；
     安全：禁裸 `setInterval` / `fetch` / `localStorage` / `document.cookie` / `eval` 等，插件包禁可执行文件类型；
     **门禁 `tools/check-plugins.py`（已接入 `tools/check.ps1`）**——改规范先改 42，再改解析/门禁/内置插件/模板。
-    R8 隔离已落地（2026-12-16，每插件独立源 iframe + 宿主按消息来源反推 pluginId；见 docs/research/11 §6.2）；
-    开放第三方插件市场前还剩 P1 分发/更新链路（docs/research/11 §十）
+    R8 隔离已落地（2026-12-16，每插件独立源 iframe + 宿主按消息来源反推 pluginId；见 docs/archive/11-plugin-market.md §6.2）
   - **开机自启 = 静默启动（`--silent`）**（2026-12-16）：`StartupService` 写 Run 值自动带 `--silent`
     （旧值启动时 `EnsureSilentFlag` 幂等补上，保留原有参数）。静默会话里不弹欢迎引导、
     顺利类状态播报不弹托盘气泡 —— 气泡分两类（出口只有 `App/Tray/TrayNotifier` 一处）：
@@ -1065,8 +1045,7 @@ ScreenMate/
   iframe 隔离链路下能注册并渲染出内容——插件文本由宿主 `CollectFrameReportAsync` 代读；
   并隔 2.5 秒比对两帧时钟文本，`clock ticks: True` 才算托管定时器真的在走）。
   两者都在单实例互斥体之前分流，不影响正在跑的实例。
-- **插件隔离探针**：`ScreenMate.App.exe --isolation-probe [n]`（在单实例互斥体之前分流）→ 自己起窗口建 n 个插件虚拟主机（`p-<id>.screenmate.local`，全部请求由 `WebResourceRequested` 返回）+ iframe，验证独立 origin / `e.Source` 归属 / 跨源隔离 / `CoreWebView2Frame.PostWebMessageAsJson` 推送；最后一行 `verdict PASS|FAIL`（退出码 1 = FAIL）。**R8 隔离实装与开放插件市场都以它为准**（方案与实测数据见 docs/research/11 §六）
-- **插件市场探针**：`ScreenMate.App.exe --market-probe <本地假索引目录>`（在单实例互斥体之前分流）→ 用该目录的 `index.json` / `blocklist.json` / `*.ScreenMate` 跑一遍 检查 → 安装（sha256 + 来源记录 + 加载器可见）→ 无索引降级；输出进日志（前缀 `[market-probe]`），最后一行 `verdict PASS|FAIL`（退出码 1 = FAIL）。本地假索引的运行期开关：`--market-source <目录或URL>`（默认用 ScreenMate-Plugins 仓库 raw 地址）
+- **插件隔离探针**：`ScreenMate.App.exe --isolation-probe [n]`（在单实例互斥体之前分流）→ 自己起窗口建 n 个插件虚拟主机（`p-<id>.screenmate.local`，全部请求由 `WebResourceRequested` 返回）+ iframe，验证独立 origin / `e.Source` 归属 / 跨源隔离 / `CoreWebView2Frame.PostWebMessageAsJson` 推送；最后一行 `verdict PASS|FAIL`（退出码 1 = FAIL）。**R8 隔离实装以它为准**（方案与实测数据见 docs/archive/11-plugin-market.md §六）
 - **换副屏迁移回归**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/secondary-switch-check.ps1`（dev-sim 模拟两块副屏：设置里换副屏 → 接管中的容器要跟着迁；不需要真机）
 - **托盘菜单抓帧**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/regression/grab-tray-menu-frames.ps1`（或双击同目录 `.cmd`；需正式实例在跑）→ 连抓菜单 40 帧到 `.pi/generated-tray/menu-frames/`，排查「菜单边框黑线」类渲染问题
 - **接缝几何探针**：`ScreenMate.App.exe --display-probe`（**只读**，不改显示配置）→ 打印各屏虚拟桌面矩形、接缝方向与当前空洞宽度、**光标可见性**（应用隐藏光标时为“不可见”）、当前光标墨迹与**碎片落点判定**；真机核对死区/碎片时先跑它（docs/design/34 + 35）

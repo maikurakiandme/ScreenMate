@@ -4,7 +4,7 @@ using System.Text;
 namespace ScreenMate.Plugins;
 
 /// <summary>
-/// 插件隔离主机名（R8，docs/research/11 §6.2）：每个插件一个独立虚拟主机
+/// 插件隔离主机名（R8，docs/archive/11-plugin-market.md §6.2）：每个插件一个独立虚拟主机
 /// <c>https://p-&lt;label&gt;-&lt;hash8&gt;.screenmate.local</c>，iframe 里的插件文档与宿主页面
 /// 不同源（DOM / 全局对象 / 存储全部隔离）。
 ///

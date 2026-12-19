@@ -8,7 +8,7 @@ using Microsoft.Web.WebView2.Core;
 namespace ScreenMate.App.Diagnostics;
 
 /// <summary>
-/// 插件隔离探针（诊断工具，<c>--isolation-probe [N]</c>，默认 3 个插件；docs/research/11 §十一.1）。
+/// 插件隔离探针（诊断工具，<c>--isolation-probe [N]</c>，默认 3 个插件；docs/archive/11-plugin-market.md §6.1）。
 ///
 /// <para>验证「每插件独立 iframe（独立 origin）+ 宿主按消息来源反推 pluginId」是否成立：</para>
 /// <list type="number">

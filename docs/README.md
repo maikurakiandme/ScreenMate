@@ -34,7 +34,7 @@
 
 | 编号 | 文档 | 状态 | 一句话 |
 |---|---|---|---|
-| 42 | [插件规范（v1）](design/42-plugin-standard.md) | 现行 | **插件规范唯一权威**：manifest / 能力白名单 / 动态响应与弹性布局 / 主题与深浅色 / 安全边界 / 门禁 / 市场准备 |
+| 42 | [插件规范（v1）](design/42-plugin-standard.md) | 现行 | **插件规范唯一权威**：manifest / 能力白名单 / 动态响应与弹性布局 / 主题与深浅色 / 安全边界 / 门禁 |
 | 02 | [插件 API v1](design/02-plugin-api-v1.md) | 现行 | **契约文档**（插件作者视角）：manifest、生命周期、数据桥、托盘通道、主题（规范冲突以 42 为准） |
 | 03 | [插件管理](design/03-plugin-management.md) | 现行 | 导入 / 排序 / 卸载 |
 | 04 | [插件生态](design/04-plugin-ecosystem.md) | 现行 | `net.fetch` 补齐、内置插件扩充、模板 |
@@ -80,7 +80,7 @@
 
 | 编号 | 文档 | 状态 | 一句话 |
 |---|---|---|---|
-| 00 | [技术调研清单](research/00-research-backlog.md) | 现行 | 全部 R 项已收敛；R8 是**已接受的边界**（开放插件市场前必须先隔离） |
+| 00 | [技术调研清单](research/00-research-backlog.md) | 现行 | 全部 R 项已收敛；R8 隔离已落地（每插件独立源 iframe） |
 | 01 | [单屏假象的实现路径](research/01-single-screen-illusion.md) | 历史 | 兼容模式 / 专业模式两条路线的对比（专业模式已作废） |
 | 02 | [副屏内容、插件体系与技术栈](research/02-content-plugins-stack.md) | 历史 | 技术栈选型原文（结论：.NET 10 + WPF + WebView2） |
 | 03 | [无外接屏时的开发调试方案](research/03-headless-debugging.md) | 现行 | dev-sim 双轨制；B 轨（虚拟显示器驱动）**未采纳** |
@@ -90,7 +90,6 @@
 | 06 | [光标跨屏溢出调研](research/06-cursor-spill-across-monitors.md) | 现行 | MPO 硬件光标平面的根因分析 |
 | 09 | [覆盖率基线与补测优先级](research/09-coverage-baseline.md) | 现行 | 2026-12-13 基线 89.9%；补测优先级（NetProxy 安全边界第一）与合理盲区清单 |
 | 10 | [规模化到 100 张插件卡片](research/10-scale-to-100-plugins.md) | 现行 | 100 卡 + 全局光效 + 4K@60 的架构评估与改造方案：单次模糊、Shadow DOM 隔离、SDK v2 批量桥、托管定时器、光效层、动画预算 |
-| 11 | [插件市场：GitHub 当后端](research/11-plugin-market.md) | 现行 | 方案已拍板：集中索引仓库 + Actions 门禁 + 静态 `index.json`；客户端市场页；**P0 = R8 插件隔离已落地（2026-12-16，每插件独立源 iframe + 按来源判身份）**，P1 市场 MVP 未开工；更新语义、撤下与治理规则 |
 
 ## 归档（`docs/archive/`）
 
@@ -103,6 +102,12 @@
 |---|---|---|
 | [07 场景定时自动切换](archive/07-scene-schedule.md) | **已退役** | 「定时切换场景」功能整体删除（用户决定没必要） |
 | [16 插件供给侧闭环](archive/16-plugin-supply.md) | **部分退役** | 随包示例插件删除；打包工具 / 模板 / 插件目录仍然有效 |
+
+2026-12-19 新增归档（插件市场整体删除）：
+
+| 文档 | 状态 | 说明 |
+|---|---|---|
+| [11 插件市场：GitHub 当后端](archive/11-plugin-market.md) | **已退役** | 插件市场功能整体删除；§六 R8 隔离仍现行 |
 
 2026-12-12 新增归档（壁纸只留图片 / 文件夹轮播，视频与网页壁纸整体删除）：
 

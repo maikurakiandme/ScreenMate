@@ -39,7 +39,7 @@ internal static class PerfProbe
         var bridge = new BridgeDispatcher(logSink);
         bridge.Register("log", _ => true);
 
-        // 压测插件（docs/research/11）：R8 隔离后插件在独立 iframe 里，页面不能再凭空造 blob 插件 →
+        // 压测插件（docs/archive/11-plugin-market.md）：R8 隔离后插件在独立 iframe 里，页面不能再凭空造 blob 插件 →
         // 由探针在临时目录生成 N 个真实插件目录走同一条加载 / 隔离主机 / iframe 链路。
         var stressPluginsRoot = Path.Combine(paths.AppDataRoot, "stress-plugins");
         PrepareStressPlugins(stressPluginsRoot, count);

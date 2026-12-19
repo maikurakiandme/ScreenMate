@@ -9,12 +9,9 @@ using UserControl = System.Windows.Controls.UserControl;
 namespace ScreenMate.App.Settings;
 
 /// <summary>
-/// 插件页（docs/research/11-plugin-market.md §四）：两段 ——
-/// 「已安装」（启用 / 排序 / 设置 / 卸载，带来源徽标与「更新」按钮）与
-/// 「插件市场」（搜索、分类筛选、安装 / 更新）。
-///
-/// <para>页面只做展示与调用：过滤 / 版本比较 / 权限文案等纯逻辑全在 ScreenMate.Plugins
-/// （<see cref="PluginMarketRules"/> / <see cref="PluginMarketService"/>）。</para>
+/// 插件列表：一眼看清有哪些插件、分别是干什么的，点条目下钻进各自的独立设置页
+/// （Windows 11 式层级导航）。
+/// 启用开关与显示顺序在这里改（插件自己的参数在它自己的页面里改）。
 /// </summary>
 public partial class PluginsPage : UserControl, ISettingsPage
 {
@@ -22,7 +19,6 @@ public partial class PluginsPage : UserControl, ISettingsPage
     private readonly List<PluginEntryState> _states;
     private readonly Action<string> _navigateToPlugin;
     private readonly Action _reloadStates;
-    private readonly PluginMarketService? _market;
 
     public PluginsPage(
         SettingsContext context,
@@ -35,16 +31,14 @@ public partial class PluginsPage : UserControl, ISettingsPage
         _states = states;
         _navigateToPlugin = navigateToPlugin;
         _reloadStates = reloadStates;
-        _market = context.Market;
 
-        MarketSection.Visibility = _market is null ? Visibility.Collapsed : Visibility.Visible;
         Rebuild();
     }
 
     public string Title => "插件";
 
     /// <inheritdoc />
-    public string? Description => "启用、排序与安装插件；也可以从插件市场找新的插件。";
+    public string? Description => "启用、排序与安装插件。";
 
     public void Load(AppSettings settings)
     {
@@ -64,22 +58,15 @@ public partial class PluginsPage : UserControl, ISettingsPage
     public void OnShown()
     {
         Rebuild();
-
-        // 打开插件页时静默检查一次（只在这里 / 点「检查更新」时拉，不发后台定时请求）。
-        if (_market is not null && !_checking)
-        {
-            _ = CheckMarketAsync();
-        }
     }
 
     private void Rebuild()
     {
         RebuildInstalledRows();
-        RebuildMarket();
     }
 
     /// <summary>外部（如副屏编辑模式）改了插件启用状态后，刷新已安装列表的开关显示。</summary>
-    internal void RefreshInstalledRows() => RebuildInstalledRows();
+    internal void RefreshInstalledRows() => Rebuild();
 
     // ---- 已安装 ------------------------------------------------------------------
 
@@ -95,7 +82,7 @@ public partial class PluginsPage : UserControl, ISettingsPage
             PluginsPanel.Children.Add(EmptyState.Create(
                 "\uE71D",
                 "还没有插件",
-                "插件是跑在副屏上的小卡片（时钟、监控、日历…）。导入一个插件包（.ScreenMate 或 zip），或者去下面的插件市场看看。",
+                "插件是跑在副屏上的小卡片（时钟、监控、日历…）。导入一个插件包（.ScreenMate 或 zip）试试。",
                 importAction));
             PluginHint.Text = "点「导入插件…」装一个插件试试。";
         }
@@ -142,36 +129,6 @@ public partial class PluginsPage : UserControl, ISettingsPage
         settingsButton.Click += (_, _) => _navigateToPlugin(plugin.Id);
         actions.Children.Add(settingsButton);
 
-        // 市场里有更新 → 显示「更新到 vX」按钮（内置插件不从市场更新）。
-        var updateOption = plugin.IsBuiltIn ? null : FindMarketOption(plugin.Id);
-        if (updateOption is not null
-            && updateOption.Availability == MarketAvailability.Available
-            && PluginMarketRules.IsNewerVersion(updateOption.Plugin.Version, plugin.Version))
-        {
-            var target = updateOption.Plugin;
-            var updateButton = new Button
-            {
-                Content = $"更新到 v{target.Version}",
-                Margin = new Thickness(0, 0, 6, 0),
-            };
-            updateButton.Click += async (_, _) => await InstallAsync(target);
-            actions.Children.Add(updateButton);
-        }
-
-        // 市场认识这个插件 → 提供「版本…」入口（装回旧版本 / 重装当前版本；内置插件不走市场）。
-        if (updateOption is not null)
-        {
-            var marketPlugin = updateOption.Plugin;
-            var versionsButton = new Button
-            {
-                Content = "版本…",
-                Margin = new Thickness(0, 0, 6, 0),
-                ToolTip = "装回旧版本或重装当前版本。",
-            };
-            versionsButton.Click += async (_, _) => await PickAndInstallVersionAsync(marketPlugin, plugin.Version);
-            actions.Children.Add(versionsButton);
-        }
-
         var upButton = new Button { Content = "上移", Margin = new Thickness(0, 0, 6, 0) };
         upButton.Click += (_, _) => Move(index, -1);
         actions.Children.Add(upButton);
@@ -198,16 +155,12 @@ public partial class PluginsPage : UserControl, ISettingsPage
 
         actions.Children.Add(uninstallButton);
 
-        // 来源徽标：内置 / 市场 / 本地（市场装的查已安装记录，其余默认「本地」）。
-        var record = plugin.IsBuiltIn ? null : _market?.RecordFor(plugin.Id);
-        var sourceLabel = plugin.IsBuiltIn ? "内置" : InstalledPluginSources.Label(record?.Source);
-
         // 行形态统一走 SettingRow（硬线：页面不许手拼 Grid 排标签）；图标走 PluginBadge。
         var card = NewCard(new SettingRow
         {
             LeadingContent = PluginBadge.Create(plugin, "Space32Value", "IconSizeValue"),
             Header = plugin.Name,
-            Meta = $"{plugin.Id} · v{plugin.Version} · {sourceLabel}",
+            Meta = $"{plugin.Id} · v{plugin.Version}{(plugin.IsBuiltIn ? " · 内置" : string.Empty)}",
             Description = plugin.Description,
             RowContent = actions,
         });

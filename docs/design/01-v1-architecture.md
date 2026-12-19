@@ -186,7 +186,7 @@ JSON 用 System.Text.Json、DI/日志优先用 BCL（Microsoft.Extensions.* 视�
 
 - **仪表盘服务方式**：WebView2 虚拟主机 `screenmate.local` → 随包 `web\`、`screenmate.data.local` → `web-data\`、
   `screenmate.wall.local` → 壁纸素材；**插件主机** `p-<label>-<hash>.screenmate.local` 每插件一个（独立源 iframe），
-  请求全部由宿主 `WebResourceRequested` 提供（`PluginFrameHost`，R8 隔离，docs/research/11 §6.2）；
+  请求全部由宿主 `WebResourceRequested` 提供（`PluginFrameHost`，R8 隔离，docs/archive/11-plugin-market.md §6.2）；
   插件清单写 `web-data\plugins.json` 由页面 fetch。
 - **CLI 开关**：`ScreenMate.App.exe --takeover` 启动即进入接管（自测与开机自启用）。
 

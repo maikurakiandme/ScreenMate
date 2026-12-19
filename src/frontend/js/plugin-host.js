@@ -1,4 +1,4 @@
-// 插件宿主（R8 隔离版，docs/research/11 §6.2）：
+// 插件宿主（R8 隔离版，docs/archive/11-plugin-market.md §6.2）：
 // - 每张卡片的内容区是一个**独立源的 iframe**（https://p-<label>-<hash>.screenmate.local/__sm/frame.html）
 //   → 插件脚本在独立 origin 里运行，读不到宿主页面 DOM / 全局对象 / 别的插件存储；
 // - 页面（本文件）只做：建卡片外壳、摆 iframe、把宿主状态（尺寸 / 设置 / 输入模式 / 可见性 /

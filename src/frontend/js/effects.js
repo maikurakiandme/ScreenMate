@@ -265,7 +265,7 @@
 
   // ---- 动画预算 ----------------------------------------------------------------
   //
-  // R8 隔离后插件在各自 iframe 里（docs/research/11 §6.2），页面拿不到 iframe 里的
+  // R8 隔离后插件在各自 iframe 里（docs/archive/11-plugin-market.md §6.2），页面拿不到 iframe 里的
   // Animation 对象 → 预算改为「按卡片下发允许与否」：iframe 里的 SDK 上报是否有动画在跑，
   // 这里按档位预算给前 N 张发 allowed=true、其余发 allowed=false（SDK 负责暂停/恢复）。
 

@@ -12,29 +12,6 @@ public sealed record PluginInstallResult(
     string? Version = null,
     string? Name = null);
 
-/// <summary>安装选项（市场安装 / 升级用；普通导入用默认值）。</summary>
-/// <param name="ReplaceExisting">目标已存在时替换（升级）；false 时跟以前一样拒绝。</param>
-/// <param name="ExpectedPluginId">期望的插件 id（市场索引里写的那个；装到别的 id 就拒绝）。</param>
-/// <param name="ExpectedVersion">期望的版本号（换上去之后要能读回同一个版本，否则回滚）。</param>
-/// <param name="ExpectedSha256">期望的包 sha256（先校验再解压）。</param>
-public sealed record PluginInstallOptions(
-    bool ReplaceExisting = false,
-    string? ExpectedPluginId = null,
-    string? ExpectedVersion = null,
-    string? ExpectedSha256 = null);
-
-/// <summary>插件包哈希（市场索引 <c>sha256</c> 校验用）。</summary>
-public static class PluginPackageHash
-{
-    /// <summary>文件的 SHA-256（小写十六进制）。</summary>
-    public static string ComputeSha256(string filePath)
-    {
-        using var stream = File.OpenRead(filePath);
-        using var sha = System.Security.Cryptography.SHA256.Create();
-        return Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant();
-    }
-}
-
 /// <summary>
 /// 插件安装器：把 zip 包 / 本地目录安装成用户插件（%APPDATA%\ScreenMate\user-plugins\&lt;id&gt;\）。
 /// 纯文件操作，不碰设置与界面；流程见 docs/design/03-plugin-management.md。
@@ -71,44 +48,21 @@ public sealed class PluginInstaller
     public static bool IsValidPluginId(string? id)
         => PluginStandard.IsValidId(id);
 
-    /// <summary>从 zip 包安装插件。</summary>
-    public PluginInstallResult InstallFromZip(string zipPath) => InstallFromZip(zipPath, new PluginInstallOptions());
-
     /// <summary>
-    /// 从 zip 包安装 / 升级插件（市场安装与更新走这里）：
-    /// 可选先用 sha256 验包，目标已存在时 <see cref="PluginInstallOptions.ReplaceExisting"/> 会走
-    /// 「备份旧目录 → 换新 → 校验 → 失败回滚」的升级路径（docs/research/11 §四）。
+    /// 从 zip 包安装 / 升级插件：目标已存在时走「备份旧目录 → 换新 → 校验 → 失败回滚」的升级路径。
     /// </summary>
-    public PluginInstallResult InstallFromZip(string zipPath, PluginInstallOptions options)
+    public PluginInstallResult InstallFromZip(string zipPath)
     {
         if (!File.Exists(zipPath))
         {
             return Fail(string.Empty, $"找不到压缩包：{zipPath}");
         }
 
-        if (!string.IsNullOrEmpty(options.ExpectedSha256))
-        {
-            string actual;
-            try
-            {
-                actual = PluginPackageHash.ComputeSha256(zipPath);
-            }
-            catch (IOException ex)
-            {
-                return Fail(options.ExpectedPluginId ?? string.Empty, $"读取压缩包失败：{ex.Message}");
-            }
-
-            if (!string.Equals(actual, options.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
-            {
-                return Fail(options.ExpectedPluginId ?? string.Empty, "插件包校验失败（sha256 不符），已取消安装。");
-            }
-        }
-
         var staging = CreateStaging();
         try
         {
             ExtractZip(zipPath, Path.Combine(staging, "package"));
-            return InstallFromStaging(staging, options);
+            return InstallFromStaging(staging);
         }
         catch (Exception ex)
         {
@@ -132,7 +86,7 @@ public sealed class PluginInstaller
         try
         {
             CopyDirectory(directory, Path.Combine(staging, "package"));
-            return InstallFromStaging(staging, new PluginInstallOptions());
+            return InstallFromStaging(staging);
         }
         catch (Exception ex)
         {
@@ -175,7 +129,7 @@ public sealed class PluginInstaller
         return true;
     }
 
-    private PluginInstallResult InstallFromStaging(string staging, PluginInstallOptions options)
+    private PluginInstallResult InstallFromStaging(string staging)
     {
         var packageRoot = Path.Combine(staging, "package");
         var manifestPath = Path.Combine(packageRoot, "manifest.json");
@@ -240,24 +194,7 @@ public sealed class PluginInstaller
 
         var target = Path.Combine(_userPluginsRoot, manifest.Id);
 
-        if (!string.IsNullOrEmpty(options.ExpectedPluginId)
-            && !string.Equals(options.ExpectedPluginId, manifest.Id, StringComparison.OrdinalIgnoreCase))
-        {
-            return Fail(manifest.Id, $"插件包里的 id（{manifest.Id}）与市场索引（{options.ExpectedPluginId}）不一致，已拒绝安装。");
-        }
-
-        if (!string.IsNullOrEmpty(options.ExpectedVersion)
-            && !string.Equals(options.ExpectedVersion, manifest.Version, StringComparison.OrdinalIgnoreCase))
-        {
-            return Fail(manifest.Id, $"插件包里的版本（{manifest.Version}）与市场索引（{options.ExpectedVersion}）不一致，已拒绝安装。");
-        }
-
         var existed = Directory.Exists(target);
-        if (existed && !options.ReplaceExisting)
-        {
-            return Fail(manifest.Id, $"插件 {manifest.Id} 已存在，请先卸载再安装。");
-        }
-
         Directory.CreateDirectory(_userPluginsRoot);
 
         if (!existed)
@@ -267,7 +204,7 @@ public sealed class PluginInstaller
             return new PluginInstallResult(true, manifest.Id, $"已安装插件 {manifest.Name}（{manifest.Id}）。", manifest.Version, manifest.Name);
         }
 
-        // 升级路径：备份旧目录 → 换新 → 读回校验 → 失败把旧目录搬回去（docs/research/11 §四）。
+        // 升级路径：备份旧目录 → 换新 → 读回校验 → 失败把旧目录搬回去。
         var backup = Path.Combine(_stagingRoot, $"backup-{manifest.Id}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_stagingRoot);
         try

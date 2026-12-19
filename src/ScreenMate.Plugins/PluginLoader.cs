@@ -35,7 +35,7 @@ public sealed record PluginDescriptor(
     string? Style = null)
 {
     /// <summary>
-    /// 插件隔离主机名（R8，docs/research/11 §6.2）：iframe 文档所在源，
+    /// 插件隔离主机名（R8，docs/archive/11-plugin-market.md §6.2）：iframe 文档所在源，
     /// 宿主用它的 host 反查真实 pluginId。由 id 确定性推导。
     /// </summary>
     public string Host => PluginHostNames.HostFor(Id);

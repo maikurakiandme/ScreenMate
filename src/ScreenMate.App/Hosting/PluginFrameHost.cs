@@ -9,7 +9,7 @@ using ScreenMate.Plugins;
 namespace ScreenMate.App.Hosting;
 
 /// <summary>
-/// R8 插件隔离的宿主侧实现（docs/research/11 §6.2）：每个插件一个独立虚拟主机
+/// R8 插件隔离的宿主侧实现（docs/archive/11-plugin-market.md §6.2）：每个插件一个独立虚拟主机
 /// <c>https://p-&lt;label&gt;-&lt;hash&gt;.screenmate.local</c>，插件文件全部由
 /// <see cref="OnWebResourceRequested" /> 按插件目录提供（frame.html 由宿主生成、自带 CSP 头）；
 /// 插件 iframe 的消息按 <c>e.Source</c> 的 host 反查真实 pluginId 再进桥（<see cref="BridgeCaller.ForPlugin" />）。

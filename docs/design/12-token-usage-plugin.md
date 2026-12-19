@@ -340,7 +340,7 @@ MiniMax 订阅 Key（M Plan）
 - **`authHeader` / `authPrefix`（规范 42 §2.3）**：密钥声明新增两个可选字段（默认
   `Authorization` / `Bearer `，前缀可空串），只影响宿主往请求头里怎么拼；
   `hosts` / `urlPrefixes` 白名单、频率上限、DPAPI 存储全部不变。先把规范改到 42，再改解析器 / 门禁 / 内置插件。
-  内置插件随宿主发版（不单独走插件市场）；旧宿主不认识新字段，因此 v2 只随支持该字段的新宿主发布。
+  内置插件随宿主发版（不单独分发）；旧宿主不认识新字段，因此 v2 只随支持该字段的新宿主发布。
   `net.fetchSecret` 不再从插件参数读 `authHeader` / `authPrefix`（防请求头注入），宿主一律按 manifest 声明注入
   （`PluginSecretPolicy.BuildAuthHeader`，设置页测试连接 / 托盘 / 桥三处共用；单测覆盖默认 Bearer、空前缀与自定义头）。
 - **旧配置兼容**：删掉的 `minimaxRegion` / `mimoRegion` 不再读取，用户设置里残留的旧键会被忽略（不报错、不影响端点选择）。

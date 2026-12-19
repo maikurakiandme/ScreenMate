@@ -86,7 +86,7 @@ public sealed class DashboardHost
         Directory.CreateDirectory(_paths.WebRoot);
         Directory.CreateDirectory(_paths.UserPluginsRoot);
 
-        // 背景：R8 隔离（docs/research/11 §6.2）后插件在各自独立源的 iframe 里（p-<label>-<hash>.screenmate.local），
+        // 背景：R8 隔离（docs/archive/11-plugin-market.md §6.2）后插件在各自独立源的 iframe 里（p-<label>-<hash>.screenmate.local），
         // 插件文件不再目录映射，全部由 WebResourceRequested 按插件主机名提供（见 OnPluginWebResourceRequested）。
         // 旧的 screenmate.user.local 目录映射已删除（页面不再直接读插件源码 / 样式）。
         core.SetVirtualHostNameToFolderMapping(
@@ -109,7 +109,7 @@ public sealed class DashboardHost
         _log.Info($"已加载插件 {descriptors.Count} 个：{string.Join(", ", descriptors.Select(d => d.Id))}");
         WritePluginManifest(descriptors);
 
-        // 插件 iframe（R8 隔离，docs/research/11 §6.2）：主机登记 / 文件服务 / iframe 身份交给 PluginFrameHost。
+        // 插件 iframe（R8 隔离，docs/archive/11-plugin-market.md §6.2）：主机登记 / 文件服务 / iframe 身份交给 PluginFrameHost。
         _frameHost.Attach(core, _dispatcher);
 
         // 顶层页面（screenmate.local，宿主自己的可信页面）的消息：只允许布局类方法（BridgeCaller.ForHostPage）。
@@ -203,7 +203,7 @@ public sealed class DashboardHost
             icon = d.Icon,
             iconGlyph = d.IconGlyph,
 
-            // 规范元信息（docs/design/42）：插件页 / 插件市场分组与展示用。
+            // 规范元信息（docs/design/42）：插件页 / 列表展示用。
             author = d.Author,
             homepage = d.Homepage,
             license = d.License,

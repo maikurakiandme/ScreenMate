@@ -1,4 +1,4 @@
-// 插件 iframe 内的 SDK（R8 插件隔离，docs/research/11 §6.2）。
+// 插件 iframe 内的 SDK（R8 插件隔离，docs/archive/11-plugin-market.md §6.2）。
 //
 // 宿主在插件自己的隔离源上（https://p-<label>-<hash>.screenmate.local/__sm/sdk.js）
 // 提供本文件；frame.html 先加载它、再加载插件入口脚本。插件看到的对外契约与之前完全一致：

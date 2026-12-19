@@ -195,32 +195,6 @@ public class PluginInstallerTests
     }
 
     [Fact]
-    public void InstallFromZip_RejectsDuplicatePluginId()
-    {
-        var root = CreateTempDir();
-        try
-        {
-            var userRoot = Path.Combine(root, "user-plugins");
-            CreatePluginDir(userRoot, "demo");
-
-            var zip = CreateZip(
-                Path.Combine(root, "demo.zip"),
-                ("manifest.json", ValidManifest),
-                ("index.js", "// demo"));
-
-            var installer = new PluginInstaller(userRoot, Path.Combine(root, "tmp"));
-            var result = installer.InstallFromZip(zip);
-
-            Assert.False(result.Success);
-            Assert.Contains("已存在", result.Message);
-        }
-        finally
-        {
-            Directory.Delete(root, true);
-        }
-    }
-
-    [Fact]
     public void InstallFromDirectory_CopiesPluginIntoUserPluginsRoot()
     {
         var root = CreateTempDir();
@@ -382,7 +356,7 @@ public class PluginInstallerTests
         }
     }
 
-    // ---- 市场安装 / 升级（docs/research/11 §四）------------------------------------
+    // ---- 升级替换 / 回滚（同 id 导入覆盖旧版本）----------------------------------
 
     private const string DemoManifestV2 = """
     { "id": "demo", "name": "示例插件", "version": "2.0.0", "apiVersion": 1, "entry": "index.js" }
@@ -403,14 +377,9 @@ public class PluginInstallerTests
                 ("manifest.json", DemoManifestV2),
                 ("index.js", "// v2"),
                 ("new-only.txt", "new"));
-            var sha = PluginPackageHash.ComputeSha256(zip);
 
             var installer = new PluginInstaller(userRoot, Path.Combine(root, "tmp"));
-            var result = installer.InstallFromZip(zip, new PluginInstallOptions(
-                ReplaceExisting: true,
-                ExpectedPluginId: "demo",
-                ExpectedVersion: "2.0.0",
-                ExpectedSha256: sha));
+            var result = installer.InstallFromZip(zip);
 
             Assert.True(result.Success, result.Message);
             Assert.Equal("2.0.0", result.Version);
@@ -418,65 +387,6 @@ public class PluginInstallerTests
             Assert.False(File.Exists(Path.Combine(userRoot, "demo", "old-only.txt")));
             Assert.True(File.Exists(Path.Combine(userRoot, "demo", "new-only.txt")));
             Assert.True(File.Exists(Path.Combine(userRoot, "demo", "index.js")));
-        }
-        finally
-        {
-            Directory.Delete(root, true);
-        }
-    }
-
-    [Fact]
-    public void Upgrade_RejectsSha256MismatchBeforeTouchingExisting()
-    {
-        var root = CreateTempDir();
-        try
-        {
-            var userRoot = Path.Combine(root, "user-plugins");
-            CreatePluginDir(userRoot, "demo");
-            var zip = CreateZip(
-                Path.Combine(root, "demo-v2.zip"),
-                ("manifest.json", DemoManifestV2),
-                ("index.js", "// v2"));
-
-            var installer = new PluginInstaller(userRoot, Path.Combine(root, "tmp"));
-            var result = installer.InstallFromZip(zip, new PluginInstallOptions(
-                ReplaceExisting: true,
-                ExpectedPluginId: "demo",
-                ExpectedSha256: new string('0', 64)));
-
-            Assert.False(result.Success);
-            Assert.Contains("sha256", result.Message);
-            Assert.Contains("1.0.0", File.ReadAllText(Path.Combine(userRoot, "demo", "manifest.json")));
-        }
-        finally
-        {
-            Directory.Delete(root, true);
-        }
-    }
-
-    [Theory]
-    [InlineData("other", "2.0.0")]
-    [InlineData("demo", "9.9.9")]
-    public void Upgrade_RejectsExpectedIdOrVersionMismatch(string expectedId, string expectedVersion)
-    {
-        var root = CreateTempDir();
-        try
-        {
-            var userRoot = Path.Combine(root, "user-plugins");
-            CreatePluginDir(userRoot, "demo");
-            var zip = CreateZip(
-                Path.Combine(root, "demo-v2.zip"),
-                ("manifest.json", DemoManifestV2),
-                ("index.js", "// v2"));
-
-            var installer = new PluginInstaller(userRoot, Path.Combine(root, "tmp"));
-            var result = installer.InstallFromZip(zip, new PluginInstallOptions(
-                ReplaceExisting: true,
-                ExpectedPluginId: expectedId,
-                ExpectedVersion: expectedVersion));
-
-            Assert.False(result.Success);
-            Assert.Contains("1.0.0", File.ReadAllText(Path.Combine(userRoot, "demo", "manifest.json")));
         }
         finally
         {
@@ -503,10 +413,7 @@ public class PluginInstallerTests
             {
                 AfterSwapForTest = _ => throw new IOException("模拟换新后的 IO 失败"),
             };
-            var result = installer.InstallFromZip(zip, new PluginInstallOptions(
-                ReplaceExisting: true,
-                ExpectedPluginId: "demo",
-                ExpectedVersion: "2.0.0"));
+            var result = installer.InstallFromZip(zip);
 
             Assert.False(result.Success);
             Assert.Contains("回滚", result.Message);
@@ -514,32 +421,6 @@ public class PluginInstallerTests
             Assert.Contains("1.0.0", File.ReadAllText(Path.Combine(userRoot, "demo", "manifest.json")));
             Assert.True(File.Exists(Path.Combine(userRoot, "demo", "old-only.txt")));
             Assert.False(File.Exists(Path.Combine(userRoot, "demo", "new-only.txt")));
-        }
-        finally
-        {
-            Directory.Delete(root, true);
-        }
-    }
-
-    [Fact]
-    public void WithoutReplaceExisting_StillRejectsDuplicateInstall()
-    {
-        var root = CreateTempDir();
-        try
-        {
-            var userRoot = Path.Combine(root, "user-plugins");
-            CreatePluginDir(userRoot, "demo");
-            var zip = CreateZip(
-                Path.Combine(root, "demo-v2.zip"),
-                ("manifest.json", DemoManifestV2),
-                ("index.js", "// v2"));
-
-            var installer = new PluginInstaller(userRoot, Path.Combine(root, "tmp"));
-            var result = installer.InstallFromZip(zip);
-
-            Assert.False(result.Success);
-            Assert.Contains("已存在", result.Message);
-            Assert.Contains("1.0.0", File.ReadAllText(Path.Combine(userRoot, "demo", "manifest.json")));
         }
         finally
         {

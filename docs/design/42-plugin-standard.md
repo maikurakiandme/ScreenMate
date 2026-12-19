@@ -1,7 +1,7 @@
 # 42 插件规范（v1，`apiVersion: 1`）
 
-> 状态：**现行**（2026-12-16 制定）。**插件相关规范唯一权威**——开发插件、审查插件、
-> 以及后续开放插件市场时的准入标准都以本文为准；[02 插件 API v1](02-plugin-api-v1.md) 是同一契约的
+> 状态：**现行**（2026-12-16 制定）。**插件相关规范唯一权威**——开发插件、审查插件都以本文为准；
+> [02 插件 API v1](02-plugin-api-v1.md) 是同一契约的
 > 开发视角细节（事件、桥方法表、示例），两者冲突时以本文为准。
 >
 > 工程落点：宿主强制校验 = `src/ScreenMate.Plugins/PluginManifest.cs` + `PluginStandard.cs` +
@@ -51,7 +51,7 @@
 | 路径 | 拒绝 `../` 越界（Zip Slip）、跳过重解析点（符号链接/联接） |
 | 文件类型 | **禁止可执行/脚本/链接类**：`.exe .dll .com .scr .msi .sys .drv .cpl .bat .cmd .ps1 .psm1 .vbs .vbe .hta .lnk .reg` |
 | id 保留 | 内置插件 id 是保留 id，用户插件不得同名覆盖（否则能顶掉内置插件的密钥声明） |
-| 重复安装 | 同 id 已存在 → 拒绝（先卸载） |
+| 升级替换 | 同 id 再次导入 → 备份旧目录 → 换新 → 读回校验 → 失败回滚 |
 
 运行环境（R8 隔离，2026-12-16）：仪表盘页（单 WebView2）内的 **Web 模块**，无原生代码；
 **每个插件跑在自己的独立源 iframe 里**（`https://p-<label>-<hash>.screenmate.local/__sm/frame.html`），
@@ -72,15 +72,14 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | `apiVersion` | 是 | 必须 `1` | 插件 API 主版本；不符拒载 |
 | `entry` | 是 | 插件根内安全相对路径（禁绝对路径、`..`、反斜杠、协议） | 入口脚本 |
 | `style` | 否 | 同上 | 样式表 |
-| `description` | 是 | 4..120 字 | 设置列表 / 市场简介 |
+| `description` | 是 | 4..120 字 | 设置列表 / 简介 |
 | `author` | 是 | 1..64 字 | 作者或发布者（内置为 `ScreenMate`） |
 | `license` | 是 | `[A-Za-z0-9.+-]{1,32}`（SPDX 风格） | 如 `MIT`、`Apache-2.0` |
 | `iconGlyph` | 是 | 4 位十六进制码位；**必须登记** `tools/design/icon-glyphs.json` | Segoe Fluent Icons 单色图标（先渲染验证） |
 | `icon` | 否 | 单个 emoji / 字符 | 仅当没有 `iconGlyph` 的老插件回退；宿主 chrome 不混排 emoji |
-| `category` | 是 | `time / calendar / productivity / system / weather / finance / media / ambient / other` | 列表分组 / 市场分类 |
-| `tags` | 否 | ≤ 8 个、每个 1..24 字 | 搜索标签（市场用） |
+| `category` | 是 | `time / calendar / productivity / system / weather / finance / media / ambient / other` | 列表分组 |
+| `tags` | 否 | ≤ 8 个、每个 1..24 字 | 搜索标签 |
 | `homepage` | 否 | https 绝对地址 | 主页 / 发布页 |
-| `screenshot` | 否 | 插件根内安全相对路径；扩展名只允许 `.png / .jpg / .jpeg / .webp`；文件 ≤ 512KB | 市场截图（展示页 / 市场卡片用；缺省不显示；文件随包打包，市场索引给出 `screenshotUrl`） |
 | `minAppVersion` | 否 | 严格 semver | 最低宿主版本；宿主更低时加载器跳过并记日志 |
 | `size` | 是 | `{ "w": 1..4, "h": 1..4 }` | 网格模式占用格数（1 格 ≈ 卡片最小可读单元） |
 | `minSize` | 是 | `{ "w": 1..2000, "h": 1..2000 }`（CSS 像素） | 自由布局缩放下限；**声明即为准**（2026-12-17，声明了就以声明值为限；不声明才用「内容自然高度」兜底——自适应内容靠它解锁更小档位） |
@@ -172,13 +171,13 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | 无 | `log(message)` | 写宿主日志（前缀 `[plugin:<id>]`） |
 
 **最小权限原则**：不用网络就不要声明 `net`；不读系统指标就不要声明 `system-stats`。
-市场审核会核对「声明的权限 ⊇ 实际调用的方法」。
+门禁与审查会核对「声明的权限 ⊇ 实际调用的方法」。
 
 **插件身份边界（R8，2026-12-16 已落地）**：每插件独立源 iframe，宿主从消息来源 host 反查真实 `pluginId`
 （插件 payload 里的 `pluginId` 一律被覆盖）；插件不能调布局类桥方法；宿主页面（`screenmate.local`）
 的桥调用只允许白名单（布局类 + 编辑模式的插件增删 + `log`）。后果：插件之间读不到彼此 DOM / 存储 / 全局对象，也不能冒用别人的身份。
 密钥侧边界不变：`net.fetchSecret` 仅内置插件 + `hosts`/`urlPrefixes` 白名单 + 频率上限。
-实现见 [docs/research/11](../research/11-plugin-market.md) §6.2 与 `App/Hosting/PluginFrameHost.cs`
+实现见 [docs/archive/11-plugin-market.md](../archive/11-plugin-market.md) §6.2 与 `App/Hosting/PluginFrameHost.cs`
 + `Plugins/PluginHostNames.cs` + `frontend/js/plugin-frame-sdk.js`。
 
 **宿主页面专属桥方法（2026-12-17）**：`plugins.listAvailable`（列出已安装但未启用的插件）与
@@ -305,7 +304,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | 网络 | 只能 `net.fetch`（宿主 `NetProxy`：禁内网/回环/链路本地、逐跳校验重定向、超时/体积上限）；不能直连互联网；`img`/`css` 不得引用外部 URL |
 | 密钥 | 宿主代持 + DPAPI；插件拿不到明文；`net.fetchSecret` 需声明 `secrets`（hosts + urlPrefixes）、仅内置插件、有频率上限；密钥不得进 settings / storage / 日志 |
 | 文件 / 系统 | 无文件系统 / 注册表 / 进程 / 原生代码能力；插件包禁止可执行文件类型；不得引用插件目录外的本地文件 |
-| 安装 | Zip Slip / Zip 炸弹 / 保留 id / 重复安装 / 路径越界全部拒装；入口与样式必须在插件根内 |
+| 安装 | Zip Slip / Zip 炸弹 / 保留 id / 路径越界全部拒装；同 id 升级替换失败必回滚；入口与样式必须在插件根内 |
 | 存储 | 按插件分文件隔离、key 字符集与容量上限（4.3）、卸载删除；只放 JSON 值 |
 | 隐私 | 只声明用得到的能力；不上传用户数据；日志里不打印用户配置/密钥；`net.fetchSecret` 不用于与插件功能无关的请求 |
 
@@ -329,48 +328,32 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | 环节 | 位置 | 做什么 |
 |---|---|---|
 | 宿主解析校验 | `Plugins/PluginManifest.cs` + `PluginStandard.cs` | id/版本/路径/尺寸/权限/设置 schema/密钥/主题/元信息格式；不合法直接拒载（`PluginManifestException`） |
-| 安装校验 | `Plugins/PluginInstaller.cs` | 包结构、Zip 安全、保留 id、重复安装、**禁止可执行文件** |
+| 安装校验 | `Plugins/PluginInstaller.cs` | 包结构、Zip 安全、保留 id、同 id 升级替换与失败回滚、**禁止可执行文件** |
 | 加载与兼容 | `Plugins/PluginLoader.cs` | `minAppVersion` 检查、设置合并、元信息注入 `PluginDescriptor` → `plugins.json` |
 | 运行时桥 | `App/Hosting/PluginBridge.cs` + `Core/Bridge/BridgeDispatcher.cs` | 权限逐条校验、`ctx.storage` 桥、`net.fetch`/`fetchSecret` 边界、托盘与布局桥 |
 | 前端运行时 | `src/frontend/js/plugin-host.js` + `plugin-frame-sdk.js` + `dashboard.js` | 宿主页面只建卡片 + iframe + 中继状态（尺寸/设置/输入模式/可见性/外观/动画预算）；iframe 内 SDK 提供 `ctx`（托管定时器、`ctx.storage` / `ctx.appearance` / `ctx.plugin` / `ctx.light`）并上报自然内容高度与动画状态；增量挂载 / 卸载 / 更新 |
 | 隔离宿主 | `App/Hosting/PluginFrameHost.cs` + `Plugins/PluginHostNames.cs` | 每插件独立主机名、`WebResourceRequested` 供文件 + 生成 frame.html（CSP 头）、iframe 导航守卫、按 `e.Source` host 反推 pluginId、桥身份注入（`Core/Bridge/BridgeDispatcher.cs` 的 `BridgeCaller`） |
 | 设计门禁 | `tools/check-design.py` | 插件 CSS 与模板：颜色字面量、尺寸 ramp；manifest 的 `iconGlyph` 是否已登记 |
-| 插件门禁 | `tools/check-plugins.py` | manifest 必填元信息与 schema、权限白名单、密钥白名单、主题色、**IIFE / 禁用 API / JS 颜色字面量 / reduced-motion / 禁外部资源 / 禁止可执行文件**；可选 `screenshot` 存在性 / 类型 / 尺寸（≤512KB） |
+| 插件门禁 | `tools/check-plugins.py` | manifest 必填元信息与 schema、权限白名单、密钥白名单、主题色、**IIFE / 禁用 API / JS 颜色字面量 / reduced-motion / 禁外部资源 / 禁止可执行文件** |
 | 打包前自查 | `tools/package-plugin.ps1` | 打包前自动跑 `check-plugins.py --path <插件目录>`（manifest 基础校验 + 规范门禁），不过不打包 |
 | 验证入口 | `tools/check.ps1` | 编译 → 单测 → 格式 → 前端单测 → JS 语法 → 架构预算 → 主题产物 → 设计门禁 → **插件规范门禁** → 链接 |
 | 运行时冒烟 | `ScreenMate.App.exe --plugins-probe` | 不接管、不进托盘，验证全部内置插件在 iframe 隔离链路下注册并渲染（文本由宿主 `CollectFrameReportAsync` 代读）；`--isolation-probe` 验证隔离本身 |
 
 新增规范条款时：**先改本文 → 改解析/门禁 → 改内置插件与模板 → 跑 `tools\check.ps1`**。
 
-## 十、插件市场准备（当前做到哪、还差什么）
+## 十、插件市场（已删除，2026-12-19）
 
-> 市场方案与已拍板决策见 [docs/research/11](../research/11-plugin-market.md)（2026-12-16）：
-> **GitHub 当后端**（集中索引仓库 + Actions 门禁 + 静态 `index.json`）、集中 PR 提交、
-> 首次准入人工扫描 + 后续版本自动发布、手动检查 + 打开插件页静默检查、**先做 R8 隔离再开市场**。
-> **P0（R8 隔离）已于 2026-12-16 落地**（见 §三 身份边界与 §九 表）；
-> **P1 市场 MVP 已随 v1.20.0 发布（2026-12-16）**：索引解析/过滤/客户端缓存/升级替换与回滚/
-> 来源记录/设置 → 插件页市场区/下架名单禁用（`ScreenMate.Plugins` 的 `PluginMarket*` + `InstalledPluginStore`）；
-> 索引仓库 `ScreenMate-Plugins` 已上线（`publish.yml` 门禁 + 打包 + 滚动 Release + `index.json`）；
-> **P2 体验（2026-12-16 已随 v1.21.0 发布）**：可选 `screenshot` 字段（见 §二 字段表）、索引 `history` 与客户端
-> 历史版本 / 重装入口、展示页（Pages）、作者 CI 模板。剩余 2/3/5 项（签名 / 审核清单 / API 兼容承诺）仍在开放后评估。
+**插件市场功能已整体删除，不再支持**（2026-12-19 用户决定）：索引仓库 `ScreenMate-Plugins`、客户端市场页、
+来源记录（`installed-plugins.json`）、下架名单、市场探针 `--market-probe` / `--market-source`、
+`tools/build-market-index.py` 与 manifest 的 `screenshot` 字段均已移除。
 
-**已就绪（本次规范 + 工程化）**：
-插件身份与版本（严格 semver、id 字符集）、元信息（author / license / homepage / category / tags /
-description / iconGlyph）、宿主版本要求（`minAppVersion`）、能力白名单与最小权限、
-密钥边界（hosts + urlPrefixes + 频率上限）、私有存储隔离（`ctx.storage`）、统一门禁脚本、
-模板与 5 个内置插件全部按新规范迁移。
+仍保留并有效的部分：
+- **R8 插件隔离**（每插件独立源 iframe + 宿主按消息来源反推 `pluginId`，见 §三 与
+  [docs/archive/11-plugin-market.md](../archive/11-plugin-market.md) §6.2）；
+- **本地导入 / 升级替换 + 失败回滚**（`PluginInstaller`）、打包工具 `tools/package-plugin.ps1`、
+  插件模板与规范门禁 `tools/check-plugins.py`。
 
-**开放第三方插件市场前仍然必须做（未做，别跳过）**：
-1. ~~**R8 插件隔离**~~ **已完成（2026-12-16）**：每插件独立源 iframe，宿主按消息来源反推真实 `pluginId`
-   （见第三节与 [docs/research/11](../research/11-plugin-market.md) §6.2）；
-2. **发布者身份与签名**：插件包签名 / 发布者校验（当前安装包未签名，v1 信任模型 = 本地即信任）；
-3. **审核清单**：权限声明与实际调用一致、无外部资源、隐私说明、内容合规；
-4. ~~**分发与更新通道**~~ **已实装（2026-12-16，待发版）**：市场索引（`index.json` + `blocklist.json`）、
-   在线安装 / 更新（sha256 + 升级替换 + 失败回滚）、来源记录与下架禁用；客户端宿主侧也会做与门禁等价的强校验。
-   `apiVersion` 1 之外的市场条目被过滤；内置保留 id 不从市场展示 / 更新。
-5. **API 兼容承诺**：公开的 `apiVersion` 变更流程与支持窗口（本文第八节是起点）。
-
-在这些完成之前，插件市场**不开放**；本文的规范与门禁先保证「自研 + 模板 + 未来迁移」不走偏。
+原市场方案与实测记录已归档在 [docs/archive/11-plugin-market.md](../archive/11-plugin-market.md)（仅作历史参考，不要照着实现）。
 
 ## 十一、内置插件与模板的合规现状（2026-12-16）
 
