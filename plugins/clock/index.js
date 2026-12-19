@@ -1,7 +1,11 @@
-// 时钟插件（内置 v2）：机械翻页风格。
+// 时钟插件（内置 v2.1）：机械翻页 + 极简大字两种样式。
 //
-// 设计：4 位翻页页片（HH:MM）+ 中缝铰链 + 秒窗 + 日期 / 星期；
-// 分钟翻页只在数字变化时触发（transform/opacity 动画），首次渲染 / 设置变化 / 减少动效直接显示终值。
+// 设计：
+// - 机械翻页（默认）：4 位翻页页片（HH:MM）+ 中缝铰链 + 秒窗 + 日期 / 星期；
+//   分钟翻页只在数字变化时触发（transform/opacity 动画），首次渲染 / 设置变化 / 减少动效直接显示终值；
+// - 极简大字：无机身 / 页片，超大数字 + 一行日期·星期·秒，字号随容器与高度自适应（比翻页版更大）。
+//
+// 样式用设置 style：flip（默认）/ minimal；两套 DOM 常驻、用根节点类名切换，翻页页片隐藏时不参与动画。
 //
 // 合规（docs/design/42）：
 // - 颜色唯一来源 = manifest theme.providers + tokens.css；JS 源码里没有颜色字面量；
@@ -69,6 +73,8 @@
     var ss = pad2(now.getSeconds());
     return {
       digits: [hh.charAt(0), hh.charAt(1), mm.charAt(0), mm.charAt(1)],
+      hh: hh,
+      mm: mm,
       ampm: ampm,
       seconds: ss,
       date: now.getMonth() + 1 + "月" + now.getDate() + "日",
@@ -81,6 +87,11 @@
 
   function setText(node, text) {
     if (node && node.textContent !== text) node.textContent = text;
+  }
+
+  /// 样式设置：缺省 / 未知值一律回落到机械翻页。
+  function styleSetting(settings) {
+    return settings && settings.style === "minimal" ? "minimal" : "flip";
   }
 
   function digitMarkup() {
@@ -169,6 +180,19 @@
         "</div>",
         "</div>",
         "</div>",
+        '<div class="ck-minimal" aria-hidden="true">',
+        '<div class="ck-min-time">',
+        '<span class="ck-min-hh"></span>',
+        '<span class="ck-min-colon">:</span>',
+        '<span class="ck-min-mm"></span>',
+        '<span class="ck-min-ampm ck-off"></span>',
+        "</div>",
+        '<div class="ck-min-meta">',
+        '<span class="ck-min-date"></span>',
+        '<span class="ck-min-week"></span>',
+        '<span class="ck-min-sec"><span class="ck-min-sec-num">00</span><span class="ck-min-sec-unit">秒</span></span>',
+        "</div>",
+        "</div>",
         "</div>",
       ].join("");
 
@@ -183,7 +207,14 @@
         week: ctx.root.querySelector(".ck-week"),
         ampm: ctx.root.querySelector(".ck-ampm"),
         secNum: ctx.root.querySelector(".ck-sec-num"),
+        minHh: ctx.root.querySelector(".ck-min-hh"),
+        minMm: ctx.root.querySelector(".ck-min-mm"),
+        minDate: ctx.root.querySelector(".ck-min-date"),
+        minWeek: ctx.root.querySelector(".ck-min-week"),
+        minSecNum: ctx.root.querySelector(".ck-min-sec-num"),
+        minAmpm: ctx.root.querySelector(".ck-min-ampm"),
       };
+      this.el.classList.toggle("is-minimal", styleSetting(ctx.settings) === "minimal");
       this.animate = !(ctx.appearance && ctx.appearance.reducedMotion);
       this.syncAppearance(ctx.appearance);
       applyTheme(this.el, ctx.theme);
@@ -210,7 +241,10 @@
 
     onSizeChanged: function (size) {
       var height = size && size.h ? size.h : 0;
-      if (this.el) this.el.classList.toggle("is-short", height > 0 && height < 96);
+      if (!this.el) return;
+      this.el.classList.toggle("is-low", height > 0 && height < 140);
+      this.el.classList.toggle("is-tight", height > 0 && height < 120);
+      this.el.classList.toggle("is-short", height > 0 && height < 96);
     },
 
     onVisibilityChanged: function (visible) {
@@ -243,12 +277,20 @@
       var settings = this.ctx.settings || {};
       var format24h = boolSetting(settings.format24h, true);
       var showSeconds = boolSetting(settings.showSeconds, true);
+      var minimal = styleSetting(settings) === "minimal";
       var parts = formatParts(new Date(), format24h);
+
+      this.el.classList.toggle("is-minimal", minimal);
 
       for (var i = 0; i < this.digits.length; i++) {
         var ch = parts.digits[i];
         var digit = this.digits[i];
-        if (force) {
+        if (minimal) {
+          // 极简样式下翻页页片不可见：同步状态并清掉在途动画，切回翻页时直接显示当前值。
+          clearFinish(digit);
+          digit.el.classList.remove("is-flip");
+          this.shown[i] = ch;
+        } else if (force) {
           setDigitStatic(digit, ch);
           this.shown[i] = ch;
         } else if (this.shown[i] !== ch) {
@@ -265,6 +307,15 @@
       if (this.els.ampm) {
         setText(this.els.ampm, parts.ampm);
         this.els.ampm.classList.toggle("ck-off", format24h);
+      }
+      setText(this.els.minHh, parts.hh);
+      setText(this.els.minMm, parts.mm);
+      setText(this.els.minDate, parts.date);
+      setText(this.els.minWeek, parts.week);
+      setText(this.els.minSecNum, parts.seconds);
+      if (this.els.minAmpm) {
+        setText(this.els.minAmpm, parts.ampm);
+        this.els.minAmpm.classList.toggle("ck-off", format24h);
       }
       this.el.classList.toggle("ck-hide-sec", !showSeconds);
       if (this.el.setAttribute) this.el.setAttribute("aria-label", parts.full);

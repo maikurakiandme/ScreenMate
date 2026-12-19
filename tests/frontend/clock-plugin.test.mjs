@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const pluginPath = path.join(repoRoot, "plugins", "clock", "index.js");
+const stylePath = path.join(repoRoot, "plugins", "clock", "style.css");
 const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "plugins", "clock", "manifest.json"), "utf8"));
 
 /* ---- 假 DOM -------------------------------------------------------------- */
@@ -76,6 +77,12 @@ function makeClockRoot() {
     ".ck-week": fakeEl("ck-week"),
     ".ck-ampm": fakeEl("ck-ampm"),
     ".ck-sec-num": fakeEl("ck-sec-num"),
+    ".ck-min-hh": fakeEl("ck-min-hh"),
+    ".ck-min-mm": fakeEl("ck-min-mm"),
+    ".ck-min-date": fakeEl("ck-min-date"),
+    ".ck-min-week": fakeEl("ck-min-week"),
+    ".ck-min-sec-num": fakeEl("ck-min-sec-num"),
+    ".ck-min-ampm": fakeEl("ck-min-ampm"),
   };
 
   const digits = [];
@@ -351,6 +358,62 @@ test("减少动效：跳过翻页直接落定；翻页中途关掉动效会立�
   assert.equal(normal.timeouts.size, 0, "收尾定时器已清理");
 });
 
+test("极简大字样式：根节点类名 / 大号时间与附注 / 24 与 12 小时制", () => {
+  const app = boot({ settings: { style: "minimal", format24h: true, showSeconds: true } });
+  assert.ok(app.clock.classes.has("is-minimal"));
+  assert.equal(app.named[".ck-min-hh"].textContent, "14");
+  assert.equal(app.named[".ck-min-mm"].textContent, "05");
+  assert.equal(app.named[".ck-min-date"].textContent, "12月18日");
+  assert.equal(app.named[".ck-min-week"].textContent, "星期五");
+  assert.equal(app.named[".ck-min-sec-num"].textContent, "42");
+  assert.ok(app.named[".ck-min-ampm"].classes.has("ck-off"), "24 小时制隐藏上午下午");
+  assert.match(app.clock.attrs["aria-label"], /14:05:42/);
+
+  // 分钟变化：极简样式不触发翻页动画，文本直接更新
+  app.setNow(2026, 11, 18, 14, 6, 7);
+  app.tick();
+  assert.equal(app.named[".ck-min-mm"].textContent, "06");
+  assert.equal(app.named[".ck-min-sec-num"].textContent, "07");
+  app.digits.forEach((d) => assert.ok(!d.classes.has("is-flip"), "极简样式不翻页"));
+  assert.equal(app.timeouts.size, 0, "没有翻页收尾定时器");
+
+  // 12 小时制：极简样式同步上下午
+  app.setNow(2026, 11, 18, 19, 8, 12);
+  app.def.onSettingsChanged({ style: "minimal", format24h: false, showSeconds: true });
+  assert.equal(app.named[".ck-min-hh"].textContent, "07");
+  assert.equal(app.named[".ck-min-mm"].textContent, "08");
+  assert.equal(app.named[".ck-min-ampm"].textContent, "下午");
+  assert.ok(!app.named[".ck-min-ampm"].classes.has("ck-off"));
+
+  // 关闭秒窗：根节点类名同时控制翻页秒窗与极简秒段
+  app.def.onSettingsChanged({ style: "minimal", format24h: false, showSeconds: false });
+  assert.ok(app.clock.classes.has("ck-hide-sec"));
+});
+
+test("样式切换：极简 → 翻页直接显示当前时间（不补翻页）", () => {
+  const app = boot({ settings: { style: "minimal" } });
+  app.setNow(2026, 11, 18, 15, 9, 20);
+  app.tick();
+  assert.equal(app.named[".ck-min-hh"].textContent, "15");
+  assert.equal(app.named[".ck-min-mm"].textContent, "09");
+
+  app.def.onSettingsChanged({ style: "flip", format24h: true, showSeconds: true });
+  assert.ok(!app.clock.classes.has("is-minimal"));
+  assert.equal(shownDigits(app), "1509", "切回翻页后直接落定到当前时间");
+  app.digits.forEach((d) => assert.ok(!d.classes.has("is-flip")));
+  assert.equal(app.timeouts.size, 0);
+});
+
+test("极简字号：宽 / 高两套档位分别声明并用 min() 取较小值（窄而矮不溢出）", () => {
+  const css = fs.readFileSync(stylePath, "utf8");
+  assert.match(css, /--ck-min-size:\s*min\(var\(--ck-min-w-size\),\s*var\(--ck-min-h-size\)\)/);
+  assert.match(css, /--ck-min-lh:\s*min\(var\(--ck-min-w-lh\),\s*var\(--ck-min-h-lh\)\)/);
+  assert.match(css, /@container[\s\S]*?--ck-min-w-size:/, "宽度档写 --ck-min-w-*");
+  assert.match(css, /\.clock\.is-low\s*\{[\s\S]*?--ck-min-h-size:/, "高度档写 --ck-min-h-*");
+  assert.equal((css.match(/--ck-min-size:/g) || []).length, 1, "档位规则不直接覆盖最终 --ck-min-size");
+  assert.equal((css.match(/--ck-min-lh:/g) || []).length, 1, "档位规则不直接覆盖最终 --ck-min-lh");
+});
+
 test("主题调色板来自 manifest theme.providers（注入 CSS 变量）", () => {
   const app = boot();
   const providers = manifest.theme.providers;
@@ -374,8 +437,16 @@ test("尺寸紧凑态：高度过矮加 is-short；高对比度切换 is-hc", ()
   const app = boot();
   app.def.onSizeChanged({ w: 620, h: 80 });
   assert.ok(app.clock.classes.has("is-short"), "矮卡片收紧");
-  app.def.onSizeChanged({ w: 620, h: 160 });
+  app.def.onSizeChanged({ w: 620, h: 130 });
   assert.ok(!app.clock.classes.has("is-short"));
+  assert.ok(app.clock.classes.has("is-low"), "矮于 140 时极简字号降一档");
+  assert.ok(!app.clock.classes.has("is-tight"));
+  app.def.onSizeChanged({ w: 620, h: 110 });
+  assert.ok(app.clock.classes.has("is-tight"), "矮于 120 时再降一档");
+  app.def.onSizeChanged({ w: 620, h: 180 });
+  assert.ok(!app.clock.classes.has("is-short"));
+  assert.ok(!app.clock.classes.has("is-low"));
+  assert.ok(!app.clock.classes.has("is-tight"));
 
   app.def.onAppearanceChanged({
     performanceTier: "balanced",

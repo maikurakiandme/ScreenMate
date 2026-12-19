@@ -179,7 +179,8 @@ RUNTIME_CSS_VARS = {
     # 时钟 / 月历插件的调色板（manifest theme.providers → JS 注入到插件根节点）
     "ck-case", "ck-case-edge", "ck-flap-top", "ck-flap-bottom", "ck-hinge",
     "ck-ink", "ck-ink-muted", "ck-accent", "ck-on-accent",
-    "ck-size", "ck-lh",
+    "ck-size", "ck-lh", "ck-min-size", "ck-min-lh",
+    "ck-min-w-size", "ck-min-w-lh", "ck-min-h-size", "ck-min-h-lh",
     "cal-paper", "cal-paper-edge", "cal-paper-shade",
     "cal-ink", "cal-ink-muted", "cal-accent", "cal-on-accent",
     "cal-metal", "cal-metal-hi",

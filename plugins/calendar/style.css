@@ -1,5 +1,6 @@
 /*
- * 月历插件 v2 样式：桌面纸质月历页（暖白纸面 + 墨色数字 + 朱红今日标记 + 金属装订环）。
+ * 月历插件 v2.1 样式：桌面纸质月历页（暖白纸面 + 墨色数字 + 朱红今日标记 + 金属装订环 +
+ * 可选的节日 / 公休日小标签）。
  *
  * 合规（docs/design/40 / 42）：
  * - 颜色只用 token 与 manifest theme.providers 注入的 --cal-* 变量（JS 注入到 .calendar）；
@@ -148,6 +149,30 @@
   white-space: nowrap;
 }
 
+.cal-hero-note {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-weight: var(--font-weight-semi-bold);
+  color: var(--cal-accent);
+  white-space: nowrap;
+}
+
+.cal-hero-note:empty {
+  display: none;
+}
+
+.cal-hero-lunar {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-weight: var(--font-weight-regular);
+  color: var(--cal-ink-muted);
+  white-space: nowrap;
+}
+
+.cal-hero-lunar:empty {
+  display: none;
+}
+
 .cal-hero-year {
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
@@ -194,9 +219,57 @@
 
 .cal-cell {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-width: 0;
+}
+
+/* 农历与节日 / 公休标签各占一行：开关独立，同一天两行同时显示、互不隐藏。
+   两行都固定行高，保证有 / 无标签的格子对齐。 */
+.cal-lunar {
+  display: block;
+  height: var(--line-height-caption);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  color: var(--cal-ink-muted);
+  white-space: nowrap;
+}
+
+.cal-tag {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--line-height-caption);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  white-space: nowrap;
+}
+
+.cal-fest {
+  color: var(--cal-accent);
+  font-weight: var(--font-weight-semi-bold);
+}
+
+.cal-state {
+  color: var(--cal-accent);
+  font-weight: var(--font-weight-semi-bold);
+}
+
+.cal-state.is-work {
+  color: var(--cal-ink-muted);
+}
+
+.cal-cell.is-out .cal-tag,
+.cal-cell.is-out .cal-lunar {
+  opacity: 0.72;
+}
+
+/* 关闭的开关对应行不占高（DOM 里也不生成对应 span，这里做双保险） */
+.calendar.is-plain .cal-tag,
+.calendar.is-no-lunar .cal-lunar {
+  display: none;
 }
 
 .cal-num {
@@ -248,9 +321,9 @@
   }
 }
 
-/* ---- 窄卡（< 22em）：今日收起顶部横条，月网格放下方 ---- */
+/* ---- 窄卡（< 24em）：今日收起顶部横条，月网格放下方（给标签留出列宽） ---- */
 
-@container (max-width: 22em) {
+@container (max-width: 24em) {
   .cal-sheet {
     padding: var(--space-6) var(--space-12) var(--space-12);
   }
@@ -274,8 +347,8 @@
 
   .cal-hero-num {
     order: 1;
-    font-size: var(--font-size-large-title);
-    line-height: var(--line-height-large-title);
+    font-size: var(--font-size-title);
+    line-height: var(--line-height-title);
   }
 
   .cal-hero-month {
@@ -291,8 +364,16 @@
     color: var(--cal-ink-muted);
   }
 
-  .cal-hero-year {
+  .cal-hero-note {
     order: 4;
+  }
+
+  .cal-hero-lunar {
+    order: 5;
+  }
+
+  .cal-hero-year {
+    order: 6;
   }
 
   .cal-grid {
@@ -305,12 +386,29 @@
     font-size: var(--font-size-caption);
     line-height: var(--line-height-caption);
   }
+
+  /* 窄卡三行（日期 + 农历 + 节日 / 休班）时行距收紧一档，5 行仍能装进 2×2 卡片 */
+  .cal-lunar,
+  .cal-tag {
+    height: var(--space-12);
+    line-height: var(--space-12);
+  }
+}
+
+/* ---- 较窄（< 18em）：有休 / 班的格子只留单字「休」/「班」（语义不靠颜色也不靠圆点）；
+   纯节日保留 2 字简称；农历文字始终保留 ---- */
+
+@container (max-width: 18em) {
+  .cal-tag.is-with-state .cal-fest {
+    display: none;
+  }
 }
 
 /* ---- 很窄（< 15em）：收起年份，进一步收紧 ---- */
 
 @container (max-width: 15em) {
-  .cal-hero-year {
+  .cal-hero-year,
+  .cal-hero-lunar {
     display: none;
   }
 
@@ -382,8 +480,18 @@
   border-right-color: var(--stroke-divider);
 }
 
-.calendar.is-hc .cal-hero-month {
+.calendar.is-hc .cal-hero-month,
+.calendar.is-hc .cal-hero-note,
+.calendar.is-hc .cal-hero-lunar,
+.calendar.is-hc .cal-fest,
+.calendar.is-hc .cal-state,
+.calendar.is-hc .cal-lunar,
+.calendar.is-hc .cal-tag {
   color: var(--text-primary);
+}
+
+.calendar.is-hc .cal-state.is-work {
+  color: var(--text-secondary);
 }
 
 .calendar.is-hc .cal-hero-num,
@@ -426,9 +534,13 @@
   .cal-hero-month,
   .cal-hero-num,
   .cal-hero-week,
+  .cal-hero-note,
+  .cal-hero-lunar,
   .cal-hero-year,
   .cal-week span,
-  .cal-num {
+  .cal-num,
+  .cal-lunar,
+  .cal-tag {
     color: CanvasText;
   }
 

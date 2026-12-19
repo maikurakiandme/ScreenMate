@@ -364,8 +364,8 @@ description / iconGlyph）、宿主版本要求（`minAppVersion`）、能力白
 
 | 插件 | id | 版本 | 分类 | 权限 | 说明 |
 |---|---|---|---|---|---|
-| 时钟 | `clock` | 2.0.0 | time | `time` | 机械翻页风格（4 位翻页页片 + 秒窗 + 日期）；12/24 小时制；调色板来自 `theme.providers`；容器查询降档 + `onSizeChanged` 紧凑态；reduced-motion 关翻页 |
-| 月历 | `calendar` | 2.0.0 | calendar | — | 桌面纸质月历（今日大号日期 + 固定 6 行整月网格）；今日圆形强调标记 + `aria-current="date"`；周起始日设置；调色板来自 `theme.providers` |
+| 时钟 | `clock` | 2.1.0 | time | `time` | 机械翻页（默认）+ 极简大字两种样式（`style` 设置）；4 位翻页页片 + 秒窗 + 日期；12/24 小时制；调色板来自 `theme.providers`；容器查询降档 + `onSizeChanged` 紧凑态；reduced-motion 关翻页；见 [46](46-clock-calendar-enhancements.md) |
+| 月历 | `calendar` | 2.1.0 | calendar | — | 桌面纸质月历（今日大号日期 + 按当月周数的整月网格）；今日圆形强调标记 + `aria-current="date"`；周起始日设置；独立开关节日 / 公休日标注（`showHolidays`，离线数据 + 窄卡单字休 / 班）与农历（`showLunar`，内嵌 1901–2100 年表，不用 Intl）；调色板来自 `theme.providers`；见 [46](46-clock-calendar-enhancements.md) |
 | 系统监控 | `sysmon` | 1.2.0 | system | `system-stats` | 实例级定时器/GPU 节点；厂商标识色来自 `theme.providers`；`onSizeChanged` 紧凑态 |
 | 天气 | `weather` | 3.0.0 | weather | `net` | 完整天气面板（实况/逐时/7 天/空气/天文）+ 整卡连续天气场景（内联 SVG 形状 + CSS 动画，颜色来自 17 项 `theme.providers` 调色板）；IP 自动定位 + 多地点（区县级地理编码）；设计记录见 [43](43-weather-plugin.md) |
 | Token 用量 | `token-usage` | 1.3.0 | finance | `net` | 缓存迁到 `ctx.storage`；品牌色来自 `theme.providers`（去掉 JS 颜色常量）；实例级状态 |

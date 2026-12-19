@@ -22,6 +22,14 @@
 
   --ck-size: var(--font-size-display);
   --ck-lh: var(--line-height-display);
+  /* 极简大字默认比翻页版再大一档（1.4× ≈ 95px）；宽 / 高两套档位分开写，最终取较小值，
+     避免「窄而矮」的卡片被高度档覆盖宽度档而横向溢出。 */
+  --ck-min-w-size: calc(var(--font-size-display) * 1.4);
+  --ck-min-w-lh: calc(var(--line-height-display) * 1.15);
+  --ck-min-h-size: calc(var(--font-size-display) * 1.4);
+  --ck-min-h-lh: calc(var(--line-height-display) * 1.15);
+  --ck-min-size: min(var(--ck-min-w-size), var(--ck-min-h-size));
+  --ck-min-lh: min(var(--ck-min-w-lh), var(--ck-min-h-lh));
 
   display: flex;
   align-items: center;
@@ -328,6 +336,99 @@
   color: var(--ck-ink-muted);
 }
 
+/* ---- 极简大字样式（style = minimal）：无机身 / 页片，超大数字 + 一行附注 ---- */
+
+.clock:not(.is-minimal) .ck-minimal {
+  display: none;
+}
+
+.clock.is-minimal .ck-plate {
+  display: none;
+}
+
+.ck-minimal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ck-ink);
+  /* 没有不透明机身底板：低卡片不透明度 / 亮壁纸下靠柔和暗影兜底可读性 */
+  text-shadow: var(
+    --glass-text-shadow,
+    0 var(--space-2) var(--space-8) color-mix(in srgb, var(--ck-case) 65%, transparent)
+  );
+}
+
+.ck-min-time {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-4);
+  font-family: var(--font-family-display);
+  font-size: var(--ck-min-size);
+  line-height: var(--ck-min-lh);
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+
+.ck-min-colon {
+  color: var(--ck-ink-muted);
+}
+
+.ck-min-ampm {
+  font-family: var(--font-family-text);
+  font-size: var(--font-size-body-large);
+  line-height: var(--line-height-body-large);
+  font-weight: var(--font-weight-semi-bold);
+  letter-spacing: 0;
+  color: var(--ck-accent);
+  white-space: nowrap;
+}
+
+.ck-min-ampm.ck-off {
+  display: none;
+}
+
+.ck-min-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-12);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  color: var(--ck-ink-muted);
+  white-space: nowrap;
+}
+
+.ck-min-date {
+  color: var(--ck-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-min-sec {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-min-sec-num {
+  color: var(--ck-accent);
+  font-weight: var(--font-weight-semi-bold);
+}
+
+.clock.ck-hide-sec .ck-min-sec {
+  display: none;
+}
+
 /* ---- 自适应：宽度用容器查询，高度紧凑态用 onSizeChanged 的 .is-short ---- */
 
 @container (max-width: 24em) {
@@ -393,10 +494,69 @@
   }
 }
 
+/* 极简大字的宽度降档（放在翻页降档之后，字号独立） */
+@container (max-width: 30em) {
+  .clock {
+    --ck-min-w-size: var(--font-size-display);
+    --ck-min-w-lh: var(--line-height-display);
+  }
+}
+
+@container (max-width: 24em) {
+  .clock {
+    --ck-min-w-size: var(--font-size-large-title);
+    --ck-min-w-lh: var(--line-height-large-title);
+  }
+
+  .ck-min-ampm {
+    font-size: var(--font-size-body);
+    line-height: var(--line-height-body);
+  }
+}
+
+@container (max-width: 16em) {
+  .clock {
+    --ck-min-w-size: var(--font-size-title);
+    --ck-min-w-lh: var(--line-height-title);
+  }
+
+  .ck-min-meta {
+    gap: var(--space-8);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+  }
+}
+
+@container (max-width: 11em) {
+  .clock {
+    --ck-min-w-size: var(--font-size-subtitle);
+    --ck-min-w-lh: var(--line-height-subtitle);
+  }
+
+  .ck-min-ampm {
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+  }
+}
+
+/* 高度受限：先降一档字号，再收起附注（极简样式优先保住时间）；与宽度档取较小值 */
+.clock.is-low {
+  --ck-min-h-size: var(--font-size-display);
+  --ck-min-h-lh: var(--line-height-display);
+}
+
+/* 再矮一点（< 120）：极简样式降到 40px 档，保证时间与附注都放得下 */
+.clock.is-tight {
+  --ck-min-h-size: var(--font-size-large-title);
+  --ck-min-h-lh: var(--line-height-large-title);
+}
+
 /* 高度很矮（自由布局被压扁）：优先保住数字，收起侧栏与内边距 */
 .clock.is-short {
   --ck-size: var(--font-size-large-title);
   --ck-lh: var(--line-height-large-title);
+  --ck-min-h-size: var(--font-size-large-title);
+  --ck-min-h-lh: var(--line-height-large-title);
 }
 
 .clock.is-short .ck-plate {
@@ -405,6 +565,11 @@
 
 .clock.is-short .ck-side {
   display: none;
+}
+
+.clock.is-short .ck-min-meta {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
 }
 
 /* ---- 减少动态效果：翻页直接落定（JS 也会跳过翻页） ---- */
@@ -467,6 +632,25 @@
   color: var(--on-accent);
 }
 
+.clock.is-hc .ck-minimal {
+  text-shadow: none;
+}
+
+.clock.is-hc .ck-min-time,
+.clock.is-hc .ck-min-date {
+  color: var(--text-primary);
+}
+
+.clock.is-hc .ck-min-colon,
+.clock.is-hc .ck-min-meta {
+  color: var(--text-secondary);
+}
+
+.clock.is-hc .ck-min-ampm,
+.clock.is-hc .ck-min-sec-num {
+  color: var(--accent-base);
+}
+
 @media (forced-colors: active) {
   .ck-plate,
   .ck-top,
@@ -505,5 +689,19 @@
   .ck-ampm {
     background: Highlight;
     color: HighlightText;
+  }
+
+  .ck-minimal,
+  .ck-min-time,
+  .ck-min-date,
+  .ck-min-colon,
+  .ck-min-meta {
+    color: CanvasText;
+    text-shadow: none;
+  }
+
+  .ck-min-ampm,
+  .ck-min-sec-num {
+    color: Highlight;
   }
 }

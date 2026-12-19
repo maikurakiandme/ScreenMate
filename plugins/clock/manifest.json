@@ -3,9 +3,9 @@
   "name": "时钟",
   "icon": "🕒",
   "iconGlyph": "E823",
-  "description": "机械翻页风格时钟：大号翻页数字、日期与秒窗，支持 12 / 24 小时制",
+  "description": "机械翻页与极简大字两种样式：大号时间、日期与秒窗，支持 12 / 24 小时制",
   "author": "ScreenMate",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
@@ -68,6 +68,21 @@
     }
   },
   "settings": [
+    {
+      "key": "style",
+      "type": "select",
+      "label": "外观样式",
+      "default": "flip",
+      "options": [
+        "flip",
+        "minimal"
+      ],
+      "optionLabels": {
+        "flip": "机械翻页",
+        "minimal": "极简大字（更大、更简洁）"
+      },
+      "description": "极简大字去掉机身与页片，只保留大号时间与一行日期"
+    },
     {
       "key": "format24h",
       "type": "boolean",
