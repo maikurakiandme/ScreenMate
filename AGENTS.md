@@ -13,11 +13,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.29.2**（2026-12-19 发布：**补丁版**——Token 用量设置页密钥管理重做（只列在用的厂商 + 下拉框添加，内置 `token-usage` 2.2.0，docs/design/12 v2.2.0；manifest `secrets[].description`，docs/design/42 §2.3；设置组件「密钥列表」+ `LinkButtonStyle`，docs/design/40 §七）；
-  上一版 v1.29.1 为补丁版——系统监控 v2.1.0（遥测车道）+ Token 用量 v2.1.0（配额账本）；
-  更早 v1.29.0 用量 v2.0.0（7 家国内厂商 + 配速盘 + 余额卡）/ 系统监控 v2.0.0 / 天气 3.5.0 / v1.28.0 时钟极简大字 + 月历农历节日 / v1.27.x 时钟月历拟物重做 / v1.26.0 天气 v8 / v1.25.0 智能卡片底色 / v1.24.0 网络壁纸 v2 / v1.23.x 天气迭代 / v1.20~1.21 插件市场 / v1.19 R8 隔离与插件规范，
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.29.3**（2026-12-19 发布：**补丁版**——删除插件市场相关功能：设置 → 插件页市场区 / 索引仓库 / 来源记录 / 市场探针 `--market-probe` / `--market-source` / 版本选择窗口全移除；本地导入保留同 id 升级替换 + 失败回滚（`PluginInstaller`，去掉 `PluginInstallOptions` 与 sha256 校验）；manifest 删除可选 `screenshot` 字段与校验；原方案归档 docs/archive/11-plugin-market.md，docs/design/42 §十 改为已删除说明）；
+  上一版 v1.29.2 为补丁版——Token 用量设置页密钥管理重做（只列在用的厂商 + 下拉框添加，`token-usage` 2.2.0）；
+  更早 v1.29.1 系统监控 v2.1.0（遥测车道）+ Token 用量 v2.1.0（配额账本）/ v1.29.0 用量 v2.0.0 / 系统监控 v2.0.0 / 天气 3.5.0 / v1.28.0 时钟极简大字 + 月历农历节日 / v1.27.x 时钟月历拟物重做 / v1.26.0 天气 v8 / v1.25.0 智能卡片底色 / v1.24.0 网络壁纸 v2 / v1.23.x 天气迭代 / v1.20~1.21 插件市场（已删）/ v1.19 R8 隔离与插件规范，
   **更早见 [CHANGELOG.md](CHANGELOG.md)**），
-  **开发中的版本号 `1.29.3-dev`**（csproj 里的 `<Version>`）；**开发中未发布**：删除插件市场相关功能（设置 → 插件页市场区 / 索引仓库 / 市场探针 / 来源记录全移除；本地导入与同 id 升级替换保留，归档见 docs/archive/11-plugin-market.md）。
+  **开发中的版本号 `1.29.4-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -46,6 +46,24 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
 - **下一轮待办（2026-12-19 收工交接，按优先级）**：
+  - **已完成并随 v1.29.3 发布（2026-12-19）：删除插件市场相关功能**：
+    删除 `PluginMarketClient/Index/Rules/Service`、`InstalledPluginStore`、`PluginMarketCoordinator`、`MarketProbe`、
+    `PluginsPage.Market.cs`、`PluginVersionPickerWindow`、`PluginMarketTests`、`tools/build-market-index.py`；
+    接线清理（`App.xaml.cs` / `AppPaths` / `ProbeDispatcher` / `UpdateConfiguration` / `CommandLineOptions` / `SettingsWindow` / `PluginsPage`）；
+    设置页行尾恢复「id · vX · 内置」，DetailsExpander 去掉市场句；
+    保留本地导入的同 id 升级替换 + 失败回滚（`PluginInstaller` 去掉 `PluginInstallOptions` / `PluginPackageHash`，
+    `PluginService` 去掉 `ImportMarketPackage` / `InstalledRecord` / 来源记录）；manifest 删可选 `screenshot` 字段（解析 / 规范 42 / `check-plugins.py` / 测试）；
+    `docs/research/11-plugin-market.md` 移入 `docs/archive/` 并加退役头（§六 R8 隔离仍现行，代码注释引用改指归档路径）；
+    同步更新 AGENTS / docs/README / archive/README / design 01/02/03/12/42 / research 00/10；
+    用户确认删除本地副本 `dist/ScreenMate-Plugins` 与 `../ScreenMate-Plugins`（GitHub 远程仓库待用户自行归档/删除）；
+    验证：`tools/check.ps1` 全绿（1149 .NET / 211 前端），`--plugins-probe` exit=0（ready:5 / clock ticks True）、
+    `--isolation-probe 3` exit=0 verdict PASS、`settings-pages.ps1` 冒烟通过（7 页 + 插件设置页、无 ERROR）；
+    发版走 `release.ps1 -Publish -Yes`（4 附件齐全、Release URL 校验通过），本机增量实测 GitHub feed 超时 30s，
+    改用 `--update-now --update-source dist\vp` 本地源验收：delta 1.29.2→1.29.3 **4.41s 基包对上**，
+    正式实例已升级到 v1.29.3 并自动拉起（5 个插件加载正常）。
+    **剩余观察**：真机设置 → 插件页目检（市场区确实消失、已安装列表 / 启用 / 排序 / 卸载手感）；
+    `%APPDATA%\ScreenMate\plugin-market` 缓存目录未删（用户数据，未获删授权，现已不再读写）；
+    旧 `installed-plugins.json` 若存在也不再读写；GitHub 远程仓库 `ScreenMate-Plugins` 待用户自行归档/删除。
   - **已完成并随 v1.29.2 发布（2026-12-19）：Token 用量设置页密钥管理重做（只列在用的厂商 + 下拉框添加）**：
     规则下沉 `Plugins/PluginSecretPanelState`（Visible = 已配置 ∪ 本次添加，manifest 顺序；Available = 其余；单密钥插件始终显示、不出下拉框；Add/Dismiss/SetConfigured），12 项单测；
     `App/Settings/SecretListEditor.cs`（从 PluginPage 拆出，PluginPage 回到 295 行，满足 600 行预算）；
