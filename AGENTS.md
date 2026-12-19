@@ -19,7 +19,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   上一版 v1.26.0 为功能版——天气卡片 v8（24h 图内刻度 / 7 天竖向温标条 / 指标图标 / 其他地点轮换 / 场景交叉淡入淡出，见 [docs/design/43](docs/design/43-weather-plugin.md) §十五）；
   更早 v1.25.0 智能卡片底色 / v1.24.0 网络壁纸 v2 / v1.23.x 天气插件迭代 / v1.20~1.21 插件市场 / v1.19 R8 隔离与插件规范，
   **更早见 [CHANGELOG.md](CHANGELOG.md)**），
-  **开发中的版本号 `1.27.1-dev`**（csproj 里的 `<Version>`）。
+  **开发中的版本号 `1.27.2-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -47,6 +47,15 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
 - **下一轮待办（2026-12-19 收工交接，按优先级）**：
+  - **已完成并随 v1.27.1 发布（2026-12-19）：开关插件后卡片变空白 + 重新启用的插件不显示（两个前端 bug 修复）**：
+    ① 清单同步不再移动 iframe 节点（移动 = iframe 重新加载；重排把就绪卡片全重挂 → 整屏卡片空白、只能重启）→
+    卡片顺序改用 CSS `order`（`plugin-host.js` `syncOnce`）；
+    ② 自由布局自动补位先按 layout 落位再量矩形、壁纸层不算避让障碍（顺序反了 + 壁纸铺满整屏 = 处处重叠 →
+    新卡片叠到左上角被盖住，直到「重置为网格」）；（`dashboard.js` `applyLayout` / `ensureFreeLayoutEntries`）；
+    两条前端回归测试（`tests/frontend/dashboard-edit-plugins.test.mjs` 各补 1 条，已验证去掉修复会红）；
+    真 WebView2 探针复现并验证修复；发版走 `release.ps1 -Publish`（push 首次连接重置，重试通过），
+    delta 1.27.0→1.27.1 4.68s 基包对上，正式实例已升级到 v1.27.1 并自动拉起。
+    **剩余观察**：真副屏目检（设置里开关中间位置的插件后其它卡片不受影响、重启后重新启用的插件落在空位上）。
   - **已完成并随 v1.27.0 发布（2026-12-19）：时钟 / 月历插件 v2 拟物重做 + 删除台灯与倒数日**：
     时钟 v2.0.0（机械翻页钟：4 片翻页页片 + 中缝铰链 + 透视翻页动画 + 冒号黄铜圆点 + 日期星期 + 凹槽秒窗 + 12h 上午/下午徽标；
     9 色板 `theme.providers` → JS 注入 `--ck-*`；容器查询 4 档 + `onSizeChanged` 矮卡紧凑态；reduced-motion 跳过翻页并即时落定；
