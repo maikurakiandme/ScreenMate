@@ -13,8 +13,9 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.27.0**（2026-12-19 发布：**功能版**——时钟 / 月历插件 v2 拟物重做
-  （机械翻页钟 + 纸质桌面月历），并删除台灯、倒数日两个内置插件；见 [docs/design/42](docs/design/42-plugin-standard.md) §十一）；
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.27.1**（2026-12-19 发布：**修复版**——设置里开关插件后副屏卡片变空白（清单同步不再移动 iframe 节点、改用 CSS `order`）
+  + 重新启用的插件在自由布局里叠到别的卡片底下不可见（先落位再量矩形、壁纸不算避让障碍），见 [docs/design/23](docs/design/23-layout-editor-grid-snap.md) §4.9）；
+  上一版 v1.27.0 为功能版——时钟 / 月历插件 v2 拟物重做（机械翻页钟 + 纸质桌面月历），并删除台灯、倒数日两个内置插件；见 [docs/design/42](docs/design/42-plugin-standard.md) §十一）；
   上一版 v1.26.0 为功能版——天气卡片 v8（24h 图内刻度 / 7 天竖向温标条 / 指标图标 / 其他地点轮换 / 场景交叉淡入淡出，见 [docs/design/43](docs/design/43-weather-plugin.md) §十五）；
   更早 v1.25.0 智能卡片底色 / v1.24.0 网络壁纸 v2 / v1.23.x 天气插件迭代 / v1.20~1.21 插件市场 / v1.19 R8 隔离与插件规范，
   **更早见 [CHANGELOG.md](CHANGELOG.md)**），
@@ -510,6 +511,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
       `tests/frontend/plugin-frame-sdk.test.mjs`）。
     - **设置保存 / 插件变更后不许 `Navigate` / `Reload` 整页重载**：走 `DashboardHost.RefreshContent` /
       `SendRuntimeConfig` / `NotifyPluginsChanged` 事件，页面 `PluginHost.sync` 增量 mount / unmount / update。
+      **清单同步时不许移动已有卡片节点**（不用 `appendChild` / `insertBefore` 重排）：移动 iframe 节点 =
+      iframe 重新加载；旧实现启用排在中间的插件会把就绪卡片全重挂 → 整屏卡片变空白、只能重启
+      （2026-12-19 真机）。卡片顺序用 CSS `order`（`plugin-host.js` `syncOnce`），`.grid` 是 grid 容器。
+      自由布局自动补位（`dashboard.js` `applyLayout` / `ensureFreeLayoutEntries`）**先按 layout 落位再量矩形**，
+      且**壁纸层不算避让障碍**（铺满整屏 = 处处重叠 → 新卡片叠到左上角被盖住）——见 docs/design/23 §4.9。
     - **数据桥**：SDK 单监听 + 微任务批量（`bridge.batch`）；宿主 `BridgeDispatcher` 支持批次、同批同方法去重
       （权限**逐条**校验）；`PluginSettingsStore` 读缓存 + 文件戳校验（UI 线程不做每插件同步读盘）。
     - **光效只有一个全屏低分辨率 canvas + 每卡 CSS 变量**（`--sm-light-*`，`js/effects.js`）；插件只能

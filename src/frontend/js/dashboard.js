@@ -646,10 +646,13 @@
     if (window.PluginHost && window.PluginHost.setLayoutMode) {
       window.PluginHost.setLayoutMode(free ? "free" : "grid");
     }
-    ensureFreeLayoutEntries();
+    // 先按已有条目落位：ensureFreeLayoutEntries 要量「已落位」卡片的矩形找空位；
+    // 顺序反了（先补位后落位）量到的是卡片还没定位时的临时位置 → 新卡片叠到别人身上、
+    // 被后面的卡片盖住看不见（2026-12-19 真机：重启后重新启用的插件一直不显示）。
     layoutElements().forEach(function (_el, id) {
       applyCardLayout(id);
     });
+    ensureFreeLayoutEntries();
     updateOverflowHints();
     if (window.ScreenEffects) window.ScreenEffects.refresh();
   }
@@ -670,6 +673,8 @@
 
     const existingRects = [];
     layoutElements().forEach(function (el, id) {
+      // 壁纸不参与避让：它铺满整屏，算进去等于「处处都重叠」→ 新卡片永远落在左上角。
+      if (id === WALLPAPER_ID) return;
       if (missing.indexOf(id) >= 0) return;
       const r = rectOf(el);
       if (r.w > 0 && r.h > 0) existingRects.push(r);
@@ -696,6 +701,7 @@
         w: w,
         h: h,
       });
+      applyCardLayout(id);
       existingRects.push(placed);
     });
   }

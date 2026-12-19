@@ -154,6 +154,20 @@
 - **工具条「添加插件」面板（`.sm-add-plugin-popover`）**：编辑模式底部工具条新增「添加插件」按钮，点击在工具条右上方弹出面板，通过 `plugins.listAvailable` 列出当前已安装但未启用的插件（含图标徽标、名称、说明）；点「添加」调用 `plugins.setEnabled({ pluginId, enabled: true })` 立即启用并挂载卡片，由 `layout-engine.js` 的 `placeNewCard` 在自由布局画布上自动寻找不遮挡现有卡片的初始位置并选中，支持连续添加；点击面板外、按 Esc 或点「完成」关闭。
 - **桥权限边界**：`plugins.listAvailable` 与 `plugins.setEnabled` 仅加入 `BridgeCaller.HostOnlyMethods` 与 `BridgeCaller.HostPageMethods`，插件 iframe 一律拒绝调用。
 
+### 4.9 插件启用后不重建 / 不搬动卡片（2026-12-19 真机事故两条）
+
+① **卡片顺序用 CSS `order`，不移动已有卡片节点**（`plugin-host.js` 的 `syncOnce`）。
+移动 DOM 里的 iframe 节点会让它重新加载：旧实现按清单顺序用 `appendChild` 重排，
+设置里**启用一个排在中间的插件**（清单顺序变了）会把早已就绪的其它卡片一起重挂 →
+全部 iframe 变空白、且再也加载不回来，只能重启程序（副屏看起来「所有卡片只剩标题、没有内容」）。
+`.grid` 是 grid 容器，`order` 直接决定卡片显示顺序；自由布局下位置由 `layout.json` 决定，`order` 不影响绝对定位。
+测试：`tests/frontend/dashboard-edit-plugins.test.mjs`（清单顺序变化时只 append 新卡片，已有卡片 `style.order` 更新）。
+
+② **自由布局自动补位：先按 layout 落位，再量矩形找空位；壁纸层不算障碍**（`dashboard.js` 的 `applyLayout` / `ensureFreeLayoutEntries`）。
+顺序反了（先补位后落位）量的不是卡片真正的布局位置；把铺满整屏的壁纸算进避让矩形等于「处处都重叠」→
+新补位的卡片永远落到左上角叠在别的卡片底下（重启后重新启用的插件「就是不显示」，直到「重置为网格」）。
+测试：同文件（自由布局 + 缺失条目的插件 → 补位矩形不与已有卡片重叠、在屏幕内）。
+
 ## 五、数据与桥接
 
 - **布局本体不动**：仍存比例 0..1（`settings.json` 的 `Layout` + `web-data/layout.json`），

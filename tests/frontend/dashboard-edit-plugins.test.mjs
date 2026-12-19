@@ -351,17 +351,20 @@ function bootDashboard(options = {}) {
     },
   };
 
-  const enabledPlugins = [
-    { id: "clock", name: "时钟", host: "p-clock.screenmate.local", size: { w: 2, h: 1 }, minSize: { w: 120, h: 80 } },
-    { id: "weather", name: "天气", host: "p-weather.screenmate.local", size: { w: 2, h: 2 }, minSize: { w: 120, h: 80 } },
-  ];
-  const disabledPlugins = [
-    { id: "calendar", name: "月历", description: "当前月份与今天高亮", iconGlyph: "E787", size: { w: 2, h: 2 }, minSize: { w: 160, h: 160 } },
-  ];
+  const catalog = {
+    clock: { id: "clock", name: "时钟", host: "p-clock.screenmate.local", size: { w: 2, h: 1 }, minSize: { w: 120, h: 80 } },
+    weather: { id: "weather", name: "天气", host: "p-weather.screenmate.local", size: { w: 2, h: 2 }, minSize: { w: 120, h: 80 } },
+    calendar: { id: "calendar", name: "月历", description: "当前月份与今天高亮", iconGlyph: "E787", host: "p-calendar.screenmate.local", size: { w: 2, h: 2 }, minSize: { w: 160, h: 160 } },
+  };
+  const enabledIds = options.enabledPlugins || ["clock", "weather"];
+  const enabledPlugins = enabledIds.map((id) => catalog[id]);
+  const disabledPlugins = Object.keys(catalog)
+    .filter((id) => !enabledIds.includes(id))
+    .map((id) => catalog[id]);
 
   const fetchImpl = async (url) => {
     if (url.includes("layout.json")) {
-      return { ok: true, json: async () => ({ mode: "grid", items: [] }) };
+      return { ok: true, json: async () => options.layout || { mode: "grid", items: [] } };
     }
     if (url.includes("plugins.json")) {
       return { ok: true, json: async () => enabledPlugins.slice() };
@@ -650,4 +653,86 @@ test("智能卡片底色：theme + 壁纸调色板写入根变量，关掉后回
   assert.equal(cardStyle.getPropertyValue("--text-primary"), "");
   assert.equal(cardStyle.getPropertyValue("--glass-fill"), "rgba(26, 26, 26, 0)");
   assert.match(cardStyle.getPropertyValue("--glass-text-shadow"), /var\(--surface-overlay\)/);
+});
+
+// ---- 2026-12-19 真机事故回归：设置里启用排在中间的插件，保存后整屏卡片空白 ----
+// 根因：清单同步时用 appendChild 重排卡片节点 → 移动 iframe 节点会让它重新加载 →
+// 重排把早就就绪的卡片一起重挂，全部 iframe 变空白且再也加载不回来（只能重启）。
+test("插件清单顺序变化（中间启用新插件）不移动已有卡片节点，改用 CSS order 排序", async (t) => {
+  const env = bootDashboard();
+  t.after(() => env.dispose());
+  await sleep(20);
+
+  const grid = env.dom.grid;
+  const clock = env.dom.document.getElementById("plugin-clock");
+  const weather = env.dom.document.getElementById("plugin-weather");
+  assert.ok(clock && weather);
+  assert.equal(clock.style.order, "0");
+  assert.equal(weather.style.order, "1");
+
+  // 启用月历，并把它插到清单中间：clock, calendar, weather（顺序真的变了）
+  const [calendarMeta] = env.disabledPlugins.splice(0, 1);
+  env.enabledPlugins.splice(1, 0, calendarMeta);
+
+  const appended = [];
+  const originalAppend = grid.appendChild.bind(grid);
+  grid.appendChild = (child) => {
+    appended.push(child.id);
+    return originalAppend(child);
+  };
+
+  env.emit("pluginsChanged", {});
+  await sleep(20);
+
+  const calendar = env.dom.document.getElementById("plugin-calendar");
+  assert.ok(calendar, "新启用的插件应挂载");
+  // 只有新卡片被 append；已有卡片节点一个都不许动（动了 iframe 就会重新加载）
+  assert.deepEqual(appended, ["plugin-calendar"]);
+  assert.equal(clock.style.order, "0");
+  assert.equal(calendar.style.order, "1");
+  assert.equal(weather.style.order, "2");
+});
+
+// ---- 2026-12-19 真机事故回归：重启后重新启用的插件在自由布局里不显示 ----
+// 根因：自动补位在「已有卡片还没按 layout 落位」时量矩形（量到的是临时位置），
+// 而且把铺满整屏的壁纸层也当成避让障碍 → 新卡片永远落到左上角叠在别的卡片底下。
+function rectFromStyle(el) {
+  return {
+    x: parseFloat(el.style.left),
+    y: parseFloat(el.style.top),
+    w: parseFloat(el.style.width),
+    h: parseFloat(el.style.height),
+  };
+}
+
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+test("自由布局：重新启用的插件自动补位不与已有卡片重叠（不会被盖住看不见）", async (t) => {
+  const layout = {
+    mode: "free",
+    items: [
+      { id: "weather", x: 0.05, y: 0.05, w: 0.3, h: 0.6 },
+      { id: "clock", x: 0.5, y: 0.1, w: 0.2, h: 0.3 },
+      { id: "wallpaper", x: 0, y: 0, w: 1, h: 1 },
+    ],
+  };
+  const env = bootDashboard({ enabledPlugins: ["clock", "weather", "calendar"], layout });
+  t.after(() => env.dispose());
+  await sleep(20);
+
+  const calendar = env.dom.document.getElementById("plugin-calendar");
+  const clock = env.dom.document.getElementById("plugin-clock");
+  const weather = env.dom.document.getElementById("plugin-weather");
+  assert.ok(calendar && clock && weather);
+
+  const cal = rectFromStyle(calendar);
+  assert.ok(cal.w > 0 && cal.h > 0, "新卡片应被赋予宽高");
+  assert.ok(
+    cal.x >= 0 && cal.y >= 0 && cal.x + cal.w <= 1920 && cal.y + cal.h <= 1080,
+    `新卡片应落在屏幕可见范围内（实际 ${JSON.stringify(cal)}）`
+  );
+  assert.equal(rectsOverlap(cal, rectFromStyle(clock)), false, "不应叠在时钟上");
+  assert.equal(rectsOverlap(cal, rectFromStyle(weather)), false, "不应叠在天气上");
 });

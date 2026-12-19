@@ -431,7 +431,7 @@
       if (!wanted.has(id)) unmount(id);
     });
 
-    (manifest || []).forEach(function (meta) {
+    (manifest || []).forEach(function (meta, index) {
       if (!meta || !meta.id) return;
       if (entries.has(meta.id)) {
         if (!update(meta)) {
@@ -440,24 +440,14 @@
       } else {
         mount(meta);
       }
-    });
 
-    // DOM 顺序对齐清单顺序（网格模式按清单顺序排卡片；自由布局下位置由 layout 决定）。
-    // 注意：只有顺序真的不对时才移动节点——移动 iframe 会让它重新加载（会掐断正在进行的加载）。
-    const desired = (manifest || [])
-      .map(function (meta) {
-        return cards.get(meta && meta.id);
-      })
-      .filter(Boolean);
-    const current = Array.prototype.slice.call(api.grid.children);
-    const sameOrder = desired.length === current.length && desired.every(function (el, i) {
-      return el === current[i];
+      // 卡片顺序用 CSS `order`（`.grid` 是 grid 容器，order 生效），**不移动 DOM 节点**：
+      // 移动 iframe 节点 = 让它重新加载（重排时连早已就绪的卡片一起重挂 → 全部 iframe 变空白、
+      // 只能重启恢复；2026-12-19 真机事故：设置里启用一个排在中间的插件，保存后整屏卡片塌掉）。
+      // 自由布局下位置由 layout.json 决定，order 不影响绝对定位。
+      const entry = entries.get(meta.id);
+      if (entry) entry.el.style.order = String(index);
     });
-    if (!sameOrder) {
-      desired.forEach(function (el) {
-        api.grid.appendChild(el);
-      });
-    }
 
     return entries.size;
   }
