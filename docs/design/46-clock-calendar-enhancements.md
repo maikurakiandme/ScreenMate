@@ -1,6 +1,6 @@
 # 46 时钟极简大字样式 + 月历节日、公休日与农历
 
-> 状态：**现行**（2026-12-19，开发中 `1.27.2-dev` 的一轮插件增强）。
+> 状态：**现行**（2026-12-19，随 v1.28.0 功能版发布）。
 > 范围：只改内置插件 `plugins/clock` 与 `plugins/calendar`（manifest 2.0.0 → 2.1.0）及按月校验工具
 > `tools/gen-lunar-table.ps1`，**零宿主改动**。
 > 规范遵循 [42 插件规范](42-plugin-standard.md) 与 [40 设计规范](40-fluent-design-standard.md)。
