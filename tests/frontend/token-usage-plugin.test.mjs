@@ -1,8 +1,8 @@
-// token-usage 插件行为测试（2026-12-19，v2 多厂商 + 配速盘）。
+// token-usage 插件行为测试（2026-12-19，v2.1 多厂商 + 配速条）。
 //
 // 契约测试（token-usage-contract.test.mjs）只核对解析数字；这里核对「渲染出来的东西」：
-// 配速盘是否画了时间进度、节奏判定是否按 elapsed/used 推导、余额卡、失败回退缓存、
-// 窄/矮卡降级 class、GLM 的非 Bearer 鉴权参数、地区端点组回退。
+// 配速条是否画了时间进度（幽灵段 + 标线）、节奏判定是否按 elapsed/used 推导、余额卡、
+// 失败回退缓存、窄/矮卡降级 class、GLM 的非 Bearer 鉴权参数、地区端点组回退。
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -184,7 +184,7 @@ function ok(body) {
   return { ok: true, status: 200, body };
 }
 
-test("配速盘：时间 30% / 已用 43% → 偏快且给出见底时间", async () => {
+test("配速条：时间 30% / 已用 43% → 偏快且给出见底时间", async () => {
   const now = Date.now();
   const endTime = now + 3.5 * 3600 * 1000;
   const h = createHarness({
@@ -193,10 +193,12 @@ test("配速盘：时间 30% / 已用 43% → 偏快且给出见底时间", asyn
   });
   const html = await h.start();
 
-  assert.ok(html.includes('class="tu-dial"'), "缺配速盘");
-  assert.ok(html.includes("tu-dial-time-arc"), "有重置时间 + 周期时长时应画时间进度外弧");
-  assert.ok(html.includes("tu-dial-needle"), "缺时间指针");
-  assert.ok(html.includes("tu-dial-num\">57<"), "中心应显示剩余 57%");
+  assert.ok(html.includes('class="tu-pacebar"'), "缺配速条");
+  assert.ok(html.includes('class="tu-expected" style="width:30.0%"'), "预期区间（0 → 时间进度）应画幽灵段");
+  assert.ok(html.includes('class="tu-now" style="left:30.0%"'), "时间进度标线应落在 30%");
+  assert.ok(html.includes('class="tu-fill" style="width:43.0%"'), "用量填充应到 43%");
+  assert.ok(html.includes('class="tu-pct">57<'), "中心应显示剩余 57%");
+  assert.ok(html.includes('<span class="tu-rem-cap">剩余</span>'), "主读数必须标明「剩余」，避免与已用混淆");
   assert.ok(html.includes("已用 43%"), "缺已用百分比");
   assert.ok(html.includes("时间 30%"), "时间进度应为 30%");
   assert.ok(html.includes("偏快"), "已用 43% > 时间 30% 应判偏快");
@@ -205,7 +207,7 @@ test("配速盘：时间 30% / 已用 43% → 偏快且给出见底时间", asyn
   assert.ok(!html.includes("tu-warn"), "剩余 57% 不应标记将尽");
 });
 
-test("配速盘：时间 60% / 已用 20% → 从容（到期约用 33%）", async () => {
+test("配速条：时间 60% / 已用 20% → 从容（到期约用 33%）", async () => {
   const now = Date.now();
   const endTime = now + 2 * 3600 * 1000;
   const h = createHarness({
@@ -215,13 +217,15 @@ test("配速盘：时间 60% / 已用 20% → 从容（到期约用 33%）", asy
   const html = await h.start();
 
   assert.ok(html.includes("时间 60%"));
+  assert.ok(html.includes('class="tu-expected" style="width:60.0%"'));
+  assert.ok(html.includes('class="tu-now" style="left:60.0%"'));
   assert.ok(html.includes("从容"), "用得太慢应判从容");
   assert.ok(html.includes("按当前节奏到期约用 33%"), "应显示线性外推的到期用量");
   assert.ok(html.includes("tu-tone-calm"));
   assert.ok(!html.includes("后见底"));
 });
 
-test("配速盘：刚重置（时间 0%）→ 新周期，不外推", async () => {
+test("配速条：刚重置（时间 0%）→ 新周期，不外推", async () => {
   const now = Date.now();
   const h = createHarness({
     provider: "minimax",
@@ -230,6 +234,7 @@ test("配速盘：刚重置（时间 0%）→ 新周期，不外推", async () =
   const html = await h.start();
 
   assert.ok(html.includes("新周期"));
+  assert.ok(html.includes('class="tu-now" style="left:0.0%"'));
   assert.ok(html.includes("周期刚开始"));
   assert.ok(!html.includes("到期约用"));
   assert.ok(!html.includes("后见底"));
@@ -258,13 +263,31 @@ test("没有重置时间就不画时间进度（不硬编造）", async () => {
   const html = await h.start();
 
   assert.ok(html.includes("已用 50%"));
-  assert.ok(!html.includes("tu-dial-time-arc"), "无 reset 时间不应出现时间外弧");
-  assert.ok(!html.includes("tu-dial-needle"), "无 reset 时间不应出现画面指针");
+  assert.ok(html.includes('class="tu-fill" style="width:50.0%"'));
+  assert.ok(!html.includes("tu-expected"), "无 reset 时间不应出现预期区间幽灵段");
+  assert.ok(!html.includes("tu-now"), "无 reset 时间不应出现时间进度标线");
   assert.ok(!html.includes("时间 "), "无 reset 时间不应显示时间百分比");
   assert.ok(!html.includes("tu-pace-chip"), "无时间进度时不应给节奏判定");
+  assert.ok(!html.includes("tu-tone-steady") && !html.includes("平稳"), "无时间进度时不外推「平稳」");
+  assert.ok(!html.includes("tu-health"), "全部窗口都没有时间进度时不给厂商级节奏判定");
 });
 
-test("余额卡：DeepSeek 显示金额与充值/赠金明细，而不是进度盘", async () => {
+test("用尽：已用 100% / 剩余 0% → 填充满条、将尽与告急", async () => {
+  const now = Date.now();
+  const h = createHarness({
+    provider: "minimax",
+    respond: () => ok(minimaxBody({ remaining: 0, endTime: now + 2 * 3600 * 1000 })),
+  });
+  const html = await h.start();
+
+  assert.ok(html.includes('class="tu-pct">0<'));
+  assert.ok(html.includes('class="tu-fill" style="width:100.0%"'));
+  assert.ok(html.includes("将尽"));
+  assert.ok(html.includes("告急"));
+  assert.ok(html.includes("本期额度已用完"));
+});
+
+test("余额卡：DeepSeek 显示金额与充值/赠金明细，而不是配速条", async () => {
   const h = createHarness({
     provider: "deepseek",
     respond: () =>
@@ -289,7 +312,8 @@ test("余额卡：DeepSeek 显示金额与充值/赠金明细，而不是进度�
   assert.ok(html.includes("充值 ¥100.00"));
   assert.ok(html.includes("赠金 ¥10.00"));
   assert.ok(html.includes("tu-tone-calm"));
-  assert.ok(!html.includes("tu-dial"), "余额卡不应出现配速盘");
+  assert.ok(!html.includes("tu-pacebar"), "余额卡不应出现配速条");
+  assert.ok(!html.includes("tu-coin"), "余额卡不再用硬币图标");
 });
 
 test("StepFun：到期不是周期 → 不画时间进度；保留 Credits 明细", async () => {
@@ -324,7 +348,8 @@ test("StepFun：到期不是周期 → 不画时间进度；保留 Credits 明�
   assert.ok(html.includes("已用 39%"));
   assert.ok(html.includes("剩 983M / 1.6B Credits"));
   assert.ok(html.includes("Plus"));
-  assert.ok(!html.includes("tu-dial-time-arc"), "到期时间不是周期起点，不应算时间进度");
+  assert.ok(!html.includes("tu-expected"), "到期时间不是周期起点，不应算时间进度");
+  assert.ok(!html.includes("tu-now"), "到期时间不是周期起点，不应画时间标线");
   assert.ok(html.includes("后到期"));
 });
 

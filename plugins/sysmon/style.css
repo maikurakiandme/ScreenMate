@@ -1,14 +1,15 @@
-/* 系统监控 v2：环形仪表（CPU / 内存 / 每块 GPU）+ 最近 30 次采样趋势。
+/* 系统监控 v2.1：遥测车道（2026-12-19 视觉重做，docs/design/33 §七）。
  *
- * 中性色（文字 / 轨道 / 描边 / 面板）走 token；数据色走 --data-* token：
- * CPU 蓝 / 内存黄 / GPU 绿 / 过热红。GPU 厂商标识色由 manifest theme.providers
- * 经 JS 注入到该卡的 --sm-accent（CPU / 内存卡固定用对应数据色）。
- * 缺单个数值显示「—」；整项缺失（风扇）整行隐藏；窄 / 矮卡由 onSizeChanged 打 class 收起次要信息。 */
+ * 设计语法（与 token-usage v2.1 的「配额账本」同一套）：
+ * - 卡片玻璃层是唯一容器：插件内**不再套小卡**，车道之间只用发丝线（--stroke-alpha）分隔；
+ * - 每条车道固定四层：指标名（左）+ 大号读数（右）→ 线性用量条 →（可选）次读数 → 该指标自己的面积趋势；
+ * - 数字右对齐 + tabular-nums，标签左对齐，所有主数同一字阶（28px，窄/矮态 20px）；
+ * - 数据色（--sm-accent：CPU 蓝 / 内存黄 / GPU 厂商色）只用于色点、用量条与趋势线，不铺底色；
+ * - 缺单个数值显示「—」；整项缺失（风扇）整行隐藏；不把没测到写成 0。 */
 
 .sysmon {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
   height: 100%;
   min-height: 0;
   overflow-x: hidden;
@@ -25,35 +26,39 @@
   min-height: 0;
 }
 
-.sm-meters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9em, 1fr));
-  gap: var(--space-8);
-  align-items: stretch;
-}
-
-.sm-meter {
-  position: relative;
+.sm-lanes {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--space-6);
   min-width: 0;
-  padding: var(--space-8) var(--space-8) var(--space-10);
-  border: var(--stroke-width-thin) solid var(--stroke-subtle);
-  border-radius: var(--radius-large);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--sm-accent, var(--data-gpu)) 10%, transparent), transparent 66%),
-    var(--surface-card);
 }
 
-.sm-meter-head {
+/* ---- 车道 ---- */
+
+.sm-meter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+  padding: var(--space-8) 0;
+}
+
+.sm-meter:first-child {
+  padding-top: 0;
+}
+
+.sm-meter:last-child {
+  padding-bottom: 0;
+}
+
+.sm-meter + .sm-meter {
+  border-top: var(--stroke-width-thin) solid var(--stroke-alpha);
+}
+
+.sm-lane-head {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  width: 100%;
+  gap: var(--space-8);
   min-width: 0;
-  font-size: var(--font-size-caption);
 }
 
 .sm-dot {
@@ -62,41 +67,35 @@
   height: var(--space-8);
   border-radius: var(--radius-circular);
   background: var(--sm-accent, var(--data-gpu));
-  box-shadow: 0 0 var(--space-8) color-mix(in srgb, var(--sm-accent, var(--data-gpu)) 55%, transparent);
 }
 
 .sm-mname {
+  flex: 0 0 auto;
+  color: var(--text-primary);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semi-bold);
+  letter-spacing: 0.01em;
+  line-height: var(--line-height-body);
+  white-space: nowrap;
+}
+
+.sm-head-meta {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: var(--space-6);
   min-width: 0;
   overflow: hidden;
   color: var(--text-secondary);
-  font-weight: var(--font-weight-semi-bold);
-  letter-spacing: 0.04em;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.sm-gpu-name {
-  overflow: visible;
-  font-weight: var(--font-weight-semi-bold);
-  letter-spacing: 0;
-  line-height: var(--line-height-caption);
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-  text-transform: none;
-  white-space: normal;
-}
-
-.sm-chip {
-  flex: 0 0 auto;
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-medium);
-  background: var(--surface-tertiary);
-  color: var(--text-secondary);
   font-size: var(--font-size-caption);
-  font-variant-numeric: tabular-nums;
   line-height: var(--line-height-caption);
   white-space: nowrap;
+}
+
+.sm-temp {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 温度：<70 正常，70~85 偏热，>=85 过热（数据色） */
@@ -115,83 +114,146 @@
   font-size: var(--font-size-caption);
 }
 
-.sm-dial {
-  position: relative;
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 5em;
-  height: 5em;
+.sm-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.sm-ring {
+.sm-mem-note {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 主读数：右对齐大数字（单位小一号，不抢数字） */
+.sm-pct {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-left: auto;
+  color: var(--text-primary);
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semi-bold);
+  letter-spacing: -0.02em;
+  line-height: var(--line-height-title);
+  white-space: nowrap;
+}
+
+.sm-pct-unit {
+  color: var(--text-secondary);
+  font-family: var(--font-family-text);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
+  letter-spacing: 0;
+}
+
+/* 当前用量条：细轨 + 数据色填充（柔端头） */
+.sm-bar {
+  position: relative;
+  height: var(--space-6);
+  overflow: hidden;
+  border-radius: var(--radius-circular);
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+}
+
+.sm-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sm-accent, var(--data-gpu)) 62%, transparent),
+    var(--sm-accent, var(--data-gpu))
+  );
+  transition: width var(--duration-slow) var(--easing-standard);
+}
+
+.sm-bar-fill.is-zero {
+  opacity: 0;
+}
+
+/* GPU 次读数行：显存 / 风扇 / 功耗，项目之间用间隔点（不用 chip 底盒） */
+.sm-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-6);
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.sm-sub-item {
+  white-space: nowrap;
+}
+
+.sm-sub-item + .sm-sub-item::before {
+  margin-right: var(--space-6);
+  color: var(--text-tertiary);
+  content: "·";
+}
+
+/* 该指标自己的 30 次面积趋势（不再三条线挤在一张图里互相交叉） */
+.sm-spark-wrap {
+  position: relative;
+  height: var(--space-24);
+  min-width: 0;
+}
+
+.sm-spark {
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
 }
 
-.sm-ring-track {
-  fill: none;
-  stroke: var(--surface-tertiary);
-  stroke-width: 8;
+.sm-area-top {
+  stop-color: var(--sm-accent, var(--data-gpu));
+  stop-opacity: 0.3;
 }
 
-.sm-ring-arc {
+.sm-area-bottom {
+  stop-color: var(--sm-accent, var(--data-gpu));
+  stop-opacity: 0;
+}
+
+.sm-line {
   fill: none;
   stroke: var(--sm-accent, var(--data-gpu));
-  stroke-width: 8;
+  stroke-width: var(--stroke-width-thick);
   stroke-linecap: round;
-  transition: stroke-dasharray var(--duration-slow) var(--easing-standard);
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
 
-.sm-ring-arc.is-zero {
-  opacity: 0;
-}
-
-.sm-pct {
+.sm-spark-dot {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-primary);
-  font-size: var(--font-size-body-large);
-  font-weight: var(--font-weight-semi-bold);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--line-height-body-large);
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-circular);
+  background: var(--sm-accent, var(--data-gpu));
+  transform: translate(-50%, -50%);
 }
 
-.sm-meta {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-caption);
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sm-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-4);
-  max-width: 100%;
-}
+/* ---- 风扇（整项缺失时整行不出现） ---- */
 
 .sm-fans {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4) var(--space-8);
-  padding: var(--space-4) var(--space-8);
-  border: var(--stroke-width-thin) solid var(--stroke-subtle);
-  border-radius: var(--radius-medium);
-  background: var(--surface-card);
+  align-items: baseline;
+  gap: 0 var(--space-10);
+  padding-top: var(--space-8);
+  border-top: var(--stroke-width-thin) solid var(--stroke-alpha);
   color: var(--text-secondary);
   font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -199,113 +261,23 @@
   color: var(--text-tertiary);
 }
 
-/* ---- 趋势面板 ---- */
-.sm-trend {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-height: 4.4em;
-  padding: var(--space-8);
-  border: var(--stroke-width-thin) solid var(--stroke-subtle);
-  border-radius: var(--radius-large);
-  background: var(--surface-card);
-}
-
-.sm-trend-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
-  font-size: var(--font-size-caption);
-}
-
-.sm-trend-title {
-  color: var(--text-secondary);
-  font-weight: var(--font-weight-semi-bold);
-  white-space: nowrap;
-}
-
-.sm-legend {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
+.sm-fan-label {
+  margin-right: var(--space-4);
   color: var(--text-tertiary);
 }
 
-.sm-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  white-space: nowrap;
-}
-
-.sm-legend-dot {
-  width: var(--space-6);
-  height: var(--space-6);
-  border-radius: var(--radius-circular);
-}
-
-.sm-dot-cpu {
-  background: var(--data-cpu);
-}
-
-.sm-dot-mem {
-  background: var(--data-mem);
-}
-
-.sm-dot-gpu {
-  background: var(--data-gpu);
-}
-
-.sm-spark {
-  display: block;
-  flex: 1 1 auto;
-  width: 100%;
-  height: 4.2em;
-  overflow: visible;
-}
-
-.sm-spark-grid,
-.sm-line {
-  vector-effect: non-scaling-stroke;
-}
-
-.sm-spark-grid {
-  stroke: var(--stroke-subtle);
-  stroke-width: var(--stroke-width-thin);
-}
-
-.sm-line {
-  fill: none;
-  stroke-width: var(--stroke-width-thick);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.sm-line-cpu {
-  stroke: var(--data-cpu);
-}
-
-.sm-line-mem {
-  stroke: var(--data-mem);
-}
-
-.sm-line-gpu {
-  stroke: var(--data-gpu);
-}
+/* ---- 空 / 状态 ---- */
 
 .sm-trend-empty {
   color: var(--text-tertiary);
   font-size: var(--font-size-caption);
-  text-align: center;
+  line-height: var(--line-height-caption);
 }
 
 .sm-empty {
   color: var(--text-tertiary);
   font-size: var(--font-size-caption);
-  text-align: center;
+  line-height: var(--line-height-caption);
 }
 
 .sm-pending {
@@ -320,71 +292,97 @@
   text-align: center;
 }
 
-/* ---- 宽度降级：容器查询（.sm-scope 由宿主设为 inline-size 容器） ---- */
-@container (max-width: 25em) {
-  .sm-meters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
+/* ---- 宽度降级（容器查询；.sm-scope 由宿主设为 inline-size 容器，1em = 14px） ---- */
 @container (max-width: 20em) {
-  .sm-trend,
-  .sm-meta {
+  .sm-pct {
+    font-size: var(--font-size-subtitle);
+    line-height: var(--line-height-subtitle);
+  }
+
+  .sm-spark-wrap {
     display: none;
   }
 }
 
-/* ---- 紧凑态（onSizeChanged：窄 < 220px / 矮 < 200px 打 class） ---- */
-.sysmon.is-compact .sm-trend,
-.sysmon.is-compact .sm-fans,
-.sysmon.is-compact .sm-meta,
-.sysmon.is-compact .sm-src {
+@container (max-width: 14em) {
+  .sm-meter {
+    gap: var(--space-4);
+    padding: var(--space-8) 0;
+  }
+
+  .sm-mname {
+    font-size: var(--font-size-caption);
+  }
+
+  .sm-head-meta {
+    display: none;
+  }
+}
+
+/* ---- 高度降级（onSizeChanged：h < 300 收趋势；h < 200 只留名字 + 数字 + 条） ---- */
+.sysmon.is-dense .sm-spark-wrap {
   display: none;
 }
 
-.sysmon.is-compact .sm-meters {
+.sysmon.is-dense .sm-meter {
   gap: var(--space-4);
+  padding: var(--space-4) 0;
+}
+
+.sysmon.is-dense .sm-body {
+  gap: var(--space-4);
+}
+
+.sysmon.is-dense .sm-fans {
+  padding-top: var(--space-6);
+}
+
+/* ---- 紧凑 / 矮态（onSizeChanged：窄 < 220px / 矮 < 200px 打 class） ---- */
+.sysmon.is-compact .sm-spark-wrap,
+.sysmon.is-compact .sm-sub,
+.sysmon.is-compact .sm-head-meta,
+.sysmon.is-compact .sm-fans,
+.sysmon.is-compact .sm-trend-empty,
+.sysmon.is-compact .sm-empty {
+  display: none;
 }
 
 .sysmon.is-compact .sm-meter {
   gap: var(--space-4);
-  padding: var(--space-6) var(--space-4);
-  border-radius: var(--radius-medium);
+  padding: var(--space-8) 0;
 }
 
-.sysmon.is-compact .sm-dial {
-  width: 3.4em;
-  height: 3.4em;
+.sysmon.is-compact .sm-mname {
+  font-size: var(--font-size-caption);
 }
 
 .sysmon.is-compact .sm-pct {
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
+  font-size: var(--font-size-subtitle);
+  line-height: var(--line-height-subtitle);
 }
 
-.sysmon.is-compact .sm-chips {
-  display: none;
-}
-
-.sysmon.is-short .sm-trend,
+.sysmon.is-short .sm-spark-wrap,
+.sysmon.is-short .sm-sub,
+.sysmon.is-short .sm-head-meta,
 .sysmon.is-short .sm-fans,
-.sysmon.is-short .sm-src {
+.sysmon.is-short .sm-trend-empty,
+.sysmon.is-short .sm-empty {
   display: none;
 }
 
 .sysmon.is-short .sm-meter {
   gap: var(--space-4);
-  padding: var(--space-6);
+  padding: var(--space-6) 0;
 }
 
-.sysmon.is-short .sm-dial {
-  width: 4em;
-  height: 4em;
+.sysmon.is-short .sm-pct {
+  font-size: var(--font-size-subtitle);
+  line-height: var(--line-height-subtitle);
 }
 
-/* 无障碍：系统「减少动态效果」时关掉环形弧过渡。 */
+/* 无障碍：系统「减少动态效果」时关掉用量条宽度过渡。 */
 @media (prefers-reduced-motion: reduce) {
-  .sm-ring-arc {
+  .sm-bar-fill {
     transition: none;
   }
 }

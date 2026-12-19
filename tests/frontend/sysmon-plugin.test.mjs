@@ -1,7 +1,8 @@
-// 系统监控插件 v2（plugins/sysmon）回归测试：假 DOM + 假数据桥。
+// 系统监控插件 v2.1（plugins/sysmon）回归测试：假 DOM + 假数据桥。
 //
 // 重点钉住：
-// - 三路环形仪表（CPU / 内存 / 每块 GPU）与趋势线的渲染；
+// - 遥测车道（CPU / 内存 / 每块 GPU）：左标签 + 右大号读数 + 线性用量条 + 该指标自己的面积趋势；
+// - 大号读数、百分比单位、进度条宽度与「—」语义；
 // - 缺数据语义（单个数值缺失显示「—」、整项风扇缺失整行隐藏、不把没测到写成 0）；
 // - 温度来源标签（CPU 不标、ACPI 标出来）与分级（≥70 偏热 / ≥85 过热）；
 // - 设置项（温度 / 风扇 / 显存 / 功耗）即时生效；
@@ -183,7 +184,7 @@ function baseSnapshot(overrides) {
   );
 }
 
-test("完整快照：CPU/内存/GPU 环形仪表、温度来源与风扇行", async () => {
+test("完整快照：遥测车道、大号读数、用量条、次读数与风扇行", async () => {
   const h = createHarness({ snapshot: baseSnapshot() });
   const html = await h.start();
 
@@ -191,25 +192,47 @@ test("完整快照：CPU/内存/GPU 环形仪表、温度来源与风扇行", as
   assert.ok(html.includes("sm-meter-mem"));
   assert.ok(html.includes("sm-meter-gpu"));
   assert.ok(html.includes('aria-label="CPU 占用 42%"'));
-  assert.ok(html.includes('class="sm-pct sm-cpu-pct">42%<'));
-  assert.ok(html.includes('class="sm-pct sm-mem-pct">50%<'));
+  assert.ok(html.includes('class="sm-pct sm-cpu-pct"'));
+  assert.ok(html.includes('>42<span class="sm-pct-unit">%</span>'));
+  assert.ok(html.includes('aria-label="内存占用 50%"'));
+  assert.ok(html.includes('style="width:42.0%"'), "CPU 用量条宽度 = 42%");
+  assert.ok(html.includes('style="width:50.0%"'), "内存用量条宽度 = 50%");
   assert.ok(html.includes("8.0 / 16.0 GB"));
   assert.ok(html.includes("72°C"));
   assert.ok(html.includes('<span class="sm-src">ACPI</span>'), "ACPI 来源必须标出来");
   assert.ok(html.includes("sm-temp sm-warm"), "72°C 应判偏热（sm-warm）");
   assert.ok(html.includes("NVIDIA GeForce RTX 4070"));
   assert.ok(html.includes('style="--sm-accent:#76B900"'), "NVIDIA 卡应用 manifest 里的厂商标识色");
-  assert.ok(html.includes('class="sm-pct sm-gpu-pct">35%<'));
+  assert.ok(html.includes('class="sm-pct sm-gpu-pct"'));
+  assert.ok(html.includes('aria-label="NVIDIA GeForce RTX 4070 占用 35%"'));
   assert.ok(html.includes("显存 4.0 / 8.0 GB"));
   assert.ok(html.includes("66°C"));
-  assert.ok(html.includes("风扇 40%"));
+  assert.ok(html.includes("显卡风扇 40%"), "GPU 次读数里的风扇要标明是显卡风扇，与系统风扇区分");
   assert.ok(html.includes("95.5 W"));
+  assert.ok(html.includes("sm-sub-item"), "GPU 次读数用发丝点分隔的纯文本行，不是 chip");
+  assert.ok(!html.includes("sm-chips"), "不再使用 chip 容器");
   assert.ok(html.includes("sm-fans"));
   assert.ok(html.includes("机箱"));
   assert.ok(html.includes("1200 RPM"));
-  assert.ok(html.includes("sm-trend"));
-  assert.ok(html.includes("sm-line-cpu"));
   assert.ok(html.includes("正在积累趋势…"), "只有 1 个采样时应提示趋势在积累");
+  assert.ok(html.includes("sm-trend-empty"));
+  assert.ok(!html.includes("sm-line-cpu"), "只有 1 个采样时不画趋势线");
+});
+
+test("第二次采样后每条车道各画自己的面积趋势与当前值圆点", async () => {
+  const h = createHarness({ snapshot: baseSnapshot() });
+  await h.start();
+  const html = await h.nextSnapshot(baseSnapshot({ cpuPercent: 55 }));
+
+  assert.ok(html.includes('class="sm-line sm-line-cpu"'));
+  assert.ok(html.includes('class="sm-line sm-line-mem"'));
+  assert.ok(html.includes('class="sm-line sm-line-gpu"'));
+  assert.ok(html.includes('fill="url(#sm-area-cpu)"'), "每条车道的面积填充有自己的渐变 id");
+  assert.ok(html.includes('fill="url(#sm-area-mem)"'));
+  assert.ok(html.includes('fill="url(#sm-area-gpu-0)"'));
+  assert.ok(html.includes("sm-spark-dot"), "最新采样点画圆点");
+  assert.ok(!html.includes("sm-trend-empty"), "有了趋势就不再显示积累提示");
+  assert.ok(/class="sm-spark-dot" style="left:[^"]+;top:[^"]+"/.test(html));
 });
 
 test("温度来源 CPU 不显示标签；≥85 判过热；GPU 厂商标识色按 manifest", async () => {
@@ -256,16 +279,19 @@ test("缺数据：整项风扇隐藏、没测到写「—」不写 0", async () 
   });
   const html = await h.start();
 
-  assert.ok(html.includes('class="sm-pct sm-cpu-pct">—<'));
-  assert.ok(html.includes('class="sm-pct sm-mem-pct">—<'));
+  assert.ok(html.includes('aria-label="CPU 占用 —"'));
+  assert.ok(html.includes('aria-label="内存占用 —"'));
+  assert.ok(html.includes('class="sm-pct sm-cpu-pct"'));
+  assert.ok(!html.includes("sm-pct-unit"), "没有数值时不显示百分号单位");
+  assert.ok(html.includes("sm-bar-fill is-zero"), "没有数值时用量条填充不画");
   assert.ok(!html.includes("sm-fans"), "没有风扇数据时整行不出现");
-  assert.ok(!html.includes("sm-temp"), "没有温度时不出现温度 chip");
+  assert.ok(!html.includes("sm-temp"), "没有温度时不出现温度读数");
   assert.ok(html.includes("未检测到显卡"));
-  assert.ok(!html.includes("0%"), "没测到不能写成 0%");
+  assert.ok(!html.includes(">0<span"), "没测到不能写成 0（只写「—」）");
   assert.ok(html.includes("sm-trend-empty"));
 });
 
-test("GPU 缺项只隐藏该项：显存「—」、无风扇/功耗/温度时不出 chips", async () => {
+test("GPU 缺项只隐藏该项：显存「—」、无风扇/功耗/温度时不出次读数项", async () => {
   const h = createHarness({
     snapshot: baseSnapshot({
       temperatures: [],
@@ -288,12 +314,13 @@ test("GPU 缺项只隐藏该项：显存「—」、无风扇/功耗/温度时�
   const html = await h.start();
 
   assert.ok(html.includes('style="--sm-accent:#ED1C24"'));
-  assert.ok(html.includes('class="sm-pct sm-gpu-pct">—<'));
+  assert.ok(html.includes('aria-label="AMD Radeon RX 7900 占用 —"'));
   assert.ok(html.includes("显存 —"));
-  assert.ok(html.includes("is-zero"), "占位 0 的圆环不画弧");
-  assert.ok(!html.includes("风扇 "));
-  assert.ok(!html.includes(" W<"));
-  assert.ok(!html.includes("sm-chips"), "没有任何 chip 时不渲染容器");
+  assert.ok(html.includes("is-zero"), "占位 0 的用量条不画填充");
+  assert.ok(!html.includes("风扇 "), "没有风扇数据时不出现风扇项");
+  assert.ok(!html.includes(" W<"), "没有功耗数据时不出现 W");
+  assert.ok(html.includes('<span class="sm-sub-item">显存 —</span>'), "次读数只留显存一项");
+  assert.ok(!html.includes("sm-chips"));
 });
 
 test("设置项关闭：温度 / 风扇 / 显存 / 功耗全部不出现，改设置立即生效", async () => {
@@ -330,7 +357,7 @@ test("设置项关闭：温度 / 风扇 / 显存 / 功耗全部不出现，改�
   assert.ok(html.includes("72°C"));
   assert.ok(html.includes("sm-fans"));
   assert.ok(html.includes("显存 4.0 / 8.0 GB"));
-  assert.ok(html.includes("风扇 40%"));
+  assert.ok(html.includes("显卡风扇 40%"), "GPU 次读数里的风扇要标明是显卡风扇，与系统风扇区分");
   assert.ok(html.includes("95.5 W"));
 });
 
@@ -394,18 +421,25 @@ test("趋势：保留最近 30 次采样、GPU 取多卡最大占用、缺数据
   assert.equal(def.els.history.length, 30);
 });
 
-test("尺寸与生命周期：窄/矮卡打 class、onSizeChanged 收放、dispose 清理", async () => {
+test("尺寸与生命周期：窄/矮/低高度打 class、onSizeChanged 收放、dispose 清理", async () => {
   const h = createHarness({ snapshot: baseSnapshot(), size: { w: 180, h: 150 } });
   await h.start();
 
   assert.ok(h.sysmonEl.classList.contains("is-compact"));
   assert.ok(h.sysmonEl.classList.contains("is-short"));
+  assert.ok(h.sysmonEl.classList.contains("is-dense"), "矮卡也属于低高度（收趋势）");
 
   h.def.onSizeChanged.call(h.def, { w: 420, h: 320 });
   assert.ok(!h.sysmonEl.classList.contains("is-compact"));
   assert.ok(!h.sysmonEl.classList.contains("is-short"));
+  assert.ok(!h.sysmonEl.classList.contains("is-dense"), "高度够时恢复趋势");
+
+  h.def.onSizeChanged.call(h.def, { w: 420, h: 260 });
+  assert.ok(h.sysmonEl.classList.contains("is-dense"), "h < 300 时只收趋势，不算矮卡");
+  assert.ok(!h.sysmonEl.classList.contains("is-compact"));
 
   h.def.dispose.call(h.def);
   assert.ok(h.cleared.length >= 1);
   assert.equal(h.def.els.history.length, 0);
+  assert.ok(!h.sysmonEl.classList.contains("is-dense"));
 });

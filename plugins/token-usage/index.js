@@ -103,14 +103,14 @@
     const mins = minutes % 60;
 
     if (days > 0) {
-      return days + " 天" + (hours > 0 ? " " + hours + " 小时" : "");
+      return days + " 天" + (hours > 0 ? " " + hours + " 时" : "");
     }
 
     if (hours > 0) {
-      return hours + " 小时" + (mins > 0 ? " " + mins + " 分" : "");
+      return hours + " 时" + (mins > 0 ? " " + mins + " 分" : "");
     }
 
-    return Math.max(1, mins) + " 分钟";
+    return Math.max(1, mins) + " 分";
   }
 
   function formatMoney(value, currency) {
@@ -966,52 +966,27 @@
     );
   }
 
-  function dialMarkup(w) {
-    const used = w.usedPercent == null ? 0 : clampPercent(w.usedPercent);
-    const remaining = w.remainingPercent != null ? clampPercent(w.remainingPercent) : (w.usedPercent == null ? null : 100 - used);
+  function paceBarMarkup(w) {
+    const hasUsed = w.usedPercent != null;
+    const used = hasUsed ? clampPercent(w.usedPercent) : 0;
     const elapsed = w.elapsedPercent == null ? null : clampPercent(w.elapsedPercent);
 
-    const rUsage = 31;
-    const rTime = 44;
-    const cUsage = 2 * Math.PI * rUsage;
-    const cTime = 2 * Math.PI * rTime;
-    const usedDash = (cUsage * (used / 100)).toFixed(2);
-
     const parts = [];
-    parts.push('<div class="tu-dial" role="img" aria-label="' + escapeHtml(dialAria(w)) + '">');
-    parts.push('<svg viewBox="0 0 100 100" aria-hidden="true">');
-    parts.push('<circle class="tu-dial-track" cx="50" cy="50" r="' + rUsage + '"></circle>');
+    parts.push('<div class="tu-pacebar" role="img" aria-label="' + escapeHtml(dialAria(w)) + '">');
+    parts.push('<div class="tu-track">');
+    if (elapsed != null) {
+      parts.push('<span class="tu-expected" style="width:' + elapsed.toFixed(1) + '%"></span>');
+    }
+
     parts.push(
-      '<circle class="tu-dial-usage' + (used <= 0.05 ? " is-zero" : "") + '" cx="50" cy="50" r="' + rUsage +
-      '" stroke-dasharray="' + usedDash + " " + cUsage.toFixed(2) + '"></circle>'
+      '<span class="tu-fill' + (!hasUsed || used <= 0.05 ? " is-zero" : "") + '" style="width:' +
+      used.toFixed(1) + '%"></span>'
     );
 
     if (elapsed != null) {
-      const timeDash = (cTime * (elapsed / 100)).toFixed(2);
-      const rad = ((-90 + elapsed * 3.6) * Math.PI) / 180;
-      const cos = Math.cos(rad);
-      const sin = Math.sin(rad);
-      const x1 = (50 + 25 * cos).toFixed(2);
-      const y1 = (50 + 25 * sin).toFixed(2);
-      const x2 = (50 + 48 * cos).toFixed(2);
-      const y2 = (50 + 48 * sin).toFixed(2);
-      const dx = (50 + rTime * cos).toFixed(2);
-      const dy = (50 + rTime * sin).toFixed(2);
-
-      parts.push('<circle class="tu-dial-time-track" cx="50" cy="50" r="' + rTime + '"></circle>');
-      parts.push(
-        '<circle class="tu-dial-time-arc' + (elapsed <= 0.05 ? " is-zero" : "") + '" cx="50" cy="50" r="' + rTime +
-        '" stroke-dasharray="' + timeDash + " " + cTime.toFixed(2) + '"></circle>'
-      );
-      parts.push('<line class="tu-dial-needle" x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '"></line>');
-      parts.push('<circle class="tu-dial-needle-dot" cx="' + dx + '" cy="' + dy + '" r="2.4"></circle>');
+      parts.push('<span class="tu-now" style="left:' + elapsed.toFixed(1) + '%"></span>');
     }
 
-    parts.push("</svg>");
-    parts.push('<div class="tu-dial-center">');
-    parts.push('<span class="tu-dial-num">' + (remaining == null ? "—" : round(remaining)) + "</span>");
-    parts.push('<span class="tu-dial-unit">' + (remaining == null ? "" : "%") + "</span>");
-    parts.push('<span class="tu-dial-cap">剩余</span>');
     parts.push("</div>");
     parts.push("</div>");
     return parts.join("");
@@ -1030,52 +1005,67 @@
     const pace = w.pace || { tone: null, label: null, detail: null };
     const warn = w.remainingPercent != null && w.remainingPercent <= 10;
     const usedText = w.usedPercent == null ? "—" : round(w.usedPercent) + "%";
+    const remaining = w.remainingPercent != null
+      ? clampPercent(w.remainingPercent)
+      : (w.usedPercent == null ? null : 100 - clampPercent(w.usedPercent));
 
     const parts = [];
     parts.push('<div class="tu-window' + (pace.tone ? " tu-window-" + pace.tone : "") + '">');
-    parts.push(dialMarkup(w));
-    parts.push('<div class="tu-info">');
-    parts.push('<div class="tu-info-top">');
-    parts.push('<span class="tu-wlabel">' + escapeHtml(w.label) + "</span>");
-    parts.push('<span class="tu-used' + (warn ? " is-warn" : "") + '">已用 ' + usedText + "</span>");
+
+    // 第一行：窗口名（左）+ 剩余百分比大号读数（右）
+    parts.push('<div class="tu-wrow">');
+    parts.push('<span class="tu-wlabel">' + escapeHtml(w.label) + '</span>');
     if (warn) {
       parts.push('<span class="tu-warn">将尽</span>');
     }
 
+    parts.push('<span class="tu-rem">');
+    parts.push('<span class="tu-rem-cap">剩余</span>');
+    parts.push('<span class="tu-pct">' + (remaining == null ? "—" : round(remaining)) + '</span>');
+    if (remaining != null) {
+      parts.push('<span class="tu-unit">%</span>');
+    }
+
+    parts.push("</span>");
     parts.push("</div>");
 
-    const sub = [];
+    // 第二行：配速条（实心 = 已用，幽灵段 + 竖线 = 时间进度）
+    parts.push(paceBarMarkup(w));
+
+    // 第三行：已用 / 时间 / 节奏判定 / 重置时间
+    const ctx = [];
+    ctx.push('<span class="tu-used' + (warn ? " is-warn" : "") + '">已用 ' + usedText + '</span>');
     if (w.elapsedPercent != null) {
-      sub.push('<span class="tu-time">时间 ' + round(w.elapsedPercent) + "%</span>");
+      ctx.push('<span class="tu-sep" aria-hidden="true">·</span>');
+      ctx.push('<span class="tu-time">时间 ' + round(w.elapsedPercent) + '%</span>');
     }
 
     if (pace.label) {
-      sub.push('<span class="tu-pace-chip tu-tone-' + pace.tone + '">' + escapeHtml(pace.label) + "</span>");
-    }
-
-    if (sub.length > 0) {
-      parts.push('<div class="tu-sub">' + sub.join("") + "</div>");
-    }
-
-    if (pace.detail) {
-      parts.push('<div class="tu-pace-detail">' + escapeHtml(pace.detail) + "</div>");
-    }
-
-    const meta = [];
-    if (w.detail) {
-      meta.push(escapeHtml(w.detail));
+      ctx.push('<span class="tu-sep" aria-hidden="true">·</span>');
+      ctx.push('<span class="tu-pace-chip tu-tone-' + pace.tone + '">' + escapeHtml(pace.label) + '</span>');
     }
 
     const reset = resetText(w, Date.now());
     if (reset) {
-      meta.push(escapeHtml(reset));
+      ctx.push('<span class="tu-reset">' + escapeHtml(reset) + '</span>');
     }
 
-    if (meta.length > 0) {
-      parts.push('<div class="tu-meta">' + meta.join(" · ") + "</div>");
+    parts.push('<div class="tu-context">' + ctx.join("") + '</div>');
+
+    // 第四行：配速推算 / 厂商明细（空间不够时先收）
+    const details = [];
+    if (pace.detail) {
+      details.push(escapeHtml(pace.detail));
     }
 
-    parts.push("</div>");
+    if (w.detail) {
+      details.push(escapeHtml(w.detail));
+    }
+
+    if (details.length > 0) {
+      parts.push('<div class="tu-pace-detail">' + details.join(" · ") + '</div>');
+    }
+
     parts.push("</div>");
     return parts.join("");
   }
@@ -1141,7 +1131,6 @@
 
     if (provider.kind === "balance") {
       parts.push('<div class="tu-balance">');
-      parts.push('<div class="tu-coin" aria-hidden="true"><span>' + escapeHtml(currencySymbol(provider.currency)) + "</span></div>");
       parts.push('<div class="tu-balance-main">');
       parts.push('<span class="tu-balance-amount">' + escapeHtml(formatMoney(provider.amount, provider.currency)) + "</span>");
       parts.push('<span class="tu-balance-cap">' + escapeHtml(provider.caption || "账户余额") + "</span>");

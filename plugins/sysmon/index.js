@@ -2,11 +2,20 @@
 // 数据结构见 src/ScreenMate.Core/Monitoring/SystemSnapshot.cs；规范见 docs/design/42-plugin-standard.md。
 // 状态全部挂在实例上（重挂 = 全新实例）；显卡厂商标识色来自 manifest 的 theme.providers。
 //
-// v2.0.0（2026-12-19）：环形仪表（CPU / 内存 / 每块 GPU）+ 最近 30 次采样趋势线。
+// v2.1.0（2026-12-19）：遥测车道视觉重做（docs/design/33 §七）——去掉嵌套小卡与环形表，
+// 每条指标一条车道：左标签 + 右大号读数（右对齐/tabular-nums）→ 线性用量条 →
+// （GPU）次读数行 → 该指标自己的 30 次面积趋势。车道之间只用发丝线分隔。
 // 数据语义不变：缺单个数值显示「—」；整项缺失（风扇）整行隐藏；温度来源标签照旧（ACPI = 机身温度）。
 (function () {
 
 var MAX_HISTORY = 30;
+
+// 趋势图坐标系（viewBox 300×40，preserveAspectRatio=none 拉伸到车道宽）
+var SPARK_W = 300;
+var SPARK_H = 40;
+var SPARK_TOP = 4;
+var SPARK_BASE = 36;
+var SPARK_INSET = 8;
 
 function settingOf(ctx, key, fallback) {
   var raw = ctx.settings ? ctx.settings[key] : undefined;
@@ -80,173 +89,205 @@ function pickTemperature(snapshot) {
   return snapshot.temperatures[0];
 }
 
-// ---- 环形仪表 -------------------------------------------------------------
+// ---- 车道部件 -------------------------------------------------------------
 
-function ringSvg(percent) {
-  var covered = isNum(percent) ? clampPercent(percent) : 0;
+function pctHtml(percent, extraClass, ariaText) {
+  var hasValue = isNum(percent);
   return [
-    '<svg class="sm-ring" viewBox="0 0 100 100" aria-hidden="true">',
-    '<circle class="sm-ring-track" cx="50" cy="50" r="42"></circle>',
-    '<circle class="sm-ring-arc' + (covered <= 0.05 ? " is-zero" : "") + '" cx="50" cy="50" r="42"',
-    ' pathLength="100" stroke-dasharray="' + covered.toFixed(1) + ' 100" transform="rotate(-90 50 50)"></circle>',
-    '</svg>',
+    '<span class="sm-pct ' + extraClass + '" role="img" aria-label="' + escapeHtml(ariaText) + '">',
+    hasValue ? Math.round(clampPercent(percent)) : "—",
+    hasValue ? '<span class="sm-pct-unit">%</span>' : "",
+    '</span>',
   ].join("");
 }
 
-function dialHtml(percent, label, ariaText) {
+function barHtml(percent) {
+  var covered = isNum(percent) ? clampPercent(percent) : 0;
+  var zero = !isNum(percent) || covered <= 0.05;
   return [
-    '<div class="sm-dial" role="img" aria-label="' + escapeHtml(ariaText) + '">',
-    ringSvg(percent),
-    '<span class="sm-pct' + (label ? " " + label : "") + '">' + text(percent, "%") + '</span>',
+    '<div class="sm-bar" aria-hidden="true">',
+    '<span class="sm-bar-fill' + (zero ? " is-zero" : "") + '" style="width:' + covered.toFixed(1) + '%"></span>',
     '</div>',
   ].join("");
 }
 
-// ---- 趋势（最近 MAX_HISTORY 次采样；缺数据断开，不补零） --------------------
+// ---- 该指标自己的 30 次面积趋势（缺数据断开，不补零） -----------------------
 
-function buildPath(history, key) {
-  if (!history || history.length < 2) return "";
-  var parts = [];
-  var started = false;
+function sparkSegments(history, key) {
+  var segments = [];
+  var current = [];
   for (var i = 0; i < history.length; i++) {
     var v = history[i][key];
     if (!isNum(v)) {
-      started = false;
+      if (current.length > 0) segments.push(current);
+      current = [];
       continue;
     }
 
-    var x = (i / (MAX_HISTORY - 1)) * 300;
-    var y = 58 - (clampPercent(v) / 100) * 54;
-    parts.push((started ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1));
-    started = true;
+    var x = SPARK_INSET + (i / (MAX_HISTORY - 1)) * (SPARK_W - SPARK_INSET * 2);
+    var y = SPARK_BASE - (clampPercent(v) / 100) * (SPARK_BASE - SPARK_TOP);
+    current.push({ x: x, y: y });
   }
 
-  return parts.join(" ");
+  if (current.length > 0) segments.push(current);
+  return segments;
 }
 
-function trendHtml(history) {
-  var paths = {
-    cpu: buildPath(history, "cpu"),
-    mem: buildPath(history, "mem"),
-    gpu: buildPath(history, "gpu"),
-  };
-  var hasAny = paths.cpu || paths.mem || paths.gpu;
-  return [
-    '<section class="sm-trend">',
-    '<div class="sm-trend-head">',
-    '<span class="sm-trend-title">最近趋势</span>',
-    '<span class="sm-legend">',
-    '<span class="sm-legend-item"><span class="sm-legend-dot sm-dot-cpu"></span>CPU</span>',
-    '<span class="sm-legend-item"><span class="sm-legend-dot sm-dot-mem"></span>内存</span>',
-    '<span class="sm-legend-item"><span class="sm-legend-dot sm-dot-gpu"></span>GPU</span>',
-    '</span>',
-    '</div>',
-    '<svg class="sm-spark" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true">',
-    '<line class="sm-spark-grid" x1="0" y1="58" x2="300" y2="58"></line>',
-    '<line class="sm-spark-grid" x1="0" y1="31" x2="300" y2="31"></line>',
-    '<path class="sm-line sm-line-cpu" d="' + paths.cpu + '"></path>',
-    '<path class="sm-line sm-line-mem" d="' + paths.mem + '"></path>',
-    '<path class="sm-line sm-line-gpu" d="' + paths.gpu + '"></path>',
+function sparkHtml(history, key, idSuffix, lineClass) {
+  var segments = sparkSegments(history, key);
+  var total = 0;
+  for (var i = 0; i < segments.length; i++) total += segments[i].length;
+  if (total < 2) return "";
+
+  var line = [];
+  var area = [];
+  for (var s = 0; s < segments.length; s++) {
+    var pts = segments[s];
+    for (var p = 0; p < pts.length; p++) {
+      line.push((p === 0 ? "M" : "L") + pts[p].x.toFixed(1) + " " + pts[p].y.toFixed(1));
+    }
+
+    if (pts.length >= 2) {
+      area.push("M" + pts[0].x.toFixed(1) + " " + SPARK_H);
+      for (var q = 0; q < pts.length; q++) {
+        area.push("L" + pts[q].x.toFixed(1) + " " + pts[q].y.toFixed(1));
+      }
+
+      area.push("L" + pts[pts.length - 1].x.toFixed(1) + " " + SPARK_H + " Z");
+    }
+  }
+
+  var gradientId = "sm-area-" + idSuffix;
+  var parts = [
+    '<div class="sm-spark-wrap">',
+    '<svg class="sm-spark" viewBox="0 0 ' + SPARK_W + " " + SPARK_H + '" preserveAspectRatio="none" aria-hidden="true">',
+    '<defs><linearGradient id="' + gradientId + '" x1="0" y1="0" x2="0" y2="1">',
+    '<stop class="sm-area-top" offset="0"></stop>',
+    '<stop class="sm-area-bottom" offset="1"></stop>',
+    '</linearGradient></defs>',
+    area.length > 0 ? '<path class="sm-area" fill="url(#' + gradientId + ')" d="' + area.join(" ") + '"></path>' : "",
+    '<path class="sm-line ' + lineClass + '" d="' + line.join(" ") + '"></path>',
     '</svg>',
-    hasAny ? "" : '<div class="sm-trend-empty">正在积累趋势…</div>',
+  ];
+
+  // 当前值圆点：只在最新一次采样有读数时画（用百分比定位，避免 preserveAspectRatio=none 把圆压扁）。
+  var lastSegment = segments.length > 0 ? segments[segments.length - 1] : null;
+  var lastPoint = lastSegment && lastSegment.length > 0 ? lastSegment[lastSegment.length - 1] : null;
+  var newestHasValue = history.length > 0 && isNum(history[history.length - 1][key]);
+  if (lastPoint && newestHasValue) {
+    parts.push(
+      '<span class="sm-spark-dot" style="left:' + ((lastPoint.x / SPARK_W) * 100).toFixed(1) + '%;top:' +
+      ((lastPoint.y / SPARK_H) * 100).toFixed(1) + '%"></span>'
+    );
+  }
+
+  parts.push("</div>");
+  return parts.join("");
+}
+
+function hasAnyTrend(history) {
+  var keys = ["cpu", "mem", "gpu"];
+  for (var k = 0; k < keys.length; k++) {
+    var segments = sparkSegments(history, keys[k]);
+    var total = 0;
+    for (var i = 0; i < segments.length; i++) total += segments[i].length;
+    if (total >= 2) return true;
+  }
+
+  return false;
+}
+
+// ---- 各条车道 -------------------------------------------------------------
+
+function renderCpuLane(ctx, snapshot, showTemp, history) {
+  var cpu = isNum(snapshot.cpuPercent) ? clampPercent(snapshot.cpuPercent) : null;
+  var temp = showTemp ? pickTemperature(snapshot) : null;
+  var meta = "";
+  if (temp) {
+    meta = '<span class="sm-temp' + tempTone(temp.celsius) + '">' + text(temp.celsius, "°C") + '</span>';
+    if (temp.source && temp.source !== "CPU") {
+      meta += '<span class="sm-src">' + escapeHtml(temp.source) + '</span>';
+    }
+  }
+
+  return [
+    '<section class="sm-meter sm-meter-cpu" style="--sm-accent:var(--data-cpu)">',
+    '<div class="sm-lane-head">',
+    '<span class="sm-dot" aria-hidden="true"></span>',
+    '<span class="sm-mname">CPU</span>',
+    meta ? '<span class="sm-head-meta sm-cpu-meta">' + meta + '</span>' : '<span class="sm-head-meta"></span>',
+    pctHtml(cpu, "sm-cpu-pct", "CPU 占用 " + text(cpu, "%")),
+    '</div>',
+    barHtml(cpu),
+    sparkHtml(history, "cpu", "cpu", "sm-line-cpu"),
     '</section>',
   ].join("");
 }
 
-// ---- 渲染 -----------------------------------------------------------------
-
-function sampleHistory(snapshot) {
-  var cpu = isNum(snapshot.cpuPercent) ? clampPercent(snapshot.cpuPercent) : null;
-  var mem = null;
-  if (isNum(snapshot.memoryTotalMb) && snapshot.memoryTotalMb > 0 && isNum(snapshot.memoryUsedMb)) {
-    mem = clampPercent((snapshot.memoryUsedMb / snapshot.memoryTotalMb) * 100);
-  }
-
-  var gpu = null;
-  var gpus = snapshot.gpus || [];
-  for (var i = 0; i < gpus.length; i++) {
-    if (isNum(gpus[i].utilizationPercent)) {
-      var u = clampPercent(gpus[i].utilizationPercent);
-      gpu = gpu == null ? u : Math.max(gpu, u);
-    }
-  }
-
-  return { cpu: cpu, mem: mem, gpu: gpu };
-}
-
-function renderCpuMeter(ctx, snapshot, showTemp) {
-  var cpu = isNum(snapshot.cpuPercent) ? clampPercent(snapshot.cpuPercent) : null;
-  var temp = showTemp ? pickTemperature(snapshot) : null;
-  var parts = [
-    '<section class="sm-meter sm-meter-cpu" style="--sm-accent:var(--data-cpu)">',
-    '<div class="sm-meter-head"><span class="sm-dot"></span><span class="sm-mname">CPU</span></div>',
-    dialHtml(cpu, "sm-cpu-pct", "CPU 占用 " + text(cpu, "%")),
-  ];
-  if (temp) {
-    var chips = ['<span class="sm-chip sm-temp' + tempTone(temp.celsius) + '">' + text(temp.celsius, "°C") + '</span>'];
-    if (temp.source && temp.source !== "CPU") {
-      chips.push('<span class="sm-src">' + escapeHtml(temp.source) + '</span>');
-    }
-
-    parts.push('<div class="sm-chips sm-cpu-chips">' + chips.join("") + '</div>');
-  }
-
-  parts.push("</section>");
-  return parts.join("");
-}
-
-function renderMemMeter(snapshot) {
+function renderMemLane(snapshot, history) {
   var total = isNum(snapshot.memoryTotalMb) ? snapshot.memoryTotalMb : 0;
   var used = isNum(snapshot.memoryUsedMb) ? snapshot.memoryUsedMb : null;
   var ratio = total > 0 && used != null ? clampPercent((used / total) * 100) : null;
   return [
     '<section class="sm-meter sm-meter-mem" style="--sm-accent:var(--data-mem)">',
-    '<div class="sm-meter-head"><span class="sm-dot"></span><span class="sm-mname">内存</span></div>',
-    dialHtml(ratio, "sm-mem-pct", "内存占用 " + text(ratio, "%")),
-    '<div class="sm-meta sm-mem-note">' + escapeHtml(memoryText(used, total)) + '</div>',
+    '<div class="sm-lane-head">',
+    '<span class="sm-dot" aria-hidden="true"></span>',
+    '<span class="sm-mname">内存</span>',
+    '<span class="sm-head-meta sm-mem-note">' + escapeHtml(memoryText(used, total)) + '</span>',
+    pctHtml(ratio, "sm-mem-pct", "内存占用 " + text(ratio, "%")),
+    '</div>',
+    barHtml(ratio),
+    sparkHtml(history, "mem", "mem", "sm-line-mem"),
     '</section>',
   ].join("");
 }
 
-function renderGpuMeter(ctx, gpu, opts) {
+function renderGpuLane(ctx, gpu, opts, history, index) {
   var name = gpu && gpu.name ? String(gpu.name) : "GPU";
   var vendor = gpu && gpu.vendor ? String(gpu.vendor) : "";
   var util = gpu && isNum(gpu.utilizationPercent) ? clampPercent(gpu.utilizationPercent) : null;
   var accent = gpuAccent(ctx.theme, vendor);
-  var parts = [];
-  parts.push('<section class="sm-meter sm-meter-gpu" style="--sm-accent:' + escapeHtml(accent) + '">');
-  parts.push('<div class="sm-meter-head" title="' + escapeHtml(name + (vendor ? " · " + vendor : "")) + '">');
-  parts.push('<span class="sm-dot"></span><span class="sm-mname sm-gpu-name">' + escapeHtml(name) + '</span>');
-  parts.push("</div>");
-  parts.push(dialHtml(util, "sm-gpu-pct", name + " 占用 " + text(util, "%")));
+  var title = name + (vendor ? " · " + vendor : "");
 
-  if (opts.showMem) {
-    parts.push(
-      '<div class="sm-meta sm-gpu-meta">显存 ' +
-      escapeHtml(memoryText(gpu && gpu.memoryUsedMb, gpu && gpu.memoryTotalMb)) +
-      '</div>'
-    );
+  var metaParts = [];
+  if (name && name !== "GPU") {
+    metaParts.push('<span class="sm-model" title="' + escapeHtml(title) + '">' + escapeHtml(name) + '</span>');
   }
 
-  var chips = [];
   if (opts.showTemp && gpu && isNum(gpu.temperatureCelsius)) {
-    chips.push('<span class="sm-chip sm-temp' + tempTone(gpu.temperatureCelsius) + '">' + text(gpu.temperatureCelsius, "°C") + '</span>');
+    metaParts.push('<span class="sm-temp' + tempTone(gpu.temperatureCelsius) + '">' +
+      text(gpu.temperatureCelsius, "°C") + '</span>');
+  }
+
+  var sub = [];
+  if (opts.showMem) {
+    sub.push('<span class="sm-sub-item">显存 ' +
+      escapeHtml(memoryText(gpu && gpu.memoryUsedMb, gpu && gpu.memoryTotalMb)) + '</span>');
   }
 
   if (opts.showFan && gpu && isNum(gpu.fanPercent)) {
-    chips.push('<span class="sm-chip">风扇 ' + text(gpu.fanPercent, "%") + '</span>');
+    sub.push('<span class="sm-sub-item">显卡风扇 ' + text(gpu.fanPercent, "%") + '</span>');
   }
 
   if (opts.showPower && gpu && isNum(gpu.powerWatts)) {
-    chips.push('<span class="sm-chip">' + text(gpu.powerWatts, " W", 1) + '</span>');
+    sub.push('<span class="sm-sub-item">' + text(gpu.powerWatts, " W", 1) + '</span>');
   }
 
-  if (chips.length > 0) {
-    parts.push('<div class="sm-chips">' + chips.join("") + '</div>');
-  }
-
-  parts.push("</section>");
-  return parts.join("");
+  return [
+    '<section class="sm-meter sm-meter-gpu" style="--sm-accent:' + escapeHtml(accent) + '">',
+    '<div class="sm-lane-head">',
+    '<span class="sm-dot" aria-hidden="true"></span>',
+    '<span class="sm-mname">GPU</span>',
+    metaParts.length > 0
+      ? '<span class="sm-head-meta sm-gpu-meta">' + metaParts.join("") + '</span>'
+      : '<span class="sm-head-meta"></span>',
+    pctHtml(util, "sm-gpu-pct", name + " 占用 " + text(util, "%")),
+    '</div>',
+    barHtml(util),
+    sub.length > 0 ? '<div class="sm-sub">' + sub.join("") + '</div>' : "",
+    sparkHtml(history, "gpu", "gpu-" + index, "sm-line-gpu"),
+    '</section>',
+  ].join("");
 }
 
 function renderFans(snapshot, showFan) {
@@ -255,7 +296,7 @@ function renderFans(snapshot, showFan) {
   var parts = [];
   for (var i = 0; i < fans.length; i++) {
     var label = fans[i] && fans[i].label ? String(fans[i].label) : "风扇";
-    parts.push('<span class="sm-fan-item"><span class="sm-fan-label">' + escapeHtml(label) + '</span> ' +
+    parts.push('<span class="sm-fan-item"><span class="sm-fan-label">' + escapeHtml(label) + '</span>' +
       text(fans[i] && fans[i].rpm, " RPM") + '</span>');
   }
 
@@ -269,24 +310,27 @@ function renderBody(ctx, snapshot, history) {
   var showPower = settingOf(ctx, "showGpuPower", true);
 
   var gpus = snapshot.gpus || [];
-  var meters = [renderCpuMeter(ctx, snapshot, showTemp), renderMemMeter(snapshot)];
+  var lanes = [renderCpuLane(ctx, snapshot, showTemp, history), renderMemLane(snapshot, history)];
   for (var i = 0; i < gpus.length; i++) {
-    meters.push(renderGpuMeter(ctx, gpus[i], {
+    lanes.push(renderGpuLane(ctx, gpus[i], {
       showTemp: showTemp,
       showFan: showFan,
       showMem: showMem,
       showPower: showPower,
-    }));
+    }, history, i));
   }
 
   var parts = ['<div class="sm-body">'];
-  parts.push('<div class="sm-meters">' + meters.join("") + '</div>');
+  parts.push('<div class="sm-lanes">' + lanes.join("") + '</div>');
   if (gpus.length === 0) {
     parts.push('<div class="sm-empty">未检测到显卡</div>');
   }
 
+  if (!hasAnyTrend(history)) {
+    parts.push('<div class="sm-trend-empty">正在积累趋势…</div>');
+  }
+
   parts.push(renderFans(snapshot, showFan));
-  parts.push(trendHtml(history));
   parts.push("</div>");
   return parts.join("");
 }
@@ -319,6 +363,27 @@ function render(ctx, els, snapshot) {
   var scrollTop = els.el.scrollTop || 0;
   els.body.innerHTML = renderBody(ctx, snapshot, els.history);
   els.el.scrollTop = scrollTop;
+}
+
+// ---- 采样 -----------------------------------------------------------------
+
+function sampleHistory(snapshot) {
+  var cpu = isNum(snapshot.cpuPercent) ? clampPercent(snapshot.cpuPercent) : null;
+  var mem = null;
+  if (isNum(snapshot.memoryTotalMb) && snapshot.memoryTotalMb > 0 && isNum(snapshot.memoryUsedMb)) {
+    mem = clampPercent((snapshot.memoryUsedMb / snapshot.memoryTotalMb) * 100);
+  }
+
+  var gpu = null;
+  var gpus = snapshot.gpus || [];
+  for (var i = 0; i < gpus.length; i++) {
+    if (isNum(gpus[i].utilizationPercent)) {
+      var u = clampPercent(gpus[i].utilizationPercent);
+      gpu = gpu == null ? u : Math.max(gpu, u);
+    }
+  }
+
+  return { cpu: cpu, mem: mem, gpu: gpu };
 }
 
 async function tick(ctx, els) {
@@ -361,6 +426,7 @@ function applySize(self) {
   var h = isNum(size.h) ? size.h : null;
   el.classList.toggle("is-compact", w != null && w < 220);
   el.classList.toggle("is-short", h != null && h < 200);
+  el.classList.toggle("is-dense", h != null && h < 300);
 }
 
 ScreenMate.register({
@@ -402,6 +468,7 @@ ScreenMate.register({
       if (this.els.el) {
         this.els.el.classList.remove("is-compact");
         this.els.el.classList.remove("is-short");
+        this.els.el.classList.remove("is-dense");
       }
     }
   },

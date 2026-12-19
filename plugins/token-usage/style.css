@@ -1,22 +1,52 @@
-/* Token 用量插件样式：每家厂商的品牌色来自 manifest 的 theme.providers，
- * 由 JS 注入为 `--tu-accent` / `--tu-accent-to`（单一来源，docs/design/02、42）；
- * 中性色 / 间距 / 字阶 / 语义色全部走设计 token（docs/design/40）。 */
+/* Token 用量 v2.1 样式：配额账本（2026-12-19 视觉重做，docs/design/12 §v2.1）。
+ *
+ * 设计语法（与 sysmon v2.1 的「遥测车道」同一套）：
+ * - 卡片玻璃层是唯一容器：厂商之间只用发丝线分隔，不再每家套一张带渐变底色的卡；
+ * - 每个额度窗口固定层次：窗口名（左）+ 剩余百分比大号读数（右）→ 配速条 →
+ *   已用 / 时间 / 节奏判定 / 重置时间 → 推算 / 明细；
+ * - 配速条：实心 = 已用（品牌色），幽灵段（0→时间进度）+ 白色竖线 = 时间进度，
+ *   用几何关系而不是彩色 chip 表达「用量跑在时间前面还是后面」；
+ * - 品牌色来自 manifest 的 theme.providers（JS 注入 --tu-accent / --tu-accent-to），
+ *   只用于身份色点与用量条填充；其余中性色 / 字阶 / 间距全部走设计 token（docs/design/40）。 */
+
 .tu {
-  height: 100%;
   display: flex;
+  height: 100%;
   flex-direction: column;
   gap: var(--space-8);
-  font-size: var(--font-size-caption);
+  overflow-x: hidden;
+  overflow-y: auto;
   color: var(--text-primary);
-  overflow: auto;
+  font-size: var(--font-size-caption);
   scrollbar-width: thin;
 }
 
+/* ---- 账本：厂商竖向单列，发丝线分隔 ---- */
+
 .tu-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(19em, 1fr));
-  gap: var(--space-8);
+  display: flex;
+  flex-direction: column;
   align-content: start;
+}
+
+.tu-provider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-12) 0;
+}
+
+.tu-provider:first-child {
+  padding-top: 0;
+}
+
+.tu-provider:last-child {
+  padding-bottom: 0;
+}
+
+.tu-provider + .tu-provider {
+  border-top: var(--stroke-width-thin) solid var(--stroke-alpha);
 }
 
 .tu-empty {
@@ -25,424 +55,378 @@
   line-height: 1.6;
 }
 
-.tu-provider {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  min-width: 0;
-  padding: var(--space-10) var(--space-12);
-  border: var(--stroke-width-thin) solid var(--stroke-subtle);
-  border-radius: var(--radius-card);
-  background:
-    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--tu-accent) 16%, transparent) 0%, transparent 60%),
-    color-mix(in srgb, var(--surface-card) 58%, transparent);
-  overflow: hidden;
-}
-
-.tu-provider.is-stale {
-  border-color: color-mix(in srgb, var(--warning) 35%, transparent);
-}
-
-.tu-provider.is-error {
-  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
-}
+/* ---- 厂商头：品牌色点 + 名称 + 标签（弱） …… 状态（右，纯文字） ---- */
 
 .tu-head {
   display: flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-8);
   min-width: 0;
 }
 
 .tu-mark {
-  position: relative;
   flex: 0 0 auto;
-  width: var(--space-16);
-  height: var(--space-16);
-  border-radius: var(--radius-large);
-  background: linear-gradient(135deg, var(--tu-accent), var(--tu-accent-to));
-  box-shadow: inset 0 var(--stroke-width-thin) 0 color-mix(in srgb, var(--text-primary) 40%, transparent);
-}
-
-.tu-mark::after {
-  content: "";
-  position: absolute;
-  inset: 28% 28% 48% 28%;
+  width: var(--space-8);
+  height: var(--space-8);
   border-radius: var(--radius-circular);
-  background: color-mix(in srgb, var(--text-primary) 55%, transparent);
-  opacity: 0.8;
+  background: linear-gradient(135deg, var(--tu-accent), var(--tu-accent-to));
 }
 
 .tu-name {
   min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-semi-bold);
   line-height: var(--line-height-body);
-  white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tu-tag {
   flex: 0 0 auto;
-  padding: 0 var(--space-6);
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
-  color: var(--text-secondary);
-  border: var(--stroke-width-thin) solid var(--stroke-default);
-  border-radius: var(--radius-small);
-  white-space: nowrap;
   max-width: 8em;
   overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-caption);
+  letter-spacing: 0.04em;
+  line-height: var(--line-height-caption);
   text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .tu-stale {
   flex: 0 0 auto;
-  font-size: var(--font-size-caption);
   color: var(--warning);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
   white-space: nowrap;
 }
 
+/* 语义 tone：只给文字上色（不是彩色 chip） */
 .tu-tone-danger { --tu-tone: var(--danger); }
 .tu-tone-warn { --tu-tone: var(--warning); }
 .tu-tone-calm { --tu-tone: var(--success); }
 .tu-tone-steady { --tu-tone: var(--accent-foreground); }
 .tu-tone-neutral { --tu-tone: var(--text-secondary); }
 
-.tu-health,
-.tu-pace-chip {
+.tu-health {
   flex: 0 0 auto;
-  padding: 0 var(--space-6);
+  margin-left: auto;
+  color: var(--tu-tone, var(--text-secondary));
   font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semi-bold);
   line-height: var(--line-height-caption);
   white-space: nowrap;
-  color: var(--tu-tone, var(--text-secondary));
-  background: color-mix(in srgb, var(--tu-tone, var(--text-secondary)) 14%, transparent);
-  border: var(--stroke-width-thin) solid color-mix(in srgb, var(--tu-tone, var(--text-secondary)) 35%, transparent);
-  border-radius: var(--radius-circular);
 }
 
-.tu-health {
-  margin-left: auto;
-}
+/* ---- 额度窗口 ---- */
 
 .tu-windows {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12em, 1fr));
-  gap: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
 }
 
 .tu-window {
   display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
-
-.tu-dial {
-  position: relative;
-  flex: 0 0 auto;
-  width: 5em;
-  aspect-ratio: 1;
-  border-radius: var(--radius-circular);
-  background: radial-gradient(
-    circle at 30% 25%,
-    color-mix(in srgb, var(--tu-accent) 28%, transparent),
-    transparent 72%
-  );
-}
-
-.tu-dial svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.tu-dial-track {
-  fill: none;
-  stroke: color-mix(in srgb, var(--text-primary) 12%, transparent);
-  stroke-width: 9;
-}
-
-.tu-dial-usage {
-  fill: none;
-  stroke: var(--tu-accent);
-  stroke-width: 9;
-  stroke-linecap: round;
-  transform: rotate(-90deg);
-  transform-origin: 50% 50%;
-  transition: stroke-dasharray var(--duration-slower) var(--easing-standard);
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--tu-accent) 45%, transparent));
-}
-
-.tu-dial-usage.is-zero {
-  opacity: 0;
-}
-
-.tu-dial-time-track {
-  fill: none;
-  stroke: color-mix(in srgb, var(--text-primary) 10%, transparent);
-  stroke-width: 2;
-}
-
-.tu-dial-time-arc {
-  fill: none;
-  stroke: var(--text-tertiary);
-  stroke-width: 2;
-  stroke-linecap: round;
-  transform: rotate(-90deg);
-  transform-origin: 50% 50%;
-}
-
-.tu-dial-time-arc.is-zero {
-  opacity: 0;
-}
-
-.tu-dial-needle {
-  stroke: var(--text-primary);
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-
-.tu-dial-needle-dot {
-  fill: var(--text-primary);
-  stroke: var(--surface-base);
-  stroke-width: 1;
-}
-
-.tu-dial-center {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-content: center;
-  align-items: center;
-  justify-content: center;
-  gap: 0 var(--space-2);
-  line-height: 1;
-}
-
-.tu-dial-num {
-  font-size: var(--font-size-body-large);
-  font-weight: var(--font-weight-bold);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
-
-.tu-dial-unit {
-  align-self: flex-end;
-  padding-bottom: var(--space-2);
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-}
-
-.tu-dial-cap {
-  flex-basis: 100%;
-  margin-top: var(--space-2);
-  text-align: center;
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
-  color: var(--text-tertiary);
-}
-
-.tu-info {
-  display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.tu-info-top {
-  display: flex;
-  align-items: center;
   gap: var(--space-6);
   min-width: 0;
 }
 
+.tu-wrow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
 .tu-wlabel {
+  color: var(--text-secondary);
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-semi-bold);
   line-height: var(--line-height-body);
-  color: var(--text-primary);
   white-space: nowrap;
 }
 
-.tu-used {
+.tu-warn {
+  color: var(--warning);
   font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semi-bold);
+  line-height: var(--line-height-caption);
   white-space: nowrap;
+}
+
+.tu-rem {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  min-width: 0;
+  margin-left: auto;
+}
+
+.tu-rem-cap {
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  white-space: nowrap;
+}
+
+.tu-pct {
+  color: var(--text-primary);
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semi-bold);
+  letter-spacing: -0.02em;
+  line-height: var(--line-height-title);
+  white-space: nowrap;
+}
+
+.tu-unit {
+  color: var(--text-secondary);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+/* ---- 配速条：实心 = 已用，幽灵段 + 竖线 = 时间进度 ---- */
+
+.tu-pacebar {
+  padding: var(--space-6) 0;
+}
+
+.tu-track {
+  position: relative;
+  height: var(--space-6);
+  border-radius: var(--radius-circular);
+  background: color-mix(in srgb, var(--text-primary) 11%, transparent);
+}
+
+/* 0 → 时间进度的「预期区间」：低对比幽灵段，用量没跑赢它时露在实心段右侧 */
+.tu-expected {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--text-primary) 20%, transparent);
+}
+
+.tu-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tu-accent) 62%, transparent),
+    var(--tu-accent)
+  );
+  transition: width var(--duration-slower) var(--easing-standard);
+}
+
+.tu-fill.is-zero {
+  opacity: 0;
+}
+
+/* 时间进度标线：比轨道高出一截，压在实心段上也看得清 */
+.tu-now {
+  position: absolute;
+  top: 50%;
+  width: var(--space-2);
+  height: var(--space-16);
+  border-radius: var(--radius-small);
+  background: var(--text-primary);
+  box-shadow: 0 0 0 var(--space-2) color-mix(in srgb, var(--text-primary) 16%, transparent);
+  transform: translate(-50%, -50%);
+}
+
+/* ---- 已用 / 时间 / 节奏 / 重置 ---- */
+
+.tu-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-6);
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-caption);
 }
 
 .tu-used.is-warn {
   color: var(--warning);
 }
 
-.tu-warn {
-  margin-left: auto;
-  font-size: var(--font-size-caption);
-  color: var(--warning);
+.tu-time {
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 
-.tu-sub {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
+.tu-sep {
+  color: var(--text-tertiary);
 }
 
-.tu-time {
+.tu-pace-chip {
+  color: var(--tu-tone, var(--text-secondary));
+  font-weight: var(--font-weight-semi-bold);
+  white-space: nowrap;
+}
+
+.tu-reset {
+  margin-left: auto;
+  padding-left: var(--space-8);
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.tu-pace-detail,
-.tu-meta {
-  line-height: var(--line-height-caption);
 }
 
 .tu-pace-detail {
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  overflow-wrap: anywhere;
 }
 
-.tu-meta {
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
+/* ---- 余额类厂商：金额大号读数 + 明细（没有周期就不画进度条） ---- */
 
 .tu-balance {
   display: flex;
-  align-items: center;
-  gap: var(--space-12);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-12);
   min-width: 0;
-}
-
-.tu-coin {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: var(--space-40);
-  height: var(--space-40);
-  border-radius: var(--radius-circular);
-  font-size: var(--font-size-body-large);
-  font-weight: var(--font-weight-bold);
-  color: var(--text-primary);
-  background:
-    radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--text-primary) 35%, transparent), transparent 45%),
-    linear-gradient(135deg, var(--tu-accent), var(--tu-accent-to));
-  box-shadow:
-    inset 0 0 0 2px color-mix(in srgb, var(--text-primary) 16%, transparent),
-    0 0 12px color-mix(in srgb, var(--tu-accent) 40%, transparent);
 }
 
 .tu-balance-main {
   display: flex;
-  flex-direction: column;
+  align-items: baseline;
+  gap: var(--space-8);
   min-width: 0;
 }
 
 .tu-balance-amount {
-  font-size: var(--font-size-subtitle);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-subtitle);
-  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-title);
   font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semi-bold);
+  letter-spacing: -0.02em;
+  line-height: var(--line-height-title);
+  white-space: nowrap;
 }
 
 .tu-balance-cap {
   color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  white-space: nowrap;
 }
 
 .tu-balance-lines {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin-left: auto;
   min-width: 0;
+  margin-left: auto;
   text-align: right;
 }
 
 .tu-balance-line {
   color: var(--text-tertiary);
-  white-space: nowrap;
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-caption);
+  white-space: nowrap;
 }
+
+/* ---- 错误 / 页脚 ---- */
 
 .tu-error-line {
   color: var(--text-secondary);
+  font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
   overflow-wrap: anywhere;
 }
 
 .tu-foot {
   margin-top: auto;
-  font-size: var(--font-size-caption);
+  padding-top: var(--space-8);
   color: var(--text-tertiary);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
 }
 
-/* 窄卡片：单列、收次要信息，保住配速盘。 */
-@container (max-width: 24em) {
-  .tu-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .tu-foot,
-  .tu-pace-detail {
+/* ---- 宽度降级（容器查询；.sm-scope 1em = 14px） ---- */
+@container (max-width: 20em) {
+  .tu-pace-detail,
+  .tu-foot {
     display: none;
-  }
-
-  .tu-dial {
-    width: 4.4em;
   }
 }
 
 @container (max-width: 15em) {
   .tu-provider {
-    padding: var(--space-8);
+    padding: var(--space-8) 0;
   }
 
   .tu-tag,
   .tu-stale,
-  .tu-time,
-  .tu-meta,
-  .tu-balance-lines,
-  .tu-dial-cap {
+  .tu-context,
+  .tu-balance-cap,
+  .tu-balance-lines {
     display: none;
   }
 
-  .tu-dial {
-    width: 3.6em;
+  .tu-wlabel {
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
   }
 
-  .tu-dial-num {
-    font-size: var(--font-size-body);
-  }
-
+  .tu-pct,
   .tu-balance-amount {
-    font-size: var(--font-size-body-large);
-    line-height: var(--line-height-body-large);
-  }
-
-  .tu-coin {
-    width: var(--space-28);
-    height: var(--space-28);
-    font-size: var(--font-size-body);
+    font-size: var(--font-size-subtitle);
+    line-height: var(--line-height-subtitle);
   }
 }
 
-.tu.is-short .tu-foot,
-.tu.is-short .tu-pace-detail {
+/* ---- 紧凑 / 矮态（ctx.size：窄 < 240px / 矮 < 190px 打 class） ---- */
+.tu.is-compact .tu-pct,
+.tu.is-compact .tu-balance-amount {
+  font-size: var(--font-size-subtitle);
+  line-height: var(--line-height-subtitle);
+}
+
+.tu.is-short .tu-provider {
+  gap: var(--space-6);
+  padding: var(--space-8) 0;
+}
+
+.tu.is-short .tu-windows {
+  gap: var(--space-8);
+}
+
+.tu.is-short .tu-tag,
+.tu.is-short .tu-stale,
+.tu.is-short .tu-pace-detail,
+.tu.is-short .tu-balance-lines,
+.tu.is-short .tu-foot {
   display: none;
 }
 
+.tu.is-short .tu-pct,
+.tu.is-short .tu-balance-amount {
+  font-size: var(--font-size-subtitle);
+  line-height: var(--line-height-subtitle);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .tu-dial-usage {
+  .tu-fill {
     transition: none;
   }
 }
