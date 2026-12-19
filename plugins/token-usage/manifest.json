@@ -5,7 +5,7 @@
   "iconGlyph": "E9D2",
   "description": "AI 套餐额度与账户余额：周期配速一眼看清（MiniMax / MiMo / 智谱 GLM / Kimi Code / 阶跃星辰 / DeepSeek / Kimi 开放平台）",
   "author": "ScreenMate",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
@@ -80,7 +80,8 @@
   "secrets": [
     {
       "key": "minimaxKey",
-      "label": "MiniMax 订阅 Key（M Plan 套餐详情页里的订阅 Key，不是按量付费 API Key）",
+      "label": "MiniMax 订阅 Key",
+      "description": "M Plan 套餐详情页里的订阅 Key，不是按量付费 API Key。",
       "consoleUrls": [
         {
           "label": "国内控制台",
@@ -111,7 +112,8 @@
     },
     {
       "key": "mimoKey",
-      "label": "小米 MiMo Token Plan Key（tp- 开头，Token Plan 页面里的专属 Key）",
+      "label": "小米 MiMo Key",
+      "description": "Token Plan 页面里的专属 Key，以 tp- 开头。",
       "consoleUrls": [
         {
           "label": "控制台",
@@ -130,7 +132,8 @@
     },
     {
       "key": "glmKey",
-      "label": "智谱 GLM Coding Plan Key（open.bigmodel.cn 的 API Key，用量接口直接放在 Authorization 头里）",
+      "label": "智谱 GLM Key",
+      "description": "open.bigmodel.cn 的 API Key（Coding Plan 额度）。",
       "consoleUrls": [
         {
           "label": "套餐与用量",
@@ -157,7 +160,8 @@
     },
     {
       "key": "kimiCodeKey",
-      "label": "Kimi Code Key（kimi.com/code 控制台，会员套餐额度）",
+      "label": "Kimi Code Key",
+      "description": "kimi.com/code 控制台的会员套餐 Key。",
       "consoleUrls": [
         {
           "label": "Kimi Code 控制台",
@@ -176,7 +180,8 @@
     },
     {
       "key": "stepfunKey",
-      "label": "阶跃星辰 Step Plan Key（Step API Key，查询每月 Credit 套餐）",
+      "label": "阶跃星辰 Key",
+      "description": "Step API Key，查询每月 Credit 套餐额度。",
       "consoleUrls": [
         {
           "label": "API Key",
@@ -197,7 +202,8 @@
     },
     {
       "key": "deepseekKey",
-      "label": "DeepSeek 余额 Key（按量付费账户，只显示余额，不是周期额度）",
+      "label": "DeepSeek 余额 Key",
+      "description": "按量付费账户的 Key，只显示余额（不是周期额度）。",
       "consoleUrls": [
         {
           "label": "API Keys",
@@ -218,7 +224,8 @@
     },
     {
       "key": "kimiKey",
-      "label": "Kimi 开放平台余额 Key（按量付费账户，只显示余额）",
+      "label": "Kimi 开放平台 Key",
+      "description": "按量付费账户的 Key，只显示余额。",
       "consoleUrls": [
         {
           "label": "API Keys",

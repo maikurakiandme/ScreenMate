@@ -1,9 +1,7 @@
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using ScreenMate.Core.Net;
 using ScreenMate.Core.Places;
-using ScreenMate.Core.Secrets;
 using ScreenMate.Core.Settings;
 using ScreenMate.Plugins;
 using CheckBox = System.Windows.Controls.CheckBox;
@@ -26,10 +24,10 @@ public partial class PluginPage : UserControl, ISettingsPage
     private readonly SettingsContext _context;
     private readonly PluginEntryState _state;
     private readonly Dictionary<string, (Control Control, PluginSetting Setting)> _fields = new();
-    private readonly Dictionary<string, SecretControls> _secrets = new();
     private PlaceSearchService? _placeSearch;
     private CheckBox? _enabledBox;
     private TextBlock? _positionText;
+    private SecretListEditor? _secretEditor;
 
     public PluginPage(SettingsContext context, PluginEntryState state)
     {
@@ -94,20 +92,7 @@ public partial class PluginPage : UserControl, ISettingsPage
 
         _context.PluginStore.Save(_state.Descriptor.Id, values);
 
-        foreach (var (key, secret) in _secrets)
-        {
-            var value = secret.PasswordBox.Password;
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                // 留空 = 不改动已保存的密钥。
-                continue;
-            }
-
-            _context.Secrets.Set(_state.Descriptor.Id, key, value);
-            secret.PasswordBox.Password = string.Empty;
-            secret.PlainBox.Text = string.Empty;
-            RefreshSecretStatus(_state.Descriptor, secret.Secret, secret.Status);
-        }
+        _secretEditor?.SavePendingValues();
     }
 
     // ---- 头部（插件标识）---------------------------------------------------------
@@ -212,241 +197,13 @@ public partial class PluginPage : UserControl, ISettingsPage
 
     private void BuildSecrets()
     {
-        var plugin = _state.Descriptor;
-        if (plugin.Secrets.Count == 0)
+        if (_state.Descriptor.Secrets.Count == 0)
         {
             return;
         }
 
-        Root.Children.Add(NewSectionHeader("密钥"));
-        Root.Children.Add(new TextBlock
-        {
-            Text = "Key 由本机加密保存，插件本身拿不到明文（只拿得到查询结果）。",
-            Style = (Style)FindResource("HintTextStyle"),
-            Margin = new Thickness(0, 0, 0, 8),
-        });
-
-        // 密钥多的时候（如 token-usage 支持多家厂商）两张一行排布，避免一长串卡片把人看晕。
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var rows = (plugin.Secrets.Count + 1) / 2;
-        for (var r = 0; r < rows; r++)
-        {
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        }
-
-        for (var i = 0; i < plugin.Secrets.Count; i++)
-        {
-            var card = BuildSecretField(plugin, plugin.Secrets[i]);
-            var left = i % 2 == 0;
-            card.Margin = new Thickness(0, 0, left ? 12 : 0, 0);
-            card.VerticalAlignment = VerticalAlignment.Stretch;
-            Grid.SetRow(card, i / 2);
-            Grid.SetColumn(card, left ? 0 : 1);
-            grid.Children.Add(card);
-        }
-
-        Root.Children.Add(grid);
-    }
-
-    private Border BuildSecretField(PluginDescriptor plugin, PluginSecret secret)
-    {
-        var stack = new StackPanel();
-
-        stack.Children.Add(new TextBlock
-        {
-            Text = secret.Label,
-            Style = (Style)FindResource("SettingTitleStyle"),
-            FontWeight = FontWeights.SemiBold,
-        });
-
-        var status = new TextBlock
-        {
-            Style = (Style)FindResource("HintTextStyle"),
-            Margin = new Thickness(0, 2, 0, 0),
-        };
-
-        var passwordBox = new PasswordBox
-        {
-            Width = (double)FindResource("InputWidthValue"),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var plainBox = new TextBox
-        {
-            Width = (double)FindResource("InputWidthValue"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Visibility = Visibility.Collapsed,
-        };
-        var showBox = new CheckBox
-        {
-            Content = "显示",
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(12, 0, 0, 0),
-        };
-
-        var showing = false;
-        passwordBox.PasswordChanged += (_, _) =>
-        {
-            if (!showing)
-            {
-                plainBox.Text = passwordBox.Password;
-            }
-        };
-
-        plainBox.TextChanged += (_, _) =>
-        {
-            if (showing)
-            {
-                passwordBox.Password = plainBox.Text;
-            }
-        };
-
-        showBox.Checked += (_, _) =>
-        {
-            showing = true;
-            plainBox.Text = passwordBox.Password;
-            passwordBox.Visibility = Visibility.Collapsed;
-            plainBox.Visibility = Visibility.Visible;
-        };
-
-        showBox.Unchecked += (_, _) =>
-        {
-            showing = false;
-            passwordBox.Password = plainBox.Text;
-            plainBox.Visibility = Visibility.Collapsed;
-            passwordBox.Visibility = Visibility.Visible;
-        };
-
-        var inputRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        inputRow.Children.Add(passwordBox);
-        inputRow.Children.Add(plainBox);
-        inputRow.Children.Add(showBox);
-        stack.Children.Add(inputRow);
-
-        var buttonRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-
-        foreach (var link in secret.ConsoleLinks)
-        {
-            var consoleButton = new Button { Content = link.Label, Margin = new Thickness(0, 0, 8, 6) };
-            consoleButton.Click += (_, _) => OpenConsole(link, status);
-            buttonRow.Children.Add(consoleButton);
-        }
-
-        var testButton = new Button { Content = "测试连接", Margin = new Thickness(0, 0, 8, 6) };
-        testButton.Click += async (_, _) => await TestSecretAsync(plugin, secret, passwordBox.Password, status);
-        buttonRow.Children.Add(testButton);
-
-        var clearButton = new Button
-        {
-            Content = "清除",
-            Margin = new Thickness(0, 0, 0, 6),
-            Style = (Style)FindResource("DangerButtonStyle"),
-        };
-        clearButton.Click += (_, _) => ClearSecret(plugin, secret, passwordBox, plainBox, status);
-        buttonRow.Children.Add(clearButton);
-
-        stack.Children.Add(buttonRow);
-        stack.Children.Add(status);
-
-        RefreshSecretStatus(plugin, secret, status);
-
-        _secrets[secret.Key] = new SecretControls
-        {
-            Secret = secret,
-            PasswordBox = passwordBox,
-            PlainBox = plainBox,
-            Status = status,
-        };
-
-        return NewCard(stack);
-    }
-
-    private void RefreshSecretStatus(PluginDescriptor plugin, PluginSecret secret, TextBlock status)
-    {
-        var metadata = _context.Secrets.GetMetadata(plugin.Id, new[] { secret.Key });
-        var meta = metadata.FirstOrDefault();
-        status.Text = meta is { Configured: true }
-            ? $"已配置（{meta.UpdatedAt?.ToLocalTime():yyyy-MM-dd HH:mm} 保存）。留空 = 不改动。"
-            : "未配置。到控制台复制 Key 粘贴到这里，点「保存」生效。";
-    }
-
-    private void OpenConsole(PluginConsoleLink link, TextBlock status)
-    {
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = link.Url,
-                UseShellExecute = true,
-            });
-            status.Text = "已在浏览器打开控制台。登录后复制 Key 粘贴到输入框，再点「保存」。";
-        }
-        catch (Exception ex)
-        {
-            status.Text = $"打开控制台失败：{ex.Message}";
-        }
-    }
-
-    private void ClearSecret(PluginDescriptor plugin, PluginSecret secret, PasswordBox passwordBox, TextBox plainBox, TextBlock status)
-    {
-        try
-        {
-            _context.Secrets.Delete(plugin.Id, secret.Key);
-            passwordBox.Password = string.Empty;
-            plainBox.Text = string.Empty;
-            RefreshSecretStatus(plugin, secret, status);
-        }
-        catch (Exception ex)
-        {
-            status.Text = $"清除失败：{ex.Message}";
-        }
-    }
-
-    /// <summary>测试连接：用该密钥请求 manifest 里的探测地址（宿主直接发，不经过插件）。</summary>
-    private async Task TestSecretAsync(PluginDescriptor plugin, PluginSecret secret, string typed, TextBlock status)
-    {
-        if (!_context.Settings.NetProxyEnabled)
-        {
-            status.Text = "网络代理已关闭（设置 → 常规里可开启），无法测试。";
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(secret.ProbeUrl))
-        {
-            status.Text = "这个密钥没有配置测试地址。";
-            return;
-        }
-
-        var value = typed;
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            if (!_context.Secrets.TryGet(plugin.Id, secret.Key, out value))
-            {
-                status.Text = "还没填 Key，也没有已保存的密钥。";
-                return;
-            }
-        }
-
-        status.Text = "测试中…";
-
-        try
-        {
-            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                [secret.EffectiveAuthHeader] = secret.EffectiveAuthPrefix + value,
-            };
-
-            var proxy = new NetProxy();
-            var response = await proxy.FetchAsync(new NetFetchRequest(secret.ProbeUrl!, "GET", headers, null, 15000));
-
-            // 结论翻译在 Core（可单测）：HTTP 200 也可能是业务失败（厂商用错误码而非状态码）。
-            status.Text = SecretProbe.Describe(response.Ok, response.Status, response.Error, response.Body);
-        }
-        catch (Exception ex)
-        {
-            status.Text = $"测试失败：{ex.Message}";
-        }
+        _secretEditor = new SecretListEditor(_context, _state.Descriptor);
+        Root.Children.Add(_secretEditor);
     }
 
     // ---- 位置与尺寸 -------------------------------------------------------------
@@ -534,16 +291,5 @@ public partial class PluginPage : UserControl, ISettingsPage
             default:
                 return PluginSettingValue.ToJson(setting, null, string.Empty);
         }
-    }
-
-    private sealed class SecretControls
-    {
-        public required PluginSecret Secret { get; init; }
-
-        public required PasswordBox PasswordBox { get; init; }
-
-        public required TextBox PlainBox { get; init; }
-
-        public required TextBlock Status { get; init; }
     }
 }

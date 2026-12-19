@@ -31,6 +31,9 @@ public static class PluginStandard
     /// <summary>select 选项显示名（manifest settings[].optionLabels）最长长度。</summary>
     public const int MaxOptionLabelLength = 40;
 
+    /// <summary>密钥说明（manifest secrets[].description）最长长度（docs/design/42 §2.3）。</summary>
+    public const int MaxSecretDescriptionLength = 200;
+
     /// <summary>网格占用（<c>size.w/h</c>）的合法范围：1..4 格。</summary>
     public const int MaxGridSpan = 4;
 

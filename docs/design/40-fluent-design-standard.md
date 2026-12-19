@@ -233,7 +233,8 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
 - 文本：`SectionHeaderStyle`（Body Strong）、`SettingTitleStyle`、`SettingDescriptionStyle`（Caption）、`HintTextStyle`
 - 容器：`SettingCardStyle`（卡片）、`SettingRow`（标题 + 说明在左、控件在右；
   可选 `LeadingContent` 前置图标 / 徽标、可选 `Meta` 标题右侧弱信息）、`PluginHeader`（插件页头：徽标 + 名称 + 元信息）
-- 按钮：默认（描边 + 中性悬停）、`AccentButtonStyle`（强调色填充）、`DangerButtonStyle`（只改文字色）
+- 按钮：默认（描边 + 中性悬停）、`AccentButtonStyle`（强调色填充）、`DangerButtonStyle`（只改文字色）、
+  `LinkButtonStyle`（文字链接：强调色文字、无底无框、悬停中性底、双层焦点环；用于「国内控制台」这类次要入口）
 - 表单：`TextBox` / `PasswordBox` / `ComboBox`（自绘模板）/ `CheckBox` / `ToggleSwitchStyle`（二元设置用开关）/
   `Slider`（自绘 Fluent 横向滑块：4 高轨道 + 20 圆形滑块 + 双层焦点环；用于需要连续调节的数值，如卡片不透明度 / 模糊程度）
 - 列表：`ListBox` / `ComboBoxItem` / 导航项 `NavItemStyle`（36 高、圆角 4、选中竖条）。
@@ -244,6 +245,13 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
   页面主体只留「这个设置是干什么的」一句话摘要，复杂的原理 / 取舍 / 例外一律收进折叠区）。
   形态 = 标题行（`E70D` 下箭头，展开时旋转 180°）+ 缩进一级的说明区；
   标题行本身是按钮（有悬停底色 + 双层焦点环），键盘可达。
+- 密钥列表（`secrets`，2026-12-19 重做）：**只列已配置或本次从下拉框添加的密钥**（单密钥插件始终显示，不出下拉框）；
+  没用到的不占位置 —— 其余收在「添加密钥」`SettingRow` 的 `ComboBox` 里（占位项「选择要添加的密钥…」，选后立即出现新横条并聚焦输入框）。
+  一条密钥 = 一根横条（`SurfaceRaised` + `StrokeSubtle` + 圆角 12）：名称（`SettingTitleStyle`）+ 状态（`SettingMetaStyle`，「已配置」/「未配置」）
+  + Key 输入（`PasswordBox` 260 + 「显示」开关）+ 说明 caption（`description`）
+  + 控制台入口（`LinkButtonStyle`）+ 「测试连接」+ 「清除 / 移除」（未配置的临时行叫「移除」，只藏不调清除；已配置的叫「清除」，删除成功才从列表消失）。
+  操作反馈（测试结果 / 打开控制台 / 删除失败）显示在该条的提示行上，有内容才出现（不许常驻）。
+  下方这一条在无可见密钥时显示空提示（`HintTextStyle`）。
 - 地点列表（`places` 设置类型）：`PlaceListEditor`（标题 + 说明 + 条目列表 + `添加地点` 内联搜索）。
   条目行 = 名称（+ 次要说明：自动定位写「按当前网络位置」，地点写省/市）+ 右侧移除按钮（`E711`）；
   搜索面板 = 输入框 + 候选列表（主行名称、次行地区）+ 状态提示（最少 2 字 / 搜索中 / 没有结果 / 网络关闭）；

@@ -125,7 +125,8 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | 字段 | 要求 |
 |---|---|
 | `key` | `^[A-Za-z][A-Za-z0-9_-]{0,31}$`，同插件内唯一 |
-| `label` | 设置窗口里显示的名字 |
+| `label` | 设置窗口里显示的名字（简短名称，如「MiniMax 订阅 Key」；下拉框与横条标题都用它） |
+| `description` | 可选：设置行说明（1..200 字）——这个 Key 是什么 / 去哪拿；缺省不显示 |
 | `hosts` | **必填**：允许带此密钥请求的域名白名单（精确匹配、非空、合法域名） |
 | `urlPrefixes` | 规范要求声明（门禁强制；旧插件缺省时宿主回退域名级判定）：https 前缀，且必须落在 `hosts` 内 |
 | `consoleUrl` / `consoleUrls` | 可选：去哪里拿密钥，必须 https |
@@ -136,6 +137,11 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 > `authHeader` / `authPrefix` 是给「鉴权头不是 Bearer」的官方接口用的（2026-12-19 新增，兼容旧 manifest：缺省 = `Authorization: Bearer `）。
 > 它只决定**同一个白名单密钥**怎么放到请求头里，不放宽 `hosts` / `urlPrefixes` / 频率上限；
 > 设置窗口「测试连接」、宿主托盘取数与插件 `net.fetchSecret` 三处使用同一份声明。
+>
+> 设置页的密钥区（2026-12-19 重做，docs/design/40 §七「密钥列表」）：
+> **只列已配置或本次从下拉框添加的密钥**（单密钥插件始终显示，不出下拉框）；
+> 每条是一根横条（名称 + 状态 + Key 输入 + 说明 + 控制台链接 + 测试连接 + 清除 / 移除）。
+> 所以 `label` 要短、`description` 写说明 —— 别把两句塞进 `label`。
 
 宿主用 DPAPI(CurrentUser) 加密存 `%APPDATA%\ScreenMate\secrets\<pluginId>.json`；
 `net.fetchSecret` 强制 https + `hosts`/`urlPrefixes` 白名单 + 频率上限（30 次 / 10 分钟）；

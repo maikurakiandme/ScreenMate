@@ -10,7 +10,7 @@ public sealed record PluginConsoleLink(string Label, string Url);
 
 /// <summary>manifest 里声明的一个密钥项（值由宿主代持，插件永远拿不到明文）。</summary>
 /// <param name="Key">密钥名（插件用它向宿主请求「带密钥的请求」）。</param>
-/// <param name="Label">设置窗口里显示的名字。</param>
+/// <param name="Label">设置窗口里显示的名字（简短名称，如「MiniMax 订阅 Key」）。</param>
 /// <param name="ConsoleLinks">去哪里拿这个密钥（国内/国际账号的页面不同，可给多个入口）。</param>
 /// <param name="ProbeUrl">「测试连接」用的探测地址（可空）。</param>
 /// <param name="Hosts">允许带这个密钥请求的域名白名单（精确匹配，忽略大小写）。</param>
@@ -20,6 +20,7 @@ public sealed record PluginConsoleLink(string Label, string Url);
 /// 插件（或冒用插件身份的人）能用这个 Key 请求该域名下的任意路径。
 /// 未声明时回退到 <paramref name="Hosts"/> 的域名级判定（兼容旧插件）。
 /// </param>
+/// <param name="Description">设置行说明（这个 Key 是什么 / 去哪拿；可空）。</param>
 public sealed record PluginSecret(
     string Key,
     string Label,
@@ -28,7 +29,8 @@ public sealed record PluginSecret(
     IReadOnlyList<string> Hosts,
     IReadOnlyList<string>? UrlPrefixes = null,
     string? AuthHeader = null,
-    string? AuthPrefix = null)
+    string? AuthPrefix = null,
+    string? Description = null)
 {
     /// <summary>实际生效的 URL 前缀白名单（没声明就是空 → 走域名级判定）。</summary>
     public IReadOnlyList<string> EffectiveUrlPrefixes => UrlPrefixes ?? Array.Empty<string>();
@@ -793,6 +795,13 @@ public static class PluginManifestParser
                 }
             }
 
+            var description = OptionalString(item, "description")?.Trim();
+            if (description is { Length: > PluginStandard.MaxSecretDescriptionLength })
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的 secrets.{key}.description 过长（≤{PluginStandard.MaxSecretDescriptionLength} 字）。");
+            }
+
             secrets.Add(new PluginSecret(
                 key,
                 label,
@@ -801,7 +810,8 @@ public static class PluginManifestParser
                 hosts,
                 prefixes.Count == 0 ? null : prefixes,
                 string.IsNullOrWhiteSpace(authHeader) ? null : authHeader,
-                authPrefix));
+                authPrefix,
+                string.IsNullOrEmpty(description) ? null : description));
         }
 
         return secrets;

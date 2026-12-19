@@ -257,6 +257,7 @@ public class PluginLoaderTests
             {
               "key": "minimaxKey",
               "label": "MiniMax 订阅 Key",
+              "description": "M Plan 套餐详情页里的订阅 Key。",
               "consoleUrl": "https://platform.minimax.cn/console/plan",
               "probeUrl": "https://www.minimax.cn/v1/token_plan/remains",
               "hosts": ["www.minimax.cn", "api.minimax.cn"]
@@ -280,6 +281,7 @@ public class PluginLoaderTests
         var minimax = manifest.Secrets[0];
         Assert.Equal("minimaxKey", minimax.Key);
         Assert.Equal("MiniMax 订阅 Key", minimax.Label);
+        Assert.Equal("M Plan 套餐详情页里的订阅 Key。", minimax.Description);
         Assert.Equal("https://www.minimax.cn/v1/token_plan/remains", minimax.ProbeUrl);
         Assert.Equal(new[] { "www.minimax.cn", "api.minimax.cn" }, minimax.Hosts);
         Assert.Equal("https://platform.minimax.cn/console/plan", Assert.Single(minimax.ConsoleLinks).Url);
@@ -287,6 +289,33 @@ public class PluginLoaderTests
         var mimo = manifest.Secrets[1];
         Assert.Equal("控制台", Assert.Single(mimo.ConsoleLinks).Label);
         Assert.Null(mimo.ProbeUrl);
+        Assert.Null(mimo.Description);
+    }
+
+    [Fact]
+    public void Manifest_SecretDescriptionTooLong_Throws()
+    {
+        var description = new string('说', PluginStandard.MaxSecretDescriptionLength + 1);
+        var json = $$"""
+        {
+          "id": "token-usage",
+          "name": "Token 用量",
+          "version": "1.0.0",
+          "apiVersion": 1,
+          "entry": "index.js",
+          "secrets": [
+            {
+              "key": "minimaxKey",
+              "label": "MiniMax 订阅 Key",
+              "description": "{{description}}",
+              "hosts": ["www.minimax.cn"]
+            }
+          ]
+        }
+        """;
+
+        var ex = Assert.Throws<PluginManifestException>(() => PluginManifestParser.Parse(json));
+        Assert.Contains("description", ex.Message);
     }
 
     [Fact]

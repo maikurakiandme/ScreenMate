@@ -411,3 +411,20 @@ MiniMax 订阅 Key（M Plan）
 - `tests/frontend/token-usage-contract.test.mjs` 18 项 + C# 契约测试不变（解析未动）。
 - 设计门禁 / 插件门禁 / 前端全量（211 项）通过。
 - **剩余观察**：真副屏目检（亮壁纸 / 低不透明度下的发丝线、幽灵段与白色标线对比度；7 家全配置时的滚动节奏）。
+
+## v2.2.0（2026-12-19）：设置页密钥管理重做（只列在用的厂商）
+
+> 用户反馈：设置页把 7 家厂商的密钥全列出来，没用到的也占一屏，两列卡片还错位、信息混乱、风格不搭。
+
+- **只列在用的密钥**：已配置的 ∪ 本次从下拉框添加的（按 manifest 顺序）；规则在 `PluginSecretPanelState`
+  （纯逻辑有单测），`PluginPage` 只做控件胶水。单密钥插件始终显示那一条、不出下拉框。
+- **添加**：`SettingRow`「添加密钥」+ `ComboBox`（占位项「选择要添加的密钥…」，列出还没添加的；选后立即出现横条并聚焦输入框）。
+- **横条**：名称 + 状态（已配置 · MM-dd HH:mm / 未配置）+ Key 输入（`PasswordBox` 260 + 「显示」）
+  + 说明 caption + 控制台链接（`LinkButtonStyle`）+ 「测试连接」+ 「清除 / 移除」。
+  未配置的临时行按钮叫「移除」（只收起，不调存储层）；已配置的叫「清除」（删除成功才从列表消失，失败保留该行并报错）。
+  操作反馈只在该条的提示行出现（有内容才显示）。
+- **manifest `secrets[]` 新增可选 `description`**（规范 42 §2.3）：`label` 缩短成名称（如「MiniMax 订阅 Key」），
+  原括号里的说明搬进 `description`；解析器 / 门禁 `check-plugins.py` / 内置 manifest 三处同步。
+- 组件登记：docs/design/40 §七「密钥列表」+ `LinkButtonStyle`（控制台入口这类次要动作的链接按钮）。
+- 回归网：`PluginSecretPanelStateTests`（12 项）、`Manifest_SecretDescriptionTooLong_Throws`、
+  前端 211 项不变（解析 / 数据契约未动）。

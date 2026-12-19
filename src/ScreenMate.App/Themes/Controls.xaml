@@ -548,6 +548,19 @@
     <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
   </Style>
 
+  <!--
+    文字链接按钮（控制台入口这类次要动作，docs/design/40 §七）：无底无框、强调色文字；
+    形状与默认按钮一致 —— 悬停 / 按下靠叠加层、键盘焦点环不变（模板沿用默认按钮）。
+  -->
+  <Style x:Key="LinkButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+    <Setter Property="Padding" Value="6,2" />
+    <Setter Property="MinHeight" Value="24" />
+  </Style>
+
   <!-- ================= 复选框 ================= -->
 
   <Style TargetType="CheckBox">

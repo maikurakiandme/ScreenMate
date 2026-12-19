@@ -464,6 +464,12 @@ def check_secrets(rel_dir: str, manifest: dict, problems: list[str]) -> None:
             problems.append(f"{where}.key 重复：{key}")
         seen.add(key)
 
+        description = item.get("description")
+        if description is not None and (
+            not isinstance(description, str) or not description.strip() or len(description.strip()) > 200
+        ):
+            problems.append(f"{where}.description 必须是 1..200 字的字符串")
+
         hosts = item.get("hosts")
         if not isinstance(hosts, list) or not hosts or any(not isinstance(h, str) or not HOST_RE.match(h) for h in hosts):
             problems.append(f"{where}.hosts 必须是非空域名白名单")
