@@ -1168,3 +1168,168 @@ test("24h 图表：日出日落按真实时间落点（今日日落 + 明日日�
   assert.equal((hours.match(/class="wx-sunmark"/g) || []).length, 2, "两条小竖线");
   assert.match(app.weatherEl.querySelector(".wx-hours").attrs["aria-label"], /日出 05:42/, "可访问名含日出时间");
 });
+
+/* ---- v9：天光弧 + 天气简报（2026-12-19） --------------------------------- */
+
+test("天光弧：白天画太阳位置与距日落时间", async () => {
+  const app = boot({ scenario: "clear-day", settings: { unit: "C" } });
+  await settle();
+  const hero = app.weatherEl.querySelector(".wx-hero").innerHTML;
+
+  assert.match(hero, /class="wx-daylight"/, "Hero 内有天光弧");
+  assert.match(hero, /class="wx-daylight-progress"/, "白天有到当前位置的进度弧");
+  assert.match(hero, /class="wx-daylight-marker"/, "有太阳圆点");
+  assert.match(hero, /wx-daylight-halo/, "太阳有光晕");
+  assert.match(hero, /05:42/, "标出日出时间");
+  assert.match(hero, /19:18/, "标出日落时间");
+  assert.match(hero, /距日落 5 小时 28 分/, "13:50 → 19:18 剩余 5 小时 28 分");
+  assert.match(hero, /--wx-daylight:#FFD27D/, "白天用 manifest 的日光色");
+  assert.ok(!hero.includes("is-night"), "白天不是夜间标记");
+});
+
+test("天光弧：夜间用月亮色标已日落，不画进度弧", async () => {
+  const app = boot({ scenario: "clear-night" });
+  await settle();
+  const hero = app.weatherEl.querySelector(".wx-hero").innerHTML;
+
+  assert.match(hero, /class="wx-daylight"/);
+  assert.match(hero, /已日落 · 明天 05:42 日出/, "夜间提示明天日出时间");
+  assert.match(hero, /wx-daylight-marker is-night/, "夜间标记");
+  assert.ok(!hero.includes("wx-daylight-progress"), "已日落不画进度弧");
+  assert.match(hero, /--wx-daylight:#E4ECFA/, "夜间用 manifest 的月光色");
+});
+
+test("天光弧：日出前显示距日出倒计时；缺日出日落则整段隐藏", async () => {
+  const before = forecastFixture("clear-day");
+  before.current.time = "2026-12-16T03:10";
+  const app = boot({
+    bridge: makeBridge({ forecast: before }),
+    scenario: "clear-day",
+  });
+  await settle();
+  const hero = app.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.match(hero, /距日出 2 小时 32 分/, "03:10 → 05:42 剩余 2 小时 32 分");
+  assert.ok(!hero.includes("wx-daylight-progress"), "日出前不画进度弧");
+  assert.match(hero, /wx-daylight-marker is-night/);
+
+  const noSun = forecastFixture("clear-day");
+  noSun.daily.sunrise = noSun.daily.sunrise.map(() => null);
+  noSun.daily.sunset = noSun.daily.sunset.map(() => null);
+  const app2 = boot({ bridge: makeBridge({ forecast: noSun }), scenario: "clear-day" });
+  await settle();
+  const hero2 = app2.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.ok(!hero2.includes("wx-daylight"), "没有日出日落的原始数据时不硬画");
+  assert.ok(hero2.includes("晴"), "其余 Hero 内容照常");
+});
+
+test("天光弧边界：午夜 / 日出整点 / 日落整点 / 缺次日日出不冒充明天", async () => {
+  const midnight = forecastFixture("clear-day");
+  midnight.current.time = "2026-12-16T00:00";
+  const app = boot({ bridge: makeBridge({ forecast: midnight }), scenario: "clear-day" });
+  await settle();
+  assert.match(app.weatherEl.querySelector(".wx-hero").innerHTML, /距日出 5 小时 42 分/, "午夜倒计时");
+
+  const atRise = forecastFixture("clear-day");
+  atRise.current.time = "2026-12-16T05:42";
+  const app2 = boot({ bridge: makeBridge({ forecast: atRise }), scenario: "clear-day" });
+  await settle();
+  const hero2 = app2.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.match(hero2, /距日落 13 小时 36 分/, "日出整点算白天");
+  assert.ok(!hero2.includes("wx-daylight-progress"), "进度 0 不画进度弧");
+
+  const atSet = forecastFixture("clear-day");
+  atSet.current.time = "2026-12-16T19:18";
+  const app3 = boot({ bridge: makeBridge({ forecast: atSet }), scenario: "clear-day" });
+  await settle();
+  const hero3 = app3.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.match(hero3, /已日落 · 明天 05:42 日出/, "日落整点算日落后，用次日预报");
+
+  const noTomorrow = forecastFixture("clear-night");
+  noTomorrow.daily.sunrise = noTomorrow.daily.sunrise.map((v, i) => (i === 1 ? null : v));
+  const app4 = boot({ bridge: makeBridge({ forecast: noTomorrow }), scenario: "clear-night" });
+  await settle();
+  const hero4 = app4.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.match(hero4, /class="wx-daylight"/);
+  assert.match(hero4, /已日落/);
+  assert.ok(!hero4.includes("明天"), "缺次日日出时不拿今天的日出冒充明天");
+});
+
+test("天气简报：晴好天气给人话提醒", async () => {
+  const app = boot({ scenario: "clear-day" });
+  await settle();
+  const hero = app.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.match(hero, /wx-brief/);
+  assert.match(hero, /天气不错，适合出门走走/);
+});
+
+test("天气简报：正在下雨优先，且最多两句（降雨 + 温差）", async () => {
+  const fixture = forecastFixture("rain-day");
+  fixture.daily.temperature_2m_max[0] = 26;
+  fixture.daily.temperature_2m_min[0] = 9;
+  fixture.daily.uv_index_max[0] = 9;
+  fixture.current.wind_speed_10m = 45;
+  const app = boot({
+    bridge: makeBridge({
+      forecast: fixture,
+      scenario: "rain-day",
+      air: { current: { us_aqi: 180, pm2_5: 80, pm10: 110, ozone: 30 } },
+    }),
+    scenario: "rain-day",
+  });
+  await settle();
+  const hero = app.weatherEl.querySelector(".wx-hero").innerHTML;
+  const match = hero.match(/<div class="wx-brief">([^<]*)<\/div>/);
+  assert.ok(match, "应有简报");
+  const clauses = match[1].split(" · ");
+  assert.equal(clauses.length, 2, "最多两句");
+  assert.equal(clauses[0], "正在下雨，出门带伞", "正在下雨优先级最高");
+  assert.equal(clauses[1], "昼夜温差 17°，早晚添件衣", "第二句是温差");
+  assert.ok(!match[1].includes("紫外线"), "被截断的低优先规则不出现");
+  assert.ok(!match[1].includes("风比较大"));
+  assert.ok(!match[1].includes("空气质量"));
+});
+
+test("天气简报：当前没下但 6 小时内概率高 → 提前提醒带伞；有雾独立提示", async () => {
+  const upcoming = forecastFixture("rain-day");
+  upcoming.current.precipitation = 0;
+  upcoming.current.weather_code = 1;
+  upcoming.hourly.weather_code = upcoming.hourly.weather_code.map(() => 61);
+  const app = boot({ bridge: makeBridge({ forecast: upcoming }), scenario: "rain-day" });
+  await settle();
+  assert.match(app.weatherEl.querySelector(".wx-hero").innerHTML, /未来 6 小时可能有雨，出门带伞/);
+
+  const foggy = forecastFixture("clear-day");
+  foggy.current.weather_code = 45;
+  foggy.current.temperature_2m = 15;
+  foggy.current.apparent_temperature = 14;
+  foggy.daily.temperature_2m_max[0] = 19;
+  foggy.daily.temperature_2m_min[0] = 14;
+  const app2 = boot({ bridge: makeBridge({ forecast: foggy }), scenario: "clear-day" });
+  await settle();
+  assert.match(app2.weatherEl.querySelector(".wx-hero").innerHTML, /有雾，出行留意视线/);
+});
+
+test("天气简报：温差按单位换算；AQI / UV 规则；无规则时兜底", async () => {
+  const diff = forecastFixture("clear-day");
+  diff.daily.temperature_2m_max[0] = 40;
+  diff.daily.temperature_2m_min[0] = 26;
+  const app = boot({ bridge: makeBridge({ forecast: diff }), scenario: "clear-day", settings: { unit: "F" } });
+  await settle();
+  assert.match(app.weatherEl.querySelector(".wx-hero").innerHTML, /昼夜温差 25°，早晚添件衣/);
+
+  const uv = forecastFixture("clear-day");
+  uv.daily.uv_index_max[0] = 9;
+  const app2 = boot({ bridge: makeBridge({ forecast: uv }), scenario: "clear-day" });
+  await settle();
+  assert.match(app2.weatherEl.querySelector(".wx-hero").innerHTML, /紫外线很强，注意防晒/);
+
+  const app3 = boot({
+    bridge: makeBridge({
+      scenario: "clear-day",
+      air: { current: { us_aqi: 165, pm2_5: 70, pm10: 90, ozone: 40 } },
+    }),
+    scenario: "clear-day",
+  });
+  await settle();
+  assert.match(app3.weatherEl.querySelector(".wx-hero").innerHTML, /空气质量较差，减少开窗/);
+});

@@ -142,25 +142,20 @@ public sealed class TokenUsageTrayService : IDisposable
         var dataTimes = new List<DateTimeOffset>();
         var stale = false;
 
-        if (_secrets.Has(PluginId, "minimaxKey"))
+        foreach (var def in ProviderDefs())
         {
-            var region = ReadString(descriptor, "minimaxRegion", "国内");
-            var (provider, error) = await LoadAsync(
-                descriptor, "minimaxKey", MinimaxEndpoints(region), TokenUsageParser.ParseMinimax, "MiniMax");
-            stale |= Collect("minimax", "MiniMax", provider, error, now, providers, errors, dataTimes);
-        }
+            if (!_secrets.Has(PluginId, def.SecretKey))
+            {
+                continue;
+            }
 
-        if (_secrets.Has(PluginId, "mimoKey"))
-        {
-            var region = ReadString(descriptor, "mimoRegion", "中国");
-            var (provider, error) = await LoadAsync(
-                descriptor, "mimoKey", new[] { MimoEndpoint(region) }, TokenUsageParser.ParseMimo, "MiMo");
-            stale |= Collect("mimo", "MiMo", provider, error, now, providers, errors, dataTimes);
+            var (provider, error) = await LoadAsync(descriptor, def);
+            stale |= Collect(def.Id, def.Name, provider, error, now, providers, errors, dataTimes);
         }
 
         if (providers.Count == 0 && errors.Count == 0)
         {
-            // 两个 Key 都没配：不显示（没用过这个插件的人不该被提示打扰）。
+            // 没有任何密钥：不显示（没用过这个插件的人不该被提示打扰）。
             Clear();
             return;
         }
@@ -239,22 +234,19 @@ public sealed class TokenUsageTrayService : IDisposable
         return stale;
     }
 
-    /// <summary>带密钥查询一家 provider（依次试备选地址），失败返回错误文案。</summary>
+    /// <summary>带密钥查询一家 provider（同地区备选地址 + 跨地区端点组），失败返回错误文案。</summary>
     private async Task<(UsageProvider? Provider, string? Error)> LoadAsync(
         PluginDescriptor descriptor,
-        string secretKey,
-        IReadOnlyList<string> urls,
-        Func<string?, TokenUsageParseResult> parse,
-        string name)
+        TrayProvider def)
     {
         var secretDef = descriptor.Secrets.FirstOrDefault(
-            s => string.Equals(s.Key, secretKey, StringComparison.OrdinalIgnoreCase));
+            s => string.Equals(s.Key, def.SecretKey, StringComparison.OrdinalIgnoreCase));
         if (secretDef is null)
         {
-            return (null, $"{name}：manifest 未声明密钥");
+            return (null, $"{def.Name}：manifest 未声明密钥");
         }
 
-        if (!_secrets.TryGet(PluginId, secretKey, out var secret))
+        if (!_secrets.TryGet(PluginId, def.SecretKey, out var secret))
         {
             // 这家的 Key 没配：跳过，不算错误。
             return (null, null);
@@ -262,59 +254,61 @@ public sealed class TokenUsageTrayService : IDisposable
 
         string? lastError = null;
 
-        foreach (var url in urls)
+        foreach (var group in def.Groups)
         {
-            // 带密钥的请求必须落在 manifest 的白名单里（与插件桥 net.fetchSecret 同一道防线）。
-            if (!PluginSecretPolicy.IsUrlAllowed(secretDef, url, out var policyReason))
+            foreach (var url in group.Urls)
             {
-                lastError = policyReason;
-                continue;
-            }
-
-            NetFetchResponse response;
-            try
-            {
-                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                // 带密钥的请求必须落在 manifest 的白名单里（与插件桥 net.fetchSecret 同一道防线）。
+                if (!PluginSecretPolicy.IsUrlAllowed(secretDef, url, out var policyReason))
                 {
-                    // 鉴权头由宿主注入（与 net.fetchSecret 一致）。
-                    ["Authorization"] = "Bearer " + secret,
-                };
+                    lastError = policyReason;
+                    continue;
+                }
 
-                response = await _net.FetchAsync(new NetFetchRequest(url, "GET", headers, null, FetchTimeoutMs));
-            }
-            catch (Exception ex)
-            {
-                lastError = ex.Message;
-                continue;
-            }
+                NetFetchResponse response;
+                try
+                {
+                    var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        // 鉴权头由 manifest 声明决定（默认 Authorization: Bearer <key>；智谱是裸 Key）。
+                        [secretDef.EffectiveAuthHeader] = secretDef.EffectiveAuthPrefix + secret,
+                    };
 
-            _log($"[托盘用量] GET {url} → {response.Status} {response.Error}");
+                    response = await _net.FetchAsync(new NetFetchRequest(url, "GET", headers, null, FetchTimeoutMs));
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex.Message;
+                    continue;
+                }
 
-            if (!response.Ok)
-            {
-                lastError = HttpError(response);
+                _log($"[托盘用量] GET {url} → {response.Status} {response.Error}");
 
-                // 401/403 是「Key 不对」，换域名也没用（与插件 JS 一致）。
-                if (response.Status is 401 or 403)
+                if (!response.Ok)
+                {
+                    lastError = HttpError(response);
+
+                    // 401/403 只说明这个地区的 Key 不对 → 换下一个地区组再试。
+                    if (response.Status is 401 or 403)
+                    {
+                        break;
+                    }
+
+                    continue;
+                }
+
+                var parsed = group.Parse(response.Body);
+                if (parsed.Ok)
+                {
+                    return (parsed.Provider, null);
+                }
+
+                lastError = parsed.Error;
+
+                if (string.Equals(parsed.Error, "Key 无效或与所选区域不匹配", StringComparison.Ordinal))
                 {
                     break;
                 }
-
-                continue;
-            }
-
-            var parsed = parse(response.Body);
-            if (parsed.Ok)
-            {
-                return (parsed.Provider, null);
-            }
-
-            lastError = parsed.Error;
-
-            // 鉴权失败换地址也没用（与插件 JS 一致）。
-            if (string.Equals(parsed.Error, "Key 无效或与所选区域不匹配", StringComparison.Ordinal))
-            {
-                break;
             }
         }
 
@@ -338,27 +332,65 @@ public sealed class TokenUsageTrayService : IDisposable
             : response.Error!.Trim();
     }
 
-    /// <summary>MiniMax 的查询地址（与插件 JS 的 minimaxEndpoints 同步：首选 + 旧地址备选）。</summary>
-    private static IReadOnlyList<string> MinimaxEndpoints(string region) =>
-        region == "国际"
-            ? new[]
-            {
-                "https://www.minimax.io/v1/token_plan/remains",
-                "https://api.minimax.io/v1/token_plan/remains",
-            }
-            : new[]
+    // ---- Provider 定义（顺序 = 设置里密钥的顺序；地址 / 鉴权与 plugins/token-usage/index.js 同步） ----
+
+    private sealed record TrayGroup(IReadOnlyList<string> Urls, Func<string?, TokenUsageParseResult> Parse);
+
+    private sealed record TrayProvider(string Id, string Name, string SecretKey, IReadOnlyList<TrayGroup> Groups);
+
+    private static IReadOnlyList<TrayProvider> ProviderDefs() => new[]
+    {
+        new TrayProvider("minimax", "MiniMax", "minimaxKey", new[]
+        {
+            new TrayGroup(new[]
             {
                 "https://www.minimax.cn/v1/token_plan/remains",
                 "https://api.minimaxi.com/v1/token_plan/remains",
                 "https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains",
-            };
-
-    /// <summary>MiMo 的查询地址（与插件 JS 的 loadMimo 同步）。</summary>
-    private static string MimoEndpoint(string region)
-    {
-        var host = region == "新加坡" ? "token-plan-sgp.xiaomimimo.com" : "token-plan-cn.xiaomimimo.com";
-        return $"https://{host}/v1/platform/token_plan";
-    }
+            }, TokenUsageParser.ParseMinimax),
+            new TrayGroup(new[]
+            {
+                "https://www.minimax.io/v1/token_plan/remains",
+                "https://api.minimax.io/v1/token_plan/remains",
+            }, TokenUsageParser.ParseMinimax),
+        }),
+        new TrayProvider("mimo", "MiMo", "mimoKey", new[]
+        {
+            new TrayGroup(new[] { "https://token-plan-cn.xiaomimimo.com/v1/platform/token_plan" }, TokenUsageParser.ParseMimo),
+            new TrayGroup(new[] { "https://token-plan-sgp.xiaomimimo.com/v1/platform/token_plan" }, TokenUsageParser.ParseMimo),
+        }),
+        new TrayProvider("glm", "智谱 GLM", "glmKey", new[]
+        {
+            new TrayGroup(new[]
+            {
+                "https://open.bigmodel.cn/api/monitor/usage/quota/limit",
+                "https://bigmodel.cn/api/monitor/usage/quota/limit",
+            }, TokenUsageParser.ParseGlm),
+            new TrayGroup(new[] { "https://api.z.ai/api/monitor/usage/quota/limit" }, TokenUsageParser.ParseGlm),
+        }),
+        new TrayProvider("kimicode", "Kimi Code", "kimiCodeKey", new[]
+        {
+            new TrayGroup(new[] { "https://api.kimi.com/coding/v1/usages" }, TokenUsageParser.ParseKimiCode),
+            new TrayGroup(new[] { "https://api.kimi.ai/coding/v1/usages" }, TokenUsageParser.ParseKimiCode),
+        }),
+        new TrayProvider("stepfun", "阶跃星辰", "stepfunKey", new[]
+        {
+            new TrayGroup(new[] { "https://api.stepfun.com/step_plan/v1/usage" }, TokenUsageParser.ParseStepfun),
+        }),
+        new TrayProvider("deepseek", "DeepSeek", "deepseekKey", new[]
+        {
+            new TrayGroup(new[] { "https://api.deepseek.com/user/balance" }, TokenUsageParser.ParseDeepSeek),
+        }),
+        new TrayProvider("kimi", "Kimi 开放平台", "kimiKey", new[]
+        {
+            new TrayGroup(new[] { "https://api.moonshot.cn/v1/users/me/balance" }, body => TokenUsageParser.ParseKimiBalance(body, "CNY")),
+            new TrayGroup(new[]
+            {
+                "https://api.moonshot.ai/v1/users/me/balance",
+                "https://api.kimi.ai/v1/users/me/balance",
+            }, body => TokenUsageParser.ParseKimiBalance(body, "USD")),
+        }),
+    };
 
     // ---- 插件设置读取 -----------------------------------------------------------
 
@@ -383,10 +415,6 @@ public sealed class TokenUsageTrayService : IDisposable
         return TimeSpan.FromMinutes(Math.Min(60, Math.Max(1, minutes)));
     }
 
-    private static string ReadString(PluginDescriptor descriptor, string key, string fallback) =>
-        descriptor.Settings.TryGetValue(key, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString() ?? fallback
-            : fallback;
 
     /// <summary>把分区发布到托盘信息区（宿主所有；插件只提供内容）。</summary>
     private void Publish(IReadOnlyList<TrayInfoSection> sections) =>

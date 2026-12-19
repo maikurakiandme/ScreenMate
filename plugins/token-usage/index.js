@@ -1,4 +1,4 @@
-// Token 用量插件（内置）：显示 MiniMax（M Plan）与小米 MiMo（Token Plan）的用量与余量。
+// Token 用量插件（内置）：多家 AI 套餐额度 / 账户余额的「周期配速」仪表。
 //
 // 规范（docs/design/42-plugin-standard.md）：状态挂在实例上；缓存走 ctx.storage（不用共享 localStorage）；
 // 品牌色单一来源 = manifest 的 theme.providers（JS 不写颜色字面量）。
@@ -6,30 +6,13 @@
 // 安全模型（见 docs/design/12-token-usage-plugin.md）：
 // - 插件**拿不到** API Key 明文；密钥由宿主 DPAPI 加密保存，插件通过 net.fetchSecret
 //   让宿主「带着密钥发请求」，只拿得到响应体；
-// - 请求域名必须在插件 manifest 的 hosts 白名单里，否则宿主直接拒绝。
+// - 请求域名必须在插件 manifest 的 hosts / urlPrefixes 白名单里，否则宿主直接拒绝。
 (function () {
-  const CACHE_PREFIX = "cache.";
-
-  // 品牌色**只有一份来源** = manifest 的 theme.providers（docs/archive/25）。
-  // 没拿到 manifest 主题时回落到宿主 token（不写死颜色）。
+  const CACHE_PREFIX = "cache.v2.";
+  const AUTH_ERROR = "Key 无效或与所选区域不匹配";
   const FALLBACK_ACCENT = "var(--text-secondary)";
 
-  function providerTheme(ctx, id) {
-    const providers = (ctx && ctx.theme && ctx.theme.providers) || null;
-    const theme = providers && providers[id] ? providers[id] : null;
-    return theme || { name: id, accent: FALLBACK_ACCENT };
-  }
-
-  // 渐变条：theme 声明了 accentTo 才是渐变，否则纯色（与托盘信息区同一套规则）。
-  function barFill(theme) {
-    if (!theme.accentTo) {
-      return theme.accent;
-    }
-    return "linear-gradient(90deg, " + theme.accent + " 0%, " + theme.accentTo + " 100%)";
-  }
-
-
-  // ---------- 工具 ----------
+  // ---------- 通用工具 ----------
 
   function escapeHtml(text) {
     return String(text == null ? "" : text)
@@ -40,15 +23,37 @@
   }
 
   function numberOf(value) {
-    return typeof value === "number" && isFinite(value) ? value : null;
+    if (typeof value === "number" && isFinite(value)) {
+      return value;
+    }
+
+    if (typeof value === "string" && value.trim() !== "") {
+      const parsed = Number(value);
+      return isFinite(parsed) ? parsed : null;
+    }
+
+    return null;
   }
 
   function clampPercent(value) {
-    if (value == null || !isFinite(value)) {
+    const n = numberOf(value);
+    if (n == null) {
       return null;
     }
 
-    return Math.min(100, Math.max(0, value));
+    return Math.min(100, Math.max(0, n));
+  }
+
+  function clamp01(value) {
+    return Math.min(1, Math.max(0, value));
+  }
+
+  function round(value) {
+    if (value == null || !isFinite(value)) {
+      return "—";
+    }
+
+    return String(Math.round(value));
   }
 
   // Credits 是大整数：1.8B / 340M / 12.3K，1 亿以下用「万」。
@@ -74,6 +79,19 @@
     return String(Math.round(n));
   }
 
+  function formatCount(value) {
+    const n = numberOf(value);
+    if (n == null) {
+      return "—";
+    }
+
+    if (Math.abs(n) >= 1e4) {
+      return formatCredits(n);
+    }
+
+    return n === Math.floor(n) ? String(n) : n.toFixed(1);
+  }
+
   function formatDuration(ms) {
     if (ms == null || !isFinite(ms) || ms <= 0) {
       return null;
@@ -85,59 +103,163 @@
     const mins = minutes % 60;
 
     if (days > 0) {
-      return days + "天" + (hours > 0 ? hours + "小时" : "");
+      return days + " 天" + (hours > 0 ? " " + hours + " 小时" : "");
     }
 
     if (hours > 0) {
-      return hours + "小时" + (mins > 0 ? mins + "分" : "");
+      return hours + " 小时" + (mins > 0 ? " " + mins + " 分" : "");
     }
 
-    return mins + "分钟";
+    return Math.max(1, mins) + " 分钟";
   }
 
-  // MiMo 的时间戳是 UTC 的 "YYYY-MM-DD HH:mm:ss"（无 T、无时区），必须补 Z 再解析。
-  function parseMimoTime(value) {
+  function formatMoney(value, currency) {
+    const n = numberOf(value);
+    if (n == null) {
+      return "—";
+    }
+
+    const code = (currency || "CNY").toUpperCase();
+    const symbol = code === "CNY" ? "¥" : code === "USD" ? "$" : code + " ";
+    const digits = Math.abs(n) >= 1000 ? 0 : 2;
+    return symbol + n.toFixed(digits);
+  }
+
+  function currencySymbol(currency) {
+    const code = (currency || "CNY").toUpperCase();
+    return code === "CNY" ? "¥" : code === "USD" ? "$" : code;
+  }
+
+  // 时间字段兼容毫秒数、ISO 字符串（含纳秒）与 "YYYY-MM-DD HH:mm:ss"（UTC）。
+  function parseTimeMs(value) {
+    const n = numberOf(value);
+    if (n != null && typeof value === "number") {
+      return n > 0 ? n : null;
+    }
+
     if (typeof value !== "string" || !value.trim()) {
       return null;
     }
 
-    const text = value.trim();
-    const iso = /Z$|[+-]\d{2}:?\d{2}$/.test(text) ? text : text.replace(" ", "T") + "Z";
-    const ms = Date.parse(iso);
+    let text = value.trim().replace(/(\.\d{3})\d+/, "$1");
+    if (/^\d+$/.test(text)) {
+      const num = Number(text);
+      return isFinite(num) && num > 0 ? num : null;
+    }
+
+    if (!/Z$|[+-]\d{2}:?\d{2}$/.test(text)) {
+      text = text.replace(" ", "T") + "Z";
+    }
+
+    const ms = Date.parse(text);
     return isNaN(ms) ? null : ms;
   }
 
-  async function readCache(ctx, provider) {
-    try {
-      const cached = await ctx.storage.get(CACHE_PREFIX + provider);
-      return cached || null;
-    } catch (err) {
+  function resetText(w, now) {
+    const resetAt = numberOf(w.resetsAt);
+    if (resetAt == null) {
       return null;
     }
+
+    const left = formatDuration(resetAt - now);
+    if (!left) {
+      return null;
+    }
+
+    return left + (w.isExpiry ? "后到期" : "后重置");
   }
 
-  async function writeCache(ctx, provider, payload) {
-    try {
-      await ctx.storage.set(CACHE_PREFIX + provider, payload);
-    } catch (err) {
-      // 缓存失败无所谓。
+  // 周期已过比例：只有在「知道周期时长 + 重置时刻」或「知道起止」时才算。
+  // 滚动 5 小时窗口 / 固定周窗口都用「重置时刻 − 时长」还原起点；
+  // 不知道起点或时长的（如到期时间、余额）一律返回 null，不硬编造时间进度。
+  function computeElapsed(w, now, explicitStart) {
+    const resetAt = numberOf(w.resetsAt);
+    if (resetAt == null) {
+      return null;
     }
+
+    const start = explicitStart != null ? explicitStart : (w.durationMs ? resetAt - w.durationMs : null);
+    const end = explicitStart != null && w.durationMs ? explicitStart + w.durationMs : resetAt;
+    if (start == null || end == null || end <= start) {
+      return null;
+    }
+
+    return clampPercent(((now - start) / (end - start)) * 100);
+  }
+
+  function paceFor(w, now) {
+    const used = clampPercent(w.usedPercent);
+    const remaining = w.remainingPercent != null ? clampPercent(w.remainingPercent) : (used == null ? null : 100 - used);
+    const elapsed = w.elapsedPercent == null ? null : clampPercent(w.elapsedPercent);
+
+    if (used == null) {
+      return { tone: null, label: null, detail: null };
+    }
+
+    if (remaining != null && remaining <= 10) {
+      return {
+        tone: "danger",
+        label: "告急",
+        detail: used >= 99.5 ? "本期额度已用完" : "剩余不足 10%，悠着点用",
+      };
+    }
+
+    if (elapsed == null) {
+      return { tone: null, label: null, detail: null };
+    }
+
+    if (elapsed <= 0.5) {
+      return { tone: "neutral", label: "新周期", detail: "周期刚开始，额度还是满的" };
+    }
+
+    // 按当前速度线性外推：到期时已用比例。
+    const projected = elapsed > 0 ? used / (elapsed / 100) : null;
+    if (projected == null) {
+      return { tone: null, label: null, detail: null };
+    }
+
+    if (projected > 100 && used > 0 && w.durationMs) {
+      // 还能撑多久：已过时长 × 剩余 / 已用。
+      const elapsedMs = w.durationMs * (elapsed / 100);
+      const exhaustMs = elapsedMs * ((remaining == null ? 0 : remaining) / used);
+      return {
+        tone: "warn",
+        label: "偏快",
+        detail: exhaustMs > 0 ? "按当前节奏约 " + formatDuration(exhaustMs) + "后见底" : "按当前节奏会提前用尽",
+      };
+    }
+
+    if (projected < 60) {
+      return {
+        tone: "calm",
+        label: "从容",
+        detail: "按当前节奏到期约用 " + round(Math.min(100, projected)) + "%",
+      };
+    }
+
+    return {
+      tone: "steady",
+      label: "平稳",
+      detail: "按当前节奏到期约用 " + round(Math.min(100, projected)) + "%",
+    };
   }
 
   // ---------- 请求（密钥由宿主注入） ----------
 
-  async function fetchWithSecret(ctx, secretKey, url) {
-    const response = await ctx.bridge.call("net.fetchSecret", {
+  // 鉴权头由宿主按 manifest 的 secrets[].authHeader / authPrefix 注入（插件不传、也传不了自定义头）。
+  async function fetchSecretJson(ctx, secretKey, url) {
+    const params = {
       secret: secretKey,
       url: url,
       method: "GET",
       timeoutMs: 15000,
-    });
+    };
 
+    const response = await ctx.bridge.call("net.fetchSecret", params);
     if (!response || !response.ok) {
       const status = response && response.status;
       if (status === 401 || status === 403) {
-        throw new Error("Key 无效或与所选区域不匹配");
+        throw new Error(AUTH_ERROR);
       }
 
       if (status === 404) {
@@ -154,79 +276,59 @@
     }
   }
 
-  // 倒计时文案：“4小时12分后重置”。时间已过（窗口已重置）就不显示。
-  function resetMeta(resetAt, suffix) {
-    const ms = numberOf(resetAt);
-    if (ms == null) {
-      return [];
+  // 依次尝试同一厂商的官方端点组（国内 / 国际）。一组里鉴权失败就换下一组地区，
+  // 其它错误（网络 / 404）就换组内下一个备选地址。
+  async function loadWithGroups(ctx, secretKey, groups, parser) {
+    let lastError = null;
+
+    for (let g = 0; g < groups.length; g++) {
+      const group = groups[g];
+      let authFailed = false;
+
+      for (let i = 0; i < group.urls.length; i++) {
+        try {
+          const payload = await fetchSecretJson(ctx, secretKey, group.urls[i]);
+          const parsed = parser(payload, group);
+          return parsed;
+        } catch (err) {
+          lastError = err;
+
+          if (err && err.message === AUTH_ERROR) {
+            authFailed = true;
+            break;
+          }
+        }
+      }
+
+      if (!authFailed && g === groups.length - 1) {
+        break;
+      }
     }
 
-    const left = formatDuration(ms - Date.now());
-    if (!left) {
-      return [];
-    }
-
-    return [left + suffix];
+    throw lastError || new Error("查询失败");
   }
 
-  // ---------- MiniMax ----------
-
-  function minimaxEndpoints(region) {
-    if (region === "国际") {
-      return [
-        "https://www.minimax.io/v1/token_plan/remains",
-        "https://api.minimax.io/v1/token_plan/remains",
-      ];
-    }
-
-    return [
-      "https://www.minimax.cn/v1/token_plan/remains",
-      "https://api.minimaxi.com/v1/token_plan/remains",
-      "https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains",
-    ];
-  }
-
-  // 从某个窗口的字段里算出「已用百分比」。
-  // 2026-06-01 之后 count 字段恒为 0，只能用 remaining_percent；
-  // 老接口里 current_interval_usage_count 这个名字是误导的——它表示**剩余**不是已用。
-  function windowUsage(item, prefix) {
-    const remainingPercent = clampPercent(numberOf(item[prefix + "_remaining_percent"]));
-    if (remainingPercent != null) {
-      return { usedPercent: 100 - remainingPercent, remainingPercent: remainingPercent };
-    }
-
-    const total = numberOf(item[prefix + "_total_count"]);
-    const remaining = numberOf(item[prefix + "_usage_count"]);
-    if (total != null && remaining != null && total > 0) {
-      const used = Math.max(0, Math.min(total, total - remaining));
-      return { usedPercent: (used / total) * 100, remainingPercent: ((total - used) / total) * 100 };
-    }
-
-    return null;
-  }
+  // ---------- 各厂商数据解析 ----------
 
   function parseMinimax(payload) {
-    const baseResp = payload.base_resp;
+    const baseResp = payload && payload.base_resp;
     if (baseResp && typeof baseResp.status_code === "number" && baseResp.status_code !== 0) {
       const message = baseResp.status_msg || "status_code=" + baseResp.status_code;
-      // 1004 / "login fail" = Key 没带上或不认这个 Key（常见于拿错 Key 或区域不匹配）。
       if (/login fail|unauthorized|invalid/i.test(message) || baseResp.status_code === 1004) {
-        throw new Error("Key 无效或与所选区域不匹配");
+        throw new Error(AUTH_ERROR);
       }
 
       throw new Error("接口报错：" + message);
     }
 
-    const remains = payload.model_remains;
+    const remains = payload && payload.model_remains;
     if (!Array.isArray(remains) || remains.length === 0) {
       throw new Error("返回内容里没有用量数据");
     }
 
-    // 只取 general（文本模型）；video 等条目是别的模型，不该混进来。
     let item = remains.filter(function (entry) {
       return entry && entry.model_name === "general";
     })[0];
-
     if (!item) {
       item = remains.filter(function (entry) {
         return entry && entry.model_name !== "video";
@@ -237,29 +339,44 @@
       throw new Error("返回内容里没有可用模型条目");
     }
 
-    const windows = [];
+    function windowUsage(prefix) {
+      const remainingPercent = clampPercent(numberOf(item[prefix + "_remaining_percent"]));
+      if (remainingPercent != null) {
+        return { usedPercent: 100 - remainingPercent, remainingPercent: remainingPercent };
+      }
 
-    const interval = windowUsage(item, "current_interval");
+      const total = numberOf(item[prefix + "_total_count"]);
+      const remaining = numberOf(item[prefix + "_usage_count"]);
+      if (total != null && remaining != null && total > 0) {
+        const used = Math.max(0, Math.min(total, total - remaining));
+        return { usedPercent: (used / total) * 100, remainingPercent: ((total - used) / total) * 100 };
+      }
+
+      return null;
+    }
+
+    const windows = [];
+    const interval = windowUsage("current_interval");
     if (interval) {
       windows.push({
         label: "5h",
         usedPercent: interval.usedPercent,
         remainingPercent: interval.remainingPercent,
-        meta: resetMeta(item.end_time, "后重置"),
+        resetsAt: numberOf(item.end_time),
+        durationMs: 5 * 3600 * 1000,
       });
     }
 
-    // 周窗口：status=1 正常计时；2 = 周额度已用尽（照常显示）；3 = 无周限额（不显示）。
-    // 老接口形态没有 status 字段 → 只要能解析出百分比就照常显示。
     const weeklyStatus = numberOf(item.current_weekly_status);
     if (weeklyStatus !== 3) {
-      const weekly = windowUsage(item, "current_weekly");
+      const weekly = windowUsage("current_weekly");
       if (weekly) {
         windows.push({
           label: "周",
           usedPercent: weekly.usedPercent,
           remainingPercent: weekly.remainingPercent,
-          meta: resetMeta(item.weekly_end_time, "后重置"),
+          resetsAt: numberOf(item.weekly_end_time),
+          durationMs: 7 * 24 * 3600 * 1000,
         });
       }
     }
@@ -268,48 +385,16 @@
       throw new Error("返回内容里没有可展示的额度窗口");
     }
 
-    return { windows: windows };
+    return { windows: windows, tag: null };
   }
-
-  async function loadMinimax(ctx, region) {
-    const endpoints = minimaxEndpoints(region);
-    const theme = providerTheme(ctx, "minimax");
-    let lastError = null;
-
-    for (let i = 0; i < endpoints.length; i++) {
-      try {
-        const payload = await fetchWithSecret(ctx, "minimaxKey", endpoints[i]);
-        const parsed = parseMinimax(payload);
-        return {
-          id: "minimax",
-          name: theme.name || "MiniMax",
-          tag: region,
-          dot: theme.accent,
-          fill: barFill(theme),
-          windows: parsed.windows,
-        };
-      } catch (err) {
-        lastError = err;
-        // 401/403 是「Key 不对」，换域名也没用；其它错误才试下一个地址。
-        if (err && /Key 无效/.test(err.message)) {
-          break;
-        }
-      }
-    }
-
-    throw lastError || new Error("查询失败");
-  }
-
-  // ---------- MiMo ----------
 
   function parseMimo(payload) {
-    // 业务错误：{"error":{"message":"Invalid API key.","code":"invalid_api_key"}}
-    if (payload.error) {
+    if (payload && payload.error) {
       const message = (payload.error && payload.error.message) || "服务端拒绝了该 Key";
-      throw new Error(/invalid api key/i.test(message) ? "Key 无效或与所选区域不匹配" : message);
+      throw new Error(/invalid api key/i.test(message) ? AUTH_ERROR : message);
     }
 
-    const quota = payload.quota;
+    const quota = payload && payload.quota;
     if (!quota) {
       throw new Error("返回内容里没有额度信息");
     }
@@ -322,20 +407,9 @@
     }
 
     const period = payload.period || {};
-    const endAt = parseMimoTime(period.end_at);
-
-    const meta = [];
-    if (remaining != null) {
-      meta.push("剩 " + formatCredits(remaining) + " Credits");
-    }
-
-    if (endAt) {
-      const left = formatDuration(endAt - Date.now());
-      if (left) {
-        const date = new Date(endAt);
-        meta.push(left + "后到期（" + ("0" + (date.getMonth() + 1)).slice(-2) + "-" + ("0" + date.getDate()).slice(-2) + "）");
-      }
-    }
+    const endAt = parseTimeMs(period.end_at);
+    const startAt = parseTimeMs(period.start_at);
+    const durationMs = startAt != null && endAt != null && endAt > startAt ? endAt - startAt : null;
 
     return {
       windows: [
@@ -343,85 +417,658 @@
           label: "月",
           usedPercent: clampPercent((used / total) * 100),
           remainingPercent: clampPercent(((total - used) / total) * 100),
-          meta: meta,
+          resetsAt: endAt,
+          durationMs: durationMs,
+          metaStart: startAt,
+          detail: remaining != null ? "剩 " + formatCredits(remaining) + " Credits" : null,
+          isExpiry: true,
         },
       ],
-      planCode: payload.plan_code || null,
-      expiresAt: endAt,
+      tag: payload.plan_code ? String(payload.plan_code) : null,
     };
   }
 
-  async function loadMimo(ctx, region) {
-    const host = region === "新加坡" ? "token-plan-sgp.xiaomimimo.com" : "token-plan-cn.xiaomimimo.com";
-    const theme = providerTheme(ctx, "mimo");
-    const payload = await fetchWithSecret(ctx, "mimoKey", "https://" + host + "/v1/platform/token_plan");
-    const parsed = parseMimo(payload);
+  function parseGlm(payload) {
+    if (!payload || payload.success === false) {
+      const message = (payload && (payload.msg || payload.message)) || "接口报错";
+      throw new Error(/unauthorized|invalid|token/i.test(message) ? AUTH_ERROR : message);
+    }
+
+    const data = payload.data || {};
+    const limits = Array.isArray(data.limits) ? data.limits : null;
+    if (!limits) {
+      throw new Error("返回内容里没有额度数据");
+    }
+
+    const windows = [];
+
+    for (let i = 0; i < limits.length; i++) {
+      const limit = limits[i] || {};
+      const type = String(limit.type || "");
+      const number = numberOf(limit.number);
+      const unit = numberOf(limit.unit);
+      const usedPct = clampPercent(numberOf(limit.percentage));
+
+      let label = null;
+      let durationMs = null;
+      let detail = null;
+
+      if (type === "TOKENS_LIMIT" || type === "CREDIT_LIMIT") {
+        if (unit === 3 && number === 5) {
+          label = "5h";
+          durationMs = 5 * 3600 * 1000;
+        } else if (unit === 6 && number === 1) {
+          label = "周";
+          durationMs = 7 * 24 * 3600 * 1000;
+        } else if (unit === 3 && number > 0) {
+          label = number + "h";
+          durationMs = number * 3600 * 1000;
+        } else if (unit === 6 && number > 0) {
+          label = number + "周";
+          durationMs = number * 7 * 24 * 3600 * 1000;
+        } else if (unit === 4 && number > 0) {
+          label = number + "天";
+          durationMs = number * 24 * 3600 * 1000;
+        }
+      } else if (type === "TIME_LIMIT") {
+        label = "月";
+        const usage = numberOf(limit.usage);
+        const remaining = numberOf(limit.remaining);
+        if (usage != null && remaining != null) {
+          detail = "剩 " + formatCount(remaining) + " / " + formatCount(usage);
+        }
+      }
+
+      if (!label || usedPct == null) {
+        continue;
+      }
+
+      windows.push({
+        label: label,
+        usedPercent: usedPct,
+        remainingPercent: 100 - usedPct,
+        resetsAt: numberOf(limit.nextResetTime),
+        durationMs: durationMs,
+        detail: detail,
+      });
+    }
+
+    if (windows.length === 0) {
+      throw new Error("返回内容里没有可展示的额度窗口");
+    }
 
     return {
-      id: "mimo",
-      name: theme.name || "MiMo",
-      tag: parsed.planCode ? region + " · " + parsed.planCode : region,
-      dot: theme.accent,
-      fill: theme.accent,
-      windows: parsed.windows,
-      expiresAt: parsed.expiresAt,
+      windows: windows,
+      tag: data.level ? String(data.level) : null,
     };
+  }
+
+  function kimiUsedPercent(pool) {
+    const limit = numberOf(pool && pool.limit);
+    if (limit == null || limit <= 0) {
+      return null;
+    }
+
+    let used = numberOf(pool.used);
+    if (used == null) {
+      const remaining = numberOf(pool.remaining);
+      if (remaining == null) {
+        return null;
+      }
+
+      used = limit - remaining;
+    }
+
+    return clampPercent((used / limit) * 100);
+  }
+
+  function kimiDurationMs(window) {
+    const duration = numberOf(window && window.duration);
+    if (duration == null || duration <= 0) {
+      return null;
+    }
+
+    const unit = String((window && window.timeUnit) || "TIME_UNIT_MINUTE").toUpperCase();
+    if (unit.indexOf("DAY") >= 0) {
+      return duration * 24 * 3600 * 1000;
+    }
+
+    if (unit.indexOf("HOUR") >= 0) {
+      return duration * 3600 * 1000;
+    }
+
+    if (unit.indexOf("MINUTE") >= 0) {
+      return duration * 60 * 1000;
+    }
+
+    return null;
+  }
+
+  function kimiLabelForMs(ms) {
+    if (ms >= 24 * 3600 * 1000) {
+      return Math.round(ms / (24 * 3600 * 1000)) + "d";
+    }
+
+    return Math.round(ms / (3600 * 1000)) + "h";
+  }
+
+  function parseKimiCode(payload) {
+    if (!payload || typeof payload !== "object") {
+      throw new Error("返回内容里没有用量数据");
+    }
+
+    if (payload.error) {
+      const message = (payload.error && payload.error.message) || "服务端拒绝了该 Key";
+      throw new Error(/unauthorized|invalid|token/i.test(message) ? AUTH_ERROR : message);
+    }
+
+    const windows = [];
+    const byKey = {};
+
+    function addWindow(win) {
+      const key = win.label;
+      if (byKey[key]) {
+        if ((win.usedPercent || 0) > (byKey[key].usedPercent || 0)) {
+          byKey[key] = win;
+        }
+
+        return;
+      }
+
+      byKey[key] = win;
+      windows.push(win);
+    }
+
+    // 新接口：usages 比例池（5h / 7d / 月），只给 used_ratio + reset_time。
+    const usages = payload.usages && typeof payload.usages === "object" ? payload.usages : null;
+    if (usages) {
+      const ratioDefs = [
+        { key: "limit_5h", label: "5h", durationMs: 5 * 3600 * 1000 },
+        { key: "limit_7d", label: "周", durationMs: 7 * 24 * 3600 * 1000 },
+        { key: "limit_month_total", label: "月", durationMs: 30 * 24 * 3600 * 1000 },
+      ];
+      for (let i = 0; i < ratioDefs.length; i++) {
+        const def = ratioDefs[i];
+        const pool = usages[def.key];
+        if (!pool) {
+          continue;
+        }
+
+        const ratio = numberOf(pool.used_ratio);
+        if (ratio == null || ratio < 0) {
+          continue;
+        }
+
+        const usedPct = clampPercent(ratio <= 1 ? ratio * 100 : ratio);
+        addWindow({
+          label: def.label,
+          usedPercent: usedPct,
+          remainingPercent: 100 - usedPct,
+          resetsAt: parseTimeMs(pool.reset_time),
+          durationMs: def.durationMs,
+        });
+      }
+    }
+
+    // 老接口：顶层 usage（周额度请求数）+ limits[]（短窗口，例如 5 小时）。
+    const legacyWeekly = payload.usage;
+    if (legacyWeekly) {
+      const usedPct = kimiUsedPercent(legacyWeekly);
+      if (usedPct != null) {
+        addWindow({
+          label: "周",
+          usedPercent: usedPct,
+          remainingPercent: 100 - usedPct,
+          resetsAt: parseTimeMs(legacyWeekly.resetTime),
+          durationMs: 7 * 24 * 3600 * 1000,
+        });
+      }
+    }
+
+    const limits = Array.isArray(payload.limits) ? payload.limits : [];
+    for (let i = 0; i < limits.length; i++) {
+      const entry = limits[i] || {};
+      const detail = entry.detail;
+      if (!detail) {
+        continue;
+      }
+
+      const durationMs = kimiDurationMs(entry.window);
+      const usedPct = kimiUsedPercent(detail);
+      if (durationMs == null || usedPct == null) {
+        continue;
+      }
+
+      addWindow({
+        label: kimiLabelForMs(durationMs),
+        usedPercent: usedPct,
+        remainingPercent: 100 - usedPct,
+        resetsAt: parseTimeMs(detail.resetTime),
+        durationMs: durationMs,
+      });
+    }
+
+    if (windows.length === 0) {
+      throw new Error("返回内容里没有可展示的额度窗口");
+    }
+
+    const membership = payload.user && payload.user.membership ? payload.user.membership : null;
+    let tag = membership && (membership.level || membership.name) ? String(membership.level || membership.name) : null;
+    if (tag) {
+      tag = tag.replace(/^LEVEL_/i, "").replace(/_/g, " ");
+      tag = tag.charAt(0).toUpperCase() + tag.slice(1).toLowerCase();
+    }
+
+    return { windows: windows, tag: tag };
+  }
+
+  function parseStepfun(payload, group) {
+    if (payload && payload.error) {
+      const message = (payload.error && payload.error.message) || "服务端拒绝了该 Key";
+      throw new Error(/incorrect api key|invalid|unauthorized/i.test(message) ? AUTH_ERROR : message);
+    }
+
+    const quota = payload && payload.quota;
+    if (!quota) {
+      throw new Error("返回内容里没有套餐信息");
+    }
+
+    const buckets = Array.isArray(quota.credit_buckets) ? quota.credit_buckets : [];
+    let bucket = buckets.filter(function (b) {
+      return b && b.type === "subscription";
+    })[0] || buckets[0];
+
+    if (!bucket) {
+      throw new Error("返回内容里没有 Credit 额度");
+    }
+
+    const total = numberOf(bucket.total);
+    const remaining = numberOf(bucket.remaining);
+    let usedPct = clampPercent(numberOf(bucket.used_percent));
+    if (usedPct == null && total != null && total > 0 && remaining != null) {
+      usedPct = clampPercent(((total - remaining) / total) * 100);
+    }
+
+    if (usedPct == null) {
+      throw new Error("返回内容里的额度字段看不懂");
+    }
+
+    const plan = (payload && payload.plan) || {};
+    const name = typeof plan.name === "string" ? plan.name : "";
+    const tierMatch = name.match(/\b(Plus|Pro|Max|Mini)\b/i);
+    const tag = tierMatch ? tierMatch[1] : (plan.family === "token" ? "Step Plan" : null);
+    const expiresAt = numberOf(bucket.expires_at_ms) || numberOf(plan.subscription && plan.subscription.expires_at_ms);
+    const blocked = quota.allowed === false;
+
+    return {
+      windows: [
+        {
+          label: "月",
+          usedPercent: usedPct,
+          remainingPercent: 100 - usedPct,
+          resetsAt: expiresAt,
+          durationMs: null,
+          detail: total != null && remaining != null
+            ? "剩 " + formatCredits(remaining) + " / " + formatCredits(total) + " Credits"
+            : null,
+          isExpiry: true,
+        },
+      ],
+      tag: tag,
+      alert: blocked ? (quota.reason ? String(quota.reason) : "当前套餐不可调用") : null,
+    };
+  }
+
+  function parseDeepSeek(payload) {
+    if (payload && payload.error) {
+      const message = (payload.error && payload.error.message) || "服务端拒绝了该 Key";
+      throw new Error(/incorrect api key|invalid|unauthorized/i.test(message) ? AUTH_ERROR : message);
+    }
+
+    const infos = payload && Array.isArray(payload.balance_infos) ? payload.balance_infos : [];
+    if (infos.length === 0) {
+      throw new Error("返回内容里没有余额信息");
+    }
+
+    let info = infos.filter(function (x) {
+      return x && String(x.currency || "").toUpperCase() === "CNY";
+    })[0] || infos[0];
+
+    const total = numberOf(info.total_balance);
+    if (total == null) {
+      throw new Error("返回内容里的余额字段看不懂");
+    }
+
+    const lines = [];
+    const topped = numberOf(info.topped_up_balance);
+    const granted = numberOf(info.granted_balance);
+    if (topped != null) {
+      lines.push("充值 " + formatMoney(topped, info.currency));
+    }
+
+    if (granted != null) {
+      lines.push("赠金 " + formatMoney(granted, info.currency));
+    }
+
+    return {
+      kind: "balance",
+      amount: total,
+      currency: info.currency || "CNY",
+      lines: lines,
+      available: payload.is_available !== false,
+      caption: "账户余额",
+    };
+  }
+
+  function parseKimiBalance(payload, group) {
+    if (!payload || typeof payload !== "object") {
+      throw new Error("返回内容里没有余额信息");
+    }
+
+    if (payload.code !== undefined && Number(payload.code) !== 0) {
+      const message = payload.message || payload.msg || "接口报错（code " + payload.code + "）";
+      throw new Error(/unauthorized|invalid|token/i.test(message) ? AUTH_ERROR : message);
+    }
+
+    const data = payload.data || payload;
+    const available = numberOf(data.available_balance);
+    if (available == null) {
+      throw new Error("返回内容里的余额字段看不懂");
+    }
+
+    const currency = (group && group.currency) || "CNY";
+    const lines = [];
+    const cash = numberOf(data.cash_balance);
+    const voucher = numberOf(data.voucher_balance);
+    if (cash != null) {
+      lines.push("现金 " + formatMoney(cash, currency));
+    }
+
+    if (voucher != null) {
+      lines.push("代金券 " + formatMoney(voucher, currency));
+    }
+
+    return {
+      kind: "balance",
+      amount: available,
+      currency: currency,
+      lines: lines,
+      available: available > 0,
+      caption: "可用余额",
+    };
+  }
+
+  // ---------- 加载（每家 provider 一个定义，顺序 = 设置里密钥的顺序） ----------
+
+  const PROVIDERS = [
+    {
+      id: "minimax",
+      name: "MiniMax",
+      secretKey: "minimaxKey",
+      groups: [
+        {
+          urls: [
+            "https://www.minimax.cn/v1/token_plan/remains",
+            "https://api.minimaxi.com/v1/token_plan/remains",
+            "https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains",
+          ],
+        },
+        {
+          urls: [
+            "https://www.minimax.io/v1/token_plan/remains",
+            "https://api.minimax.io/v1/token_plan/remains",
+          ],
+        },
+      ],
+      parse: parseMinimax,
+    },
+    {
+      id: "mimo",
+      name: "MiMo",
+      secretKey: "mimoKey",
+      groups: [
+        { urls: ["https://token-plan-cn.xiaomimimo.com/v1/platform/token_plan"] },
+        { urls: ["https://token-plan-sgp.xiaomimimo.com/v1/platform/token_plan"] },
+      ],
+      parse: parseMimo,
+    },
+    {
+      id: "glm",
+      name: "智谱 GLM",
+      secretKey: "glmKey",
+      groups: [
+        {
+          urls: [
+            "https://open.bigmodel.cn/api/monitor/usage/quota/limit",
+            "https://bigmodel.cn/api/monitor/usage/quota/limit",
+          ],
+        },
+        { urls: ["https://api.z.ai/api/monitor/usage/quota/limit"] },
+      ],
+      parse: parseGlm,
+    },
+    {
+      id: "kimicode",
+      name: "Kimi Code",
+      secretKey: "kimiCodeKey",
+      groups: [
+        { urls: ["https://api.kimi.com/coding/v1/usages"] },
+        { urls: ["https://api.kimi.ai/coding/v1/usages"] },
+      ],
+      parse: parseKimiCode,
+    },
+    {
+      id: "stepfun",
+      name: "阶跃星辰",
+      secretKey: "stepfunKey",
+      groups: [{ urls: ["https://api.stepfun.com/step_plan/v1/usage"] }],
+      parse: parseStepfun,
+    },
+    {
+      id: "deepseek",
+      name: "DeepSeek",
+      secretKey: "deepseekKey",
+      groups: [{ urls: ["https://api.deepseek.com/user/balance"] }],
+      parse: parseDeepSeek,
+    },
+    {
+      id: "kimi",
+      name: "Kimi 开放平台",
+      secretKey: "kimiKey",
+      groups: [
+        { urls: ["https://api.moonshot.cn/v1/users/me/balance"], currency: "CNY" },
+        { urls: ["https://api.moonshot.ai/v1/users/me/balance", "https://api.kimi.ai/v1/users/me/balance"], currency: "USD" },
+      ],
+      parse: parseKimiBalance,
+    },
+  ];
+
+  function providerTheme(ctx, id, fallbackName) {
+    const providers = (ctx && ctx.theme && ctx.theme.providers) || null;
+    const theme = providers && providers[id] ? providers[id] : null;
+    return {
+      name: (theme && theme.name) || fallbackName || id,
+      accent: (theme && theme.accent) || FALLBACK_ACCENT,
+      accentTo: (theme && theme.accentTo) || (theme && theme.accent) || FALLBACK_ACCENT,
+    };
+  }
+
+  async function loadProvider(ctx, def, theme) {
+    const parsed = await loadWithGroups(
+      ctx,
+      def.secretKey,
+      def.groups,
+      function (payload, group) {
+        return def.parse(payload, group);
+      }
+    );
+
+    const now = Date.now();
+    const windows = parsed.windows || [];
+
+    for (let i = 0; i < windows.length; i++) {
+      const w = windows[i];
+      w.elapsedPercent = computeElapsed(w, now, w.metaStart != null ? w.metaStart : null);
+      w.pace = paceFor(w, now);
+      // 种类：余额没有窗口，直接用余额卡片渲染。
+    }
+
+    const base = {
+      id: def.id,
+      name: theme.name,
+      accent: theme.accent,
+      accentTo: theme.accentTo,
+      tag: parsed.tag || null,
+      kind: parsed.kind || "windows",
+      alert: parsed.alert || null,
+    };
+
+    if (base.kind === "balance") {
+      base.amount = parsed.amount;
+      base.currency = parsed.currency;
+      base.lines = parsed.lines || [];
+      base.available = parsed.available !== false;
+      base.caption = parsed.caption || "账户余额";
+    } else {
+      base.windows = windows;
+    }
+
+    base.at = now;
+    return base;
+  }
+
+  async function readCache(ctx, id) {
+    try {
+      const cached = await ctx.storage.get(CACHE_PREFIX + id);
+      return cached && cached.provider ? cached : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function writeCache(ctx, id, provider) {
+    try {
+      await ctx.storage.set(CACHE_PREFIX + id, { provider: provider, at: Date.now() });
+    } catch (err) {
+      // 缓存失败无所谓。
+    }
   }
 
   // ---------- 渲染 ----------
 
-  function renderWindow(provider, window) {
-    const used = window.usedPercent == null ? 0 : window.usedPercent;
-    const remaining = window.remainingPercent;
-    const warn = remaining != null && remaining <= 10;
+  function providerStyle(provider) {
+    return (
+      ' style="--tu-accent:' +
+      escapeHtml(provider.accent || FALLBACK_ACCENT) +
+      ";--tu-accent-to:" +
+      escapeHtml(provider.accentTo || provider.accent || FALLBACK_ACCENT) +
+      ';"'
+    );
+  }
+
+  function dialMarkup(w) {
+    const used = w.usedPercent == null ? 0 : clampPercent(w.usedPercent);
+    const remaining = w.remainingPercent != null ? clampPercent(w.remainingPercent) : (w.usedPercent == null ? null : 100 - used);
+    const elapsed = w.elapsedPercent == null ? null : clampPercent(w.elapsedPercent);
+
+    const rUsage = 31;
+    const rTime = 44;
+    const cUsage = 2 * Math.PI * rUsage;
+    const cTime = 2 * Math.PI * rTime;
+    const usedDash = (cUsage * (used / 100)).toFixed(2);
 
     const parts = [];
-    parts.push('<div class="tu-window">');
-    parts.push('<span class="tu-wlabel">' + escapeHtml(window.label) + "</span>");
-    parts.push('<span class="tu-bar"><span class="tu-fill" style="width:' + used.toFixed(1) + "%;background:" + provider.fill + '"></span></span>');
-    parts.push('<span class="tu-pct' + (warn ? " warn" : "") + '">已用 ' + (window.usedPercent == null ? "—" : Math.round(window.usedPercent) + "%") + "</span>");
+    parts.push('<div class="tu-dial" role="img" aria-label="' + escapeHtml(dialAria(w)) + '">');
+    parts.push('<svg viewBox="0 0 100 100" aria-hidden="true">');
+    parts.push('<circle class="tu-dial-track" cx="50" cy="50" r="' + rUsage + '"></circle>');
+    parts.push(
+      '<circle class="tu-dial-usage' + (used <= 0.05 ? " is-zero" : "") + '" cx="50" cy="50" r="' + rUsage +
+      '" stroke-dasharray="' + usedDash + " " + cUsage.toFixed(2) + '"></circle>'
+    );
+
+    if (elapsed != null) {
+      const timeDash = (cTime * (elapsed / 100)).toFixed(2);
+      const rad = ((-90 + elapsed * 3.6) * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const x1 = (50 + 25 * cos).toFixed(2);
+      const y1 = (50 + 25 * sin).toFixed(2);
+      const x2 = (50 + 48 * cos).toFixed(2);
+      const y2 = (50 + 48 * sin).toFixed(2);
+      const dx = (50 + rTime * cos).toFixed(2);
+      const dy = (50 + rTime * sin).toFixed(2);
+
+      parts.push('<circle class="tu-dial-time-track" cx="50" cy="50" r="' + rTime + '"></circle>');
+      parts.push(
+        '<circle class="tu-dial-time-arc' + (elapsed <= 0.05 ? " is-zero" : "") + '" cx="50" cy="50" r="' + rTime +
+        '" stroke-dasharray="' + timeDash + " " + cTime.toFixed(2) + '"></circle>'
+      );
+      parts.push('<line class="tu-dial-needle" x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '"></line>');
+      parts.push('<circle class="tu-dial-needle-dot" cx="' + dx + '" cy="' + dy + '" r="2.4"></circle>');
+    }
+
+    parts.push("</svg>");
+    parts.push('<div class="tu-dial-center">');
+    parts.push('<span class="tu-dial-num">' + (remaining == null ? "—" : round(remaining)) + "</span>");
+    parts.push('<span class="tu-dial-unit">' + (remaining == null ? "" : "%") + "</span>");
+    parts.push('<span class="tu-dial-cap">剩余</span>');
+    parts.push("</div>");
     parts.push("</div>");
     return parts.join("");
   }
 
-  function renderProvider(provider) {
-    const windows = provider.windows || [];
-    const worst = windows.reduce(function (acc, w) {
-      if (w.remainingPercent == null) {
-        return acc;
-      }
+  function dialAria(w) {
+    const used = w.usedPercent == null ? "—" : round(w.usedPercent) + "%";
+    const remaining = w.remainingPercent == null ? "—" : round(w.remainingPercent) + "%";
+    const elapsed = w.elapsedPercent == null ? null : round(w.elapsedPercent) + "%";
+    const pace = w.pace && w.pace.label ? "，" + w.pace.label : "";
+    return w.label + "窗口：已用 " + used + "，剩余 " + remaining +
+      (elapsed != null ? "，时间进度 " + elapsed : "") + pace;
+  }
 
-      return acc == null || w.remainingPercent < acc.remainingPercent ? w : acc;
-    }, null);
-
-    const warn = worst != null && worst.remainingPercent <= 10;
+  function renderWindow(w, provider) {
+    const pace = w.pace || { tone: null, label: null, detail: null };
+    const warn = w.remainingPercent != null && w.remainingPercent <= 10;
+    const usedText = w.usedPercent == null ? "—" : round(w.usedPercent) + "%";
 
     const parts = [];
-    parts.push('<div class="tu-provider">');
-    parts.push('<div class="tu-head">');
-    parts.push('<span class="tu-dot" style="background:' + provider.dot + '"></span>');
-    parts.push('<span class="tu-name">' + escapeHtml(provider.name) + "</span>");
-    if (provider.tag) {
-      parts.push('<span class="tu-tag">' + escapeHtml(provider.tag) + "</span>");
-    }
-
+    parts.push('<div class="tu-window' + (pace.tone ? " tu-window-" + pace.tone : "") + '">');
+    parts.push(dialMarkup(w));
+    parts.push('<div class="tu-info">');
+    parts.push('<div class="tu-info-top">');
+    parts.push('<span class="tu-wlabel">' + escapeHtml(w.label) + "</span>");
+    parts.push('<span class="tu-used' + (warn ? " is-warn" : "") + '">已用 ' + usedText + "</span>");
     if (warn) {
-      parts.push('<span class="tu-warn" title="剩余额度不足 10%">⚠ 额度将尽</span>');
+      parts.push('<span class="tu-warn">将尽</span>');
     }
 
     parts.push("</div>");
 
-    for (let i = 0; i < windows.length; i++) {
-      parts.push(renderWindow(provider, windows[i]));
+    const sub = [];
+    if (w.elapsedPercent != null) {
+      sub.push('<span class="tu-time">时间 ' + round(w.elapsedPercent) + "%</span>");
     }
 
-    // 倒计时/余量合并成一行（省垂直空间，副屏格子矮）。
+    if (pace.label) {
+      sub.push('<span class="tu-pace-chip tu-tone-' + pace.tone + '">' + escapeHtml(pace.label) + "</span>");
+    }
+
+    if (sub.length > 0) {
+      parts.push('<div class="tu-sub">' + sub.join("") + "</div>");
+    }
+
+    if (pace.detail) {
+      parts.push('<div class="tu-pace-detail">' + escapeHtml(pace.detail) + "</div>");
+    }
+
     const meta = [];
-    for (let i = 0; i < windows.length; i++) {
-      const windowMeta = windows[i].meta || [];
-      for (let j = 0; j < windowMeta.length; j++) {
-        meta.push(escapeHtml(windowMeta[j]));
-      }
+    if (w.detail) {
+      meta.push(escapeHtml(w.detail));
+    }
+
+    const reset = resetText(w, Date.now());
+    if (reset) {
+      meta.push(escapeHtml(reset));
     }
 
     if (meta.length > 0) {
@@ -429,26 +1076,142 @@
     }
 
     parts.push("</div>");
+    parts.push("</div>");
+    return parts.join("");
+  }
+
+  function renderHealth(provider, windows) {
+    let health = null;
+    if (provider.alert) {
+      health = { tone: "danger", label: "受限", title: provider.alert };
+    } else if (provider.kind === "balance") {
+      health = provider.available === false
+        ? { tone: "danger", label: "余额不足" }
+        : { tone: "calm", label: "可用" };
+    } else {
+      const tones = (windows || []).map(function (w) { return w.pace && w.pace.tone; }).filter(Boolean);
+      if (tones.length > 0) {
+        if (tones.indexOf("danger") >= 0) {
+          health = { tone: "danger", label: "告急" };
+        } else if (tones.indexOf("warn") >= 0) {
+          health = { tone: "warn", label: "偏快" };
+        } else if (tones.every(function (t) { return t === "calm"; })) {
+          health = { tone: "calm", label: "从容" };
+        } else if (tones.every(function (t) { return t === "neutral"; })) {
+          health = { tone: "neutral", label: "新周期" };
+        } else {
+          health = { tone: "steady", label: "平稳" };
+        }
+      }
+    }
+
+    if (!health) {
+      return "";
+    }
+
+    return (
+      '<span class="tu-health tu-tone-' + health.tone + '"' +
+      (health.title ? ' title="' + escapeHtml(health.title) + '"' : "") +
+      ">" + escapeHtml(health.label) + "</span>"
+    );
+  }
+
+  function renderHead(provider, windows) {
+    const parts = [];
+    parts.push('<div class="tu-head">');
+    parts.push('<span class="tu-mark" aria-hidden="true"></span>');
+    parts.push('<span class="tu-name">' + escapeHtml(provider.name) + "</span>");
+    if (provider.tag) {
+      parts.push('<span class="tu-tag">' + escapeHtml(provider.tag) + "</span>");
+    }
+
+    if (provider.stale) {
+      parts.push('<span class="tu-stale">上次数据</span>');
+    }
+
+    parts.push(renderHealth(provider, windows));
+    parts.push("</div>");
+    return parts.join("");
+  }
+
+  function renderProvider(provider) {
+    const parts = [];
+    parts.push('<section class="tu-provider' + (provider.stale ? " is-stale" : "") + '"' + providerStyle(provider) + ">");
+    parts.push(renderHead(provider, provider.windows || []));
+
+    if (provider.kind === "balance") {
+      parts.push('<div class="tu-balance">');
+      parts.push('<div class="tu-coin" aria-hidden="true"><span>' + escapeHtml(currencySymbol(provider.currency)) + "</span></div>");
+      parts.push('<div class="tu-balance-main">');
+      parts.push('<span class="tu-balance-amount">' + escapeHtml(formatMoney(provider.amount, provider.currency)) + "</span>");
+      parts.push('<span class="tu-balance-cap">' + escapeHtml(provider.caption || "账户余额") + "</span>");
+      parts.push("</div>");
+      if (provider.lines && provider.lines.length > 0) {
+        parts.push('<div class="tu-balance-lines">');
+        for (let i = 0; i < provider.lines.length; i++) {
+          parts.push('<span class="tu-balance-line">' + escapeHtml(provider.lines[i]) + "</span>");
+        }
+
+        parts.push("</div>");
+      }
+
+      parts.push("</div>");
+    } else {
+      parts.push('<div class="tu-windows">');
+      const windows = provider.windows || [];
+      for (let i = 0; i < windows.length; i++) {
+        parts.push(renderWindow(windows[i], provider));
+      }
+
+      parts.push("</div>");
+    }
+
+    parts.push("</section>");
+    return parts.join("");
+  }
+
+  function renderErrorProvider(provider) {
+    const parts = [];
+    parts.push('<section class="tu-provider is-error"' + providerStyle(provider) + ">");
+    parts.push('<div class="tu-head">');
+    parts.push('<span class="tu-mark" aria-hidden="true"></span>');
+    parts.push('<span class="tu-name">' + escapeHtml(provider.name) + "</span>");
+    parts.push('<span class="tu-health tu-tone-danger">未连接</span>');
+    parts.push("</div>");
+    parts.push('<div class="tu-error-line">' + escapeHtml(provider.error || "查询失败") + "</div>");
+    parts.push("</section>");
     return parts.join("");
   }
 
   function render(self) {
     const el = self.el;
+    if (!el) {
+      return;
+    }
+
     const state = self.state.lastState;
     const providers = state.providers || [];
 
-    if (providers.length === 0) {
-      const hint = state.error
-        ? escapeHtml(state.error)
-        : "到设置 → 插件 → Token 用量 里填 MiniMax / MiMo 的 Key";
-      el.innerHTML = '<div class="tu-empty">' + hint + "</div>";
+    if (providers.length === 0 && !state.error) {
+      el.innerHTML =
+        '<div class="tu-empty">到设置 → 插件 → Token 用量 里填任一家的 Key：' +
+        "MiniMax / MiMo / 智谱 GLM / Kimi Code / 阶跃星辰 / DeepSeek 余额。</div>";
+      applySize(self);
       return;
     }
 
     const parts = [];
-    parts.push('<div class="tu-wrap">');
-    for (let i = 0; i < providers.length; i++) {
-      parts.push(renderProvider(providers[i]));
+
+    if (providers.length === 0 && state.error) {
+      parts.push('<div class="tu-empty">' + escapeHtml(state.error) + "</div>");
+    } else {
+      parts.push('<div class="tu-grid">');
+      for (let i = 0; i < providers.length; i++) {
+        const provider = providers[i];
+        parts.push(provider.kind === "error" ? renderErrorProvider(provider) : renderProvider(provider));
+      }
+
+      parts.push("</div>");
     }
 
     const footer = [];
@@ -457,19 +1220,28 @@
     }
 
     if (state.stale) {
-      footer.push("上次结果");
-    }
-
-    if (state.error) {
-      footer.push(escapeHtml(state.error));
+      footer.push("部分数据来自上次结果");
     }
 
     if (footer.length > 0) {
       parts.push('<div class="tu-foot">' + footer.join(" · ") + "</div>");
     }
 
-    parts.push("</div>");
     el.innerHTML = parts.join("");
+    applySize(self);
+  }
+
+  function applySize(self) {
+    const el = self.el;
+    if (!el || !el.classList) {
+      return;
+    }
+
+    const size = self.size || (self.ctx && self.ctx.size) || {};
+    const w = numberOf(size.w);
+    const h = numberOf(size.h);
+    el.classList.toggle("is-compact", w != null && w < 240);
+    el.classList.toggle("is-short", h != null && h < 190);
   }
 
   // ---------- 刷新 ----------
@@ -499,52 +1271,72 @@
         configured[item.key] = item.configured;
       });
 
-      const settings = ctx.settings || {};
+      const activeDefs = PROVIDERS.filter(function (def) {
+        return configured[def.secretKey];
+      });
+
+      const results = await Promise.all(
+        activeDefs.map(async function (def) {
+          const theme = providerTheme(ctx, def.id, def.name);
+          try {
+            const provider = await loadProvider(ctx, def, theme);
+            await writeCache(ctx, def.id, provider);
+            return { def: def, theme: theme, provider: provider, error: null };
+          } catch (err) {
+            return { def: def, theme: theme, provider: null, error: (err && err.message) || "查询失败" };
+          }
+        })
+      );
+
       const providers = [];
       const errors = [];
+      let stale = false;
+      let updatedAt = 0;
 
-      if (configured.minimaxKey) {
-        try {
-          const provider = await loadMinimax(ctx, settings.minimaxRegion || "国内");
-          providers.push(provider);
-          await writeCache(ctx, "minimax", { provider: provider, at: Date.now() });
-        } catch (err) {
-          const cached = await readCache(ctx, "minimax");
-          if (cached && cached.provider) {
-            providers.push(cached.provider);
-            errors.push("MiniMax：" + (err.message || "查询失败"));
-          } else {
-            errors.push("MiniMax：" + (err.message || "查询失败"));
-          }
+      for (let i = 0; i < results.length; i++) {
+        const item = results[i];
+        if (item.provider) {
+          providers.push(item.provider);
+          updatedAt = Math.max(updatedAt, item.provider.at || Date.now());
+          continue;
+        }
+
+        const cached = await readCache(ctx, item.def.id);
+        if (cached && cached.provider) {
+          const cachedProvider = Object.assign({}, cached.provider, { stale: true });
+          providers.push(cachedProvider);
+          updatedAt = Math.max(updatedAt, cachedProvider.at || cached.at || 0);
+          stale = true;
+          errors.push(item.theme.name + "：" + item.error);
+        } else {
+          providers.push({
+            id: item.def.id,
+            name: item.theme.name,
+            accent: item.theme.accent,
+            accentTo: item.theme.accentTo,
+            kind: "error",
+            error: item.error,
+            at: Date.now(),
+          });
+          errors.push(item.theme.name + "：" + item.error);
         }
       }
 
-      if (configured.mimoKey) {
-        try {
-          const provider = await loadMimo(ctx, settings.mimoRegion || "中国");
-          providers.push(provider);
-          await writeCache(ctx, "mimo", { provider: provider, at: Date.now() });
-        } catch (err) {
-          const cached = await readCache(ctx, "mimo");
-          if (cached && cached.provider) {
-            providers.push(cached.provider);
-          }
-
-          errors.push("MiMo：" + (err.message || "查询失败"));
-        }
-      }
-
-      const stale = providers.length > 0 && errors.length > 0;
       state.lastState = {
         providers: providers,
         error: errors.length > 0 ? errors.join("；") : null,
-        updatedAt: Date.now(),
+        updatedAt: updatedAt || Date.now(),
         stale: stale,
       };
 
       render(self);
     } catch (err) {
-      state.lastState = { providers: [], error: (err && err.message) || "读取失败", updatedAt: Date.now(), stale: false };
+      state.lastState = {
+        providers: [],
+        error: (err && err.message) || "读取失败",
+        updatedAt: Date.now(),
+        stale: false,
+      };
       render(self);
     } finally {
       state.inFlight = false;
@@ -568,7 +1360,12 @@
   ScreenMate.register({
     init: function (ctx) {
       this.ctx = ctx;
-      this.state = { inFlight: false, lastState: { providers: [], error: null }, timer: null };
+      this.state = {
+        inFlight: false,
+        lastState: { providers: [], error: null, updatedAt: 0, stale: false },
+        timer: null,
+      };
+      this.size = (ctx && ctx.size) || null;
       ctx.root.innerHTML = '<div class="tu"><div class="tu-empty">加载中…</div></div>';
       this.el = ctx.root.querySelector(".tu");
     },
@@ -576,6 +1373,12 @@
     start: function () {
       update(this);
       startTimer(this);
+      applySize(this);
+    },
+
+    onSizeChanged: function (size) {
+      this.size = size;
+      applySize(this);
     },
 
     onSettingsChanged: function (settings) {

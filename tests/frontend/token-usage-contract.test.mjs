@@ -28,6 +28,29 @@ const pluginSource = fs.readFileSync(
 const contract = JSON.parse(
   fs.readFileSync(path.join(fixtureDir, "expectations.json"), "utf8")
 );
+const manifest = JSON.parse(
+  fs.readFileSync(path.join(repoRoot, "plugins", "token-usage", "manifest.json"), "utf8")
+);
+
+const PROVIDER_SECRETS = {
+  minimax: "minimaxKey",
+  mimo: "mimoKey",
+  glm: "glmKey",
+  kimicode: "kimiCodeKey",
+  stepfun: "stepfunKey",
+  deepseek: "deepseekKey",
+  kimi: "kimiKey",
+};
+
+const PROVIDER_URL_HINTS = {
+  minimax: ["minimax"],
+  mimo: ["xiaomimimo"],
+  glm: ["bigmodel", "z.ai"],
+  kimicode: ["api.kimi.com", "api.kimi.ai"],
+  stepfun: ["stepfun"],
+  deepseek: ["deepseek"],
+  kimi: ["moonshot"],
+};
 
 /** 在沙箱里加载插件并跑一次 start()，返回渲染出来的 HTML。 */
 async function renderWith(bodyText, provider) {
@@ -64,7 +87,7 @@ async function renderWith(bodyText, provider) {
 
   const ctx = {
     root,
-    settings: { minimaxRegion: "国内", mimoRegion: "中国", refreshMinutes: 5 },
+    settings: { showInTray: true, refreshMinutes: 5 },
     // 托管定时器（docs/research/10）：测试里只需要占位。
     setInterval: () => 0,
     clearInterval: () => {},
@@ -77,27 +100,23 @@ async function renderWith(bodyText, provider) {
       },
       remove: (key) => Promise.resolve(store.delete(key)),
     },
-    theme: {
-      providers: {
-        minimax: { name: "MiniMax", accent: "#FF6452", accentTo: "#9A0010" },
-        mimo: { name: "MiMo", accent: "#FB8147" },
-      },
-    },
+    theme: manifest.theme,
     bridge: {
       call(method, params) {
         if (method === "secrets.list") {
-          return Promise.resolve([
-            { key: "minimaxKey", configured: provider === "minimax" },
-            { key: "mimoKey", configured: provider === "mimo" },
-          ]);
+          return Promise.resolve(
+            Object.keys(PROVIDER_SECRETS).map((id) => ({
+              key: PROVIDER_SECRETS[id],
+              configured: id === provider,
+            }))
+          );
         }
 
         if (method === "net.fetchSecret") {
           // 只对当前 provider 的地址返回 fixture；其它一律 404（模拟多地址回退）。
           const url = (params && params.url) || "";
-          const isMinimax = url.includes("minimax");
-          const isMimo = url.includes("xiaomimimo");
-          if ((provider === "minimax" && isMinimax) || (provider === "mimo" && isMimo)) {
+          const hints = PROVIDER_URL_HINTS[provider] || [];
+          if (hints.some((hint) => url.includes(hint))) {
             return Promise.resolve({ ok: true, status: 200, body: bodyText });
           }
 
@@ -146,6 +165,14 @@ for (const testCase of contract.cases) {
       );
     }
 
+    if (testCase.balanceContains) {
+      assert.ok(
+        html.includes(testCase.balanceContains),
+        `${testCase.name}：余额卡里没有出现「${testCase.balanceContains}」\n实际：${html}`
+      );
+      assert.ok(html.includes("tu-balance"), `${testCase.name}：余额类 provider 应渲染成余额卡\n实际：${html}`);
+    }
+
     if (testCase.warn) {
       assert.ok(html.includes("tu-warn"), `${testCase.name}：剩余 ≤10% 时应出低额度告警\n实际：${html}`);
     }
@@ -156,6 +183,9 @@ test("契约文件本身没被改坏（每条都指向存在的 fixture）", () 
   assert.ok(contract.cases.length > 0);
   for (const c of contract.cases) {
     assert.ok(fs.existsSync(path.join(fixtureDir, c.body)), `${c.name} 指向不存在的 ${c.body}`);
-    assert.ok(["minimax", "mimo"].includes(c.provider), `${c.name} 的 provider 未知：${c.provider}`);
+    assert.ok(
+      Object.keys(PROVIDER_SECRETS).includes(c.provider),
+      `${c.name} 的 provider 未知：${c.provider}`
+    );
   }
 });

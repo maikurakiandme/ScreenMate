@@ -38,10 +38,10 @@
 | 02 | [插件 API v1](design/02-plugin-api-v1.md) | 现行 | **契约文档**（插件作者视角）：manifest、生命周期、数据桥、托盘通道、主题（规范冲突以 42 为准） |
 | 03 | [插件管理](design/03-plugin-management.md) | 现行 | 导入 / 排序 / 卸载 |
 | 04 | [插件生态](design/04-plugin-ecosystem.md) | 现行 | `net.fetch` 补齐、内置插件扩充、模板 |
-| 12 | [Token Plan 用量插件](design/12-token-usage-plugin.md) | 现行 | 宿主代持密钥 + 多 provider 分块 |
+| 12 | [Token Plan 用量插件](design/12-token-usage-plugin.md) | 现行 | 宿主代持密钥 + 7 家国内厂商 + 额度配速盘（v2.0.0） |
 | 29 | [托盘信息区回退到系统 tooltip](design/29-tray-tooltip-fallback.md) | 现行 | 托盘展示层的**当前实现**；内容模型与插件通道沿用 25 的设计 |
-| 33 | [系统监控插件（GPU / 温度 / 风扇）](design/33-system-monitor-plugin.md) | 现行 | 各指标的数据源分工（DXGI / PDH / nvidia-smi / WMI）、LUID 关联键、采样不卡 UI 的约束、已知边界 |
-| 43 | [天气插件 v2（全量信息 + 场景动画）](design/43-weather-plugin.md) | 现行 | 天气 app 级信息面（实况/逐时/7 天/空气/天文）、IP 自动定位 + 多地点（区县级）、纯 CSS 分层天气场景（颜色来自 `theme.providers` 调色板）、响应式降级链与验证清单 |
+| 33 | [系统监控插件（GPU / 温度 / 风扇）](design/33-system-monitor-plugin.md) | 现行 | 各指标的数据源分工（DXGI / PDH / nvidia-smi / WMI）、LUID 关联键、采样不卡 UI、v2 环形仪表 + 趋势 |
+| 43 | [天气插件（全量信息 + 场景动画）](design/43-weather-plugin.md) | 现行 | 天气 app 级信息面（实况/逐时/7 天/空气/天文/天光弧/天气简报）、IP 自动定位 + 多地点、纯 CSS 分层天气场景（颜色来自 `theme.providers`）、响应式降级链与验证清单 |
 | 46 | [时钟极简大字样式 + 月历节日、公休日与农历](design/46-clock-calendar-enhancements.md) | 现行 | 时钟 `style` 设置（flip / minimal）与宽高取小的尺寸阶梯；月历 `showHolidays` / `showLunar` 开关、内嵌农历年表与官方放假安排、窄卡退化 |
 
 ### 接管与光标

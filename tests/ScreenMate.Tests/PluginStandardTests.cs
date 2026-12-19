@@ -140,6 +140,45 @@ public class PluginStandardTests
     }
 
     [Fact]
+    public void Manifest_SecretAuthDefaultsAndOverrides()
+    {
+        const string json = """
+        {
+          "id": "token-usage", "name": "Token 用量", "version": "2.0.0", "apiVersion": 1, "entry": "index.js",
+          "permissions": ["net"],
+          "secrets": [
+            {
+              "key": "defaultKey", "label": "默认", "hosts": ["api.example.com"],
+              "urlPrefixes": ["https://api.example.com/"]
+            },
+            {
+              "key": "glmKey", "label": "GLM", "hosts": ["open.bigmodel.cn"],
+              "authHeader": "Authorization", "authPrefix": ""
+            }
+          ]
+        }
+        """;
+
+        var manifest = PluginManifestParser.Parse(json);
+
+        Assert.Equal("Authorization", manifest.Secrets[0].EffectiveAuthHeader);
+        Assert.Equal("Bearer ", manifest.Secrets[0].EffectiveAuthPrefix);
+        // GLM：用量接口把 Key 直接放在 Authorization 头里，不能带 Bearer 前缀。
+        Assert.Equal("Authorization", manifest.Secrets[1].EffectiveAuthHeader);
+        Assert.Equal(string.Empty, manifest.Secrets[1].EffectiveAuthPrefix);
+    }
+
+    [Theory]
+    [InlineData("""{ "id": "x", "name": "x", "version": "1.0.0", "apiVersion": 1, "entry": "index.js", "secrets": [{ "key": "k", "label": "l", "hosts": ["a.example.com"], "authHeader": "Bad Header" }] }""", "authHeader")]
+    [InlineData("""{ "id": "x", "name": "x", "version": "1.0.0", "apiVersion": 1, "entry": "index.js", "secrets": [{ "key": "k", "label": "l", "hosts": ["a.example.com"], "authPrefix": "Bearer\nX" }] }""", "authPrefix")]
+    [InlineData("""{ "id": "x", "name": "x", "version": "1.0.0", "apiVersion": 1, "entry": "index.js", "secrets": [{ "key": "k", "label": "l", "hosts": ["a.example.com"], "authPrefix": "123456789012345678901234567890123" }] }""", "authPrefix")]
+    public void Manifest_InvalidSecretAuthFields_AreRejected(string json, string expectedMessagePart)
+    {
+        var ex = Assert.Throws<PluginManifestException>(() => PluginManifestParser.Parse(json));
+        Assert.Contains(expectedMessagePart, ex.Message);
+    }
+
+    [Fact]
     public void Loader_SkipsPluginWhenHostVersionIsTooOld()
     {
         var root = TempDir();

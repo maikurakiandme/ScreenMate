@@ -1640,6 +1640,209 @@
       '<div class="wx-place-list" role="list">' + rows.join("") + "</div>";
   }
 
+  /* ---- 天光弧与天气简报（v9，2026-12-19） ------------------------------ */
+
+  function familyOfCode(code) {
+    var hit = CODES[code];
+    return hit ? hit[1] : "cloudy";
+  }
+
+  function spanText(minutes) {
+    var m = Math.max(0, Math.round(minutes));
+    if (m < 60) {
+      return Math.max(1, m) + " 分钟";
+    }
+    var h = Math.floor(m / 60);
+    var rest = m % 60;
+    return h + " 小时" + (rest > 0 ? " " + rest + " 分" : "");
+  }
+
+  /// 天光弧信息：只有拿到今天的日出 / 日落时间与当前本地时间才画（缺数据不硬造）。
+  /// 阶段：before（还没日出）→ day（在日出日落之间）→ after（已日落）。
+  function daylightOf(model) {
+    var day = model && model.days && model.days[0];
+    var tomorrow = model && model.days && model.days[1];
+    var rise = day ? minutesOf(day.rise) : null;
+    var set = day ? minutesOf(day.set) : null;
+    var nowMin = minutesOf(String((model && model.now && model.now.time) || "").slice(11, 16));
+    if (rise === null || set === null || nowMin === null || set <= rise) {
+      return null;
+    }
+
+    var phase;
+    var progress;
+    if (nowMin < rise) {
+      phase = "before";
+      progress = 0;
+    } else if (nowMin >= set) {
+      phase = "after";
+      progress = 1;
+    } else {
+      phase = "day";
+      progress = clamp((nowMin - rise) / (set - rise), 0, 1);
+    }
+
+    var note;
+    if (phase === "before") {
+      note = "距日出 " + spanText(rise - nowMin);
+    } else if (phase === "day") {
+      note = "距日落 " + spanText(set - nowMin);
+    } else {
+      // 明天日出用次日预报（days[1]）；没有次日数据就只报「已日落」，不拿今天的日出冒充明天。
+      var tomorrowRise = tomorrow && minutesOf(tomorrow.rise) !== null ? String(tomorrow.rise) : "";
+      note = tomorrowRise ? "已日落 · 明天 " + tomorrowRise + " 日出" : "已日落";
+    }
+
+    return {
+      rise: day.rise,
+      set: day.set,
+      phase: phase,
+      progress: progress,
+      note: note,
+      aria: "日出 " + day.rise + "，日落 " + day.set + "，" + note,
+    };
+  }
+
+  function renderDaylight(self, info) {
+    var p = clamp(info.progress, 0, 1);
+    var angle = Math.PI * p;
+    var x = 60 - 52 * Math.cos(angle);
+    var y = 28 - 24 * Math.sin(angle);
+    var accent = providerHex(self.ctx, info.phase === "day" ? "sun" : "moon");
+    var style = accent ? ' style="--wx-daylight:' + accent + '"' : "";
+    var progressPath = info.phase === "day" && p > 0.004
+      ? '<path class="wx-daylight-progress" d="M 8 28 A 52 24 0 0 1 ' + x.toFixed(1) + " " + y.toFixed(1) + '"></path>'
+      : "";
+    var marker = info.phase === "day"
+      ? '<circle class="wx-daylight-halo" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="6"></circle>' +
+        '<circle class="wx-daylight-marker" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="2.8"></circle>'
+      : '<circle class="wx-daylight-marker is-night" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="2.8"></circle>';
+
+    return [
+      '<div class="wx-daylight" role="img" aria-label="' + escapeHtml(info.aria) + '"' + style + ">",
+      '<div class="wx-daylight-row">',
+      '<span class="wx-daylight-time">' + escapeHtml(info.rise) + "</span>",
+      '<svg class="wx-daylight-svg" viewBox="0 0 120 34" aria-hidden="true">',
+      '<path class="wx-daylight-track" d="M 8 28 A 52 24 0 0 1 112 28"></path>',
+      progressPath,
+      '<line class="wx-daylight-horizon" x1="4" y1="28" x2="116" y2="28"></line>',
+      marker,
+      "</svg>",
+      '<span class="wx-daylight-time">' + escapeHtml(info.set) + "</span>",
+      "</div>",
+      '<span class="wx-daylight-note">' + escapeHtml(info.note) + "</span>",
+      "</div>",
+    ].join("");
+  }
+
+  /// 天气简报：确定性规则（不调模型），最多两句，按优先级挑最有用的话。
+  /// 不写医疗建议；只给出门相关的判断。
+  function briefOf(ctx, model, air) {
+    var unit = unitOf(ctx);
+    var clauses = [];
+    var nowFamily = familyOfCode(model.now.code);
+    var nowPrecip = num(model.now.precip);
+    var nowSnow = num(model.now.snow);
+    var snowing = (nowSnow !== null && nowSnow > 0) || nowFamily === "snow";
+    var raining = (nowPrecip !== null && nowPrecip > 0.05) ||
+      nowFamily === "rain" || nowFamily === "drizzle" || nowFamily === "sleet";
+
+    if (snowing) {
+      clauses.push("正在下雪，出门注意路滑");
+    } else if (nowFamily === "storm") {
+      clauses.push("正在打雷下雨，尽量待在室内");
+    } else if (raining) {
+      clauses.push("正在下雨，出门带伞");
+    } else {
+      // 未来 6 小时降水概率：>= 50% 才提示，避免把 30% 的阵雨说得像必下。
+      var next = (model.hours || []).slice(0, 6);
+      var maxPop = -1;
+      var wetKind = null;
+      for (var i = 0; i < next.length; i++) {
+        var pop = next[i].pop;
+        if (pop === null || pop === undefined) {
+          continue;
+        }
+        if (pop > maxPop) {
+          maxPop = pop;
+        }
+        if (pop >= 50) {
+          var f = familyOfCode(next[i].code);
+          if (f === "snow" || f === "sleet") {
+            wetKind = "snow";
+          } else if (f === "storm" && wetKind !== "snow") {
+            wetKind = "storm";
+          } else if (!wetKind) {
+            wetKind = "rain";
+          }
+        }
+      }
+      if (maxPop >= 50) {
+        if (wetKind === "snow") {
+          clauses.push("未来 6 小时可能有雪，注意路滑");
+        } else if (wetKind === "storm") {
+          clauses.push("未来 6 小时可能有雷雨，带好雨具");
+        } else {
+          clauses.push("未来 6 小时可能有雨，出门带伞");
+        }
+      }
+    }
+
+    if (nowFamily === "fog") {
+      clauses.push("有雾，出行留意视线");
+    }
+
+    var day = model.days && model.days[0];
+    if (day) {
+      var diffC = day.tmax !== null && day.tmin !== null ? day.tmax - day.tmin : null;
+      if (diffC !== null && diffC >= 8) {
+        var diff = Math.round(diffC * (unit === "F" ? 9 / 5 : 1));
+        clauses.push("昼夜温差 " + diff + "°，早晚添件衣");
+      }
+    }
+
+    var wind = num(model.now.wind);
+    var gust = num(model.now.gust);
+    if ((wind !== null && wind >= 38) || (gust !== null && gust >= 50)) {
+      clauses.push("风比较大，出门注意防风");
+    }
+
+    var aqi = air && air.aqi !== null && air.aqi !== undefined ? air.aqi : null;
+    if (aqi !== null && aqi >= 150) {
+      clauses.push("空气质量较差，减少开窗");
+    } else if (aqi !== null && aqi >= 100) {
+      clauses.push("空气一般，外出可戴口罩");
+    }
+
+    var uv = day && day.uv !== null && day.uv !== undefined ? day.uv : null;
+    if (uv !== null && uv >= 8) {
+      clauses.push("紫外线很强，注意防晒");
+    } else if (uv !== null && uv >= 6) {
+      clauses.push("紫外线偏强，注意防晒");
+    }
+
+    if (clauses.length === 0) {
+      var temp = num(model.now.temp);
+      if (nowFamily === "clear" || nowFamily === "partly") {
+        if (temp !== null && temp >= 32) {
+          clauses.push("天气晴热，注意补水");
+        } else if (temp !== null && temp <= 5) {
+          clauses.push("天气晴冷，注意保暖");
+        } else {
+          clauses.push("天气不错，适合出门走走");
+        }
+      } else if (temp !== null && temp >= 32) {
+        clauses.push("天气炎热，注意补水");
+      } else if (temp !== null && temp <= 5) {
+        clauses.push("气温偏低，注意保暖");
+      } else {
+        clauses.push("天气平稳，按需添衣");
+      }
+    }
+
+    return clauses.slice(0, 2).join(" · ");
+  }
+
   /// Hero：巨大温度 + 天气图标 + 现象 + 体感 + 高低温。
   function renderHero(self, entry) {
     var model = entry.model;
@@ -1660,6 +1863,16 @@
       glyphEl = '<span class="wx-hero-glyph" style="color:' + tint + '">' + glyphSvg(scene.glyph, "wx-glyph-svg") + "</span>";
     }
 
+    var brief = briefOf(self.ctx, model, entry.air);
+    var daylight = daylightOf(model);
+    var extras = [];
+    if (brief) {
+      extras.push('<div class="wx-brief">' + escapeHtml(brief) + "</div>");
+    }
+    if (daylight) {
+      extras.push(renderDaylight(self, daylight));
+    }
+
     q(self, ".wx-hero").innerHTML = [
       '<div class="wx-hero-main">',
       "  " + glyphEl,
@@ -1670,6 +1883,7 @@
       '  <span class="wx-feels">体感 ' + escapeHtml(fmtTemp(model.now.feels, unit)) + "°</span>",
       "  " + hilo,
       "</div>",
+      extras.join(""),
     ].join("");
 
     q(self, ".wx-hero").setAttribute(

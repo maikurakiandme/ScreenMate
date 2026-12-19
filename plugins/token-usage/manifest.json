@@ -3,9 +3,9 @@
   "name": "Token 用量",
   "icon": "📈",
   "iconGlyph": "E9D2",
-  "description": "AI 订阅额度用量（MiniMax / MiMo）",
+  "description": "AI 套餐额度与账户余额：周期配速一眼看清（MiniMax / MiMo / 智谱 GLM / Kimi Code / 阶跃星辰 / DeepSeek / Kimi 开放平台）",
   "author": "ScreenMate",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
@@ -31,7 +31,33 @@
       },
       "mimo": {
         "name": "MiMo",
-        "accent": "#FB8147"
+        "accent": "#FB8147",
+        "accentTo": "#C84713"
+      },
+      "glm": {
+        "name": "智谱 GLM",
+        "accent": "#5B7CFA",
+        "accentTo": "#3D4FD8"
+      },
+      "kimicode": {
+        "name": "Kimi Code",
+        "accent": "#9B7BFF",
+        "accentTo": "#6B48E0"
+      },
+      "stepfun": {
+        "name": "阶跃星辰",
+        "accent": "#1FB6A6",
+        "accentTo": "#0E7C86"
+      },
+      "deepseek": {
+        "name": "DeepSeek",
+        "accent": "#4D6BFE",
+        "accentTo": "#2F4FD0"
+      },
+      "kimi": {
+        "name": "Kimi 开放平台",
+        "accent": "#EC6FB0",
+        "accentTo": "#B94A86"
       }
     }
   },
@@ -40,39 +66,21 @@
       "key": "showInTray",
       "type": "boolean",
       "label": "悬停托盘图标时显示用量",
+      "description": "关闭后只在副屏卡片里显示，不改动已填的 Key。",
       "default": true
     },
     {
       "key": "refreshMinutes",
       "type": "number",
       "label": "刷新间隔（分钟）",
+      "description": "1–60 分钟；各家额度不会秒级变化，5 分钟足够。",
       "default": 5
-    },
-    {
-      "key": "minimaxRegion",
-      "type": "select",
-      "label": "MiniMax 账号区域",
-      "options": [
-        "国内",
-        "国际"
-      ],
-      "default": "国内"
-    },
-    {
-      "key": "mimoRegion",
-      "type": "select",
-      "label": "MiMo 账号区域",
-      "options": [
-        "中国",
-        "新加坡"
-      ],
-      "default": "中国"
     }
   ],
   "secrets": [
     {
       "key": "minimaxKey",
-      "label": "MiniMax 订阅 Key（M Plan 套餐详情页里的订阅 Key，不是按量付费的 API Key）",
+      "label": "MiniMax 订阅 Key（M Plan 套餐详情页里的订阅 Key，不是按量付费 API Key）",
       "consoleUrls": [
         {
           "label": "国内控制台",
@@ -103,7 +111,7 @@
     },
     {
       "key": "mimoKey",
-      "label": "MiMo Token Plan Key（tp- 开头，Token Plan 页面里的专属 API Key）",
+      "label": "小米 MiMo Token Plan Key（tp- 开头，Token Plan 页面里的专属 Key）",
       "consoleUrls": [
         {
           "label": "控制台",
@@ -118,6 +126,115 @@
       "hosts": [
         "token-plan-cn.xiaomimimo.com",
         "token-plan-sgp.xiaomimimo.com"
+      ]
+    },
+    {
+      "key": "glmKey",
+      "label": "智谱 GLM Coding Plan Key（open.bigmodel.cn 的 API Key，用量接口直接放在 Authorization 头里）",
+      "consoleUrls": [
+        {
+          "label": "套餐与用量",
+          "url": "https://bigmodel.cn/usercenter/codingplan"
+        },
+        {
+          "label": "API Key",
+          "url": "https://bigmodel.cn/usercenter/apikeys"
+        }
+      ],
+      "probeUrl": "https://open.bigmodel.cn/api/monitor/usage/quota/limit",
+      "authHeader": "Authorization",
+      "authPrefix": "",
+      "urlPrefixes": [
+        "https://open.bigmodel.cn/api/monitor/usage/",
+        "https://bigmodel.cn/api/monitor/usage/",
+        "https://api.z.ai/api/monitor/usage/"
+      ],
+      "hosts": [
+        "open.bigmodel.cn",
+        "bigmodel.cn",
+        "api.z.ai"
+      ]
+    },
+    {
+      "key": "kimiCodeKey",
+      "label": "Kimi Code Key（kimi.com/code 控制台，会员套餐额度）",
+      "consoleUrls": [
+        {
+          "label": "Kimi Code 控制台",
+          "url": "https://www.kimi.com/code/console"
+        }
+      ],
+      "probeUrl": "https://api.kimi.com/coding/v1/usages",
+      "urlPrefixes": [
+        "https://api.kimi.com/coding/",
+        "https://api.kimi.ai/coding/"
+      ],
+      "hosts": [
+        "api.kimi.com",
+        "api.kimi.ai"
+      ]
+    },
+    {
+      "key": "stepfunKey",
+      "label": "阶跃星辰 Step Plan Key（Step API Key，查询每月 Credit 套餐）",
+      "consoleUrls": [
+        {
+          "label": "API Key",
+          "url": "https://platform.stepfun.com/interface-key"
+        },
+        {
+          "label": "Step Plan 订阅",
+          "url": "https://platform.stepfun.com/step-plan"
+        }
+      ],
+      "probeUrl": "https://api.stepfun.com/step_plan/v1/usage",
+      "urlPrefixes": [
+        "https://api.stepfun.com/step_plan/"
+      ],
+      "hosts": [
+        "api.stepfun.com"
+      ]
+    },
+    {
+      "key": "deepseekKey",
+      "label": "DeepSeek 余额 Key（按量付费账户，只显示余额，不是周期额度）",
+      "consoleUrls": [
+        {
+          "label": "API Keys",
+          "url": "https://platform.deepseek.com/api_keys"
+        },
+        {
+          "label": "充值",
+          "url": "https://platform.deepseek.com/top_up"
+        }
+      ],
+      "probeUrl": "https://api.deepseek.com/user/balance",
+      "urlPrefixes": [
+        "https://api.deepseek.com/user/balance"
+      ],
+      "hosts": [
+        "api.deepseek.com"
+      ]
+    },
+    {
+      "key": "kimiKey",
+      "label": "Kimi 开放平台余额 Key（按量付费账户，只显示余额）",
+      "consoleUrls": [
+        {
+          "label": "API Keys",
+          "url": "https://platform.kimi.com/console/api-keys"
+        }
+      ],
+      "probeUrl": "https://api.moonshot.cn/v1/users/me/balance",
+      "urlPrefixes": [
+        "https://api.moonshot.cn/v1/users/me/balance",
+        "https://api.moonshot.ai/v1/users/me/balance",
+        "https://api.kimi.ai/v1/users/me/balance"
+      ],
+      "hosts": [
+        "api.moonshot.cn",
+        "api.moonshot.ai",
+        "api.kimi.ai"
       ]
     }
   ]

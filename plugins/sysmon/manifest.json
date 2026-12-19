@@ -3,9 +3,9 @@
   "name": "系统监控",
   "icon": "📊",
   "iconGlyph": "E9D9",
-  "description": "CPU / 内存 / GPU / 温度 / 风扇",
+  "description": "CPU / 内存 / GPU 环形仪表与近期趋势，温度来源与风扇转速一目了然",
   "author": "ScreenMate",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
@@ -43,18 +43,21 @@
       "key": "intervalSeconds",
       "type": "number",
       "label": "刷新间隔（秒）",
+      "description": "1–60 秒；默认 2 秒，够及时也够省电。",
       "default": 2
     },
     {
       "key": "showTemperatures",
       "type": "boolean",
       "label": "显示温度（CPU / GPU）",
+      "description": "读不到温度时显示「—」；笔记本的 ACPI 是机身温度，会标在温度旁边。",
       "default": true
     },
     {
       "key": "showFans",
       "type": "boolean",
       "label": "显示风扇转速",
+      "description": "设备不暴露风扇时整行自动隐藏。",
       "default": true
     },
     {

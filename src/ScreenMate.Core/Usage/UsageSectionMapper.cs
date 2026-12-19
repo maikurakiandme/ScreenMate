@@ -45,10 +45,17 @@ public static class UsageSectionMapper
             var entries = new List<TrayInfoEntry>();
             foreach (var window in provider.Windows)
             {
+                var reset = TrayUsageFormatter.FormatResetText(window, now);
+                var detail = string.IsNullOrWhiteSpace(window.Detail)
+                    ? null
+                    : reset is null
+                        ? window.Detail!.Trim()
+                        : window.Detail!.Trim() + " " + reset;
+
                 entries.Add(new TrayInfoEntry(
                     string.IsNullOrWhiteSpace(window.Label) ? "—" : window.Label,
                     window.UsedPercent,
-                    TrayUsageFormatter.FormatResetText(window, now),
+                    detail ?? reset,
                     IsLow(window)));
             }
 

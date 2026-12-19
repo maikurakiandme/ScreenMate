@@ -130,6 +130,12 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | `urlPrefixes` | 规范要求声明（门禁强制；旧插件缺省时宿主回退域名级判定）：https 前缀，且必须落在 `hosts` 内 |
 | `consoleUrl` / `consoleUrls` | 可选：去哪里拿密钥，必须 https |
 | `probeUrl` | 可选：「测试连接」探测地址，必须 https |
+| `authHeader` | 可选：注入密钥用的请求头名（默认 `Authorization`；只允许字母 / 数字 / 连字符，≤64 字符） |
+| `authPrefix` | 可选：密钥值前缀（默认 `Bearer `；可为空串，如智谱用量接口直接使用 `Authorization: <key>`）；禁止换行 |
+
+> `authHeader` / `authPrefix` 是给「鉴权头不是 Bearer」的官方接口用的（2026-12-19 新增，兼容旧 manifest：缺省 = `Authorization: Bearer `）。
+> 它只决定**同一个白名单密钥**怎么放到请求头里，不放宽 `hosts` / `urlPrefixes` / 频率上限；
+> 设置窗口「测试连接」、宿主托盘取数与插件 `net.fetchSecret` 三处使用同一份声明。
 
 宿主用 DPAPI(CurrentUser) 加密存 `%APPDATA%\ScreenMate\secrets\<pluginId>.json`；
 `net.fetchSecret` 强制 https + `hosts`/`urlPrefixes` 白名单 + 频率上限（30 次 / 10 分钟）；

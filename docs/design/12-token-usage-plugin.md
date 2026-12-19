@@ -314,3 +314,58 @@ MiniMax 订阅 Key（M Plan）
 - 发版（2026-11-29）：**v1.5.0 已发布**（Release 四件套已上传），本机经**更新器增量升级实测**
   （1.4.0 → 1.5.0，delta 300KB，`Successfully applied 1 delta patches`）；
   v3 排版（用量 + 重置时间同排）经用户悬停目检确认通过。
+
+---
+
+## v2.0.0（2026-12-19）：7 家国内厂商 + 额度配速盘
+
+> 范围：`plugins/token-usage/` 重写（manifest 1.x → 2.0.0）、`docs/design/42` 新增可选
+> `authHeader` / `authPrefix`、宿主 `TokenUsageParser` / `UsageSectionMapper` / `TokenUsageTrayService`
+> 对齐（宿主托盘与插件共用同一套解析语义，fixtures + 契约测试双跑）。
+
+### 支持的厂商（7 家，设置里全部可选，不再让用户填「区域」）
+
+| 顺序 | id | 显示名 | 鉴权 | 端点与要点 |
+|---|---|---|---|---|
+| 1 | `minimax` | MiniMax | `Authorization: Bearer` | 官方端点组自动回退（国内 / 国际）；解析 5h 窗口与周窗口；有 `start_at/end_at` 时算时间进度 |
+| 2 | `mimo` | 小米 MiMo | `Authorization: Bearer` | Token Plan；周期有显式起止（`period.start_at/end_at`）→ 真实时间进度 |
+| 3 | `glm` | 智谱 GLM | `Authorization: <key>`（**无 `Bearer ` 前缀**） | manifest 中 `authHeader: "Authorization"`、`authPrefix: ""`；解析 `TIME_LIMIT`（月窗口）与 token 用量 |
+| 4 | `kimicode` | Kimi Code | `Authorization: Bearer` | 支持新接口与旧接口（legacy）两种响应；有窗口重置时间时算时间进度 |
+| 5 | `stepfun` | 阶跃星辰 | `Authorization: Bearer` | Credits 余额（`剩 983M / 1.6B Credits`）；余额不等于周期额度 → 不冒充时间进度 |
+| 6 | `deepseek` | DeepSeek | `Authorization: Bearer` | 余额（CNY / USD）；同上 |
+| 7 | `kimi` | Kimi | `Authorization: Bearer` | 开放平台余额（国内 CNY / 国际 USD）；同上 |
+
+- **设置简化**：删掉 `minimaxRegion` / `mimoRegion` 两个下拉（普通用户不该关心区域）；
+  插件与宿主托盘服务改为**端点组回退**：同组域名依次尝试，遇到鉴权失败 / 404 / 网络错误换下一地区组。
+- **`authHeader` / `authPrefix`（规范 42 §2.3）**：密钥声明新增两个可选字段（默认
+  `Authorization` / `Bearer `，前缀可空串），只影响宿主往请求头里怎么拼；
+  `hosts` / `urlPrefixes` 白名单、频率上限、DPAPI 存储全部不变。先把规范改到 42，再改解析器 / 门禁 / 内置插件。
+  内置插件随宿主发版（不单独走插件市场）；旧宿主不认识新字段，因此 v2 只随支持该字段的新宿主发布。
+  `net.fetchSecret` 不再从插件参数读 `authHeader` / `authPrefix`（防请求头注入），宿主一律按 manifest 声明注入
+  （`PluginSecretPolicy.BuildAuthHeader`，设置页测试连接 / 托盘 / 桥三处共用；单测覆盖默认 Bearer、空前缀与自定义头）。
+- **旧配置兼容**：删掉的 `minimaxRegion` / `mimoRegion` 不再读取，用户设置里残留的旧键会被忽略（不报错、不影响端点选择）。
+- 设置页只有 `showInTray`（托盘显示）与 `refreshMinutes`（刷新间隔）两项，都有行说明；
+  未配置任何 Key 时卡片给出引导（去设置 → 插件 → Token 用量）。
+
+### 视觉：额度配速盘（不再只是进度条）
+
+- 每家厂商的每个额度窗口画成一个 **SVG 双弧配速盘**：
+  - 内粗弧 = 用量（`usage`），外细弧 = 时间进度（只在能从 `resetAt − durationMs` 或显式起止算出来时画）；
+  - 指针 / 圆点 + 中心大数字 = **剩余百分比**（`还剩 62%`），一眼看出「时间过了多少、额度还剩多少」；
+  - 按 `paceFor()` 给出配速结论：告急 / 新周期 / 偏快（含见底时间估计）/ 从容 / 平稳；
+  - 没有重置时间的数据（余额 / 到期 / 未知周期）不编造时间进度，只显示已用量或余额。
+- 余额类厂商用**余额卡**（硬币图标 + 金额 + 明细行），显示剩余金额而不是假进度条。
+- 错误态用错误卡（Key 无效 / 区域不匹配 / 网络失败），缓存 `cache.v2.<provider>` 过期保留旧数据并标 stale。
+- CSS 全部走 token / `color-mix`；品牌色来自 manifest `theme.providers`（7 家各自的 `accent/accentTo`），
+  运行时变量 `--tu-accent` / `--tu-accent-to` / `--tu-tone` / `--sm-accent` 已登记 `tools/check-design.py`。
+
+### 验证
+
+- `tests/frontend/token-usage-contract.test.mjs` 18 项（7 家 fixtures + manifest 主题/密钥/域名桩）；
+- `tests/frontend/token-usage-plugin.test.mjs` 13 项（配速盘 / 告急 / 无 reset 不编造 / 余额 / StepFun 到期 /
+  GLM 鉴权参数 / 地区回退 / 错误卡 / stale 缓存 / 尺寸 / 未配置引导）；
+- `tests/ScreenMate.Tests/TokenUsageContractTests.cs` 18 项（C# 孪生解析器与托盘文案）、
+  `PluginStandardTests.cs` 新增 `authHeader` / `authPrefix` 默认值与非法值校验；
+- 新增 fixtures：`glm-*`、`kimi-code-*`、`stepfun-*`、`deepseek-balance`、`kimi-balance-*`（10 个）。
+- **剩余观察**：真实 Key 未接入实测（全部用真实响应形状的 fixture 回归）；真副屏目检配速盘中心文字与
+  窄卡（<220px）排版；GLM 非 Bearer 鉴权由解析器单测与实际 Key 再验一次。

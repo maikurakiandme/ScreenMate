@@ -1,0 +1,22 @@
+{
+  "usage": {
+    "limit": "1000",
+    "used": "200",
+    "remaining": "800",
+    "resetTime": "2099-12-31T23:59:59.123456789Z"
+  },
+  "limits": [
+    {
+      "window": {
+        "duration": 300,
+        "timeUnit": "TIME_UNIT_MINUTE"
+      },
+      "detail": {
+        "limit": "100",
+        "used": "45",
+        "remaining": "55",
+        "resetTime": "2099-12-31T23:59:59Z"
+      }
+    }
+  ]
+}

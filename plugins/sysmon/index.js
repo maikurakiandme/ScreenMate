@@ -1,7 +1,12 @@
 // 系统监控插件（内置，数据来自宿主数据桥 system.stats）。
 // 数据结构见 src/ScreenMate.Core/Monitoring/SystemSnapshot.cs；规范见 docs/design/42-plugin-standard.md。
 // 状态全部挂在实例上（重挂 = 全新实例）；显卡厂商标识色来自 manifest 的 theme.providers。
+//
+// v2.0.0（2026-12-19）：环形仪表（CPU / 内存 / 每块 GPU）+ 最近 30 次采样趋势线。
+// 数据语义不变：缺单个数值显示「—」；整项缺失（风扇）整行隐藏；温度来源标签照旧（ACPI = 机身温度）。
 (function () {
+
+var MAX_HISTORY = 30;
 
 function settingOf(ctx, key, fallback) {
   var raw = ctx.settings ? ctx.settings[key] : undefined;
@@ -11,16 +16,29 @@ function settingOf(ctx, key, fallback) {
   return fallback;
 }
 
-function intervalOf(ctx) {
+function intervalSecondsOf(ctx) {
   var raw = ctx.settings && ctx.settings.intervalSeconds;
   var seconds = typeof raw === "number" ? raw : parseInt(raw, 10);
-  return Math.min(Math.max(isNaN(seconds) ? 2 : seconds, 1), 60) * 1000;
+  return Math.min(Math.max(isNaN(seconds) ? 2 : seconds, 1), 60);
+}
+
+function escapeHtml(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 // ---- 取值与格式化 ---------------------------------------------------------
 
 function isNum(v) {
   return typeof v === "number" && !isNaN(v);
+}
+
+function clampPercent(v) {
+  if (!isNum(v)) return null;
+  return Math.min(100, Math.max(0, v));
 }
 
 // 没有数据一律显示「—」（不显示 0：0 与「没测到」是两回事）。
@@ -30,7 +48,7 @@ function text(v, suffix, digits) {
   return fixed + (suffix || "");
 }
 
-function tempClass(c) {
+function tempTone(c) {
   if (!isNum(c)) return "";
   if (c >= 85) return " sm-hot";
   if (c >= 70) return " sm-warm";
@@ -50,7 +68,7 @@ function memoryText(usedMb, totalMb) {
 function gpuAccent(theme, vendor) {
   var providers = (theme && theme.providers) || {};
   var hit = providers[String(vendor || "").toLowerCase()];
-  return (hit && hit.accent) || "var(--text-secondary)";
+  return (hit && hit.accent) || "var(--data-gpu)";
 }
 
 // 温度读数：优先真 CPU 温度（主板传感器），其次 ACPI 热区（笔记本=机身温度）。
@@ -62,158 +80,257 @@ function pickTemperature(snapshot) {
   return snapshot.temperatures[0];
 }
 
-// ---- GPU 列表 -------------------------------------------------------------
+// ---- 环形仪表 -------------------------------------------------------------
 
-function ensureGpuNodes(ctx, els, gpus) {
-  var host = ctx.root.querySelector(".sm-gpus");
-  if (!host) return;
+function ringSvg(percent) {
+  var covered = isNum(percent) ? clampPercent(percent) : 0;
+  return [
+    '<svg class="sm-ring" viewBox="0 0 100 100" aria-hidden="true">',
+    '<circle class="sm-ring-track" cx="50" cy="50" r="42"></circle>',
+    '<circle class="sm-ring-arc' + (covered <= 0.05 ? " is-zero" : "") + '" cx="50" cy="50" r="42"',
+    ' pathLength="100" stroke-dasharray="' + covered.toFixed(1) + ' 100" transform="rotate(-90 50 50)"></circle>',
+    '</svg>',
+  ].join("");
+}
 
-  // 显卡数量或顺序变了才重建 DOM（每 2 秒重建会闪）。
-  var gpuNodes = els.gpuNodes;
-  var same = gpuNodes.length === gpus.length;
-  if (same) {
-    for (var i = 0; i < gpus.length; i++) {
-      if (gpuNodes[i].name !== gpus[i].name) { same = false; break; }
+function dialHtml(percent, label, ariaText) {
+  return [
+    '<div class="sm-dial" role="img" aria-label="' + escapeHtml(ariaText) + '">',
+    ringSvg(percent),
+    '<span class="sm-pct' + (label ? " " + label : "") + '">' + text(percent, "%") + '</span>',
+    '</div>',
+  ].join("");
+}
+
+// ---- 趋势（最近 MAX_HISTORY 次采样；缺数据断开，不补零） --------------------
+
+function buildPath(history, key) {
+  if (!history || history.length < 2) return "";
+  var parts = [];
+  var started = false;
+  for (var i = 0; i < history.length; i++) {
+    var v = history[i][key];
+    if (!isNum(v)) {
+      started = false;
+      continue;
     }
+
+    var x = (i / (MAX_HISTORY - 1)) * 300;
+    var y = 58 - (clampPercent(v) / 100) * 54;
+    parts.push((started ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1));
+    started = true;
   }
-  if (same) return;
 
-  host.innerHTML = "";
-  gpuNodes = [];
-  els.gpuNodes = gpuNodes;
-  for (var j = 0; j < gpus.length; j++) {
-    var gpu = gpus[j];
-    var block = document.createElement("div");
-    block.className = "sm-gpu";
-    block.innerHTML = [
-      '<div class="sm-gpu-head">',
-      '<span class="sm-gpu-dot"></span>',
-      '<span class="sm-gpu-name"></span>',
-      '<span class="sm-gpu-vendor"></span>',
-      '</div>',
-      '<div class="sm-gpu-metrics">',
-      '<span class="sm-spacer"></span>',
-      '<span class="sm-bar"><span class="sm-fill sm-gpu-fill"></span></span>',
-      '<span class="sm-pct">—</span>',
-      '<span class="sm-note sm-gpu-note"></span>',
-      '</div>',
-      '<div class="sm-gpu-meta"></div>',
-    ].join("");
+  return parts.join(" ");
+}
 
-    block.querySelector(".sm-gpu-dot").style.background = gpuAccent(ctx.theme, gpu.vendor);
-    block.querySelector(".sm-gpu-name").textContent = gpu.name;
-    block.querySelector(".sm-gpu-vendor").textContent = gpu.vendor || "";
-
-    host.appendChild(block);
-    gpuNodes.push({
-      name: gpu.name,
-      fill: block.querySelector(".sm-gpu-fill"),
-      pct: block.querySelector(".sm-pct"),
-      note: block.querySelector(".sm-gpu-note"),
-      meta: block.querySelector(".sm-gpu-meta"),
-    });
-  }
+function trendHtml(history) {
+  var paths = {
+    cpu: buildPath(history, "cpu"),
+    mem: buildPath(history, "mem"),
+    gpu: buildPath(history, "gpu"),
+  };
+  var hasAny = paths.cpu || paths.mem || paths.gpu;
+  return [
+    '<section class="sm-trend">',
+    '<div class="sm-trend-head">',
+    '<span class="sm-trend-title">最近趋势</span>',
+    '<span class="sm-legend">',
+    '<span class="sm-legend-item"><span class="sm-legend-dot sm-dot-cpu"></span>CPU</span>',
+    '<span class="sm-legend-item"><span class="sm-legend-dot sm-dot-mem"></span>内存</span>',
+    '<span class="sm-legend-item"><span class="sm-legend-dot sm-dot-gpu"></span>GPU</span>',
+    '</span>',
+    '</div>',
+    '<svg class="sm-spark" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true">',
+    '<line class="sm-spark-grid" x1="0" y1="58" x2="300" y2="58"></line>',
+    '<line class="sm-spark-grid" x1="0" y1="31" x2="300" y2="31"></line>',
+    '<path class="sm-line sm-line-cpu" d="' + paths.cpu + '"></path>',
+    '<path class="sm-line sm-line-mem" d="' + paths.mem + '"></path>',
+    '<path class="sm-line sm-line-gpu" d="' + paths.gpu + '"></path>',
+    '</svg>',
+    hasAny ? "" : '<div class="sm-trend-empty">正在积累趋势…</div>',
+    '</section>',
+  ].join("");
 }
 
 // ---- 渲染 -----------------------------------------------------------------
 
-function render(ctx, els, snapshot) {
+function sampleHistory(snapshot) {
+  var cpu = isNum(snapshot.cpuPercent) ? clampPercent(snapshot.cpuPercent) : null;
+  var mem = null;
+  if (isNum(snapshot.memoryTotalMb) && snapshot.memoryTotalMb > 0 && isNum(snapshot.memoryUsedMb)) {
+    mem = clampPercent((snapshot.memoryUsedMb / snapshot.memoryTotalMb) * 100);
+  }
+
+  var gpu = null;
+  var gpus = snapshot.gpus || [];
+  for (var i = 0; i < gpus.length; i++) {
+    if (isNum(gpus[i].utilizationPercent)) {
+      var u = clampPercent(gpus[i].utilizationPercent);
+      gpu = gpu == null ? u : Math.max(gpu, u);
+    }
+  }
+
+  return { cpu: cpu, mem: mem, gpu: gpu };
+}
+
+function renderCpuMeter(ctx, snapshot, showTemp) {
+  var cpu = isNum(snapshot.cpuPercent) ? clampPercent(snapshot.cpuPercent) : null;
+  var temp = showTemp ? pickTemperature(snapshot) : null;
+  var parts = [
+    '<section class="sm-meter sm-meter-cpu" style="--sm-accent:var(--data-cpu)">',
+    '<div class="sm-meter-head"><span class="sm-dot"></span><span class="sm-mname">CPU</span></div>',
+    dialHtml(cpu, "sm-cpu-pct", "CPU 占用 " + text(cpu, "%")),
+  ];
+  if (temp) {
+    var chips = ['<span class="sm-chip sm-temp' + tempTone(temp.celsius) + '">' + text(temp.celsius, "°C") + '</span>'];
+    if (temp.source && temp.source !== "CPU") {
+      chips.push('<span class="sm-src">' + escapeHtml(temp.source) + '</span>');
+    }
+
+    parts.push('<div class="sm-chips sm-cpu-chips">' + chips.join("") + '</div>');
+  }
+
+  parts.push("</section>");
+  return parts.join("");
+}
+
+function renderMemMeter(snapshot) {
+  var total = isNum(snapshot.memoryTotalMb) ? snapshot.memoryTotalMb : 0;
+  var used = isNum(snapshot.memoryUsedMb) ? snapshot.memoryUsedMb : null;
+  var ratio = total > 0 && used != null ? clampPercent((used / total) * 100) : null;
+  return [
+    '<section class="sm-meter sm-meter-mem" style="--sm-accent:var(--data-mem)">',
+    '<div class="sm-meter-head"><span class="sm-dot"></span><span class="sm-mname">内存</span></div>',
+    dialHtml(ratio, "sm-mem-pct", "内存占用 " + text(ratio, "%")),
+    '<div class="sm-meta sm-mem-note">' + escapeHtml(memoryText(used, total)) + '</div>',
+    '</section>',
+  ].join("");
+}
+
+function renderGpuMeter(ctx, gpu, opts) {
+  var name = gpu && gpu.name ? String(gpu.name) : "GPU";
+  var vendor = gpu && gpu.vendor ? String(gpu.vendor) : "";
+  var util = gpu && isNum(gpu.utilizationPercent) ? clampPercent(gpu.utilizationPercent) : null;
+  var accent = gpuAccent(ctx.theme, vendor);
+  var parts = [];
+  parts.push('<section class="sm-meter sm-meter-gpu" style="--sm-accent:' + escapeHtml(accent) + '">');
+  parts.push('<div class="sm-meter-head" title="' + escapeHtml(name + (vendor ? " · " + vendor : "")) + '">');
+  parts.push('<span class="sm-dot"></span><span class="sm-mname sm-gpu-name">' + escapeHtml(name) + '</span>');
+  parts.push("</div>");
+  parts.push(dialHtml(util, "sm-gpu-pct", name + " 占用 " + text(util, "%")));
+
+  if (opts.showMem) {
+    parts.push(
+      '<div class="sm-meta sm-gpu-meta">显存 ' +
+      escapeHtml(memoryText(gpu && gpu.memoryUsedMb, gpu && gpu.memoryTotalMb)) +
+      '</div>'
+    );
+  }
+
+  var chips = [];
+  if (opts.showTemp && gpu && isNum(gpu.temperatureCelsius)) {
+    chips.push('<span class="sm-chip sm-temp' + tempTone(gpu.temperatureCelsius) + '">' + text(gpu.temperatureCelsius, "°C") + '</span>');
+  }
+
+  if (opts.showFan && gpu && isNum(gpu.fanPercent)) {
+    chips.push('<span class="sm-chip">风扇 ' + text(gpu.fanPercent, "%") + '</span>');
+  }
+
+  if (opts.showPower && gpu && isNum(gpu.powerWatts)) {
+    chips.push('<span class="sm-chip">' + text(gpu.powerWatts, " W", 1) + '</span>');
+  }
+
+  if (chips.length > 0) {
+    parts.push('<div class="sm-chips">' + chips.join("") + '</div>');
+  }
+
+  parts.push("</section>");
+  return parts.join("");
+}
+
+function renderFans(snapshot, showFan) {
+  var fans = snapshot.fans || [];
+  if (!showFan || fans.length === 0) return "";
+  var parts = [];
+  for (var i = 0; i < fans.length; i++) {
+    var label = fans[i] && fans[i].label ? String(fans[i].label) : "风扇";
+    parts.push('<span class="sm-fan-item"><span class="sm-fan-label">' + escapeHtml(label) + '</span> ' +
+      text(fans[i] && fans[i].rpm, " RPM") + '</span>');
+  }
+
+  return '<div class="sm-fans"><span class="sm-fans-title">风扇</span>' + parts.join("") + '</div>';
+}
+
+function renderBody(ctx, snapshot, history) {
   var showTemp = settingOf(ctx, "showTemperatures", true);
   var showFan = settingOf(ctx, "showFans", true);
   var showMem = settingOf(ctx, "showGpuMemory", true);
   var showPower = settingOf(ctx, "showGpuPower", true);
 
-  // 宿主第一次采样还没完成（快照时间为空）→ 先显示「采样中」，不要报 0% / 「未检测到显卡」。
-  var pending = !!(snapshot.sampledAt && snapshot.sampledAt.indexOf("0001-01-01") === 0);
-  if (pending) {
-    els.cpuPct.textContent = "采样中…";
-    els.gpuEmpty.textContent = "采样中…";
-    els.gpuEmpty.style.display = "";
+  var gpus = snapshot.gpus || [];
+  var meters = [renderCpuMeter(ctx, snapshot, showTemp), renderMemMeter(snapshot)];
+  for (var i = 0; i < gpus.length; i++) {
+    meters.push(renderGpuMeter(ctx, gpus[i], {
+      showTemp: showTemp,
+      showFan: showFan,
+      showMem: showMem,
+      showPower: showPower,
+    }));
+  }
+
+  var parts = ['<div class="sm-body">'];
+  parts.push('<div class="sm-meters">' + meters.join("") + '</div>');
+  if (gpus.length === 0) {
+    parts.push('<div class="sm-empty">未检测到显卡</div>');
+  }
+
+  parts.push(renderFans(snapshot, showFan));
+  parts.push(trendHtml(history));
+  parts.push("</div>");
+  return parts.join("");
+}
+
+function renderPending(els) {
+  els.body.innerHTML = '<div class="sm-pending">采样中…</div>';
+}
+
+function renderError(els, message) {
+  els.body.innerHTML = '<div class="sm-error">' + escapeHtml(message || "系统数据不可用") + '</div>';
+}
+
+function render(ctx, els, snapshot) {
+  if (!snapshot) {
+    renderPending(els);
     return;
   }
 
-  // CPU
-  var cpu = isNum(snapshot.cpuPercent) ? snapshot.cpuPercent : null;
-  els.cpuPct.textContent = text(cpu, "%");
-  els.cpuFill.style.width = Math.min(100, cpu || 0) + "%";
-
-  var temp = pickTemperature(snapshot);
-  if (showTemp && temp) {
-    els.cpuTemp.textContent = text(temp.celsius, "°C");
-    els.cpuTemp.className = "sm-note sm-temp" + tempClass(temp.celsius);
-    els.cpuSrc.textContent = temp.source === "CPU" ? "" : temp.source;
-    els.cpuSrc.style.display = temp.source === "CPU" ? "none" : "";
-  } else {
-    els.cpuTemp.textContent = "";
-    els.cpuSrc.textContent = "";
+  var pending = !snapshot.sampledAt || String(snapshot.sampledAt).indexOf("0001-01-01") === 0;
+  if (pending) {
+    renderPending(els);
+    return;
   }
 
-  // 内存
-  var memTotal = isNum(snapshot.memoryTotalMb) ? snapshot.memoryTotalMb : 0;
-  var memUsed = isNum(snapshot.memoryUsedMb) ? snapshot.memoryUsedMb : 0;
-  var memRatio = memTotal > 0 ? (memUsed / memTotal) * 100 : 0;
-  els.memPct.textContent = text(memTotal > 0 ? memRatio : null, "%");
-  els.memFill.style.width = Math.min(100, memRatio) + "%";
-  els.memNote.textContent = memoryText(memUsed, memTotal);
-
-  // 风扇（机箱风扇：WMI Win32_Fan，笔记本通常不暴露）→ 没有数据就整行隐藏，不拿「—」占位。
-  var fans = snapshot.fans || [];
-  if (showFan && fans.length) {
-    els.fanRow.style.display = "";
-    var parts = [];
-    for (var i = 0; i < fans.length; i++) {
-      parts.push(fans[i].label + " " + text(fans[i].rpm, " RPM"));
-    }
-    els.fanNote.textContent = parts.join(" · ");
-  } else {
-    els.fanRow.style.display = "none";
+  els.history.push(sampleHistory(snapshot));
+  while (els.history.length > MAX_HISTORY) {
+    els.history.shift();
   }
 
-  // GPU
-  var gpus = snapshot.gpus || [];
-  ensureGpuNodes(ctx, els, gpus);
-  var gpuNodes = els.gpuNodes;
-  els.gpuEmpty.textContent = "未检测到显卡";
-  els.gpuEmpty.style.display = gpus.length ? "none" : "";
-
-  for (var g = 0; g < gpus.length && g < gpuNodes.length; g++) {
-    var gpu = gpus[g];
-    var node = gpuNodes[g];
-
-    var util = isNum(gpu.utilizationPercent) ? gpu.utilizationPercent : null;
-    node.pct.textContent = text(util, "%");
-    node.fill.style.width = Math.min(100, util || 0) + "%";
-
-    var notes = [];
-    if (showTemp && isNum(gpu.temperatureCelsius)) {
-      notes.push(text(gpu.temperatureCelsius, "°C"));
-    }
-    // 风扇：读不到就不显示（笔记本显卡的 fan.speed 往往是 N/A）。
-    if (showFan && isNum(gpu.fanPercent)) {
-      notes.push("风扇 " + text(gpu.fanPercent, "%"));
-    }
-    if (showPower && isNum(gpu.powerWatts)) {
-      notes.push(text(gpu.powerWatts, " W", 1));
-    }
-    node.note.textContent = notes.join(" · ");
-    node.note.className = "sm-note sm-gpu-note" + (showTemp ? tempClass(gpu.temperatureCelsius) : "");
-
-    if (showMem) {
-      node.meta.textContent = "显存 " + memoryText(gpu.memoryUsedMb, gpu.memoryTotalMb);
-      node.meta.style.display = "";
-    } else {
-      node.meta.style.display = "none";
-    }
-  }
+  var scrollTop = els.el.scrollTop || 0;
+  els.body.innerHTML = renderBody(ctx, snapshot, els.history);
+  els.el.scrollTop = scrollTop;
 }
 
 async function tick(ctx, els) {
   try {
     var snapshot = await ctx.bridge.call("system.stats");
-    if (!snapshot) return;
+    if (!snapshot || typeof snapshot !== "object") {
+      return;
+    }
+
     render(ctx, els, snapshot);
   } catch (err) {
-    els.cpuPct.textContent = "不可用";
+    renderError(els, "系统数据不可用");
   }
 }
 
@@ -221,7 +338,7 @@ function startTimer(ctx, els) {
   if (els.timer) return;
   tick(ctx, els);
   els.timerCtx = ctx;
-  els.timer = ctx.setInterval(function () { tick(ctx, els); }, intervalOf(ctx));
+  els.timer = ctx.setInterval(function () { tick(ctx, els); }, intervalSecondsOf(ctx) * 1000);
 }
 
 function stopTimer(els) {
@@ -235,67 +352,41 @@ function stopTimer(els) {
   }
 }
 
-// 自适应（docs/research/10）：卡片很窄时收起「备注 / 来源」等次要信息，保住主读数。
-function syncCompact(ctx, width) {
-  var root = ctx.root.querySelector(".sysmon");
-  if (root) {
-    root.classList.toggle("compact", width > 0 && width < 200);
-  }
+// 自适应（docs/research/10）：窄卡 / 矮卡由 onSizeChanged 打 class，CSS 负责收起次要信息。
+function applySize(self) {
+  var el = self.els && self.els.el;
+  if (!el || !el.classList) return;
+  var size = self.size || (self.ctx && self.ctx.size) || {};
+  var w = isNum(size.w) ? size.w : null;
+  var h = isNum(size.h) ? size.h : null;
+  el.classList.toggle("is-compact", w != null && w < 220);
+  el.classList.toggle("is-short", h != null && h < 200);
 }
 
 ScreenMate.register({
   init: function (ctx) {
     this.ctx = ctx;
-    ctx.root.innerHTML = [
-      '<div class="sysmon">',
-      '<div class="sm-sys">',
-      '<div class="sm-row sm-row-metric">',
-      '<span class="sm-name">CPU</span>',
-      '<span class="sm-bar"><span class="sm-fill sm-cpu-fill"></span></span>',
-      '<span class="sm-pct sm-cpu-pct">—</span>',
-      '<span class="sm-note sm-cpu-temp"></span>',
-      '<span class="sm-src"></span>',
-      '</div>',
-      '<div class="sm-row sm-row-metric">',
-      '<span class="sm-name">内存</span>',
-      '<span class="sm-bar"><span class="sm-fill sm-mem-fill"></span></span>',
-      '<span class="sm-pct sm-mem-pct">—</span>',
-      '<span class="sm-note sm-mem-note"></span>',
-      '</div>',
-      '<div class="sm-row sm-fan-row" style="display:none">',
-      '<span class="sm-name">风扇</span>',
-      '<span class="sm-note sm-fan-note"></span>',
-      '</div>',
-      '</div>',
-      '<div class="sm-gpus"></div>',
-      '<div class="sm-empty">未检测到显卡</div>',
-      '</div>',
-    ].join("");
-
+    this.size = (ctx && ctx.size) || null;
+    ctx.root.innerHTML = '<div class="sysmon"><div class="sm-body"></div></div>';
+    var el = ctx.root.querySelector(".sysmon");
     this.els = {
-      cpuPct: ctx.root.querySelector(".sm-cpu-pct"),
-      cpuFill: ctx.root.querySelector(".sm-cpu-fill"),
-      cpuTemp: ctx.root.querySelector(".sm-cpu-temp"),
-      cpuSrc: ctx.root.querySelector(".sm-src"),
-      memPct: ctx.root.querySelector(".sm-mem-pct"),
-      memFill: ctx.root.querySelector(".sm-mem-fill"),
-      memNote: ctx.root.querySelector(".sm-mem-note"),
-      fanRow: ctx.root.querySelector(".sm-fan-row"),
-      fanNote: ctx.root.querySelector(".sm-fan-note"),
-      gpuEmpty: ctx.root.querySelector(".sm-empty"),
+      el: el,
+      body: el ? el.querySelector(".sm-body") : null,
+      history: [],
       timer: null,
       timerCtx: null,
-      gpuNodes: [],
     };
+    applySize(this);
   },
 
   start: function () {
     startTimer(this.ctx, this.els);
-    syncCompact(this.ctx, this.ctx.size && this.ctx.size.w);
+    applySize(this);
   },
 
   onSizeChanged: function (size) {
-    syncCompact(this.ctx, size && size.w);
+    this.size = size;
+    applySize(this);
   },
 
   onSettingsChanged: function (settings) {
@@ -306,7 +397,13 @@ ScreenMate.register({
 
   dispose: function () {
     stopTimer(this.els);
-    this.els.gpuNodes = [];
+    if (this.els) {
+      this.els.history = [];
+      if (this.els.el) {
+        this.els.el.classList.remove("is-compact");
+        this.els.el.classList.remove("is-short");
+      }
+    }
   },
 });
 })();

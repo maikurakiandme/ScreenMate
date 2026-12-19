@@ -423,10 +423,9 @@ public sealed class PluginBridge
 
             var secretHeaders = ReadHeaders(parameters);
 
-            // 鉴权头由宿主注入，插件传同名头也会被覆盖。
-            var authHeader = BridgeParameters.ReadOptionalString(parameters, "authHeader") ?? "Authorization";
-            var authPrefix = BridgeParameters.ReadOptionalString(parameters, "authPrefix") ?? "Bearer ";
-            secretHeaders[authHeader] = authPrefix + secretValue;
+            // 鉴权头由宿主按 manifest 声明注入（插件传同名头 / authHeader 参数一律被忽略，防头注入）。
+            var (authHeaderName, authHeaderValue) = PluginSecretPolicy.BuildAuthHeader(secretDef, secretValue);
+            secretHeaders[authHeaderName] = authHeaderValue;
 
             var secretResponse = await _netProxy.FetchAsync(new NetFetchRequest(url, method, secretHeaders, body, timeout));
             _log.Info($"[net.fetchSecret] {method} {url} → {secretResponse.Status} {secretResponse.Error}");

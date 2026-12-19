@@ -111,4 +111,54 @@ public class PluginSecretPolicyTests
         Assert.False(PluginSecretPolicy.IsUrlAllowed(Secret(), "not-a-url", out _));
         Assert.False(PluginSecretPolicy.IsUrlAllowed(Secret(), string.Empty, out _));
     }
+
+    [Fact]
+    public void BuildAuthHeader_DefaultsToBearer()
+    {
+        var (name, value) = PluginSecretPolicy.BuildAuthHeader(Secret(), "sk-test");
+
+        Assert.Equal("Authorization", name);
+        Assert.Equal("Bearer sk-test", value);
+    }
+
+    [Fact]
+    public void BuildAuthHeader_RespectsManifestOverrideWithoutPrefix()
+    {
+        var secret = new PluginSecret(
+            "glmKey",
+            "智谱 GLM Key",
+            Array.Empty<PluginConsoleLink>(),
+            null,
+            new[] { "open.bigmodel.cn" },
+            new[] { "https://open.bigmodel.cn/api/" },
+            AuthHeader: "Authorization",
+            AuthPrefix: string.Empty);
+
+        var (name, value) = PluginSecretPolicy.BuildAuthHeader(secret, "raw-key");
+
+        Assert.Equal("Authorization", name);
+        Assert.Equal("raw-key", value);
+        // 白名单边界不因自定义鉴权头放宽。
+        Assert.True(PluginSecretPolicy.IsUrlAllowed(secret, "https://open.bigmodel.cn/api/monitor/usage/quota/limit", out _));
+        Assert.False(PluginSecretPolicy.IsUrlAllowed(secret, "https://evil.example/api/monitor", out _));
+    }
+
+    [Fact]
+    public void BuildAuthHeader_CustomHeaderWithPrefix()
+    {
+        var secret = new PluginSecret(
+            "xKey",
+            "X Key",
+            Array.Empty<PluginConsoleLink>(),
+            null,
+            new[] { "api.example.com" },
+            null,
+            AuthHeader: "X-Api-Key",
+            AuthPrefix: "Token ");
+
+        var (name, value) = PluginSecretPolicy.BuildAuthHeader(secret, "abc");
+
+        Assert.Equal("X-Api-Key", name);
+        Assert.Equal("Token abc", value);
+    }
 }

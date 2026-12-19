@@ -10,6 +10,14 @@ namespace ScreenMate.Plugins;
 public static class PluginSecretPolicy
 {
     /// <summary>
+    /// 按 manifest 声明拼出鉴权请求头（默认 <c>Authorization: Bearer &lt;key&gt;</c>；
+    /// 声明了 <c>authHeader</c> / <c>authPrefix</c> 的按声明来，如智谱用量接口直接用原始 Key）。
+    /// 宿主三处（设置页测试连接 / 托盘取数 / 桥 net.fetchSecret）共用这一份规则。
+    /// </summary>
+    public static (string HeaderName, string HeaderValue) BuildAuthHeader(PluginSecret secret, string secretValue)
+        => (secret.EffectiveAuthHeader, secret.EffectiveAuthPrefix + (secretValue ?? string.Empty));
+
+    /// <summary>
     /// 判断某个 URL 是否允许携带该密钥发起请求。
     /// </summary>
     /// <param name="secret">密钥声明（含域名白名单与可选的 URL 前缀白名单）。</param>

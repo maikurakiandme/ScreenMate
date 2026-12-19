@@ -481,6 +481,99 @@
   text-shadow: 0 var(--stroke-width-thin) var(--space-8) var(--surface-overlay);
 }
 
+/* 天气简报：规则生成的一两句出门提醒（放在 Hero 底部，失败时不出现空行）。 */
+.wx-brief {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: var(--space-6);
+  padding: var(--space-2) var(--space-8);
+  border: var(--stroke-width-thin) solid var(--stroke-subtle);
+  border-radius: var(--radius-medium);
+  background: color-mix(in srgb, var(--surface-overlay) 42%, transparent);
+  color: var(--text-primary);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  overflow-wrap: anywhere;
+  text-shadow: 0 var(--stroke-width-thin) var(--space-8) var(--surface-overlay);
+}
+
+/* 天光弧：左日出 / 右日落，中间半椭圆轨迹 + 当前太阳（夜间为月亮）位置 + 倒计时。 */
+.wx-daylight {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-6);
+  color: var(--text-secondary);
+}
+
+.wx-daylight-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.wx-daylight-time {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-caption);
+  text-shadow: 0 var(--stroke-width-thin) var(--space-8) var(--surface-overlay);
+}
+
+.wx-daylight-svg {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: var(--space-48);
+  height: 2.1em;
+  overflow: visible;
+}
+
+.wx-daylight-track {
+  fill: none;
+  stroke: var(--text-tertiary);
+  stroke-width: var(--stroke-width-thin);
+  stroke-dasharray: var(--space-2) var(--space-4);
+  opacity: 0.55;
+}
+
+.wx-daylight-horizon {
+  stroke: var(--stroke-subtle);
+  stroke-width: var(--stroke-width-thin);
+}
+
+.wx-daylight-progress {
+  fill: none;
+  stroke: var(--wx-daylight, var(--text-secondary));
+  stroke-width: var(--stroke-width-thick);
+  stroke-linecap: round;
+}
+
+.wx-daylight-halo {
+  fill: var(--wx-daylight, var(--text-secondary));
+  opacity: 0.22;
+}
+
+.wx-daylight-marker {
+  fill: var(--wx-daylight, var(--text-secondary));
+}
+
+.wx-daylight-marker.is-night {
+  opacity: 0.72;
+}
+
+.wx-daylight-note {
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-caption);
+  text-align: center;
+  text-shadow: 0 var(--stroke-width-thin) var(--space-8) var(--surface-overlay);
+}
+
 .wx-hilo {
   margin-left: auto;
   font-size: var(--font-size-body);
@@ -1126,7 +1219,8 @@
 
 /* 很窄：图表隐藏；7 天改 2 列（与旧版一致）；风/空气缩小到 caption；主体文字不隐藏。 */
 @container (max-width: 14em) {
-  .wx-hours {
+  .wx-hours,
+  .wx-daylight {
     display: none;
   }
 
@@ -1164,6 +1258,10 @@
 /* 极窄（≈minSize 120px）：只留大温度与现象。 */
 @container (max-width: 10em) {
   .wx-hero-glyph {
+    display: none;
+  }
+
+  .wx-brief {
     display: none;
   }
 

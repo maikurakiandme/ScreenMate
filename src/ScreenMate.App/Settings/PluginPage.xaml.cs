@@ -226,13 +226,31 @@ public partial class PluginPage : UserControl, ISettingsPage
             Margin = new Thickness(0, 0, 0, 8),
         });
 
-        foreach (var secret in plugin.Secrets)
+        // 密钥多的时候（如 token-usage 支持多家厂商）两张一行排布，避免一长串卡片把人看晕。
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var rows = (plugin.Secrets.Count + 1) / 2;
+        for (var r = 0; r < rows; r++)
         {
-            Root.Children.Add(BuildSecretField(plugin, secret));
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
+
+        for (var i = 0; i < plugin.Secrets.Count; i++)
+        {
+            var card = BuildSecretField(plugin, plugin.Secrets[i]);
+            var left = i % 2 == 0;
+            card.Margin = new Thickness(0, 0, left ? 12 : 0, 0);
+            card.VerticalAlignment = VerticalAlignment.Stretch;
+            Grid.SetRow(card, i / 2);
+            Grid.SetColumn(card, left ? 0 : 1);
+            grid.Children.Add(card);
+        }
+
+        Root.Children.Add(grid);
     }
 
-    private UIElement BuildSecretField(PluginDescriptor plugin, PluginSecret secret)
+    private Border BuildSecretField(PluginDescriptor plugin, PluginSecret secret)
     {
         var stack = new StackPanel();
 
@@ -416,7 +434,7 @@ public partial class PluginPage : UserControl, ISettingsPage
         {
             var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                ["Authorization"] = "Bearer " + value,
+                [secret.EffectiveAuthHeader] = secret.EffectiveAuthPrefix + value,
             };
 
             var proxy = new NetProxy();

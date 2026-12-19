@@ -1,0 +1,16 @@
+{
+  "code": 200,
+  "success": true,
+  "data": {
+    "level": "lite",
+    "limits": [
+      {
+        "type": "TOKENS_LIMIT",
+        "unit": 3,
+        "number": 5,
+        "percentage": 95,
+        "nextResetTime": 4102444800000
+      }
+    ]
+  }
+}

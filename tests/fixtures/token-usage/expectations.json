@@ -14,8 +14,16 @@
       "body": "minimax-normal.json",
       "ok": true,
       "windows": [
-        { "label": "5h", "usedPercent": 43, "remainingPercent": 57 },
-        { "label": "周", "usedPercent": 6, "remainingPercent": 94 }
+        {
+          "label": "5h",
+          "usedPercent": 43,
+          "remainingPercent": 57
+        },
+        {
+          "label": "周",
+          "usedPercent": 6,
+          "remainingPercent": 94
+        }
       ],
       "why": "2026-06-01 后只能用 *_remaining_percent；video 条目不能混进来"
     },
@@ -25,8 +33,16 @@
       "body": "minimax-legacy-counts.json",
       "ok": true,
       "windows": [
-        { "label": "5h", "usedPercent": 60, "remainingPercent": 40 },
-        { "label": "周", "usedPercent": 50, "remainingPercent": 50 }
+        {
+          "label": "5h",
+          "usedPercent": 60,
+          "remainingPercent": 40
+        },
+        {
+          "label": "周",
+          "usedPercent": 50,
+          "remainingPercent": 50
+        }
       ],
       "why": "老接口形态：*_usage_count 是剩余不是已用（名字误导）"
     },
@@ -37,7 +53,11 @@
       "ok": true,
       "warn": true,
       "windows": [
-        { "label": "5h", "usedPercent": 92, "remainingPercent": 8 }
+        {
+          "label": "5h",
+          "usedPercent": 92,
+          "remainingPercent": 8
+        }
       ],
       "why": "current_weekly_status=3 = 无周限额（不展示）；剩余 8% → 低额度告警"
     },
@@ -63,7 +83,11 @@
       "body": "mimo-normal.json",
       "ok": true,
       "windows": [
-        { "label": "月", "usedPercent": 43, "remainingPercent": 57 }
+        {
+          "label": "月",
+          "usedPercent": 43,
+          "remainingPercent": 57
+        }
       ],
       "why": "百分比按 used/total 算；剩 Credits 用 remaining_credits"
     },
@@ -74,6 +98,144 @@
       "ok": false,
       "errorContains": "Key 无效或与所选区域不匹配",
       "why": "error.message 命中 invalid api key"
+    },
+    {
+      "name": "glm-normal",
+      "provider": "glm",
+      "body": "glm-normal.json",
+      "ok": true,
+      "windows": [
+        {
+          "label": "5h",
+          "usedPercent": 68,
+          "remainingPercent": 32
+        },
+        {
+          "label": "周",
+          "usedPercent": 31,
+          "remainingPercent": 69
+        },
+        {
+          "label": "月",
+          "usedPercent": 20,
+          "remainingPercent": 80
+        }
+      ],
+      "why": "GLM：limits 里 TOKENS_LIMIT(unit=3/5=5h, unit=6/1=周) + TIME_LIMIT(月) 都按已用 percentage 换算"
+    },
+    {
+      "name": "glm-warn",
+      "provider": "glm",
+      "body": "glm-warn.json",
+      "ok": true,
+      "warn": true,
+      "windows": [
+        {
+          "label": "5h",
+          "usedPercent": 95,
+          "remainingPercent": 5
+        }
+      ],
+      "why": "GLM：剩余 ≤10% 触发低额度告警"
+    },
+    {
+      "name": "glm-auth-fail",
+      "provider": "glm",
+      "body": "glm-auth-fail.json",
+      "ok": false,
+      "errorContains": "Key 无效或与所选区域不匹配",
+      "why": "GLM：success=false 且 msg 命中 invalid → 鉴权失败"
+    },
+    {
+      "name": "kimi-code-normal",
+      "provider": "kimicode",
+      "body": "kimi-code-normal.json",
+      "ok": true,
+      "windows": [
+        {
+          "label": "5h",
+          "usedPercent": 22,
+          "remainingPercent": 78
+        },
+        {
+          "label": "周",
+          "usedPercent": 35,
+          "remainingPercent": 65
+        },
+        {
+          "label": "月",
+          "usedPercent": 50,
+          "remainingPercent": 50
+        }
+      ],
+      "why": "Kimi Code：新 usages 比例池（5h / 7d / 月）"
+    },
+    {
+      "name": "kimi-code-legacy",
+      "provider": "kimicode",
+      "body": "kimi-code-legacy.json",
+      "ok": true,
+      "windows": [
+        {
+          "label": "周",
+          "usedPercent": 20,
+          "remainingPercent": 80
+        },
+        {
+          "label": "5h",
+          "usedPercent": 45,
+          "remainingPercent": 55
+        }
+      ],
+      "why": "Kimi Code：老接口顶层 usage（周请求数）+ limits[]（300 分钟窗口）"
+    },
+    {
+      "name": "stepfun-normal",
+      "provider": "stepfun",
+      "body": "stepfun-normal.json",
+      "ok": true,
+      "windows": [
+        {
+          "label": "月",
+          "usedPercent": 38.5625,
+          "remainingPercent": 61.4375
+        }
+      ],
+      "why": "StepFun：credit_buckets 的 total/remaining 是字符串，used_percent 直接用"
+    },
+    {
+      "name": "stepfun-auth-fail",
+      "provider": "stepfun",
+      "body": "stepfun-auth-fail.json",
+      "ok": false,
+      "errorContains": "Key 无效或与所选区域不匹配",
+      "why": "StepFun：401 错误体 message=Incorrect API key"
+    },
+    {
+      "name": "deepseek-balance",
+      "provider": "deepseek",
+      "body": "deepseek-balance.json",
+      "ok": true,
+      "windows": [],
+      "balanceContains": "¥110.00",
+      "why": "DeepSeek：余额是字符串金额，优先 CNY，窗口显示为纯文本行"
+    },
+    {
+      "name": "kimi-balance-normal",
+      "provider": "kimi",
+      "body": "kimi-balance-normal.json",
+      "ok": true,
+      "windows": [],
+      "balanceContains": "49.59",
+      "why": "Kimi 开放平台：available_balance，按 CNY 显示"
+    },
+    {
+      "name": "kimi-balance-auth-fail",
+      "provider": "kimi",
+      "body": "kimi-balance-auth-fail.json",
+      "ok": false,
+      "errorContains": "Key 无效或与所选区域不匹配",
+      "why": "Kimi 开放平台：code != 0 且 message 命中 invalid"
     }
   ]
 }

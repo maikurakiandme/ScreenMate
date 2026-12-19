@@ -1,0 +1,33 @@
+{
+  "code": 200,
+  "success": true,
+  "data": {
+    "level": "pro",
+    "limits": [
+      {
+        "type": "TOKENS_LIMIT",
+        "unit": 3,
+        "number": 5,
+        "percentage": 68,
+        "nextResetTime": 4102444800000
+      },
+      {
+        "type": "TOKENS_LIMIT",
+        "unit": 6,
+        "number": 1,
+        "percentage": 31,
+        "nextResetTime": 4102444800000
+      },
+      {
+        "type": "TIME_LIMIT",
+        "unit": 5,
+        "number": 1,
+        "usage": 1000,
+        "currentValue": 200,
+        "remaining": 800,
+        "percentage": 20,
+        "nextResetTime": 4102444800000
+      }
+    ]
+  }
+}

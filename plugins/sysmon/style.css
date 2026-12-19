@@ -1,75 +1,101 @@
-/* 系统监控插件样式：上「系统」下「显卡」两段；数值一律等宽（tabular-nums），缺数据显示「—」。
+/* 系统监控 v2：环形仪表（CPU / 内存 / 每块 GPU）+ 最近 30 次采样趋势。
  *
- * 中性色（文字 / 轨道 / 描边）走 token（docs/design/38）；
- * **数据色保留字面量**（CPU 蓝 / 内存黄 / GPU 绿 / 过热红）——
- * 它们表达的是「这是哪一路指标」，不是主题语义；跟着主题变会让读数含义漂移
- * （docs/design/38 §五：强调色不得用于表达数据含义）。 */
+ * 中性色（文字 / 轨道 / 描边 / 面板）走 token；数据色走 --data-* token：
+ * CPU 蓝 / 内存黄 / GPU 绿 / 过热红。GPU 厂商标识色由 manifest theme.providers
+ * 经 JS 注入到该卡的 --sm-accent（CPU / 内存卡固定用对应数据色）。
+ * 缺单个数值显示「—」；整项缺失（风扇）整行隐藏；窄 / 矮卡由 onSizeChanged 打 class 收起次要信息。 */
+
 .sysmon {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  gap: var(--space-8);
+  height: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   font-size: var(--font-size-caption);
   color: var(--text-primary);
 }
 
-/* ---- 上半：CPU / 内存 / 风扇 ---- */
-.sm-sys {
+.sm-body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-8);
+  min-height: 0;
 }
 
-.sm-row {
+.sm-meters {
   display: grid;
-  grid-template-columns: var(--space-40) minmax(var(--space-48), 1fr) var(--space-48) auto auto;
-  align-items: center;
-  gap: var(--space-12);
+  grid-template-columns: repeat(auto-fit, minmax(9em, 1fr));
+  gap: var(--space-8);
+  align-items: stretch;
 }
 
-.sm-name {
+.sm-meter {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  padding: var(--space-8) var(--space-8) var(--space-10);
+  border: var(--stroke-width-thin) solid var(--stroke-subtle);
+  border-radius: var(--radius-large);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--sm-accent, var(--data-gpu)) 10%, transparent), transparent 66%),
+    var(--surface-card);
+}
+
+.sm-meter-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  min-width: 0;
   font-size: var(--font-size-caption);
+}
+
+.sm-dot {
+  flex: 0 0 auto;
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-circular);
+  background: var(--sm-accent, var(--data-gpu));
+  box-shadow: 0 0 var(--space-8) color-mix(in srgb, var(--sm-accent, var(--data-gpu)) 55%, transparent);
+}
+
+.sm-mname {
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-secondary);
+  font-weight: var(--font-weight-semi-bold);
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
-.sm-bar {
-  display: block;
-  height: var(--progress-bar-height);
-  border-radius: var(--radius-small);
+.sm-gpu-name {
+  overflow: visible;
+  font-weight: var(--font-weight-semi-bold);
+  letter-spacing: 0;
+  line-height: var(--line-height-caption);
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  text-transform: none;
+  white-space: normal;
+}
+
+.sm-chip {
+  flex: 0 0 auto;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-medium);
   background: var(--surface-tertiary);
-  overflow: hidden;
-}
-
-.sm-fill {
-  display: block;
-  height: 100%;
-  width: 0;
-  border-radius: var(--radius-small);
-  transition: width var(--duration-slow) var(--easing-standard);
-}
-
-.sm-cpu-fill {
-  background: var(--data-cpu);
-}
-
-.sm-mem-fill {
-  background: var(--data-mem);
-}
-
-.sm-gpu-fill {
-  background: var(--data-gpu);
-}
-
-.sm-pct {
-  font-size: var(--font-size-caption);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.sm-note {
-  font-size: var(--font-size-caption);
   color: var(--text-secondary);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-caption);
   white-space: nowrap;
 }
 
@@ -84,101 +110,281 @@
 
 /* 温度来源标签（ACPI = 机身温度，不是 CPU 封装温度） */
 .sm-src {
-  font-size: var(--font-size-caption);
+  flex: 0 0 auto;
   color: var(--text-tertiary);
-}
-
-.sm-fan-row {
-  grid-template-columns: var(--space-40) 1fr;
-}
-
-/* ---- 下半：每块 GPU 一段 ---- */
-.sm-gpus {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-  padding-top: var(--space-12);
-  border-top: var(--stroke-width-thin) solid var(--stroke-divider);
-}
-
-.sm-gpu {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.sm-gpu-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
-
-.sm-gpu-dot {
-  flex: 0 0 auto;
-  width: var(--stroke-width-thicker);
-  height: var(--space-12);
-  border-radius: var(--radius-small);
-  background: var(--text-secondary);
-}
-
-.sm-gpu-name {
   font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-semi-bold);
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.sm-gpu-vendor {
+.sm-dial {
+  position: relative;
+  display: flex;
   flex: 0 0 auto;
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-  border: var(--stroke-width-thin) solid var(--stroke-default);
-  border-radius: var(--radius-small);
-  padding: 0 var(--space-6);
-  line-height: var(--line-height-caption);
-}
-
-.sm-gpu-metrics {
-  display: grid;
-  grid-template-columns: var(--space-40) minmax(var(--space-48), 1fr) var(--space-48) auto;
   align-items: center;
-  gap: var(--space-12);
+  justify-content: center;
+  width: 5em;
+  height: 5em;
 }
 
-/* 占位：让 GPU 的进度条与百分比列跟上面 CPU / 内存行对齐 */
-.sm-spacer {
+.sm-ring {
   display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
-.sm-gpu-meta {
-  font-size: var(--font-size-caption);
+.sm-ring-track {
+  fill: none;
+  stroke: var(--surface-tertiary);
+  stroke-width: 8;
+}
+
+.sm-ring-arc {
+  fill: none;
+  stroke: var(--sm-accent, var(--data-gpu));
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--duration-slow) var(--easing-standard);
+}
+
+.sm-ring-arc.is-zero {
+  opacity: 0;
+}
+
+.sm-pct {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  font-size: var(--font-size-body-large);
+  font-weight: var(--font-weight-semi-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-body-large);
+}
+
+.sm-meta {
+  max-width: 100%;
+  overflow: hidden;
   color: var(--text-tertiary);
-  padding-left: var(--space-12);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-4);
+  max-width: 100%;
+}
+
+.sm-fans {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  border: var(--stroke-width-thin) solid var(--stroke-subtle);
+  border-radius: var(--radius-medium);
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
 }
 
-.sm-empty {
-  font-size: var(--font-size-caption);
+.sm-fans-title {
   color: var(--text-tertiary);
 }
 
-/* 紧凑态（onSizeChanged 切换，docs/research/10）：收起备注 / 来源，行模板收成三列。 */
-.sysmon.compact .sm-note,
-.sysmon.compact .sm-src {
+/* ---- 趋势面板 ---- */
+.sm-trend {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 4.4em;
+  padding: var(--space-8);
+  border: var(--stroke-width-thin) solid var(--stroke-subtle);
+  border-radius: var(--radius-large);
+  background: var(--surface-card);
+}
+
+.sm-trend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  font-size: var(--font-size-caption);
+}
+
+.sm-trend-title {
+  color: var(--text-secondary);
+  font-weight: var(--font-weight-semi-bold);
+  white-space: nowrap;
+}
+
+.sm-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-tertiary);
+}
+
+.sm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  white-space: nowrap;
+}
+
+.sm-legend-dot {
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-circular);
+}
+
+.sm-dot-cpu {
+  background: var(--data-cpu);
+}
+
+.sm-dot-mem {
+  background: var(--data-mem);
+}
+
+.sm-dot-gpu {
+  background: var(--data-gpu);
+}
+
+.sm-spark {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 4.2em;
+  overflow: visible;
+}
+
+.sm-spark-grid,
+.sm-line {
+  vector-effect: non-scaling-stroke;
+}
+
+.sm-spark-grid {
+  stroke: var(--stroke-subtle);
+  stroke-width: var(--stroke-width-thin);
+}
+
+.sm-line {
+  fill: none;
+  stroke-width: var(--stroke-width-thick);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sm-line-cpu {
+  stroke: var(--data-cpu);
+}
+
+.sm-line-mem {
+  stroke: var(--data-mem);
+}
+
+.sm-line-gpu {
+  stroke: var(--data-gpu);
+}
+
+.sm-trend-empty {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-caption);
+  text-align: center;
+}
+
+.sm-empty {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-caption);
+  text-align: center;
+}
+
+.sm-pending {
+  padding: var(--space-12) 0;
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+.sm-error {
+  padding: var(--space-12) 0;
+  color: var(--danger);
+  text-align: center;
+}
+
+/* ---- 宽度降级：容器查询（.sm-scope 由宿主设为 inline-size 容器） ---- */
+@container (max-width: 25em) {
+  .sm-meters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 20em) {
+  .sm-trend,
+  .sm-meta {
+    display: none;
+  }
+}
+
+/* ---- 紧凑态（onSizeChanged：窄 < 220px / 矮 < 200px 打 class） ---- */
+.sysmon.is-compact .sm-trend,
+.sysmon.is-compact .sm-fans,
+.sysmon.is-compact .sm-meta,
+.sysmon.is-compact .sm-src {
   display: none;
 }
 
-.sysmon.compact .sm-row {
-  grid-template-columns: var(--space-32) minmax(var(--space-40), 1fr) var(--space-40);
-  gap: var(--space-8);
+.sysmon.is-compact .sm-meters {
+  gap: var(--space-4);
 }
 
-/* 无障碍：系统「减少动态效果」时关掉进度条宽度过渡。 */
+.sysmon.is-compact .sm-meter {
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-4);
+  border-radius: var(--radius-medium);
+}
+
+.sysmon.is-compact .sm-dial {
+  width: 3.4em;
+  height: 3.4em;
+}
+
+.sysmon.is-compact .sm-pct {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.sysmon.is-compact .sm-chips {
+  display: none;
+}
+
+.sysmon.is-short .sm-trend,
+.sysmon.is-short .sm-fans,
+.sysmon.is-short .sm-src {
+  display: none;
+}
+
+.sysmon.is-short .sm-meter {
+  gap: var(--space-4);
+  padding: var(--space-6);
+}
+
+.sysmon.is-short .sm-dial {
+  width: 4em;
+  height: 4em;
+}
+
+/* 无障碍：系统「减少动态效果」时关掉环形弧过渡。 */
 @media (prefers-reduced-motion: reduce) {
-  .sm-fill {
+  .sm-ring-arc {
     transition: none;
   }
 }

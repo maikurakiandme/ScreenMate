@@ -174,6 +174,7 @@ RUNTIME_CSS_VARS = {
     "sm-light-color", "sm-light-x", "sm-light-y", "sm-light-strength",  # 光效层写入的每卡光强（js/effects.js）
     # 天气插件按风况注入的场景动画变量（plugins/weather）
     "wx-cloud-dur", "wx-cloud-dir",
+    "wx-daylight",                    # 天光弧的日 / 月光色（manifest theme.providers → JS 注入）
     "wx-fog-dur", "wx-fog-dir",
     "wx-rain-k", "wx-sway-x",
     # 时钟 / 月历插件的调色板（manifest theme.providers → JS 注入到插件根节点）
@@ -184,6 +185,10 @@ RUNTIME_CSS_VARS = {
     "cal-paper", "cal-paper-edge", "cal-paper-shade",
     "cal-ink", "cal-ink-muted", "cal-accent", "cal-on-accent",
     "cal-metal", "cal-metal-hi",
+    # Token 用量插件的厂商色与语义 tone（manifest theme.providers → JS 注入到每张厂商卡）
+    "tu-accent", "tu-accent-to", "tu-tone",
+    # 系统监控插件每张仪表卡的强调色（CPU / 内存 / GPU 厂商色，manifest theme.providers → JS 注入）
+    "sm-accent",
 }
 
 

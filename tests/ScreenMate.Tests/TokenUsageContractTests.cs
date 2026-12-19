@@ -43,6 +43,8 @@ public class TokenUsageContractTests
 
         public string? ErrorContains { get; set; }
 
+        public string? BalanceContains { get; set; }
+
         public List<ExpectedWindow> Windows { get; set; } = new();
     }
 
@@ -70,6 +72,11 @@ public class TokenUsageContractTests
             if (element.TryGetProperty("errorContains", out var error))
             {
                 item.ErrorContains = error.GetString();
+            }
+
+            if (element.TryGetProperty("balanceContains", out var balance))
+            {
+                item.BalanceContains = balance.GetString();
             }
 
             if (element.TryGetProperty("windows", out var windows))
@@ -109,9 +116,17 @@ public class TokenUsageContractTests
         var testCase = LoadCases().Single(c => c.Name == name);
         var body = File.ReadAllText(Path.Combine(FixtureDir, testCase.Body));
 
-        var result = testCase.Provider == "minimax"
-            ? TokenUsageParser.ParseMinimax(body)
-            : TokenUsageParser.ParseMimo(body);
+        var result = testCase.Provider switch
+        {
+            "minimax" => TokenUsageParser.ParseMinimax(body),
+            "mimo" => TokenUsageParser.ParseMimo(body),
+            "glm" => TokenUsageParser.ParseGlm(body),
+            "kimicode" => TokenUsageParser.ParseKimiCode(body),
+            "stepfun" => TokenUsageParser.ParseStepfun(body),
+            "deepseek" => TokenUsageParser.ParseDeepSeek(body),
+            "kimi" => TokenUsageParser.ParseKimiBalance(body),
+            _ => throw new InvalidOperationException("未知 provider：" + testCase.Provider),
+        };
 
         if (!testCase.Ok)
         {
@@ -124,6 +139,17 @@ public class TokenUsageContractTests
         Assert.True(result.Ok, $"{name}：期望解析成功，实际失败：{result.Error}");
         var provider = result.Provider!;
         Assert.Equal(testCase.Provider, provider.Id);
+
+        // 余额类 provider（DeepSeek / Kimi 开放平台）在宿主侧仍产出一个「纯文本窗口」供托盘显示，
+        // 但插件侧渲染成余额卡而不是额度窗口 —— 契约只核对文案里的金额。
+        if (testCase.BalanceContains is not null)
+        {
+            Assert.Single(provider.Windows);
+            Assert.Null(provider.Windows[0].UsedPercent);
+            Assert.Contains(testCase.BalanceContains, provider.Windows[0].Detail ?? string.Empty, StringComparison.Ordinal);
+            return;
+        }
+
         Assert.Equal(testCase.Windows.Count, provider.Windows.Count);
 
         for (var i = 0; i < testCase.Windows.Count; i++)

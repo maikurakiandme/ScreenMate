@@ -26,10 +26,18 @@ public sealed record PluginSecret(
     IReadOnlyList<PluginConsoleLink> ConsoleLinks,
     string? ProbeUrl,
     IReadOnlyList<string> Hosts,
-    IReadOnlyList<string>? UrlPrefixes = null)
+    IReadOnlyList<string>? UrlPrefixes = null,
+    string? AuthHeader = null,
+    string? AuthPrefix = null)
 {
     /// <summary>实际生效的 URL 前缀白名单（没声明就是空 → 走域名级判定）。</summary>
     public IReadOnlyList<string> EffectiveUrlPrefixes => UrlPrefixes ?? Array.Empty<string>();
+
+    /// <summary>鉴权请求头名（缺省 Authorization）。</summary>
+    public string EffectiveAuthHeader => string.IsNullOrWhiteSpace(AuthHeader) ? "Authorization" : AuthHeader!;
+
+    /// <summary>鉴权值前缀（缺省 Bearer ；空串 = 直接放原始密钥，如智谱用量接口）。</summary>
+    public string EffectiveAuthPrefix => AuthPrefix ?? "Bearer ";
 }
 
 /// <summary>manifest 中声明的单个设置项（default 已按类型归一化，保证是合法值）。</summary>
@@ -730,6 +738,22 @@ public static class PluginManifestParser
                 RequireHttpsUrl(id, $"secrets.{key}.probeUrl", probeUrl!);
             }
 
+            var authHeader = OptionalString(item, "authHeader")?.Trim();
+            if (!string.IsNullOrEmpty(authHeader)
+                && (authHeader!.Length > 64 || !authHeader.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-')))
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的 secrets.{key}.authHeader 只能是字母 / 数字 / 连字符，且 ≤64 字符。");
+            }
+
+            var authPrefix = OptionalString(item, "authPrefix");
+            if (authPrefix is not null
+                && (authPrefix.Length > 32 || authPrefix.Contains('\r') || authPrefix.Contains('\n')))
+            {
+                throw new PluginManifestException(
+                    $"插件 {id} 的 secrets.{key}.authPrefix 不能含换行且 ≤32 字符。");
+            }
+
             var hosts = new List<string>();
             if (item.TryGetProperty("hosts", out var hostsEl) && hostsEl.ValueKind == JsonValueKind.Array)
             {
@@ -775,7 +799,9 @@ public static class PluginManifestParser
                 consoleLinks,
                 string.IsNullOrWhiteSpace(probeUrl) ? null : probeUrl!.Trim(),
                 hosts,
-                prefixes.Count == 0 ? null : prefixes));
+                prefixes.Count == 0 ? null : prefixes,
+                string.IsNullOrWhiteSpace(authHeader) ? null : authHeader,
+                authPrefix));
         }
 
         return secrets;
