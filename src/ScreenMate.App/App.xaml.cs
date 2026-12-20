@@ -445,6 +445,13 @@ public partial class App : Application
         _settingsStore = settingsStore;
         var firstRun = !File.Exists(_paths.SettingsFile);
         _appSettings = settingsStore.Load();
+        _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
+
+        if (firstRun)
+        {
+            DefaultDashboard.ApplyFresh(_appSettings, _topology.SecondaryScreens.FirstOrDefault());
+            _log.Info($"全新安装：已应用默认仪表盘（{_appSettings.LayoutMode} / {_appSettings.Layout.Count} 张卡）。");
+        }
         _settingsMutator = new SettingsMutator(_appSettings, settingsStore);
 
         // 界面主题：跟随系统深浅色 + 系统强调色（docs/design/38）。
@@ -452,7 +459,6 @@ public partial class App : Application
         _theme = new Themes.ThemeService(_paths, () => _dashboard, msg => _log?.Info(msg), () => Core.Settings.CardAppearance.Resolve(_appSettings));
         _theme.Initialize(_appSettings.AppTheme, _appSettings.AccentMode, _appSettings.AccentColor);
 
-        _topology = new SimulatedDisplayTopology(new Win32DisplayTopology());
         _log.Info($"主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens.Select(s => $"{s.DisplayName} {s.Rect}"))}。");
 
         // 副屏选择器：按用户选的 id 记忆，拔屏后自动回退第一块。

@@ -28,7 +28,9 @@
 
 .sm-lanes {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
+  justify-content: space-between;
   min-width: 0;
 }
 

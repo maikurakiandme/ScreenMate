@@ -4,6 +4,15 @@
              xmlns:settings="clr-namespace:ScreenMate.App.Settings">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
+            <TextBlock Text="默认仪表盘" Style="{DynamicResource SectionHeaderStyle}" />
+
+            <Border Style="{DynamicResource SettingCardStyle}">
+                <settings:SettingRow Header="恢复默认仪表盘"
+                                     Description="把卡片位置与尺寸、内置插件的启用与顺序、卡片外观恢复成默认搭配（立即生效；已选壁纸和其他插件保持不变）。">
+                    <Button Content="恢复默认布局" Click="OnRestoreDefaultDashboard" />
+                </settings:SettingRow>
+            </Border>
+
             <TextBlock Text="网格" Style="{DynamicResource SectionHeaderStyle}" />
 
             <Border Style="{DynamicResource SettingCardStyle}">

@@ -7,7 +7,7 @@ namespace ScreenMate.Tests;
 public sealed class CardAppearanceTests
 {
     [Theory]
-    [InlineData(null, 90)]
+    [InlineData(null, 76)]
     [InlineData(0, 0)]
     [InlineData(1, 1)]
     [InlineData(40, 40)]
@@ -35,14 +35,14 @@ public sealed class CardAppearanceTests
         => Assert.Equal(expected, CardAppearance.NormalizeBlur(input));
 
     [Fact]
-    public void 默认设置对应玻璃层默认观感()
+    public void 默认设置对应默认仪表盘观感()
     {
         var values = CardAppearance.Resolve(new AppSettings());
 
-        Assert.Equal(90, values.OpacityPercent);
+        Assert.Equal(76, values.OpacityPercent);
         Assert.Equal(30, values.BlurPx);
         Assert.True(values.Border);
-        Assert.False(values.SmartColor);
+        Assert.True(values.SmartColor);
     }
 
     [Fact]
@@ -54,12 +54,12 @@ public sealed class CardAppearanceTests
     }
 
     [Fact]
-    public void 重置默认值包含智能底色关闭()
+    public void 重置默认值包含智能底色开启()
     {
-        Assert.Equal(90, CardAppearance.Defaults.OpacityPercent);
+        Assert.Equal(76, CardAppearance.Defaults.OpacityPercent);
         Assert.Equal(30, CardAppearance.Defaults.BlurPx);
         Assert.True(CardAppearance.Defaults.Border);
-        Assert.False(CardAppearance.Defaults.SmartColor);
+        Assert.True(CardAppearance.Defaults.SmartColor);
     }
 
     [Fact]

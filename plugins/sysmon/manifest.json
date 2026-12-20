@@ -5,7 +5,7 @@
   "iconGlyph": "E9D9",
   "description": "CPU / 内存 / GPU 遥测车道：大号读数、用量条与 30 次趋势，温度来源与风扇转速一目了然",
   "author": "ScreenMate",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",

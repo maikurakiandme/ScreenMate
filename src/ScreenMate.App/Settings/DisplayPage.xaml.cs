@@ -172,6 +172,32 @@ public partial class DisplayPage : UserControl, ISettingsPage
         _context.EditLayout?.Invoke();
     }
 
+    private void OnRestoreDefaultDashboard(object sender, RoutedEventArgs e)
+    {
+        if (_context.RestoreDefaultDashboard is not { } restore)
+        {
+            return;
+        }
+
+        var defaults = CardAppearance.Defaults;
+        var answer = Dialogs.Confirm(
+            this,
+            "恢复默认仪表盘？\n\n" +
+            "会立即改动：\n" +
+            "· 卡片位置与尺寸改成默认布局\n" +
+            $"· 卡片外观回到 {defaults.OpacityPercent}% 不透明度 / {defaults.BlurPx}px 模糊 / " +
+            $"{(defaults.Border ? "显示" : "隐藏")}外框线 / 智能卡片底色{(defaults.SmartColor ? "开" : "关")}\n" +
+            "· 内置插件的顺序与启用状态恢复默认\n\n" +
+            "保留：当前壁纸、其他插件的启用状态。\n\n" +
+            "确定后立即生效并保存（当前其他页面里没保存的改动也会一并保存）。",
+            "恢复默认仪表盘");
+
+        if (answer)
+        {
+            restore();
+        }
+    }
+
     private void OnResetLayout(object sender, RoutedEventArgs e)
     {
         var answer = Dialogs.Confirm(this, "重置为网格布局？自定义的卡片位置会被清空（点「保存」后生效）。", "重置布局");

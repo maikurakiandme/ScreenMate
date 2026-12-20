@@ -426,7 +426,9 @@ function applySize(self) {
   var h = isNum(size.h) ? size.h : null;
   el.classList.toggle("is-compact", w != null && w < 220);
   el.classList.toggle("is-short", h != null && h < 200);
-  el.classList.toggle("is-dense", h != null && h < 300);
+  // 收趋势的阈值必须 ≥ 展开趋势所需的高度（4 条车道带趋势约需 420px）：
+  // 旧阈值 300 在 300~420 之间会「既显示趋势、又装不下」→ 卡片出现滚动条。
+  el.classList.toggle("is-dense", h != null && h < 430);
 }
 
 ScreenMate.register({

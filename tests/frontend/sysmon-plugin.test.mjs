@@ -429,14 +429,20 @@ test("尺寸与生命周期：窄/矮/低高度打 class、onSizeChanged 收放�
   assert.ok(h.sysmonEl.classList.contains("is-short"));
   assert.ok(h.sysmonEl.classList.contains("is-dense"), "矮卡也属于低高度（收趋势）");
 
-  h.def.onSizeChanged.call(h.def, { w: 420, h: 320 });
+  h.def.onSizeChanged.call(h.def, { w: 420, h: 480 });
   assert.ok(!h.sysmonEl.classList.contains("is-compact"));
   assert.ok(!h.sysmonEl.classList.contains("is-short"));
   assert.ok(!h.sysmonEl.classList.contains("is-dense"), "高度够时恢复趋势");
 
-  h.def.onSizeChanged.call(h.def, { w: 420, h: 260 });
-  assert.ok(h.sysmonEl.classList.contains("is-dense"), "h < 300 时只收趋势，不算矮卡");
+  h.def.onSizeChanged.call(h.def, { w: 420, h: 380 });
+  assert.ok(h.sysmonEl.classList.contains("is-dense"), "h < 430 时只收趋势，不算矮卡");
   assert.ok(!h.sysmonEl.classList.contains("is-compact"));
+
+  h.def.onSizeChanged.call(h.def, { w: 420, h: 429 });
+  assert.ok(h.sysmonEl.classList.contains("is-dense"));
+
+  h.def.onSizeChanged.call(h.def, { w: 420, h: 430 });
+  assert.ok(!h.sysmonEl.classList.contains("is-dense"), "阈值边界 h = 430 已能容纳趋势");
 
   h.def.dispose.call(h.def);
   assert.ok(h.cleared.length >= 1);

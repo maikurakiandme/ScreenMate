@@ -72,6 +72,12 @@ internal static class ProbeDispatcher
             return true;
         }
 
+        if (Has(args, "--layout-shot"))
+        {
+            LayoutShotProbe.Run(args, sink);
+            return true;
+        }
+
         if (Has(args, "--cursor-edge-probe"))
         {
             CursorEdgeProbe.Run(sink);

@@ -1,11 +1,11 @@
 # 45 智能卡片底色（壁纸取色）+ 低不透明度文字保护
 
 > 结论先行：
-> ① 设置 → 外观 → 副屏仪表盘新增「智能卡片底色」开关（默认关）。开启后，卡片底版从当前壁纸取两组主色，
+> ① 设置 → 外观 → 副屏仪表盘有「智能卡片底色」开关（2026-12-19 起随默认仪表盘默认开，docs/design/47）。开启后，卡片底版从当前壁纸取两组主色，
 > 派生成深色玻璃色调（两色轻渐变），壁纸轮播 / 换图时自动跟随；文字、描边、高光一起适配，
 > 保证对比度 ≥ 4.5:1。
 > ② 卡片不透明度下限从 40% 放到 **0%**（0 = 完全透明）；不透明度较低时自动加一层文字阴影保护可读性，
-> 与智能底色开关无关（默认 90% 时完全不出现，不改变现有观感）。
+> 与智能底色开关无关（不低于 70% 时不出现；默认不透明度自 2026-12-19 起为 76%，docs/design/47）。
 > ③ 实现位置：像素取色在仪表盘前端（Chromium canvas，复用壁纸加载），纯算法在
 > `src/frontend/js/card-tint.js`（有 node 单测）；宿主只管设置开关与下发默认填充色。
 > 壁纸虚拟主机补上 `Access-Control-Allow-Origin`（canvas 读像素的前提，也顺带修好预烤模糊纹理）。
@@ -106,10 +106,10 @@ AppSettings.DashboardCardSmartColor / DashboardCardOpacity
 - 不透明度滑块 `Minimum = 0`（原 40），说明改成「0 为完全透明」。
 - 新增开关「智能卡片底色」：
   - 行说明：从当前壁纸取色作为卡片底色，文字随底色自动调整（只说干什么）；
-  - 默认关（不明显改变现有观感；用户主动开启）；
-  - 「恢复默认外观」一并把它拨回关；
+  - 默认开（2026-12-19 起随默认仪表盘启用；此前为默认关，docs/design/47）；
+  - 「恢复默认外观」一并把它拨回开；
   - 技术细节展开区补：取色算法、亮度过上限、文字对比度、低不透明度阴影、0% 与模糊的关系。
-- `CardAppearance` 新增 `SmartColor`（默认 false）与 `MinOpacityPercent = 0`；`FillCss(0)` 合法（alpha 0）。
+- `CardAppearance` 新增 `SmartColor`（2026-12-19 起默认 true，docs/design/47）与 `MinOpacityPercent = 0`；`FillCss(0)` 合法（alpha 0）。
 - 技术细节里写明：0% 时智能底色只影响文字 / 描边颜色，不改变透明底版（要连磨砂一起去掉请把模糊也调到 0）。
 
 ## 五、验证 / 回归网
@@ -124,7 +124,7 @@ AppSettings.DashboardCardSmartColor / DashboardCardOpacity
     关闭智能底色时：亮壁纸 + 0% 同样改深色字，90% 深底不改写；
   - 中性模式：不透明度 90 无阴影、0 有阴影；0% + 亮壁纸默认白字被改成深色字（≥4.5）、90% 深底不改写；
     解析 `card.fill` alpha 的兜底。
-- `CardAppearanceTests`：下限 0、`FillCss(0)`、智能底色默认关 / 读取 / 恢复默认。
+- `CardAppearanceTests`：下限 0、`FillCss(0)`、智能底色默认开 / 读取 / 恢复默认。
 - `plugin-frame-sdk.test.mjs`：`sm.themeVars` 取消变量时移除 inline 覆盖。
 - `dashboard-edit-plugins.test.mjs`：theme + 调色板回调 → 根变量写入智能底色；关掉后清掉覆盖、回退默认填充 + 文字阴影。
 - 门禁：`tools/check.ps1`（编译 / 单测 / node 单测 / JS 语法 / 设计门禁 / 链接）。

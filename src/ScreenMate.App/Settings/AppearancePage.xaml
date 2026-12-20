@@ -123,7 +123,7 @@
                         <CheckBox x:Name="CardSmartColorBox" Style="{DynamicResource ToggleSwitchStyle}" />
                     </settings:SettingRow>
                     <settings:SettingRow Header="恢复默认外观"
-                                         Description="把不透明度、模糊、外框线与智能底色恢复成默认值（90% / 30px / 显示 / 智能底色关）。">
+                                         Description="把不透明度、模糊、外框线与智能底色恢复成默认值（76% / 30px / 显示 / 智能底色开）。">
                         <Button Content="恢复默认" Click="OnResetCardAppearance" />
                     </settings:SettingRow>
                     <settings:DetailsExpander Header="技术细节">

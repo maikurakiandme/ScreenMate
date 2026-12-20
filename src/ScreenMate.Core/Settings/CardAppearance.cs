@@ -23,8 +23,8 @@ public static class CardAppearance
     /// <summary>不透明度上限。</summary>
     public const int MaxOpacityPercent = 100;
 
-    /// <summary>默认不透明度（与官方 token GlassFill 的 0.90 对齐）。</summary>
-    public const int DefaultOpacityPercent = 90;
+    /// <summary>默认不透明度（默认仪表盘观感：留出壁纸通透感；对比度由智能底色 / 文字阴影兜底，docs/design/47）。</summary>
+    public const int DefaultOpacityPercent = 76;
 
     /// <summary>模糊半径下限（0 = 关闭）。</summary>
     public const int MinBlurPx = 0;
@@ -35,13 +35,13 @@ public static class CardAppearance
     /// <summary>默认模糊半径（与官方 token GlassBlur 的 30px 对齐）。</summary>
     public const int DefaultBlurPx = 30;
 
-    /// <summary>默认显示卡片外框线。</summary>
+    /// <summary>默认显示卡片外框线（无壁纸 / 亮壁纸时给卡片一圈发丝线）。</summary>
     public const bool DefaultBorder = true;
 
-    /// <summary>默认不启用智能卡片底色（不改变既有观感，用户主动开启）。</summary>
-    public const bool DefaultSmartColor = false;
+    /// <summary>默认启用智能卡片底色（随壁纸取色并适配文字极性，docs/design/45、47）。</summary>
+    public const bool DefaultSmartColor = true;
 
-    /// <summary>默认卡片外观（设置页「恢复默认」用这份唯一来源）。</summary>
+    /// <summary>默认卡片外观（设置页「恢复默认」与默认仪表盘共用这份唯一来源）。</summary>
     public static readonly CardAppearanceValues Defaults = new(
         DefaultOpacityPercent,
         DefaultBlurPx,

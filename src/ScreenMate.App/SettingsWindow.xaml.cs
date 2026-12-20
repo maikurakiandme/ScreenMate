@@ -90,6 +90,12 @@ public sealed class SettingsContext
 
     /// <summary>把当前界面上的值写回设置（场景快照等需要「此刻看到的东西」时用）。</summary>
     public Action? CaptureAll { get; set; }
+
+    /// <summary>
+    /// 恢复默认仪表盘（布局 + 外观 + 内置插件启用 / 顺序；保留壁纸与其他插件）。
+    /// 立刻保存并应用 —— 事务化与页面刷新由设置窗口实现（docs/design/47）。
+    /// </summary>
+    public Action? RestoreDefaultDashboard { get; set; }
 }
 
 /// <summary>
@@ -136,6 +142,7 @@ public partial class SettingsWindow : Window
             .ToList();
 
         _context.CaptureAll = CaptureAllPages;
+        _context.RestoreDefaultDashboard = RestoreDefaultDashboard;
 
         LoadPluginStates();
         BuildNavigation();
@@ -391,6 +398,74 @@ public partial class SettingsWindow : Window
 
         // 下钻页可能随卸载消失 → ShowPage 会自动回退到插件列表。
         ShowPage(currentKey);
+    }
+
+    // ---- 恢复默认仪表盘 ---------------------------------------------------------
+
+    /// <summary>
+    /// 恢复默认仪表盘：先捕获所有已打开页面的当前值（不丢用户其他未保存改动），
+    /// 再在同一份写时复制草稿里应用 <see cref="DefaultDashboard" /> 并落盘提交；
+    /// 最后重建插件状态并回填所有已打开页面，立刻生效（docs/design/47）。
+    /// </summary>
+    private void RestoreDefaultDashboard()
+    {
+        AppSettings before;
+        AppSettings draft;
+
+        try
+        {
+            (before, draft) = _context.SettingsMutator.SaveAndCommit(target =>
+            {
+                foreach (var page in _pages.Values.OfType<ISettingsPage>())
+                {
+                    page.Capture(target);
+                }
+
+                var screens = _context.SecondaryScreens();
+                var selected = screens.FirstOrDefault(s =>
+                        string.Equals(s.Id, target.SecondaryScreenId, StringComparison.OrdinalIgnoreCase))
+                    ?? screens.FirstOrDefault();
+                var css = DefaultDashboard.CssViewport(selected);
+                DefaultDashboard.Apply(target, css.Width, css.Height);
+            });
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error(this, $"恢复默认仪表盘失败：{ex.Message}\n\n日志目录：{_context.LogDirectory}", "ScreenMate");
+            return;
+        }
+
+        // 插件下钻页持有旧的 PluginEntryState 对象 → 丢弃，之后按需重建。
+        foreach (var key in _pages.Keys
+                     .Where(k => k.StartsWith("plugin:", StringComparison.OrdinalIgnoreCase))
+                     .ToList())
+        {
+            _pages.Remove(key);
+        }
+
+        LoadPluginStates();
+
+        foreach (var page in _pages.Values.OfType<ISettingsPage>())
+        {
+            page.Load(_context.Settings);
+        }
+
+        if (_pages.TryGetValue(_currentPageKey, out var current) && current is ISettingsPage shown)
+        {
+            shown.OnShown();
+        }
+
+        try
+        {
+            _context.OnSaved(before, draft);
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error(
+                this,
+                $"恢复默认仪表盘后应用设置失败：{ex.Message}\n\n请检查磁盘空间与文件夹权限后重试。日志目录：{_context.LogDirectory}",
+                "ScreenMate");
+        }
     }
 
     // ---- 保存 / 取消 ------------------------------------------------------------

@@ -43,6 +43,7 @@
 | 33 | [系统监控插件（GPU / 温度 / 风扇）](design/33-system-monitor-plugin.md) | 现行 | 各指标的数据源分工（DXGI / PDH / nvidia-smi / WMI）、LUID 关联键、采样不卡 UI、v2.1 遥测车道 + 每条指标自己的趋势 |
 | 43 | [天气插件（全量信息 + 场景动画）](design/43-weather-plugin.md) | 现行 | 天气 app 级信息面（实况/逐时/7 天/空气/天文/天光弧/天气简报）、IP 自动定位 + 多地点、纯 CSS 分层天气场景（颜色来自 `theme.providers`）、响应式降级链与验证清单 |
 | 46 | [时钟极简大字样式 + 月历节日、公休日与农历](design/46-clock-calendar-enhancements.md) | 现行 | 时钟 `style` 设置（flip / minimal）与宽高取小的尺寸阶梯；月历 `showHolidays` / `showLunar` 开关、内嵌农历年表与官方放假安排、窄卡退化 |
+| 47 | [默认仪表盘（默认布局 / 默认外观 / 恢复默认）](design/47-default-dashboard.md) | 现行 | 全新安装的内置 5 插件自由布局（标准 L7 / 紧凑 C 两套像素公式，CSS 视口自适应）、默认外观 76% / 30px / 外框线开 / 智能底色开、默认壁纸 BingDaily（仅首装）、设置页「恢复默认仪表盘」事务化重置与 sysmon 2.1.1 配套修正 |
 
 ### 接管与光标
 

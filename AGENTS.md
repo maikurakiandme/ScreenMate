@@ -28,7 +28,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   插件机制（导入/排序/卸载/打包工具/插件目录，包后缀 `.ScreenMate`；**每插件独立源 iframe 隔离**；同 id 导入 = 升级替换 + 失败回滚）、壁纸层（图片 / 文件夹轮播 / 网络壁纸；视频与网页壁纸 2026-12-12 已删）、
   内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销/**编辑模式下增删插件卡片**）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
-  系统监控（CPU/内存/GPU/温度/风扇，v2.1.0 遥测车道 + 每条指标自己的 30 次趋势，docs/design/33）、
+  系统监控（CPU/内存/GPU/温度/风扇，v2.1.1 遥测车道 + 每条指标自己的 30 次趋势，docs/design/33）、
   规模化插件运行时（100 卡：容量/自适应/光效/性能档位/暂停状态机，docs/research/10；内置插件 5 个——
   时钟（机械翻页 / 极简大字，docs/design/46）/ 月历（可选节日与公休日、农历显示，docs/design/46）/ 系统监控（遥测车道）/ 天气 / Token 用量（7 家国内厂商 + 配额账本/配速条；设置页密钥只列在用、下拉框添加，docs/design/12））；
   **天气插件（v4 设计 + v5 反馈修正 + v6 风感/风与空气行 + v7 地点列表编辑器 + v8 图表/7天/图标重做 + 交叉淡入淡出 + v9 天光弧/天气简报）**（完整天气面板 + 整卡连续天气场景
@@ -523,9 +523,16 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     `.sm-scope { height: 100% }` 的父链没有高度时百分比不解析 → 内容链全程 auto 高 →
     iframe（撑满卡片）里内容顶部对齐、下方大片空白（天气卡片「拖动就出现大空白」的真凶）。
     插件内容里 `height: 100%` 链同理都依赖它；量自然高度时靠 `data-fill=0` 临时脱钩（SDK `measureNaturalHeight`）。
-  - **卡片外观全局设置**（2026-12-16；2026-12-18 扩充）：设置 → 外观 → 副屏仪表盘可调所有卡片的**底版不透明度**
-    （**0%–100%**，默认 90%；0 = 完全透明）、**模糊程度**（0–60px，默认 30px，0 = 关闭）、**外框线显隐**（默认开）
-    与**智能卡片底色**（默认关；docs/design/45）。
+  - **默认仪表盘**（2026-12-19，docs/design/47）：全新安装（settings.json 不存在）时
+    `Core/Settings/DefaultDashboard.ApplyFresh` 按副屏 CSS 视口（物理像素 ÷ DPI/96，无副屏回退 1920×1080）生成
+    默认布局（标准四卡 / 紧凑三列两套几何，竖屏回退网格）+ 默认外观 + 内置 5 插件顺序与启用 + 必应每日一图壁纸，
+    **不主动写盘**（首次保存前每次启动重算）；设置 → 显示页「恢复默认仪表盘」调 `DefaultDashboard.Apply`
+    （不动壁纸与第三方插件，经 `SettingsWindow.RestoreDefaultDashboard` 事务化：捕获全部页面草稿 →
+    同一草稿内应用 → 落盘提交 → 重建插件状态 + 回填全部页面）。改默认几何 / 顺序只改 `DefaultDashboard`
+    （纯逻辑有单测 `DefaultDashboardTests`）。
+  - **卡片外观全局设置**（2026-12-16；2026-12-18 扩充；2026-12-19 默认值随默认仪表盘更新）：设置 → 外观 → 副屏仪表盘可调所有卡片的**底版不透明度**
+    （**0%–100%**，默认 76%；0 = 完全透明）、**模糊程度**（0–60px，默认 30px，0 = 关闭）、**外框线显隐**（默认开）
+    与**智能卡片底色**（默认开；docs/design/45、47）。
     智能底色硬约束：壁纸取色在页面侧（`js/card-tint.js` 纯逻辑 + node 单测；`backdrop.js` 同一次加载采样 64px），
     宿主只下发 `card.smart` / `opacity` / `fill`；派生底色的相对亮度**不得超过默认玻璃**（既有 token 对比度门禁继续成立），
     文字 / 描边 / 高光按壁纸平均色合成后的背景选浅 / 深极性并保证 ≥4.5:1；
@@ -533,7 +540,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     写在 `#grid` 上（**不写根节点**，不污染工具条 / 弹层）并经 `setThemeVars` 中继进插件 iframe，
     SDK 取消变量时必须 `removeProperty`；壁纸取色**始终做**（关闭智能底色时的前景保护也要用）：
     默认 token 不达标就适配（如 0% + 亮壁纸换深色字 + 浅色遮罩，天气场景 `--wx-scene-opacity` 同步衰减）；
-    低不透明度（<70%）自动加文字阴影（默认 90% 不出现，深字用浅色阴影）；
+    低不透明度（<70%）自动加文字阴影（默认 76% 不出现，深字用浅色阴影）；
     壁纸虚拟主机响应必须带 `Access-Control-Allow-Origin: https://screenmate.local`（canvas 读像素 / 预烤模糊的前提）；
     设计门禁 `RUNTIME_CSS_VARS` 已登记 `card-tint` / `glass-text-shadow`。
     取值 / 归一化 / 填充色拼接只在 Core 的 `CardAppearance`（有单测）；宿主随 `theme.json` 下发
@@ -1045,6 +1052,10 @@ ScreenMate/
 - **托盘图标渲染预览**：`ScreenMate.App.exe --tray-icon-preview [目录]`（在单实例互斥体之前分流）→ 把两态各尺寸（16/20/24/32）导成 PNG + 浅/深底对照图
   （`sheet-light.png` / `sheet-dark.png`），**不依赖任务栏**就能目检形状与配色（docs/design/40 §4.4）；
   不给目录则落到 `%LOCALAPPDATA%\ScreenMate\tray-icon-preview`
+- **默认布局 / 外观截图探针**：`ScreenMate.App.exe --layout-shot <输出.png> [--css WxH] [--wallpaper <图>] [--layoutfile <布局json>] [--opacity N] [--blur N] [--border 0|1] [--smart 0|1] [--columns N] [--wait 毫秒] [--eval <js>]`
+  （`Diagnostics/LayoutShotProbe.cs`，在单实例互斥体之前分流，不接管；用真实插件链路 + 真实数据渲染指定 CSS 视口的仪表盘并截图，
+  meta 写 `<输出>.log`；每次启动删建 `%TEMP%\screenmate-layout-shot`，**不可并行**；调默认布局 / 卡片观感时用它回归，
+  docs/design/47；天气等网络插件要留够 `--wait`）
 - **托盘菜单渲染探针**：`ScreenMate.App.exe --tray-menu-probe`（在单实例互斥体之前分流）→ 弹一次**真实菜单**
   （走 `FluentTrayMenu` + `TrayMenuBuilder` 同一路径）在光标处，停 10 秒 → 配合截图逐像素核对
   描边 / 圆角 / 图标对齐；正式实例在跑时也能用（不受互斥体影响）
