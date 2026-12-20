@@ -13,11 +13,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.30.0**（2026-12-19 发布：**功能版**——默认仪表盘：`Core/Settings/DefaultDashboard` 按副屏 CSS 视口生成默认布局（标准 / 紧凑两套几何，竖屏回退网格）+ 默认外观 + 内置 5 插件顺序与启用 + 必应壁纸，首装 `ApplyFresh` 不写盘；设置 → 显示「恢复默认仪表盘」（`SettingsWindow.RestoreDefaultDashboard` 事务化）；卡片默认不透明度 90→76、智能卡片底色默认开（docs/design/47）；sysmon 2.1.1（dense 阈值 430））；
-  上一版 v1.29.3 为补丁版——删除插件市场（原方案归档 docs/archive/11-plugin-market.md）；
-  更早 v1.29.2 Token 用量密钥管理重做 / v1.29.1 系统监控遥测车道 + Token 配额账本 / v1.29.0 用量 v2.0.0 / 天气 3.5.0 / v1.28.0 时钟极简大字 + 月历农历节日 / v1.27.x 时钟月历拟物重做 / v1.26.0 天气 v8 / v1.25.0 智能卡片底色 / v1.24.0 网络壁纸 v2 / v1.23.x 天气迭代 / v1.20~1.21 插件市场（已删）/ v1.19 R8 隔离与插件规范，
-  **更早见 [CHANGELOG.md](CHANGELOG.md)**），
-  **开发中的版本号 `1.30.1-dev`**（csproj 里的 `<Version>`）。
+- **阶段**：v1 功能维护期；**当前已发布 v1.30.0**，**开发中的版本号 `1.30.1-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -31,7 +27,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   系统监控（CPU/内存/GPU/温度/风扇，v2.1.1 遥测车道 + 每条指标自己的 30 次趋势，docs/design/33）、
   规模化插件运行时（100 卡：容量/自适应/光效/性能档位/暂停状态机，docs/research/10；内置插件 5 个——
   时钟（机械翻页 / 极简大字，docs/design/46）/ 月历（可选节日与公休日、农历显示，docs/design/46）/ 系统监控（遥测车道）/ 天气 / Token 用量（7 家国内厂商 + 配额账本/配速条；设置页密钥只列在用、下拉框添加，docs/design/12））；
-  **天气插件（v4 设计 + v5 反馈修正 + v6 风感/风与空气行 + v7 地点列表编辑器 + v8 图表/7天/图标重做 + 交叉淡入淡出 + v9 天光弧/天气简报）**（完整天气面板 + 整卡连续天气场景
+  **天气插件**（完整天气面板 + 整卡连续天气场景
   （固定像素粒子瓦片 + 等比 SVG 云 + CSS 动画，场景/天空双槽交叉淡入淡出）+ IP 自动定位 / 多地点（区县级，设置里逐条添加 + 候选搜索；当前地点 = 列表第一项，其余地点竖向最多 2 行轮换、无点击交互）
   + 24h 图内刻度和竖向虚线 + 日出日落小竖线 + 7 天左右式竖向温标条 + 风兜/口罩/水滴/太阳/眼睛/气压表图标，
   docs/design/43 §九/§十/§十一/§十三/§十五/§十六；渲染回归测试 `tests/frontend/weather-plugin.test.mjs`）。
@@ -45,264 +41,29 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 - 已结案：「智能光标边界退化」疑点——**不是回归**，是 `GetClipCursor` 读数依赖光标位置
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
-- **下一轮待办（2026-12-19 收工交接，按优先级）**：
-  - **已完成并随 v1.30.0 发布（2026-12-19）：默认仪表盘（功能版，用户拍板动第二位）**：
-    `Core/Settings/DefaultDashboard`（纯逻辑 + `DefaultDashboardTests` 46 项）：`BuildLayout` 标准（高 ≥1040，L7 结构）/
-    紧凑（三列 C 结构）两套像素几何，竖屏 / 过小 / 校验失败回退网格；`Apply`（外观 + 内置插件顺序启用，保留壁纸与第三方）/
-    `ApplyFresh`（+ 必应壁纸）/ `CssViewport`（物理 ÷ DPI/96，无副屏回退 1920×1080）；
-    `CardAppearance` 默认不透明度 90→76、智能底色默认开；首装在 `App.xaml.cs` 调 `ApplyFresh` 不写盘；
-    设置 → 显示「恢复默认仪表盘」经 `SettingsWindow.RestoreDefaultDashboard` 事务化（同一草稿 Capture→Apply→落盘→重建插件页→回填→OnSaved）；
-    sysmon 2.1.1（`is-dense` 阈值 300→430、`.sm-lanes` space-between）；
-    探针 `--layout-shot`（`Diagnostics/LayoutShotProbe.cs`）保留并登记（布局 / 观感视觉回归用，不可并行）；
-    验证：`tools/check.ps1` 全绿（1173 .NET / 211 前端）；探针截图确认 1600×900（Token 372 高无滚动条，340 会出已回写公式+文档+单测）
-    与 1920×1080 两套默认布局观感干净；发版走 `release.ps1 -Publish -Yes`（4 附件齐全、Release URL 校验通过），
-    delta 1.29.3→1.30.0 **6.38s 基包对上**，正式实例已升级到 v1.30.0 并自动拉起（5 个插件加载正常）。
-    **剩余观察**：真机首装路径（无 settings.json 启动）与「恢复默认仪表盘」真机点击流未跑（单测层已覆盖逻辑）；
+- **未结项（真机未验 / 待补）** —— 版本流水账见 [CHANGELOG.md](CHANGELOG.md)，这里只留还没结的：
+  - **默认仪表盘的真机路径未跑**（v1.30.0）：无 `settings.json` 的首装启动、
+    「恢复默认仪表盘」的真机点击流（逻辑已被 `DefaultDashboardTests` 覆盖）；
     1536×864 紧凑档未截图目检（sysmon 428 < 430 收趋势属预期）。
-  - **已完成并随 v1.29.3 发布（2026-12-19）：删除插件市场相关功能**：
-    删除 `PluginMarketClient/Index/Rules/Service`、`InstalledPluginStore`、`PluginMarketCoordinator`、`MarketProbe`、
-    `PluginsPage.Market.cs`、`PluginVersionPickerWindow`、`PluginMarketTests`、`tools/build-market-index.py`；
-    接线清理（`App.xaml.cs` / `AppPaths` / `ProbeDispatcher` / `UpdateConfiguration` / `CommandLineOptions` / `SettingsWindow` / `PluginsPage`）；
-    设置页行尾恢复「id · vX · 内置」，DetailsExpander 去掉市场句；
-    保留本地导入的同 id 升级替换 + 失败回滚（`PluginInstaller` 去掉 `PluginInstallOptions` / `PluginPackageHash`，
-    `PluginService` 去掉 `ImportMarketPackage` / `InstalledRecord` / 来源记录）；manifest 删可选 `screenshot` 字段（解析 / 规范 42 / `check-plugins.py` / 测试）；
-    `docs/research/11-plugin-market.md` 移入 `docs/archive/` 并加退役头（§六 R8 隔离仍现行，代码注释引用改指归档路径）；
-    同步更新 AGENTS / docs/README / archive/README / design 01/02/03/12/42 / research 00/10；
-    用户确认删除本地副本 `dist/ScreenMate-Plugins` 与 `../ScreenMate-Plugins`（GitHub 远程仓库待用户自行归档/删除）；
-    验证：`tools/check.ps1` 全绿（1149 .NET / 211 前端），`--plugins-probe` exit=0（ready:5 / clock ticks True）、
-    `--isolation-probe 3` exit=0 verdict PASS、`settings-pages.ps1` 冒烟通过（7 页 + 插件设置页、无 ERROR）；
-    发版走 `release.ps1 -Publish -Yes`（4 附件齐全、Release URL 校验通过），本机增量实测 GitHub feed 超时 30s，
-    改用 `--update-now --update-source dist\vp` 本地源验收：delta 1.29.2→1.29.3 **4.41s 基包对上**，
-    正式实例已升级到 v1.29.3 并自动拉起（5 个插件加载正常）。
-    **剩余观察**：真机设置 → 插件页目检（市场区确实消失、已安装列表 / 启用 / 排序 / 卸载手感）；
-    `%APPDATA%\ScreenMate\plugin-market` 缓存目录未删（用户数据，未获删授权，现已不再读写）；
-    旧 `installed-plugins.json` 若存在也不再读写；GitHub 远程仓库 `ScreenMate-Plugins` 待用户自行归档/删除。
-  - **已完成并随 v1.29.2 发布（2026-12-19）：Token 用量设置页密钥管理重做（只列在用的厂商 + 下拉框添加）**：
-    规则下沉 `Plugins/PluginSecretPanelState`（Visible = 已配置 ∪ 本次添加，manifest 顺序；Available = 其余；单密钥插件始终显示、不出下拉框；Add/Dismiss/SetConfigured），12 项单测；
-    `App/Settings/SecretListEditor.cs`（从 PluginPage 拆出，PluginPage 回到 295 行，满足 600 行预算）；
-    每条密钥一根横条（名称 + 状态 meta + PasswordBox + 显示 + description + 控制台链接 `LinkButtonStyle` + 测试连接 + 清除/移除），
-    未配置临时行「移除」不调存储层、已配置「清除」删除成功才收起（失败保留并显示错误）；「添加密钥」下拉框（占位项禁用）选后出现并聚焦输入框；
-    manifest `secrets[]` 可选 `description`（1..200 字；42 §2.3 / 解析器 / `check-plugins.py` / token-usage 2.2.0，`label` 缩短）；
-    验证：`tools/check.ps1` 全绿（1198 .NET / 211 前端）；真机设置页截图冒烟（默认只显示 MiniMax 横条、下拉框展开、键盘选小米 MiMo 后新增未配置横条且输入框获得焦点、无日志异常）；
-    发版走 `release.ps1 -Publish -Yes`（4 附件齐全、Release URL 校验通过）；
-    本机增量实测：GitHub feed 时段性超时（github.com 连续超时 30s，重试 5 次未过），改用 `--update-now --update-source dist\vp` 本地源验收，
-    delta 1.29.1→1.29.2 **4.45s 基包对上**，正式实例已升级到 v1.29.2 并自动拉起（5 个插件加载正常）。
-    **剩余观察**：真机深色主题 / 820 窄窗口下的密钥横条排版目检（描述会换行）；真实输入→保存/清除/测试连接未在真机点击（避免写真实密钥）。
-  - **已完成并随 v1.29.1 发布（2026-12-19）：系统监控 v2.1.0 遥测车道 + Token 用量 v2.1.0 配额账本（视觉重做）**：
-    只动视觉 / 信息层级 / 文案，数据解析、密钥、桥契约不变；`sysmon` 去环形表 + 嵌套小卡 → 每条指标一条车道
-    （色点 + 名称 + 次读数 + 右对齐 28px 读数 → 线性用量条 →（GPU）显存·显卡风扇·功耗纯文本行 → 该指标自己的面积 sparkline），
-    无独立显卡只留一行「未检测到显卡」，分档 `is-dense`(h<300) / 容器查询 20em·14em / `is-compact`(w<220) / `is-short`(h<200)；
-    `token-usage` 去配速盘 + 厂商卡 → 配额账本（窗口名 + 剩余大数字 + 配速条：实心=已用 / 幽灵段=时间进度 / 白竖线=时间进度 + 上下文行 + 明细行；
-    余额型只显示金额与明细不画条；无 reset 不画时间进度也不给节奏判定；分档容器查询 20em·15em / `is-compact`(w<240) / `is-short`(h<190)）；
-    测试：frontend 211 项（sysmon 9 / token 14，markup 断言改写、语义断言全保留）；
-    新宿主探针 `--plugins-probe`：`ready:5 / frames:5 / errors:[]`、clock ticks True；
-    发版走 `release.ps1 -Publish -Yes` 一次通过（4 附件齐全、Release URL 校验通过）；
-    本机增量实测首次 GitHub feed 超时重试通过，delta 1.29.0→1.29.1 **4.67s 基包对上**，
-    正式实例已升级到 v1.29.1 并自动拉起（5 个插件加载正常，托盘用量 MiniMax 200）。
-    **剩余观察**：真副屏目检两张新卡片（亮壁纸 / 低不透明度 / 玻璃模糊下的发丝线与幽灵段对比度、多厂商滚动节奏、
-    显卡型号窄车道截断）；真实 Key 仅 MiniMax 线上验证过，其余 6 家与 GLM 非 Bearer 鉴权需真实 Key 复验。
-  - **已完成并随 v1.29.0 发布（2026-12-19）：用量 7 家国内厂商 + 配速盘、系统监控环形仪表 + 趋势、天气天光弧 + 简报**：
-    `token-usage` v2.0.0（7 家 / 端点组回退 / 规范可选 `authHeader`+`authPrefix`，桥统一按 manifest 注入）；
-    `sysmon` v2.0.0（环形仪表 + 30 次 sparkline + ACPI/CPU 标签）；
-    `weather` 3.5.0（天光弧用次日预报 `days[1]` 日出、规则简报最多两句）；
-    测试：frontend 209 项（weather 46 / token 13 / sysmon 8），C# 契约与设计/插件门禁全过；
-    发版走 `release.ps1 -Publish -Yes`（首次 git push 连接失败重试通过；首次本机检查更新 GitHub feed 超时，重试通过）；
-    Release 4 附件齐全、URL 校验通过；delta 1.28.0→1.29.0 4.44s 基包对上，正式实例已升级到 v1.29.0 并自动拉起
-    （5 个插件加载正常，托盘用量真实请求 MiniMax 200）。
-    **剩余观察**：真副屏目检三张新卡片（宽窄卡 / 低不透明 / 亮壁纸）；真实 Key 仅 MiniMax 线上验证过，
-    其余 6 家与 GLM 非 Bearer 鉴权需真实 Key 复验。
-  - **已完成并随 v1.28.0 发布（2026-12-19）：时钟极简大字样式 + 月历节日、公休日与农历**：
-    时钟 `style` 设置 `flip`（默认）/ `minimal`（极简大字；宽容器查询写 `--ck-min-w-*`、高 `onSizeChanged` 写 `--ck-min-h-*`，最终 `min()` 取值，6 个运行时变量登记 `check-design.py`）；
-    月历 `showHolidays` / `showLunar` 独立开关（默认都开）：格子两行（农历 + 节日 / 休班，标题与可访问名两者都带），今日区两行（节日说明 + 完整农历）；
-    节日数据含公历 / 农历节日（含短腊月除夕）、清明（2000–2099 公式）与 2025–2027 官方放假调休（gov.cn 原文核对，2028+ 回退法定当天）；
-    农历改用内嵌 1901–2100 年表（.NET `ChineseLunisolarCalendar` 生成，`tools/gen-lunar-table.ps1 -Verify` 全表 200 项 / 73,028 天 + 基准向量；Node 22.23.2 ICU 78.2 在 2027/2030 差一天）；
-    窄卡 `<24em` 顶栏横排（标题数字 title 档、标签行高 12px），`<18em` 有休 / 班只留单字「休」/「班」、纯节日保留 2 字简称、农历文字保留；
-    测试：clock 13 项 + calendar 16 项（含双开农历可见、2025–2027 休 / 班逐日全量对照）；
-    发版走 `release.ps1 -Publish` 一次通过（4 附件齐全，Release URL 校验通过）；
-    delta 1.27.1→1.28.0 5.48s 基包对上，正式实例已升级到 v1.28.0 并自动拉起（5 个插件加载正常）。
-    **剩余观察**：真副屏目检（极简时钟字号 / 低不透明度可读性；月历默认 2×2 三行内容密度、360 顶栏信息量、240 单字休 / 班清晰度）；
-    2028 年及以后需补 `HOLIDAY_SCHEDULES` 年度安排。
-  - **已完成并随 v1.27.1 发布（2026-12-19）：开关插件后卡片变空白 + 重新启用的插件不显示（两个前端 bug 修复）**：
-    ① 清单同步不再移动 iframe 节点（移动 = iframe 重新加载；重排把就绪卡片全重挂 → 整屏卡片空白、只能重启）→
-    卡片顺序改用 CSS `order`（`plugin-host.js` `syncOnce`）；
-    ② 自由布局自动补位先按 layout 落位再量矩形、壁纸层不算避让障碍（顺序反了 + 壁纸铺满整屏 = 处处重叠 →
-    新卡片叠到左上角被盖住，直到「重置为网格」）；（`dashboard.js` `applyLayout` / `ensureFreeLayoutEntries`）；
-    两条前端回归测试（`tests/frontend/dashboard-edit-plugins.test.mjs` 各补 1 条，已验证去掉修复会红）；
-    真 WebView2 探针复现并验证修复；发版走 `release.ps1 -Publish`（push 首次连接重置，重试通过），
-    delta 1.27.0→1.27.1 4.68s 基包对上，正式实例已升级到 v1.27.1 并自动拉起。
-    **剩余观察**：真副屏目检（设置里开关中间位置的插件后其它卡片不受影响、重启后重新启用的插件落在空位上）。
-  - **已完成并随 v1.27.0 发布（2026-12-19）：时钟 / 月历插件 v2 拟物重做 + 删除台灯与倒数日**：
-    时钟 v2.0.0（机械翻页钟：4 片翻页页片 + 中缝铰链 + 透视翻页动画 + 冒号黄铜圆点 + 日期星期 + 凹槽秒窗 + 12h 上午/下午徽标；
-    9 色板 `theme.providers` → JS 注入 `--ck-*`；容器查询 4 档 + `onSizeChanged` 矮卡紧凑态；reduced-motion 跳过翻页并即时落定；
-    12h 午夜 12 点；500ms 托管定时 + 450ms 翻页收尾兜底；`tests/frontend/clock-plugin.test.mjs` 10 项）；
-    月历 v2.0.0（暖白纸质月历页 + 金属装订孔 + 叠页底边；宽卡左大号今日 / 右整月网格、窄卡顶部今日条；
-    按当月周数 5/6 行动态网格 + 相邻月灰字补位；今日强调圆点 + 加粗 + `aria-current="date"`；周起始日设置 日/一；30s 轮询仅日期变才重排；
-    `tests/frontend/calendar-plugin.test.mjs` 9 项）；删除 `plugins/lamp` / `plugins/countdown` 并清理引用（保留 `ctx.light` 能力与两个退役保留 id）；
-    登记 `check-design.py` 运行时变量；发版走 `release.ps1 -Publish`（preflight 首次 GitHub 连接失败，重试通过），
-    delta 1.26.0→1.27.0 4.50s 基包对上，正式实例已升级到 v1.27.0 并自动拉起。
-    **剩余观察**：真副屏目检（翻页动画观感与分钟边界、纸质月历纸面 / 装订孔在真实 WebView2 下的观感、极窄卡 / 0% 不透明 / 高对比度表现；
-    真实用户设置里仍含 `countdown` / `lamp` 的 PluginOrder / DisabledPlugins → 加载 4 卡无幽灵卡片无报错已验证，保存/编辑器闭环可再目检）。
-  - **已完成并随 v1.26.0 发布（2026-12-18）：天气插件 v8——图表/7 天/图标/其他地点/动画重做**：
-    24h 刻度文字移进图内（基线之上、相邻刻度中点画低对比度竖向虚线）、日出日落按真实分钟映射到 x 轴（降水柱带短竖线 + 图顶标签，旧缓存缺 `hours[].time` 回退 `now.time` 整点）；
-    7 天改左右式（左：星期/图标/降水概率，右：全周公共温标竖条 + 高低温数字；≤46em 改 4+3 两行）；
-    指标图标（风向袋按蒲福风级展开并指向风吹去方向 / 空气 6 档口罩 / 湿度水滴填充 / UV / 能见度 / 气压，行内图标 24px）；
-    其他地点竖向单列、同屏最多 2 行、每 8 拍轮换（末页占位行保持高度）、删掉点击切换与旧 active 状态（当前地点 = 列表第一项）；
-    天空与粒子各拆 a/b 双层交叉淡入淡出（旧层淡出 0.8s 后 visibility:hidden + 子动画暂停）；manifest 3.3.1→3.4.0；
-    回归网 `weather-plugin.test.mjs` 38 项；发版走 `release.ps1 -Publish`（push 首次网络不通，重试通过），
-    delta 1.25.0→1.26.0 3.4s 基包对上，正式实例已升级到 v1.26.0 并自动拉起。
-    **剩余观察**：真副屏目检（竖放卡 4+3 的 7 天排布、24px 风兜/口罩图标可读性、24h 图内标签与曲线/日出日落标签是否相撞、其他地点 8 秒轮换节奏）。
-  - **已完成并随 v1.25.0 发布（2026-12-18）：智能卡片底色 + 不透明度下限 0% + 文字适配**：
-    设置 → 外观 → 副屏仪表盘新增「智能卡片底色」（默认关）；前端纯模块 `js/card-tint.js` 按 cover 裁剪采样壁纸 64px，
-    提取主 / 次色并派生亮度不超过默认玻璃 75% 的两色轻渐变（`--card-tint` / `--glass-fill`），文字 / 描边 / 高光 /
-    语义色按实际合成背景选浅 / 深极性并保证 ≥4.5:1；关闭智能底色时前景保护仍在（默认 token 不达标就适配）；
-    不透明度 <70% 自动加文字阴影；亮底深字极性把 `--surface-overlay` 换浅、天气 `--wx-scene-opacity` 降到 0.35；
-    变量写 `#grid` 不污染工具条并经 `setThemeVars` 中继进 iframe（SDK 取消变量 `removeProperty`）；
-    `WallpaperResourceServer` 补 `Access-Control-Allow-Origin: https://screenmate.local`（canvas 读像素 / 预烤模糊）。
-    不透明度滑块 Minimum=0；相关文档 40 §2.5 / 45。发版走 `release.ps1 -Publish` 全流程，delta 1.24.0→1.25.0 4.46s 基包对上；
-    正式实例已升级到 v1.25.0 并自动拉起。
-    **剩余观察**：真副屏目检（智能底色在不同壁纸下的观感、0% 透明 + 彩色壁纸的文字清晰度、设置页开关真机手感）；
-    低不透明度 + 复杂壁纸只靠平均色 + 阴影兜底，无法逐像素保证；天气插件以外的插件若有自绘深色场景，亮底深字下需自行适配。
-  - **已完成并随 v1.24.0 发布（2026-12-18）：网络壁纸 v2——国内来源 + 黑屏根因修复 + 手动刷新**：
-    来源 = 必应每日一图（`cn.bing.com` UHD 4K，回退 1920）+ 小鸟壁纸 风景 / 小清新 / 萌宠（4K 原图，https 图片 CDN，
-    主机白名单 + 关键词过滤）；旧 Picsum / NASA 枚举保留读取并归一化。修复 = `WallpaperResourceServer` 经
-    `WebResourceRequested` 动态供图（不再依赖虚拟目录映射；`PluginFrameHost` 放过非插件主机）、
-    `ImageFileValidator` 魔数+文件尾+尺寸校验、失败保留旧缓存与兜底来源、`WallpaperHost.Apply` 不再清 `_rotating`、
-    启动先上缓存再后台刷新、失败 15/30/60 分钟退避。设置页新增状态行 + 「立即刷新」。
-    回归网：`NetworkWallpaperSourcesTests` / `NetworkWallpaperCacheTests` / `WallpaperPathResolverTests`（1165 项全过）；
-    设置页冒烟通过；`--dev-preview` 截图确认壁纸真实显示。
-    发版走 `release.ps1 -Publish` 全流程；delta 增量实测通过（1.23.5→1.24.0，3.7s，基包对上）；
-    正式实例已升级到 v1.24.0 并自动拉起，启动日志显示网络壁纸已刷新并切换。
-    **剩余观察**：真副屏目检小鸟壁纸三个分类的实际观感 / 手动切换来源与「立即刷新」按钮的真机手感
-    （当前用户设置仍是必应每日一图）。
-  - **已完成并随 v1.23.5 发布（2026-12-18）：天气插件 v7.1——「其他地点」改紧凑文字 + 天气图标行**：
-    按真机目检反馈去掉卡片块，改为单行文字行（图标 + 名称 + 现象 + 温度 + 高低温），仍在当前地点下方；
-    manifest 3.3.1，43 §十四；发版走 `release.ps1 -Publish` 全流程，delta 增量实测通过
-    （1.23.4→1.23.5，4.8s，基包对上；GitHub feed 两次超时后第三次通过）；正式实例已升级到 v1.23.5 并自动拉起。
-    **剩余观察**：真副屏目检紧凑行的排版（宽/窄卡）、切换手感，以及设置页地点编辑器真机目检
-    （添加/搜索候选/移除/上限/主题观感）。
-  - **已完成并随 v1.23.4 发布（2026-12-18）：天气插件 v7——设置里的地点列表编辑器 + 卡片「其他地点」块**：
-    `places` 设置类型（manifest 规范 42 §2.2、解析/归一化 `PluginManifest`、条目模型 `PluginPlaceList`、
-    宿主候选搜索 `Core/Places/PlaceSearch` 走 NetProxy、WPF `PlaceListEditor` 只做胶水）；
-    天气插件 manifest 3.3.0，`locations` 升 places（旧逗号字符串兼容读取、保存升级为数组；内置插件随宿主升级，回滚旧版不识别数组）；顶栏只留当前地点，
-    多地点时 `.wx-places` 块集中展示其他地点（紧凑文字 + 天气图标行：图标/名称/现象/温度/高低温，点击切换，最晚才降级）。
-    回归网：`PluginPlaceListTests` / `PluginPlacesManifestTests` / `PlaceSearchTests` + 天气前端单测 + 门禁全过。
-    发版走 `release.ps1 -Publish` 全流程，delta 增量实测通过（1.23.3→1.23.4，4.6s，基包对上）；
-    正式实例已升级到 v1.23.4 并自动拉起。
-    **剩余观察**：设置 → 插件 → 天气页真机目检（添加/搜索候选/移除/上限/主题观感）与真副屏目检「其他地点」块
-    （排版、窄卡单列、点击切换手感）。
-  - **已完成并随 v1.23.3 发布（2026-12-18）：天气卡片拖拽后数据块永久消失修复**：
-    根因 = `syncLayout` 升档条件要求「单次高度增量 > 40px」，逐帧拖拽永远不成立 → 降档一次锁死；
-    修法 = 升档判据改为 `requiredHeight(prev) <= bodyH + FIT_TOLERANCE`（与降档同容差）；
-    回归网 `weather-plugin.test.mjs` +3（逐帧拖小拖回 / 每次+2px 逐档升回 / 重启大卡片完整布局）。
-    发版走 `release.ps1 -Publish` 全流程（tag push 首次网络重置，手工重试推送成功后建 Release + 校验）；
-    delta 增量实测通过（1.23.2→1.23.3，3.7s，基包对上）；正式实例已升级到 v1.23.3 并经截图目检
-    天气卡片 487×877 恢复完整信息（24h / 7天 / 风·空气 / 指标行全部显示）。
-    **剩余观察**：真副屏拖拽手感目检（拖小逐档收块 / 拖大逐档回）。
-  - **已完成并随 v1.23.2 发布（2026-12-18）：天气卡片 v6 风感联动 + 风/空气独立行**：
-    风向/风速驱动雨丝斜向与雨速、雪摆幅方向/幅度、云/雾漂移方向与节奏（风况刷新原地更新 CSS 变量/雨丝瓦片，
-    保留动画相位）；新增 `.wx-atmos` 行（风：方向箭头+等级+km/h+阵风；空气：色点+AQI 等级+PM2.5/PM10/O₃），
-    原指标行只留湿度/能见度/UV/气压；块降级变体新增 `atmos`（先收指标、再收风/空气）；窄卡按容器查询收起次要读数；
-    天气 manifest 3.2.0。发版走 `release.ps1 -Publish` 全流程（网络重置断了 git push，手工重试推送 main/tag 后
-    继续建 Release），delta 增量实测通过（1.23.1→1.23.2，4.2s，基包对上）；正式实例已升级到 v1.23.2。
-    **剩余观察**：真副屏目检风感动画观感（雨丝倾角/云雨速度/雪摆幅）与风/空气行在真实天气数据下的排版。
-  - **已完成并随 v1.23.1 发布（2026-12-18）：天气卡片 v5 反馈修正**：
-    场景固定像素瓦片（雨/雪/星）+ 等比 SVG 云（不再随卡片拉伸）、四边嵌套遮罩羽化、补 `.wx-scrim`、
-    24h 曲线两行刻度（时间 + 温度）+ 图例 + 当前点标注、7 天「低—温区条—高」全周公共温标 + 冷/暖分色、
-    地点字号放大、华氏极值二次换算修复；插件设置新增 `description` / `optionLabels`（42 §2.2），
-    天气 manifest 3.1.0 接入。发版走 `release.ps1 -Publish` 全流程，delta 增量实测通过
-    （1.23.0→1.23.1，4.5s，基包对上）；正式实例已自动拉起 v1.23.1 并加载天气插件。
-    **剩余观察**：真副屏目检 v5 观感（云/雨羽化/7 天条），设置 → 插件 → 天气页的说明文案与下拉中文名目检
-    （发版时正式实例在跑，未跑设置页 UIA 冒烟）。
-  - **已完成并随 v1.23.0 发布（2026-12-17 下午）：副屏编辑模式可增删插件卡片**：
-    卡片右上角叉号 = 取消启用该插件（不卸载）；工具条「添加插件」面板 = 启用已安装但未启用的插件。
-    实现：页面新增 `.sm-card-remove` / `.sm-add-plugin-popover`；宿主新增桥方法 `plugins.listAvailable` /
-    `plugins.setEnabled`（仅宿主页面可调）；`PluginService.SetEnabled` 成为启停插件的唯一入口（走 `SettingsMutator`）；
-    设置窗口开着时同步刷新插件启用开关。
-    回归网：`tests/frontend/dashboard-edit-plugins.test.mjs`（真实 dashboard.js + plugin-host.js 的假 DOM 跑通两条链路）
-    + `PluginServiceTests` / `BridgeCallerTests` / `layout-engine.test.mjs`（placeNewCard）。
-    发版走 `release.ps1 -Publish` 全流程，delta 增量实测通过（1.22.3→1.23.0，5.4s，基包对上）；
-    真副屏目检通过（叉号位置 / 面板观感 / 新卡片落位）。
-    **剩余观察**：插件 iframe 越权调管理桥的路径只能在单测层覆盖（CDP 列表不暴露 iframe target）。
-  - **收工状态（2026-12-17 午）**：天气卡片拖拽「下方大空白 / 内容提前缩小」+「内容和底板一条分界线」
-    已修并随 **v1.22.3** 发布（root cause 与修法见 43 §八：frame 填充链 + 变体阶梯按栈高选 + 场景溶入玻璃；
-    含两处跨插件变更：所有插件自由布局内容铺满、缩放下限 = manifest minSize 说了算）。
-    发版走 `release.ps1 -Publish` 全流程，delta 增量实测通过（1.22.2→1.22.3，4.3s，基包对上）；
-    正式实例已拉回，跑 v1.22.3。
-    **剩余观察**：① 真机目检拖拽手感与「场景溶入玻璃」观感（无头 harness 已验，真副屏没摸过）；
-    ② 可选审美变体「天窗更大、天空更透」（现天区约占上部 1/3，拉长场景遮罩实心段即可）；
-    ③ 拖拽复现 harness 与评审截图已清理（2026-12-17 收工，用户点头）；
-       要重建照 43 §八 的打法（真实链路拖拽 harness：真 dashboard.js + plugin-host.js + 真 SDK + 真插件 + 合成指针事件）。
-  - ~~2026-12-17 晨：天气插件 v2 → 视觉评审 → v3 设计语言~~ **已随 v1.22.0/1.22.1/1.22.2 发布**：
-    **收工状态（2026-12-17 晨）**：三连发均走 delta 增量实测通过；CI 绿、
-    真机数据链路已验：IP 定位 + open-meteo / 空气质量双 200。
-    剩余观察（已并入上方）：v3 观感目检、可选审美变体；评审产物已清理。
-  - ~~天气插件 v2 + 视觉迭代~~ **v2 随 v1.22.0、评审修正随 v1.22.1、v3 设计语言随 v1.22.2 发布**：
-    信息面 / 多地点 / 场景动画 / 响应式全落地；评审轮（16 项）与 v3 重做（去 emoji / 数据成形 / 排版化，
-    六轮目检）见 docs/design/43 §六/§七。
-    门禁 + check.ps1 + 渲染回归测试（`tests/frontend/weather-plugin.test.mjs`）+ `--plugins-probe` +
-    无头截图四档宽度目检全过（详见 docs/design/43 §五）；发版走 delta 增量实测通过（1.21.3→1.22.0，4.6s）。
-    **剩余观察**：真机目检动画观感（正式实例已在跑新插件；真实数据链路已验通：IP 定位成都 + open-meteo 200）。
-  - ~~2026-12-16 晚二：开机静默启动 + 启动时任务栏图标闪烁~~ **已完成并随 v1.21.3 发布**：
-    闪烁根因 = 三个隐藏 `HwndSource` 消息窗口「先建普通窗口、事后补 `WS_EX_TOOLWINDOW`」（默认 `WindowStyle`
-    含 `WS_VISIBLE`，建出来瞬间任务栏给按钮）→ 现在创建时就带 `ExtendedWindowStyle`（约束见上文）；
-    静默启动 = 自启项自带 `--silent`（旧值 `StartupService.EnsureSilentFlag` 幂等迁移），欢迎窗与顺利类
-    状态气泡不弹（气泡出口 `App/Tray/TrayNotifier`：`Status` 静默可吞 / `Always` 问题照弹）。
-    增量实测 1.21.2→1.21.3 走 delta（5.3s）；真机已验：Run 值已迁移、正式实例跑 v1.21.3、CI 绿；
-    期间坑⑧（GitHub 晚高峰 API 波动 1.5~23s 顶破 30s 检查超时）重试即过，未改代码。
-    **剩余观察**：下次开机目检（不闪窗口 / 不弹状态气泡）。
-  - ~~2026-12-16 晚：插件「时钟不走 / 无法联网」排查修复~~ **已完成并连发 v1.21.1 + v1.21.2**：
-    ① 本地代理联网被 SSRF 内网拦截误杀（`Core/Net/ProxyEndpoints` 代理跳板豁免 + 真 socket 行为测试）；
-    ② 托管定时器暂停/恢复双通道死掉（iframe 内 `syncPaused` 单通道，v1.19.1 R8 引入）；
-    ③ **时钟停在首帧的真凶** = 定时器回调 `this` 没绑注册对象（v1.19.0 插件迁移引入；42 §4.2 已补契约，
-    内置插件 + 模板 `.bind(this)` 双保险）；④ 旧市场探针曾把假 clock 桩写进随包 `web\plugins\`（已隔离到临时目录）。
-    回归网补盲区：SDK 契约测试（回调 `this` = 注册对象）+ `--plugins-probe` 增「clock ticks」两帧比对判据；
-    三处修复都做过敏感性验证（去掉修复 → 测试变红）。收工状态（2026-12-16 晚）：工作区干净、CI 绿、
-    正式实例跑 v1.21.2；剩余观察项：用户日常目检时钟 / 倒数日。
-  - ~~2026-12-16 插件规范 v1 + 工程化 + 内置插件迁移~~ **已完成并发布 v1.19.0**：规范 [docs/design/42](docs/design/42-plugin-standard.md)、
-    解析强校验/密钥前缀白名单修复/`ctx.storage`/`ctx.appearance`/状态补发/安装器禁可执行文件/`tools/check-plugins.py`
-    （接入 check.ps1 与 package-plugin.ps1）、7 个内置插件 + 模板迁移；增量实测 1.18.2→1.19.0 通过（delta 3.9s）；
-    开发版号 `1.19.1-dev` 已推送，git 工作区干净（2026-12-16 收工）。
-  - ~~2026-12-16 布局编辑器两个缩放 bug~~ **已修并随 v1.18.1 发布**：① 缩放只能拖大、拖不回去
-    （内容高度下限改为临时 `height: auto` 量自然高度）；② 两张卡重叠时下层缩放手柄画到上层卡上
-    （`.plugin` 加 `isolation: isolate`）；记录见 docs/design/23 与 40。
-  1. ~~100 卡规模化改造~~ **已完成并发布 v1.18.0（2026-12-15）**：单次模糊 / Shadow DOM + blob 脚本隔离 /
-     SDK v2 批量桥 / 托管定时器 / 增量生命周期 / 性能档位 + 看门狗 / 光效层 + 台灯插件 / 自适应网格
-     （autoColumns 上限 16、紧凑卡片隐藏头、manifest `minSize`、clock/weather/sysmon 自适应）/
-     暂停状态机（可见性 + 休眠/锁屏/电池）/ `--perf-probe` + 进程树内存度量；4K 等效面积实测 100 卡
-     p95 13.1ms、JS 堆 2MB。发版增量实测通过（1.17.1→1.18.0 delta 5.94s）；CI/门禁全绿；
-     开发版号 `1.18.3-dev` 已推送，git 工作区干净。
-  2. **可选后续（都不阻塞）**：
-     - 真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）；
-       没有 4K 屏时用 `tools\perf-probe.ps1` 测 4K 等效面积（`--size` 是物理像素）。
-     - 全屏应用盖住副屏时的「遮挡暂停」检测（当时评估易误报，未做）。
-     - 可选性能优化（当前不是瓶颈）：`system.stats` 宿主推送代替每卡轮询、桥处理移出 UI 线程。
-     - 组合根下一批拆分（docs/design/32 §六）仍为可选（R8 隔离已做，见 docs/archive/11-plugin-market.md §6.2）。
-  3. **旧一轮备忘记事（2026-12-13，均已了结）**：组合根拆分 / PR #5 / 托盘图标目检 / 覆盖补测 /
-     CI `--gdi-probe` 全过上收；其余 dependabot 分支（checkout-7 / setup-dotnet-6 / NuGet 五支）未动，下次盘点。
-
-  1. ~~组合根拆到 1200~~ **已完成（2026-12-13 同日晚）**：启动编排 → `SingleInstanceCoordinator`、
-     命令行自更新 → `UpdateCommandRunner`（+ `VelopackUpdateService.FromOptions`）、
-     开发模式 → `DevModeCoordinator`，`BuildApplication` 尾部抽成 `RunStartupSequence`，
-     `DpiAt`（纯逻辑）下沉 Core `DisplayDpiLookup`（带单测）、环境错误弹窗抽成 `Windows/EnvironmentErrorDialog`；
-     组合根 1427 → 1184 行，**门禁预算已降到 1200**（check.ps1 / 本文档 / docs/design/32 同步改）。
-     启动链路冒烟全过：主实例启动+自动接管 / 二次实例交接两侧 / `--update-now` 退出红线 / `--dev-sim` /
-     设置窗口逐页（`tools/smoke/settings-pages.ps1`）。下一批拆分候选见 docs/design/32 §六
-     （BuildApplication 主体的插件栈 / 接管引擎 / 托盘装配 —— 要搬字段所有权，风险高，单独一轮）；
-  2. ~~托盘图标真实托盘目检~~ **已过（2026-12-13 用户真机目检）**：两态辨识、边缘锐利度、
-     点击热区居中、溢出区弹层、浅色任务栏都没问题 —— **待办清单已清零**。
-     下一轮起点自选：docs/design/32 §六 的组合根下一批拆分候选（插件栈 / 接管引擎 / 托盘装配，风险高），
-     或 docs/research/09 的 `PluginManifest` 负路径补测（不急）。
-  已完成（2026-12-13 同日）：**补测**（原 #3）—— CursorClipDepth / WindowGuardRunner / IPeriodicTimer 拉到 100%，
-  NetProxy 到 70.5%（残余是真实网络连接路径），现状与剩余项见 [docs/research/09](docs/research/09-coverage-baseline.md)；
-  **CI `--gdi-probe` 首跑观察**（原 #2）—— 挖出并修掉 4 个叠加 bug（ci.yml 内联中文炸 PowerShell 解析 /
-  「菜单重建」「光标换图」段在无 shell 会话硬崩 / 包装脚本裸 & 调 GUI 程序不等待致永远红），
-  **CI 已全绿且保留该步骤**（“不稳就撤”不成立，红的是脚本不是门禁）。
-  杂项备忘（已了结 2026-12-13 同日晚）：**Dependabot PR #5（actions/upload-artifact 4→7）已合并**
-  （rebase 到新 main 后 CI 绿才合的；顺手清掉了「挂在旧 ci.yml 上不绿」的遗留）。
-  其余 dependabot 分支（checkout-7 / setup-dotnet-6 / NuGet 五支）**未动**，下次盘点；
-  收工状态（2026-12-13）：组合根拆分 + PR #5 + 托盘目检均已了结并推送，git 工作区干净，CI 绿。
-  已结案（别再当 bug 报）：副屏卡片偏小（用户 2026-12-10 手动调过，正常）；
-  `--dev-preview` 预览窗「单屏环境下创建后被隐藏」（多屏环境实测可见，是环境问题）。
+  - **月历 2028+ 放假安排待补**：`HOLIDAY_SCHEDULES` 只有 2025–2027 官方安排，
+    2028 年及以后回退到法定当天（v1.28.0）。
+  - **Token 用量真实 Key 只验过 MiniMax**：其余 6 家（含 GLM 的非 Bearer 鉴权）
+    需真实 Key 复验（v1.29.x）。
+  - **插件市场残留（用户数据，未获删授权）**：`%APPDATA%\ScreenMate\plugin-market`
+    已不再读写但目录还在；GitHub 远程仓库 `ScreenMate-Plugins` 待用户自行归档 / 删除（v1.29.3）。
+  - **已知覆盖盲区（永久限制，不是待办）**：插件 iframe 越权调管理桥的路径
+    只能在单测层覆盖 —— CDP 的 target 列表不暴露 iframe。
+- **可选后续（都不阻塞）**：
+  - 真 4K 显示器目检 / 真副屏接管回归（`tools\regression\real-screen-regression.ps1`）；
+    没有 4K 屏时用 `tools\perf-probe.ps1` 测 4K 等效面积（`--size` 是物理像素）。
+  - 全屏应用盖住副屏时的「遮挡暂停」检测（当时评估易误报，未做）。
+  - 可选性能优化（当前不是瓶颈）：`system.stats` 宿主推送代替每卡轮询、桥处理移出 UI 线程。
+  - 组合根下一批拆分（docs/design/32 §六：插件栈 / 接管引擎 / 托盘装配）——
+    **要搬字段所有权，风险高，单独一轮**；`App.xaml.cs` 现 **1200 行正好顶在门禁上限（零余量）**，
+    `Interop/CursorSlotSwapper.cs` 599 行也只剩 1 行余量 → **动这两处前先想清楚，别默默调大上限**。
+- **已结案（别再当 bug 报）**：
+  - 副屏卡片偏小 —— 用户 2026-12-10 手动调过，正常；
+  - `--dev-preview` 预览窗「单屏环境下创建后被隐藏」—— 多屏环境实测可见，是环境问题。
 - **不做：winget 分发**（2026-11-28 用户决定）：新包入库要 winget-pkgs 维护者人工 approve，
   我们控制不了节奏，维护成本不划算 → 已关掉两个 PR（#491687 / #491790），清单与提交脚本已删除。
   分发只留两条路：**GitHub Releases 安装包** + **应用内检查更新**（Velopack 差分包）

@@ -37,7 +37,7 @@
 | 42 | [插件规范（v1）](design/42-plugin-standard.md) | 现行 | **插件规范唯一权威**：manifest / 能力白名单 / 动态响应与弹性布局 / 主题与深浅色 / 安全边界 / 门禁 |
 | 02 | [插件 API v1](design/02-plugin-api-v1.md) | 现行 | **契约文档**（插件作者视角）：manifest、生命周期、数据桥、托盘通道、主题（规范冲突以 42 为准） |
 | 03 | [插件管理](design/03-plugin-management.md) | 现行 | 导入 / 排序 / 卸载 |
-| 04 | [插件生态](design/04-plugin-ecosystem.md) | 现行 | `net.fetch` 补齐、内置插件扩充、模板 |
+| 04 | [插件生态](design/04-plugin-ecosystem.md) | 部分现行 | `net.fetch` 契约与安全边界、插件模板与打包导入（现行）；内置插件清单已过时（现行 5 个，以 42 为准） |
 | 12 | [Token Plan 用量插件](design/12-token-usage-plugin.md) | 现行 | 宿主代持密钥 + 7 家国内厂商 + 配额账本 / 配速条（v2.1.0）+ 设置页密钥只列在用、下拉框添加（v2.2.0） |
 | 29 | [托盘信息区回退到系统 tooltip](design/29-tray-tooltip-fallback.md) | 现行 | 托盘展示层的**当前实现**；内容模型与插件通道沿用 25 的设计 |
 | 33 | [系统监控插件（GPU / 温度 / 风扇）](design/33-system-monitor-plugin.md) | 现行 | 各指标的数据源分工（DXGI / PDH / nvidia-smi / WMI）、LUID 关联键、采样不卡 UI、v2.1 遥测车道 + 每条指标自己的趋势 |
@@ -89,7 +89,7 @@
 | — | [回归原始报告](research/regression-reports/README.md) | 现行 | 每次真机回归跑出来的断言表（`.pi/` 不进版本库，有价值的要归档到这里） |
 | 07 | [真机回归清单：v1.6.0 之后](research/07-regression-checklist-v1.7plus.md) | 现行 | **手动回归清单**：脚本覆盖不到的部分逐条列出（手工步骤 + 通过标准） |
 | 06 | [光标跨屏溢出调研](research/06-cursor-spill-across-monitors.md) | 现行 | MPO 硬件光标平面的根因分析 |
-| 09 | [覆盖率基线与补测优先级](research/09-coverage-baseline.md) | 现行 | 2026-12-13 基线 89.9%；补测优先级（NetProxy 安全边界第一）与合理盲区清单 |
+| 09 | [覆盖率基线与补测优先级](research/09-coverage-baseline.md) | 现行 | 2026-12-21 实测 90.3%（数字以 `-Coverage` 当场输出为准）；补测优先级（NetProxy 安全边界第一）与合理盲区清单 |
 | 10 | [规模化到 100 张插件卡片](research/10-scale-to-100-plugins.md) | 现行 | 100 卡 + 全局光效 + 4K@60 的架构评估与改造方案：单次模糊、Shadow DOM 隔离、SDK v2 批量桥、托管定时器、光效层、动画预算 |
 
 ## 归档（`docs/archive/`）

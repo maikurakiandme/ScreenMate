@@ -52,7 +52,8 @@
 
   // Alt+点击在 Chromium 里等于「下载链接」。副屏上必须按住 Alt 才能操作，
   // 用户很容易误触下载，所以这里在捕获阶段拦掉（阻止默认行为 + 阻止冒泡）。
-  // 网页壁纸是独立文档，拦不到 → 靠 iframe 的 sandbox（不带 allow-downloads）屏蔽。
+  // 只管得到宿主文档：插件内容在各自的独立源 iframe 里（R8 隔离，见 docs/design/42），
+  // 跳源文档的事件拦不到，插件自己的链接行为由它负责。
   document.addEventListener(
     "click",
     function (e) {

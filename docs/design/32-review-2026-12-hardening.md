@@ -43,11 +43,20 @@
 
 - 顶层导航白名单 = 四个虚拟主机（`screenmate.local` / `.user.local` / `.data.local` / `.wall.local`）；
   其余 `Cancel` 并记日志。**iframe 不受影响**（走 `FrameCreated`），所以网页壁纸照常工作。
+
+  > **2026-12-19 更新（R8 隔离后，下面两段的描述已是旧状态）**：
+  > `screenmate.user.local` 已删；**网页壁纸 2026-12-12 已删**（壁纸只剩图片 / 文件夹轮播 / 网络壁纸）；
+  > 顶层导航只许停在内置 / 数据 / 壁纸主机，**插件 iframe 改由 `PluginFrameHost` 自己的
+  > `NavigationStarting` 守卫（只许停在它自己的 `/__sm/frame.html`）**。
+  > **导航守卫与写入口收敛这些不变式本身仍现行且必须遵守**，只是上面例举的主机名与壁纸形态过时了；
+  > 现行完整描述见 AGENTS「WebView2 顶层导航只许停在虚拟主机上」与 R8 隔离条目。
 - `NewWindowRequested` 一律 `Handled = true`（副屏上凭空弹浏览器窗口不是用户想要的行为）。
 - `index.html` 的 CSP：`script-src` 只放两个插件主机（远程脚本注入直接失效）；
   `style-src` 必须带 `'unsafe-inline'`（token-usage 用 innerHTML 拼 `style="width:…"`）；
   `frame-src *`（网页壁纸是任意站点的沙箱 iframe）；`connect-src` 只放虚拟主机
   （插件的远程请求全部走宿主桥，不直连）。
+  **（R8 后已改：`frame-src` 只留 `https://*.screenmate.local`（通配符只能是最左标签），
+  `script-src` 不再要 `blob:`；插件内容各自跑在独立源 iframe 里、自带 CSP。）**
 - **出问题怎么查**：诊断模式下页面自检会输出 `csp` 字段（`securitypolicyviolation` 事件记录）。
 
 ## 四、设置写入（不变式）

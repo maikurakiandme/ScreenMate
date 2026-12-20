@@ -57,7 +57,7 @@ body {
   box-sizing: border-box;
   min-height: 100%;
   align-content: start;
-  /* 网格空白处不吃指针，点击穿过到壁纸层（网页壁纸解锁后可交互）；插件卡片自行接收。 */
+  /* 网格空白处不吃指针，点击穿过到壁纸层；插件卡片自行接收。 */
   pointer-events: none;
 }
 

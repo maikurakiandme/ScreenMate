@@ -97,17 +97,21 @@ Windows 常驻托盘小工具：**外接显示器时，让其他软件都以为�
   它的参数、密钥、位置都在自己的页里（图标 + 名称 + id + 版本 + 说明，一眼分得清）。
 - 插件设置存放在 `%APPDATA%\ScreenMate\plugin-settings\`，插件本体在 `%APPDATA%\ScreenMate\user-plugins\`。
 
-### Token 用量（MiniMax / 小米 MiMo）
+### Token 用量（7 家国内厂商）
 
-内置插件，看你的 AI 编程套餐（M Plan / Token Plan）还剩多少额度：
+内置插件，看你的 AI 编程套餐还剩多少额度。支持 **MiniMax、小米 MiMo、智谱 GLM、Kimi Code、阶跃星辰、DeepSeek、Kimi 开放平台**：
 
-- 设置 → 插件 → **Token 用量** → 填 MiniMax 订阅 Key 与 MiMo Token Plan Key（各点「打开控制台」去复制）；- 副屏上分块显示两家用量：MiniMax 看 5 小时窗口与周窗口，MiMo 看本月 Credits 余量，
-  带重置倒计时，剩余不足 10% 会亮「⚠ 额度将尽」；
+- **配置**：设置 → 插件 → **Token 用量** →「添加密钥」下拉框选厂商 → 粘贴 Key（每条都有「打开控制台」链接去复制）。
+  列表只留你在用的厂商，没配过的收进下拉框。
+- **显示**：副屏卡片是「配额账本」——窗口名 + 剩余大数字 + 配速条（实心 = 已用，幽灵段与白竖线 = 时间进度），
+  带重置倒计时，剩余不足 10% 会亮「⚠ 额度将尽」。
+- **两类额度分开看**：按周期计额的厂商（MiniMax 的 5 小时与周窗口、MiMo 的 Token Plan、智谱 GLM、Kimi Code）画配速条；
+  按余额计费的厂商（阶跃星辰 / DeepSeek / Kimi 开放平台）只显示余额与明细，不拿余额冒充时间进度。
+- **不用选区域**：MiniMax 这类厂商的国内 / 国际端点由程序自动依次尝试，选错地区不会再让 Key 失效。
 - **Key 不会被插件拿到**：由 ScreenMate 用 Windows DPAPI 加密存在本机（`%APPDATA%\ScreenMate\secrets\`），
   只有查询结果会交给插件显示；日志里也不记录 Key。
 - **Key 只在白名单接口上使用**：带 Key 的请求只能发往插件自己声明的 URL 前缀（如用量查询接口），
   并有频率上限（30 次 / 10 分钟）；插件请求内网地址或跳转到内网会被直接拒绝。
-- 区域要选对（MiniMax 国内/国际、MiMo 中国/新加坡），选错会提示 Key 无效。
 
 ### 内容预设（场景）
 

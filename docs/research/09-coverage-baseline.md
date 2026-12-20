@@ -1,6 +1,8 @@
 # 09 覆盖率基线与补测优先级（2026-12-13）
 
-> 结论先行：**总行覆盖率 91.2%（Core / Content / Plugins；App 层按设计不测）**，整体健康。
+> 结论先行：**总行覆盖率 90.3%（Core / Content / Plugins；App 层按设计不测）**，整体健康。
+> （2026-12-21 实测重测：1173 项全过下量得 90.3%。旧记录的 91.2% / 89.9% 都是不同时间点的快照，
+> 会随代码与测试增长漂 —— **以 `tools/check.ps1 -Coverage` 的当场输出为准，不要把数字当常量引用**。）
 > 二轮补测（2026-12-13 同日）已把前三优先级做掉：`CursorClipDepth` / `WindowGuardRunner` / `IPeriodicTimer` 拉到 100%，
 > `SystemSnapshot` 到 75%，`NetProxy` 到 70.5%（残余是真实网络连接路径，见下）。
 > 剩余盲区集中在 **`NetProxy` 连接路径** 与 `PluginManifest` 负路径；

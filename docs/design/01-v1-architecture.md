@@ -8,8 +8,10 @@
 > **2026-11-29 核对**：下表是 v1 设计当时的范围快照，现状有几处已变：
 > 「不做」列的**布局拖拽编辑器**已在 v1.3.0 实现、v1.3.1 重做（design/13、14）；
 > **专业模式（v2）**随「只支持一块外屏」决策整体作废，不再是路线备选；
-> 内置插件已从 2–3 个扩到 **7 个**（+calendar、countdown、todo、weather、token-usage）；
-> **插件市场 / 在线分发**确认不做。
+> 内置插件现为 **5 个**（clock / calendar / sysmon / weather / token-usage）——
+> 曾计划过的 `countdown`（倒数日）已随 v1.27.0 删除，`todo`（待办）从未落地；
+> **插件市场 / 在线分发**确认不做（2026-12-19 连同方案一并删除，见 [archive/11](../archive/11-plugin-market.md)）。
+> 壁纸只剩**图片 / 文件夹轮播 / 网络壁纸**（视频与网页壁纸 2026-12-12 删除，见 [archive/04](../archive/04-video-decode-pipeline.md)、[archive/06](../archive/06-web-wallpaper.md)）。
 
 | 做 | 不做（后续版本） |
 |---|---|
@@ -64,7 +66,7 @@
 | ScreenContainer | ScreenMate.App | 副屏全屏无边框置顶窗口；z 序管理（压过任务栏）；宿主窗口区域挖空 |
 | Dashboard | frontend/ | 仪表盘页（HTML/JS/CSS）：布局引擎、插件宿主、壁纸图层 |
 | ScreenMate.Plugins | ScreenMate.Plugins | 插件加载器、JS 桥（数据/设置/事件）、权限与生命周期 |
-| ContentEngines | ScreenMate.Content | 图片轮播、网页壁纸、视频背景层（仪表盘页内 <video>，系统硬解）；内容类型→引擎映射（借 Sucrose 形态） |
+| ContentEngines | ScreenMate.Content | 图片轮播（单张 / 文件夹 / 网络壁纸）；内容类型→引擎映射。~~网页壁纸、视频背景层~~ 2026-12-12 已删（[archive/06](../archive/06-web-wallpaper.md)、[archive/04](../archive/04-video-decode-pipeline.md)） |
 | HostedAppManager | ScreenMate.Content | 宿主应用：选定、搬到副屏（去边框/定位/提 z 序）、守卫放行、退出还原 |
 | SettingsStore | ScreenMate.Core | %APPDATA%\ScreenMate\settings.json + 插件设置；原子写入 |
 
