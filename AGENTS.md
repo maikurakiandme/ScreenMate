@@ -13,11 +13,11 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布版本 v1.29.3**（2026-12-19 发布：**补丁版**——删除插件市场相关功能：设置 → 插件页市场区 / 索引仓库 / 来源记录 / 市场探针 `--market-probe` / `--market-source` / 版本选择窗口全移除；本地导入保留同 id 升级替换 + 失败回滚（`PluginInstaller`，去掉 `PluginInstallOptions` 与 sha256 校验）；manifest 删除可选 `screenshot` 字段与校验；原方案归档 docs/archive/11-plugin-market.md，docs/design/42 §十 改为已删除说明）；
-  上一版 v1.29.2 为补丁版——Token 用量设置页密钥管理重做（只列在用的厂商 + 下拉框添加，`token-usage` 2.2.0）；
-  更早 v1.29.1 系统监控 v2.1.0（遥测车道）+ Token 用量 v2.1.0（配额账本）/ v1.29.0 用量 v2.0.0 / 系统监控 v2.0.0 / 天气 3.5.0 / v1.28.0 时钟极简大字 + 月历农历节日 / v1.27.x 时钟月历拟物重做 / v1.26.0 天气 v8 / v1.25.0 智能卡片底色 / v1.24.0 网络壁纸 v2 / v1.23.x 天气迭代 / v1.20~1.21 插件市场（已删）/ v1.19 R8 隔离与插件规范，
+- **阶段**：v1 功能维护期；**当前已发布版本 v1.30.0**（2026-12-19 发布：**功能版**——默认仪表盘：`Core/Settings/DefaultDashboard` 按副屏 CSS 视口生成默认布局（标准 / 紧凑两套几何，竖屏回退网格）+ 默认外观 + 内置 5 插件顺序与启用 + 必应壁纸，首装 `ApplyFresh` 不写盘；设置 → 显示「恢复默认仪表盘」（`SettingsWindow.RestoreDefaultDashboard` 事务化）；卡片默认不透明度 90→76、智能卡片底色默认开（docs/design/47）；sysmon 2.1.1（dense 阈值 430））；
+  上一版 v1.29.3 为补丁版——删除插件市场（原方案归档 docs/archive/11-plugin-market.md）；
+  更早 v1.29.2 Token 用量密钥管理重做 / v1.29.1 系统监控遥测车道 + Token 配额账本 / v1.29.0 用量 v2.0.0 / 天气 3.5.0 / v1.28.0 时钟极简大字 + 月历农历节日 / v1.27.x 时钟月历拟物重做 / v1.26.0 天气 v8 / v1.25.0 智能卡片底色 / v1.24.0 网络壁纸 v2 / v1.23.x 天气迭代 / v1.20~1.21 插件市场（已删）/ v1.19 R8 隔离与插件规范，
   **更早见 [CHANGELOG.md](CHANGELOG.md)**），
-  **开发中的版本号 `1.29.4-dev`**（csproj 里的 `<Version>`）。
+  **开发中的版本号 `1.30.1-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -46,6 +46,19 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   与会话内墨迹（分段 + 动态内缩按设计工作，热点实测可达离接缝 3px）；
   可复现探针 `tools/regression/cursor-boundary-probe.ps1`，见 docs/research/07。
 - **下一轮待办（2026-12-19 收工交接，按优先级）**：
+  - **已完成并随 v1.30.0 发布（2026-12-19）：默认仪表盘（功能版，用户拍板动第二位）**：
+    `Core/Settings/DefaultDashboard`（纯逻辑 + `DefaultDashboardTests` 46 项）：`BuildLayout` 标准（高 ≥1040，L7 结构）/
+    紧凑（三列 C 结构）两套像素几何，竖屏 / 过小 / 校验失败回退网格；`Apply`（外观 + 内置插件顺序启用，保留壁纸与第三方）/
+    `ApplyFresh`（+ 必应壁纸）/ `CssViewport`（物理 ÷ DPI/96，无副屏回退 1920×1080）；
+    `CardAppearance` 默认不透明度 90→76、智能底色默认开；首装在 `App.xaml.cs` 调 `ApplyFresh` 不写盘；
+    设置 → 显示「恢复默认仪表盘」经 `SettingsWindow.RestoreDefaultDashboard` 事务化（同一草稿 Capture→Apply→落盘→重建插件页→回填→OnSaved）；
+    sysmon 2.1.1（`is-dense` 阈值 300→430、`.sm-lanes` space-between）；
+    探针 `--layout-shot`（`Diagnostics/LayoutShotProbe.cs`）保留并登记（布局 / 观感视觉回归用，不可并行）；
+    验证：`tools/check.ps1` 全绿（1173 .NET / 211 前端）；探针截图确认 1600×900（Token 372 高无滚动条，340 会出已回写公式+文档+单测）
+    与 1920×1080 两套默认布局观感干净；发版走 `release.ps1 -Publish -Yes`（4 附件齐全、Release URL 校验通过），
+    delta 1.29.3→1.30.0 **6.38s 基包对上**，正式实例已升级到 v1.30.0 并自动拉起（5 个插件加载正常）。
+    **剩余观察**：真机首装路径（无 settings.json 启动）与「恢复默认仪表盘」真机点击流未跑（单测层已覆盖逻辑）；
+    1536×864 紧凑档未截图目检（sysmon 428 < 430 收趋势属预期）。
   - **已完成并随 v1.29.3 发布（2026-12-19）：删除插件市场相关功能**：
     删除 `PluginMarketClient/Index/Rules/Service`、`InstalledPluginStore`、`PluginMarketCoordinator`、`MarketProbe`、
     `PluginsPage.Market.cs`、`PluginVersionPickerWindow`、`PluginMarketTests`、`tools/build-market-index.py`；
