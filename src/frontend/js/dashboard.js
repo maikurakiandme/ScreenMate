@@ -2004,17 +2004,82 @@
   // （视频与网页壁纸 2026-12-12 已删：那时还有页内 <video> / <iframe> 两套分支，见 docs/archive/06-web-wallpaper.md。）
   const wallpaper = wallpaperEl;
 
+  // 壁纸交叉淡化：新图预加载完成后叠一层 .sm-wallpaper-fade 覆盖层淡入，
+  // 淡完提交为底图并移除覆盖层（样式与时长 token 在 dashboard.css）。
+  // 三条直切豁免：首次上图（没有旧图可淡）、系统「减少动态效果」、预加载失败。
+  // 与 dashboard.css 的 --duration-ultra-slow 保持一致（改一处要同步另一处）。
+  const WALLPAPER_FADE_MS = 500;
+  let wallpaperCurrentUrl = "";
+  let wallpaperFadePending = null; // { url, fit, overlay, timer }
+  let wallpaperReqSeq = 0;         // 预加载竞态：onload 回来时序号过期就丢弃
+
+  function wallpaperFadeSupported() {
+    if (typeof Image === "undefined") return false;
+    return !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function commitWallpaper(url, fit) {
+    wallpaperCurrentUrl = url;
+    wallpaper.style.backgroundImage = 'url("' + url + '")';
+    wallpaper.style.backgroundSize = fit === "contain" ? "contain" : "cover";
+  }
+
+  // 提交进行中的淡化（连续切换 / 清空壁纸时先收尾，不叠第二层覆盖）。
+  function finishWallpaperFade() {
+    const pending = wallpaperFadePending;
+    wallpaperFadePending = null;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    if (pending.overlay && pending.overlay.parentNode) pending.overlay.remove();
+    commitWallpaper(pending.url, pending.fit);
+  }
+
   window.ScreenMate.on("wallpaperChanged", function (payload) {
     if (!payload || !payload.url) return;
-    wallpaper.style.backgroundImage = 'url("' + payload.url + '")';
-    wallpaper.style.backgroundSize = payload.fit === "contain" ? "contain" : "cover";
+    if (payload.url === wallpaperCurrentUrl && !wallpaperFadePending) return;
+    // 数据侧立即生效（取色作废 / 卡片外观 / 预烤模糊）——只有「画面换图」走淡化。
     // 旧壁纸的取色结果立即作废（新图加载完由 CardBackdrop 的调色板回调补上）。
     wallpaperPalette = null;
     applyCardLook();
     // 预烤模糊纹理（--card-backdrop）+ 智能底色取色：同一次加载里做完。
     if (window.CardBackdrop) window.CardBackdrop.apply(payload.url);
+
+    finishWallpaperFade();
+    const seq = ++wallpaperReqSeq;
+
+    const fit = payload.fit === "contain" ? "contain" : "cover";
+    if (!wallpaperCurrentUrl || !wallpaperFadeSupported()) {
+      commitWallpaper(payload.url, fit);
+      return;
+    }
+
+    // 预加载新图：失败就直切（壁纸不能因为淡化卡在上一个）。
+    const img = new Image();
+    img.onerror = function () {
+      if (seq !== wallpaperReqSeq) return;
+      commitWallpaper(payload.url, fit);
+    };
+    img.onload = function () {
+      if (seq !== wallpaperReqSeq) return; // 预加载期间已被更新的切换取代
+      const overlay = document.createElement("div");
+      overlay.className = "sm-wallpaper-fade";
+      overlay.style.backgroundImage = 'url("' + payload.url + '")';
+      overlay.style.backgroundSize = fit;
+      wallpaper.appendChild(overlay);
+      void overlay.offsetWidth; // 强制回流，让 opacity 过渡从 0 起步
+      overlay.style.opacity = "1";
+      const pending = { url: payload.url, fit: fit, overlay: overlay, timer: 0 };
+      wallpaperFadePending = pending;
+      pending.timer = setTimeout(function () {
+        if (wallpaperFadePending === pending) finishWallpaperFade();
+      }, WALLPAPER_FADE_MS + 100);
+    };
+    img.src = payload.url;
   });
   window.ScreenMate.on("wallpaperCleared", function () {
+    finishWallpaperFade();
+    wallpaperReqSeq++;
+    wallpaperCurrentUrl = "";
     wallpaper.style.backgroundImage = "";
     wallpaperPalette = null;
     applyCardLook();

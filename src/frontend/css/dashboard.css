@@ -46,6 +46,18 @@ body {
   border: 0;
 }
 
+/* 壁纸交叉淡化的覆盖层（dashboard.js 在 wallpaperChanged 时叠上、淡完移除）。
+   时长用动效 token 的最慢档，JS 侧的 WALLPAPER_FADE_MS 与它保持一致。 */
+#wallpaper-layer .sm-wallpaper-fade {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transition: opacity var(--duration-ultra-slow) var(--easing-standard);
+  pointer-events: none;
+}
+
 .grid {
   position: absolute;
   inset: 0;
@@ -856,7 +868,8 @@ body.sm-editing #wallpaper-layer img {
   .plugin.sm-editable .sm-card-remove,
   .sm-add-plugin-row,
   .sm-fill,
-  .tu-fill {
+  .tu-fill,
+  #wallpaper-layer .sm-wallpaper-fade {
     transition: none;
   }
 }

@@ -224,6 +224,10 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **轮播间隔走 `Core/Settings/WallpaperInterval`**（纯逻辑有单测）：预设 + 自定义（秒 / 分钟 / 小时），
     预设只留常用的 5 档（1 / 5 / 10 / 30 分钟、1 小时），范围 5 秒 ~ 24 小时；
     存储仍是秒（`WallpaperIntervalSeconds`，不改 settings schema）。
+  - **壁纸切换是交叉淡化，不是硬切**（2026-12-21，纯前端）：`dashboard.js` 的 `wallpaperChanged`
+    预加载新图后叠 `.sm-wallpaper-fade` 覆盖层淡入再提交；数据侧（取色 / 预烤模糊 / 卡片外观）仍同步立即生效。
+    **淡化时长两处维护**：JS 的 `WALLPAPER_FADE_MS` 与 dashboard.css 的 `--duration-ultra-slow`，改一处必须同步另一处；
+    首图 / 预加载失败 / 系统「减少动态效果」三条豁免直切，别为了效果阻塞壁纸链路。
   - **设计规范只有一份：docs/design/40**（2026-12-10 起；38 / 39 是过程记录）。
     下面几条是它里最容易被违反的硬线：
     ① **颜色取值只能引用 `Core/Themes/ThemeRamps.cs`**（官方 global token 色阶表），

@@ -433,6 +433,23 @@ function bootDashboard(options = {}) {
       observe() {}
       disconnect() {}
     },
+    // 假 Image：设 src 后异步触发 onload（dashboard.js 壁纸交叉淡化的预加载用）。
+    Image: class {
+      constructor() {
+        this.onload = null;
+        this.onerror = null;
+        this._src = "";
+      }
+      get src() {
+        return this._src;
+      }
+      set src(v) {
+        this._src = String(v);
+        setTimeout(() => {
+          if (this.onload) this.onload();
+        }, 0);
+      }
+    },
     matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
     innerWidth: 1920,
     innerHeight: 1080,
@@ -735,4 +752,47 @@ test("自由布局：重新启用的插件自动补位不与已有卡片重叠�
   );
   assert.equal(rectsOverlap(cal, rectFromStyle(clock)), false, "不应叠在时钟上");
   assert.equal(rectsOverlap(cal, rectFromStyle(weather)), false, "不应叠在天气上");
+});
+
+// ---- 壁纸交叉淡化：轮播换图不再硬切（首图直切；淡化期间底图仍是旧图；连续切换不残留覆盖层）----
+test("壁纸交叉淡化：首图直切，后续切换叠覆盖层淡入后提交，连续切换与清空不残留", async (t) => {
+  const env = bootDashboard();
+  t.after(() => env.dispose());
+  await sleep(20);
+
+  const wallpaper = env.dom.wallpaper;
+
+  // 第一张壁纸：没有旧图可淡 → 直切，不叠覆盖层。
+  env.emit("wallpaperChanged", { url: "https://screenmate.wall.local/a.jpg", fit: "cover" });
+  assert.match(wallpaper.style.backgroundImage, /a\.jpg/);
+  assert.equal(wallpaper.querySelector(".sm-wallpaper-fade"), null);
+
+  // 第二张：预加载完成 → 叠覆盖层淡入；淡化期间底图仍是旧图，淡完提交并移除覆盖层。
+  env.emit("wallpaperChanged", { url: "https://screenmate.wall.local/b.jpg", fit: "cover" });
+  await sleep(30);
+  const overlay = wallpaper.querySelector(".sm-wallpaper-fade");
+  assert.ok(overlay, "第二张壁纸应先叠覆盖层淡入");
+  assert.match(overlay.style.backgroundImage, /b\.jpg/);
+  assert.match(wallpaper.style.backgroundImage, /a\.jpg/, "淡化期间底图应仍是旧壁纸");
+
+  await sleep(700);
+  assert.equal(wallpaper.querySelector(".sm-wallpaper-fade"), null, "淡完应移除覆盖层");
+  assert.match(wallpaper.style.backgroundImage, /b\.jpg/);
+
+  // 连续切换：c 正在淡入时 d 到达 → 先提交 c，再淡 d；最终不残留覆盖层。
+  env.emit("wallpaperChanged", { url: "https://screenmate.wall.local/c.jpg", fit: "cover" });
+  await sleep(30);
+  env.emit("wallpaperChanged", { url: "https://screenmate.wall.local/d.jpg", fit: "cover" });
+  assert.match(wallpaper.style.backgroundImage, /c\.jpg/, "新切换应先提交上一次的淡化");
+  await sleep(30);
+  const overlayD = wallpaper.querySelector(".sm-wallpaper-fade");
+  assert.ok(overlayD && /d\.jpg/.test(overlayD.style.backgroundImage));
+  await sleep(700);
+  assert.equal(wallpaper.querySelectorAll(".sm-wallpaper-fade").length, 0, "不应残留覆盖层");
+  assert.match(wallpaper.style.backgroundImage, /d\.jpg/);
+
+  // 清空壁纸：覆盖层与底图都清干净。
+  env.emit("wallpaperCleared", {});
+  assert.equal(wallpaper.style.backgroundImage, "");
+  assert.equal(wallpaper.querySelectorAll(".sm-wallpaper-fade").length, 0);
 });
