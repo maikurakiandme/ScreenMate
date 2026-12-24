@@ -180,18 +180,48 @@ public class UsageSectionMapperTests
         Assert.False(UsageSectionMapper.Build(providers, Now).Single().Entries[0].Low);
     }
 
-    // ---- 时间进度（2026-12-24：托盘条形的时间标记） -------------------------
+    // ---- 时间进度（2026-12-24：托盘条形的时间标记，按小时/天向上取整） -----------
 
     [Fact]
-    public void ElapsedPercent_知道周期时长与重置时刻_算时间进度()
+    public void ElapsedPercent_按小时向上取整_第几小时就是几分之几()
     {
-        // 重置 12:34、周期 5h → 起点 07:34；当前 10:00 → 已过 2h26m / 5h = 146/300 ≈ 48.67%。
+        // 5h 窗口：重置 12:34 → 起点 07:34；Now 10:00 已过 2h26m → 已进入第 3 小时 → 3/5 = 60%。
         var window = new UsageWindow("5h", 60, 40, ResetToday, Duration: TimeSpan.FromHours(5));
+        var start = ResetToday - TimeSpan.FromHours(5);
 
-        var elapsed = UsageSectionMapper.ElapsedPercent(window, Now);
+        Assert.Equal(60, UsageSectionMapper.ElapsedPercent(window, Now)!.Value, precision: 6);
 
-        Assert.NotNull(elapsed);
-        Assert.Equal(146.0 / 300.0 * 100, elapsed!.Value, precision: 6);
+        // 刚好在起点也算第 1 小时；起点后 5 分钟同样；刚好整 1 小时仍算第 1 小时，再过 1 秒才进第 2 小时。
+        Assert.Equal(20, UsageSectionMapper.ElapsedPercent(window, start)!.Value, precision: 6);
+        Assert.Equal(20, UsageSectionMapper.ElapsedPercent(window, start + TimeSpan.FromMinutes(5))!.Value, precision: 6);
+        Assert.Equal(20, UsageSectionMapper.ElapsedPercent(window, start + TimeSpan.FromHours(1))!.Value, precision: 6);
+        Assert.Equal(40, UsageSectionMapper.ElapsedPercent(window, start + TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1))!.Value, precision: 6);
+    }
+
+    [Fact]
+    public void ElapsedPercent_超过24小时的窗口按天向上取整_第一天约7分之1()
+    {
+        // 周窗口：重置 12-01 00:00 → 起点 11-24 00:00。
+        var window = new UsageWindow("周", 30, 70, ResetNextMonth, Duration: TimeSpan.FromDays(7));
+        var start = ResetNextMonth - TimeSpan.FromDays(7);
+
+        // 第 1 天（起点后 1 小时）→ 1/7 ≈ 14.29%。
+        Assert.Equal(100.0 / 7, UsageSectionMapper.ElapsedPercent(window, start + TimeSpan.FromHours(1))!.Value, precision: 6);
+
+        // Now = 11-29 10:00 → 已过 5d10h → 已进入第 6 天 → 6/7 ≈ 85.71%。
+        Assert.Equal(600.0 / 7, UsageSectionMapper.ElapsedPercent(window, Now)!.Value, precision: 6);
+    }
+
+    [Fact]
+    public void ElapsedPercent_不足1小时的窗口_仍用连续比例()
+    {
+        var window = new UsageWindow("30m", 10, 90, ResetToday, Duration: TimeSpan.FromMinutes(30));
+
+        // 重置 12:34、周期 30m → 起点 12:04；Now 11:49 已过 -15min → 0（未到起点算 0）。
+        Assert.Equal(0, UsageSectionMapper.ElapsedPercent(window, Now));
+
+        var start = ResetToday - TimeSpan.FromMinutes(30);
+        Assert.Equal(50, UsageSectionMapper.ElapsedPercent(window, start + TimeSpan.FromMinutes(15))!.Value, precision: 6);
     }
 
     [Fact]
@@ -227,15 +257,51 @@ public class UsageSectionMapperTests
 
         var sections = UsageSectionMapper.Build(providers, Now);
 
-        Assert.Equal(146.0 / 300.0 * 100, sections[0].Entries[0].ElapsedPercent!.Value, precision: 6);
+        Assert.Equal(60, sections[0].Entries[0].ElapsedPercent!.Value, precision: 6);
         Assert.Null(sections[1].Entries[0].ElapsedPercent);
     }
 
+    // ---- 有时间进度的行不再写重置文案（2026-12-24 用户要求） -------------------
+
     [Fact]
-    public void 端到端_从MiniMax响应到托盘提示_条形带时间标记且用光不挂警告()
+    public void Build_有时间进度标记的行_不再写重置文案()
     {
-        // ResetToday（12:34）作为 5h 窗口重置时刻；Now（10:00）→ 时间进度 ≈48.67%
-        // → 标记落 index 4；用量 100%（--% + 满格）→ 不挂 ⚠。
+        var providers = new[] { Minimax(new UsageWindow("5h", 43, 57, ResetToday, Duration: TimeSpan.FromHours(5))) };
+
+        var entry = UsageSectionMapper.Build(providers, Now).Single().Entries[0];
+
+        Assert.NotNull(entry.ElapsedPercent);
+        Assert.Null(entry.Text); // 以前是 "12:34重置"
+    }
+
+    [Fact]
+    public void Build_有时间进度但带附加文案_只保留附加文案()
+    {
+        var providers = new[]
+        {
+            Minimax(new UsageWindow("5h", 43, 57, ResetToday, Duration: TimeSpan.FromHours(5), Detail: "剩 100 Credits")),
+        };
+
+        var entry = UsageSectionMapper.Build(providers, Now).Single().Entries[0];
+
+        Assert.Equal("剩 100 Credits", entry.Text);
+    }
+
+    [Fact]
+    public void Build_没有时间进度的行_仍保留重置文案()
+    {
+        var noDuration = new[] { Minimax(new UsageWindow("5h", 43, 57, ResetToday)) };
+        var expiry = new[] { Mimo(58, ExpiryYearEnd) };
+
+        Assert.Equal("12:34重置", UsageSectionMapper.Build(noDuration, Now).Single().Entries[0].Text);
+        Assert.Equal("12-31到期", UsageSectionMapper.Build(expiry, Now).Single().Entries[0].Text);
+    }
+
+    [Fact]
+    public void 端到端_从MiniMax响应到托盘提示_条形带时间标记且不写重置文案不挂警告()
+    {
+        // ResetToday（12:34）作为 5h 窗口重置时刻；Now（10:00）→ 已过 2h26m → 第 3 小时 = 60%
+        // → 12 格里标记落 round(0.6×12)=7；用量 100%（--% + 满格）→ 不挂 ⚠、不写重置文案。
         var body = $$"""
             {
               "base_resp": { "status_code": 0, "status_msg": "success" },
@@ -254,8 +320,7 @@ public class UsageSectionMapperTests
         var sections = UsageSectionMapper.Build(new[] { provider }, Now);
         var line = TrayTooltipText.Compose(sections).Split('\n')[0];
 
-        Assert.StartsWith("====|==== --% MiniMax 5h 12:34重置", line);
-        Assert.DoesNotContain('⚠', line);
+        Assert.Equal("=======|===== --% MiniMax 5h", line);
     }
 
     // ---- 错误与旧数据标记 ------------------------------------------------------

@@ -32,22 +32,24 @@ public class TrayTooltipTextTests
     // ---- 条形 ---------------------------------------------------------------
 
     [Fact]
-    public void BuildBar_43百分比_三格满加一格正在消耗()
+    public void BuildBar_43百分比_按比例满格加一格正在消耗()
     {
-        // 43 / 100 * 8 = 3.44 → 3 格吃满 + 第 4 格正在被消耗。
-        Assert.Equal(Bar(3, partial: true), TrayTooltipText.BuildBar(43));
-        Assert.Equal(3, TrayTooltipText.BuildBar(43).Count(c => c == TrayTooltipText.BarFilled));
+        // 43% 映射到 BarSegments 格（当前 12 格 → 5.16 → 5 格满 + 第 6 格正在被消耗）。
+        var full = (int)Math.Floor(43 / 100.0 * TrayTooltipText.BarSegments);
+
+        Assert.Equal(Bar(full, partial: true), TrayTooltipText.BuildBar(43));
+        Assert.Equal(full, TrayTooltipText.BuildBar(43).Count(c => c == TrayTooltipText.BarFilled));
         Assert.Equal(TrayTooltipText.BarSegments, TrayTooltipText.BuildBar(43).Length);
     }
 
     [Fact]
     public void BuildBar_整数格的百分比_没有正在消耗的格子()
     {
-        // 正好落在格边界（25% = 2 格 / 50% = 4 格 / 75% = 6 格）→ 不画「>」。
-        Assert.Equal(Bar(2), TrayTooltipText.BuildBar(25));
-        Assert.Equal(Bar(4), TrayTooltipText.BuildBar(50));
-        Assert.Equal(Bar(6), TrayTooltipText.BuildBar(75));
-        Assert.Equal(Bar(8), TrayTooltipText.BuildBar(100));
+        // 正好落在格边界（当前 12 格：25% = 3 格 / 50% = 6 格 / 75% = 9 格）→ 不画「>」。
+        Assert.Equal(Bar(TrayTooltipText.BarSegments / 4), TrayTooltipText.BuildBar(25));
+        Assert.Equal(Bar(TrayTooltipText.BarSegments / 2), TrayTooltipText.BuildBar(50));
+        Assert.Equal(Bar(TrayTooltipText.BarSegments * 3 / 4), TrayTooltipText.BuildBar(75));
+        Assert.Equal(Bar(TrayTooltipText.BarSegments), TrayTooltipText.BuildBar(100));
     }
 
     [Fact]
@@ -117,45 +119,45 @@ public class TrayTooltipTextTests
         bar[..index] + TrayTooltipText.BarTimeMarker + bar[index..];
 
     [Fact]
-    public void BuildBarField_没有时间进度_八格加空格占位_恒九字符宽()
+    public void BuildBarField_没有时间进度_满格加空格占位_恒多一个字符宽()
     {
         var field = TrayTooltipText.BuildBarField(43, null);
 
-        Assert.Equal(Bar(3, partial: true) + " ", field);
+        Assert.Equal(TrayTooltipText.BuildBar(43) + " ", field);
         Assert.Equal(TrayTooltipText.BarSegments + 1, field.Length);
     }
 
     [Fact]
     public void BuildBarField_时间进度_在格边界插入竖线不替换格子()
     {
-        // 43% → `===>−−−−`；时间 37.5% = 3 格 → 在第 3 格后插入 `|`（用量正好跑到时间前面）。
-        Assert.Equal(Marked(Bar(3, partial: true), 3), TrayTooltipText.BuildBarField(43, 37.5));
+        // 时间 37.5% → 格边界 round(0.375 × 12) = 5 → 在第 5 格后插入 `|`。
+        Assert.Equal(Marked(TrayTooltipText.BuildBar(43), 5), TrayTooltipText.BuildBarField(43, 37.5));
 
-        // 用量 25%（2 格满）、时间 50%（4 格）→ 用量还在标记左边。
-        Assert.Equal(Marked(Bar(2), 4), TrayTooltipText.BuildBarField(25, 50));
+        // 用量 25%（3 格满）、时间 50%（6 格）→ 用量还在标记左边。
+        Assert.Equal(Marked(TrayTooltipText.BuildBar(25), 6), TrayTooltipText.BuildBarField(25, 50));
     }
 
     [Theory]
     [InlineData(0d, 0)]
-    [InlineData(12.5d, 1)]
-    [InlineData(50d, 4)]
-    [InlineData(100d, 8)]
+    [InlineData(12.5d, 2)] // round(1.5) = 2（AwayFromZero）
+    [InlineData(50d, 6)]
+    [InlineData(100d, 12)]
     [InlineData(-20d, 0)]
-    [InlineData(150d, 8)]
-    public void BuildBarField_时间进度编辑位置_钳到0到8格(double elapsed, int expectedIndex)
+    [InlineData(150d, 12)]
+    public void BuildBarField_时间进度位置_钳到0到格数(double elapsed, int expectedIndex)
     {
         var field = TrayTooltipText.BuildBarField(43, elapsed);
 
         Assert.Equal(expectedIndex, field.IndexOf(TrayTooltipText.BarTimeMarker));
         Assert.Equal(TrayTooltipText.BarSegments + 1, field.Length);
-        // 去掉标记后与 8 格用量条形一致（只插入、不改变用量语义）。
+        // 去掉标记后与用量条形一致（只插入、不改变用量语义）。
         Assert.Equal(TrayTooltipText.BuildBar(43), field.Remove(expectedIndex, 1));
     }
 
     [Theory]
-    [InlineData(43d, 43d, 3)] // 同位：时间进度刚好落在正在消耗的那一格前面
-    [InlineData(25d, 12.5d, 1)] // 时间在已吃满的格子里（用量跑在时间前面）
-    [InlineData(75d, 87.5d, 7)] // 时间在空槽里（用量落后于时间）
+    [InlineData(43d, 43d, 5)] // 同位：时间进度刚好落在正在消耗的那一格前面
+    [InlineData(25d, 12.5d, 2)] // 时间在已吃满的格子里（用量跑在时间前面）
+    [InlineData(75d, 87.5d, 11)] // 时间在空槽里（用量落后于时间）
     public void BuildBarField_时间与用量同位或领先或落后_只换标记位置不改用量格子(
         double used, double elapsed, int expectedIndex)
     {
@@ -169,14 +171,15 @@ public class TrayTooltipTextTests
     [Fact]
     public void BuildLines_时间标记与正在消耗的格子同位_竖线在大于号之前()
     {
-        // 43% 用量 + 43% 时间 → 格边界 index 3 → `===|>−−−−`（两者都指着第 4 格）。
+        // 43% 用量 + 43% 时间 → 时间格边界 round(0.43 × 12) = 5，用量正在消耗的那一格也在 index 5
+        // → `|>`（两者指着同一格）。
         var lines = TrayTooltipText.BuildLines(new[]
         {
             Usage("MiniMax", Entry("5h", 43, "17:14重置", elapsed: 43)),
         });
 
         Assert.StartsWith(
-            Marked(Bar(3, partial: true), 3) + " ",
+            Marked(TrayTooltipText.BuildBar(43), 5) + " ",
             lines[0]);
         Assert.Contains("|>", lines[0]);
     }
@@ -305,8 +308,8 @@ public class TrayTooltipTextTests
         });
 
         Assert.Equal(2, lines.Count);
-        Assert.StartsWith(Bar(3, partial: true), lines[0]);
-        Assert.StartsWith(Bar(6, partial: true), lines[1]);
+        Assert.StartsWith(TrayTooltipText.BuildBar(43), lines[0]);
+        Assert.StartsWith(TrayTooltipText.BuildBar(78), lines[1]);
         Assert.Contains("MiniMax", lines[0]);
         Assert.Contains("MiMo", lines[1]);
     }
@@ -337,9 +340,9 @@ public class TrayTooltipTextTests
         });
 
         // 每行都是「条形 + 空格 + 百分比 + 空格 + 厂商名 …」→ 条形列、百分比列对齐。
-        Assert.StartsWith(Bar(3, partial: true), lines[0]);
-        Assert.StartsWith(Bar(7, partial: true), lines[1]);
-        Assert.StartsWith(Bar(6, partial: true), lines[2]);
+        Assert.StartsWith(TrayTooltipText.BuildBar(43), lines[0]);
+        Assert.StartsWith(TrayTooltipText.BuildBar(92), lines[1]);
+        Assert.StartsWith(TrayTooltipText.BuildBar(78), lines[2]);
 
         Assert.Contains("43% MiniMax", lines[0]);
         Assert.Contains("92% MiniMax", lines[1]);
@@ -467,7 +470,7 @@ public class TrayTooltipTextTests
             Usage("MiniMax", Entry("5h", 43, "17:14重置")),
         });
 
-        Assert.StartsWith(Bar(3, partial: true), text);
+        Assert.StartsWith(TrayTooltipText.BuildBar(43), text);
         Assert.DoesNotContain("ScreenMate", text);
         Assert.DoesNotContain("接管模式", text);
     }

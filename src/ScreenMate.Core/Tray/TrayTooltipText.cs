@@ -14,7 +14,7 @@ namespace ScreenMate.Core.Tray;
 /// <list type="bullet">
 /// <item><b>条形列</b>：用 <c>=</c>(U+003D) + <c>−</c>(U+2212，数学减号) + <c>&gt;</c>(U+003E) 三种字形。
 /// 实测（2026-12-04，GDI 9pt，四种候选字体 Segoe UI / Segoe UI Variable Text / MS Shell Dlg 2 / Tahoma）
-/// 这三个<b>全部等宽</b>（advance 8.21 / 8.73px，与字体无关）→ 8 格条形总宽恒定 → 列严格对齐。
+/// 这三个<b>全部等宽</b>（advance 8.21 / 8.73px，与字体无关）→ 条形总宽恒定 → 列严格对齐。
 /// ⚠️ <b>不能用 ASCII 连字符 <c>-</c>(U+002D)</b>：它比 <c>=</c> 窄 3.4~4.4px/字形
 /// （Segoe UI 4.80 vs 8.21）→ 条形总宽随填充量浮动 27px → 后面几列歪掉。
 /// 也不能用 <c>■</c>(U+25A0)+<c>□</c>(U+25A1)（差 3.09px/字形，v1.5.0「三类信息都对不齐」的元凶）、
@@ -22,7 +22,7 @@ namespace ScreenMate.Core.Tray;
 /// <c>█</c>+<c>▒</c>(U+2592)（虽然等宽，但块状字形太占地方、看著笨重）。
 /// <c>&gt;</c> 与 <c>=</c>/<c>−</c> 严格等宽（实测 8.21 / 8.21 / 8.21，MS Shell Dlg 2 8.73 ×3）→
 /// 可以安全地当「正在消耗的那一格」的标记用（2026-12-05 用户要求：
-/// 8 格要吃满一格才变 <c>=</c>，看不出「这一格正在被消耗」）。</item>
+/// 格子要吃满一格才变 <c>=</c>，看不出「这一格正在被消耗」）。</item>
 /// <item><b>百分比列</b>：<b>两位补零</b>（<c>06%</c> / <c>43%</c> / <c>99%</c>）→
 /// 数字本身是等宽数字（tabular）→ 数字列严格对齐；紧跟的 <c>%</c> 比数字宽（9.82px vs 6.47px）
 /// → <c>%</c> 号本身有 ≤2.4px 残差，这是比例字体的天花板。
@@ -61,8 +61,8 @@ public static class TrayTooltipText
     /// <summary>单行半角字符预算（shell 折行红线约 50，留 3 字符余量）。</summary>
     public const int MaxLineWidth = 47;
 
-    /// <summary>条形格数（8 格：10 格会超单行宽度预算）。</summary>
-    public const int BarSegments = 8;
+    /// <summary>条形格数（12 格；2026-12-24 从 8 格提高：进度/时间刻度更平滑，去掉重置文案后宽度预算充裕）。</summary>
+    public const int BarSegments = 12;
 
     /// <summary>条形「已用」字形（等号 U+003D）。</summary>
     public const char BarFilled = '=';
@@ -78,7 +78,7 @@ public static class TrayTooltipText
 
     /// <summary>
     /// 条形「时间进度」标记（竖线 U+007C，2026-12-24 用户要求）。
-    /// <para><b>不是格子字形</b>：它是<b>插入</b>到 8 格之间的第 9 个字符（不替换格子）：
+    /// <para><b>不是格子字形</b>：它是<b>插入</b>到 <see cref="BarSegments"/> 格之间的第 N+1 个字符（不替换格子）：
     /// 用量在标记右边 = 用得比时间快。字宽与 <c>=</c> 不同（2.87 vs 8.21px，9pt Segoe UI）——
     /// 没有时间进度的行用空格占位（3.29px）→ 列宽差 ≤0.42px（Tahoma ≤0.84px），不可见。
     /// 不用 <c>│</c>(U+2502)：9.35 / 8.50px，既不逼近 8.21 也不与空格等宽。</para>
@@ -322,15 +322,15 @@ public static class TrayTooltipText
     }
 
     /// <summary>
-    /// 用量条：8 格，按已用百分比填充。<c>=</c>/<c>−</c>/<c>&gt;</c> 等宽 → 总宽恒定。
+    /// 用量条：<see cref="BarSegments"/> 格，按已用百分比填充。<c>=</c>/<c>−</c>/<c>&gt;</c> 等宽 → 总宽恒定。
     ///
     /// <para><b>「正在消耗的那一格」用 <c>&gt;</c> 标出</b>（2026-12-05 用户要求）：
-    /// 8 格要吃满一格才变成 <c>=</c> → 中间状态看不出「正消耗到哪一格」。
+    /// 格子要吃满一格才变成 <c>=</c> → 中间状态看不出「正消耗到哪一格」。
     /// 现在把「已经吃满的格子」画成 <c>=</c>、<b>「正在被消耗的那一格」画成 <c>&gt;</c></b>、
     /// 还没动的画成 <c>−</c> → 条形连续地显示当前进度。</para>
     ///
     /// <para>百分比先四舍五入成整数再算格子 → 条形与百分比单元格讲同一个故事
-    /// （99.6% → 百分比写 <c>--%</c>（用光），条形同时满格 8/8，不会出现
+    /// （99.6% → 百分比写 <c>--%</c>（用光），条形同时满格，不会出现
     /// 「数字说用光、条形还差一格」的矛盾）。</para>
     /// </summary>
     public static string BuildBar(double? usedPercent)
@@ -362,10 +362,10 @@ public static class TrayTooltipText
     }
 
     /// <summary>
-    /// 条形字段（<b>恒 9 字符宽</b>）= 8 格用量条形 + 时间进度标记。
+    /// 条形字段（<b>恒 N+1 字符宽</b>）= <see cref="BarSegments"/> 格用量条形 + 时间进度标记。
     ///
     /// <para><b>时间进度标记</b>（2026-12-24 用户要求）：按 <paramref name="elapsedPercent"/>
-    /// 在格边界（<c>round(elapsed/100 × 8)</c>，钳 0..8）<b>插入</b>一个 <c>|</c>（不替换格子）；
+    /// 在格边界（<c>round(elapsed/100 × BarSegments)</c>，钳 0..BarSegments）<b>插入</b>一个 <c>|</c>（不替换格子）；
     /// 没有时间进度（null）写空格占位 → 后面几列（百分比 / 标题）仍然对齐。
     /// 宽度账：<c>|</c> 2.87px vs 空格 3.29px（9pt Segoe UI）→ 行间列宽差 ≤0.42px，不可见。</para>
     /// </summary>
@@ -389,7 +389,7 @@ public static class TrayTooltipText
 
     /// <summary>
     /// 用量已经用光（四舍五入到 100%）：与 <see cref="FormatPercentField"/> 写 <c>--%</c>
-    /// 以及 <see cref="BuildBar"/> 满格 8/8 用同一个取整值 → 三个地方讲同一个故事。
+    /// 以及 <see cref="BuildBar"/> 满格 <see cref="BarSegments"/> 格用同一个取整值 → 三个地方讲同一个故事。
     /// </summary>
     public static bool IsExhausted(double? percent) =>
         percent is not null
@@ -444,7 +444,7 @@ public static class TrayTooltipText
         }
 
         // 四舍五入后到 100 → 当作「用光」（99.6% 与 100% 在整数量级上没有区别，
-        // 而条形此时也已经是满格 8/8）。
+        // 而条形此时也已经是满格）。
         if (IsExhausted(percent))
         {
             return ExhaustedPercentField + "%";
