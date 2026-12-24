@@ -1,3 +1,4 @@
+using System.Globalization;
 using ScreenMate.Core.Tray;
 
 namespace ScreenMate.Core.Usage;
@@ -48,14 +49,19 @@ public static class UsageSectionMapper
                 var elapsed = ElapsedPercent(window, now);
                 var detail = string.IsNullOrWhiteSpace(window.Detail) ? null : window.Detail!.Trim();
 
-                // 已经有时间进度标记（条形的 `|`）→ 不再写具体重置时刻（2026-12-24 用户要求：
-                // 竖线已经表达了时间进度，重置文案多余又吃 127 字符预算）。
-                // 没时间进度的行（不知道周期时长：到期类 / GLM 月限额）仍保留重置文案，
+                // 有时间刻度（条形的 `|`）时：不再写具体重置时刻（2026-12-24 用户要求：
+                // 竖线已经表达了时间进度，重置文案多余又吃 127 字符预算），
+                // 但补上**当前档的预算百分比**（`档40%`）：12 格字符条量不出 1/5、1/7 的精确位置
+                // （20% 落在 round(2.4)=2 格 =16.7%），已用 18% 时视觉上可能看着已经超过 20%，
+                // 把精确预算写出来 → 直接对比百分比列就能得到正确结论。
+                // 没时间刻度的行（不知道周期时长：到期类 / GLM 月限额）仍保留重置文案，
                 // 否则那行就没有任何时间参照了。
                 string? text;
                 if (elapsed is not null)
                 {
-                    text = detail;
+                    var budget = "档" + Math.Round(elapsed.Value, MidpointRounding.AwayFromZero)
+                        .ToString("0", CultureInfo.InvariantCulture) + "%";
+                    text = detail is null ? budget : budget + " " + detail;
                 }
                 else
                 {
@@ -90,16 +96,20 @@ public static class UsageSectionMapper
         window.RemainingPercent is { } remaining && remaining <= WarnRemainingPercent;
 
     /// <summary>
-    /// 周期时间进度 0..100（2026-12-24：托盘条形里用它插一个 <c>|</c> 标出时间进展）。
+    /// 周期时间刻度 0..100（2026-12-24：托盘条形里用它插一个 <c>|</c> 标出「当前档」）。
     ///
     /// <para><b>口径</b>：知道重置时刻 + 周期时长才算，起点 = 重置时刻 − 时长；不知道时长（到期 / 余额）
     /// 返回 null → 不硬编造时间进度。钳到 0..100（越过重置点 / 时钟偏差不外溢）。</para>
     ///
     /// <para><b>按自然时间单位向上取整</b>（2026-12-24 用户确认）：「5 小时窗口的第 1 个小时」
     /// 要对得上 1/5，「周窗口的第 1 天」要对得上 1/7——而不是连续分钟比例
-    /// （1h ÷ 7d = 0.6%，在 8 格条上四舍五入成 0 → 第一条永远钉在最左，看不出「第一天」）。
-    /// 规则：≤ 24h 的窗口按小时分份（已进入第 k 小时 → k/N）；> 24h 的窗口按天分份
-    /// （已进入第 k 天 → k/N）；不足 1 小时的窗口仍用连续比例。</para>
+    /// （1h ÷ 7d = 0.6%，在条形上四舍五入成 0 → 第一条永远钉在最左，看不出「第一天」）。
+    /// 规则：≤ 24h 的窗口按小时分档（已进入第 k 档 → k/N）、> 24h 的窗口按天分档；
+    /// **档的边界按真实时间算**：第 k 档末 = min(k × 单位时长, 周期总时长)，
+    /// 预算百分比 = 档末 / 总时长 × 100:
+    /// 5h / 7d / 30d 这些整档时长就是 k/N；90 分钟、25 小时这类非整档窗口也得到正确边界
+    /// （直接 k / round(时长÷单位) 会把 25h 当成 1 档 = 一开始就 100%）。
+    /// 不足 1 档的窗口仍用连续比例。</para>
     /// </summary>
     public static double? ElapsedPercent(UsageWindow window, DateTimeOffset now)
     {
@@ -130,10 +140,11 @@ public static class UsageSectionMapper
             return elapsed / duration * 100;
         }
 
-        var unitsTotal = Math.Max(1, (int)Math.Round(duration / unit));
-        var unitsElapsed = Math.Clamp((int)Math.Ceiling(elapsed / unit), 1, unitsTotal);
+        var totalUnits = Math.Max(1, (int)Math.Ceiling(duration / unit));
+        var index = Math.Clamp((int)Math.Ceiling(elapsed / unit), 1, totalUnits);
+        var boundary = TimeSpan.FromTicks(Math.Min(unit.Ticks * index, duration.Ticks));
 
-        return (double)unitsElapsed / unitsTotal * 100;
+        return boundary / duration * 100;
     }
 }
 

@@ -44,6 +44,9 @@ function createHarness({ provider, respond, configured, size }) {
   const store = new Map();
   const calls = [];
   const classes = new Set();
+  const intervals = [];
+  let fakeNow = null;
+  let nextIntervalId = 1;
   const el = {
     innerHTML: "",
     classList: {
@@ -79,6 +82,17 @@ function createHarness({ provider, respond, configured, size }) {
     clearTimeout: () => {},
     console,
   };
+  // 可拨动的时钟（验证「本机走时钟」：不发请求也要让时间刻度 / 重置倒计时跟上）。
+  const RealDate = Date;
+  sandbox.Date = class FakeDate extends RealDate {
+    constructor(...args) {
+      super(...(args.length ? args : [fakeNow == null ? RealDate.now() : fakeNow]));
+    }
+
+    static now() {
+      return fakeNow == null ? RealDate.now() : fakeNow;
+    }
+  };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   vm.runInNewContext(pluginSource, sandbox, { filename: "token-usage/index.js" });
@@ -89,8 +103,17 @@ function createHarness({ provider, respond, configured, size }) {
     root,
     size: size || null,
     settings: { showInTray: true, refreshMinutes: 5 },
-    setInterval: () => 0,
-    clearInterval: () => {},
+    setInterval: (fn, ms) => {
+      const id = nextIntervalId++;
+      intervals.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearInterval: (id) => {
+      const item = intervals.find((it) => it.id === id);
+      if (item) {
+        item.cleared = true;
+      }
+    },
     storage: {
       get: (key) => Promise.resolve(store.has(key) ? store.get(key) : null),
       set: (key, value) => {
@@ -140,6 +163,19 @@ function createHarness({ provider, respond, configured, size }) {
     el,
     calls,
     classes,
+    setNow(ms) {
+      fakeNow = ms;
+    },
+    /** 手动跑一次「本机走时钟」（30s 那一路）。 */
+    runTimeTick() {
+      for (const item of intervals) {
+        if (!item.cleared && item.ms === 30000) {
+          item.fn();
+        }
+      }
+
+      return el.innerHTML;
+    },
     get def() {
       return registered;
     },
@@ -184,9 +220,9 @@ function ok(body) {
   return { ok: true, status: 200, body };
 }
 
-test("配速条：时间 30% / 已用 43% → 偏快且给出见底时间", async () => {
+test("时间刻度：5h 窗口按小时分档（第 2/5 小时 = 40%）→ 已用 43% 判偏快并给出见底时间", async () => {
   const now = Date.now();
-  const endTime = now + 3.5 * 3600 * 1000;
+  const endTime = now + 3.5 * 3600 * 1000; // 已过 1.5h → 已进入第 2 小时
   const h = createHarness({
     provider: "minimax",
     respond: () => ok(minimaxBody({ remaining: 57, endTime })),
@@ -194,50 +230,144 @@ test("配速条：时间 30% / 已用 43% → 偏快且给出见底时间", asyn
   const html = await h.start();
 
   assert.ok(html.includes('class="tu-pacebar"'), "缺配速条");
-  assert.ok(html.includes('class="tu-expected" style="width:30.0%"'), "预期区间（0 → 时间进度）应画幽灵段");
-  assert.ok(html.includes('class="tu-now" style="left:30.0%"'), "时间进度标线应落在 30%");
+  assert.ok(html.includes('class="tu-expected" style="width:40.0%"'), "幽灵段 = 时间刻度 40%");
+  assert.ok(html.includes('class="tu-now" style="left:40.0%"'), "时间刻度标线应落在 40%");
   assert.ok(html.includes('class="tu-fill" style="width:43.0%"'), "用量填充应到 43%");
   assert.ok(html.includes('class="tu-pct">57<'), "中心应显示剩余 57%");
   assert.ok(html.includes('<span class="tu-rem-cap">剩余</span>'), "主读数必须标明「剩余」，避免与已用混淆");
   assert.ok(html.includes("已用 43%"), "缺已用百分比");
-  assert.ok(html.includes("时间 30%"), "时间进度应为 30%");
-  assert.ok(html.includes("偏快"), "已用 43% > 时间 30% 应判偏快");
-  assert.ok(html.includes("后见底"), "偏快且周期已知时应估算见底时间");
-  assert.ok(html.includes('aria-label="5h窗口：已用 43%，剩余 57%，时间进度 30%，偏快"'));
+  assert.ok(html.includes("第 2/5 小时"), "5h 窗口应按小时分档并写出第几档");
+  assert.equal((html.match(/class="tu-tick"/g) || []).length, 4, "5h 窗口应画 4 条档位刻度线");
+  assert.ok(html.includes("偏快"), "已用 43% > 本档预算 40% 应判偏快");
+  assert.ok(html.includes("本档预算 40%，已超 3%"), "明细应写出本档预算与超额");
+  assert.ok(html.includes("后见底"), "趋势偏快且周期已知时应估算见底时间");
+  assert.ok(html.includes('aria-label="5h窗口：已用 43%，剩余 57%，时间进度 40%（第 2/5 小时），偏快"'));
   assert.ok(!html.includes("tu-warn"), "剩余 57% 不应标记将尽");
 });
 
-test("配速条：时间 60% / 已用 20% → 从容（到期约用 33%）", async () => {
+test("配速条：第 3/5 小时（60%）/ 已用 20% → 从容（按连续时间外推到期约用 33%）", async () => {
   const now = Date.now();
-  const endTime = now + 2 * 3600 * 1000;
+  const endTime = now + 2 * 3600 * 1000 + 30 * 1000; // 已过 2h59.5m → 第 3 小时
   const h = createHarness({
     provider: "minimax",
     respond: () => ok(minimaxBody({ remaining: 80, endTime })),
   });
   const html = await h.start();
 
-  assert.ok(html.includes("时间 60%"));
+  assert.ok(html.includes("第 3/5 小时"));
   assert.ok(html.includes('class="tu-expected" style="width:60.0%"'));
   assert.ok(html.includes('class="tu-now" style="left:60.0%"'));
   assert.ok(html.includes("从容"), "用得太慢应判从容");
-  assert.ok(html.includes("按当前节奏到期约用 33%"), "应显示线性外推的到期用量");
+  assert.ok(html.includes("本档预算 60%"), "明细应写出本档预算");
+  assert.ok(html.includes("按当前节奏到期约用 33%"), "趋势应用连续时间线性外推，不是拿档位比例外推");
   assert.ok(html.includes("tu-tone-calm"));
   assert.ok(!html.includes("后见底"));
 });
 
-test("配速条：刚重置（时间 0%）→ 新周期，不外推", async () => {
+test("新周期：没用过（0%）→ 新周期，不外推", async () => {
   const now = Date.now();
   const h = createHarness({
     provider: "minimax",
-    respond: () => ok(minimaxBody({ remaining: 95, endTime: now + 5 * 3600 * 1000 })),
+    respond: () => ok(minimaxBody({ remaining: 100, endTime: now + 5 * 3600 * 1000 })),
   });
   const html = await h.start();
 
   assert.ok(html.includes("新周期"));
-  assert.ok(html.includes('class="tu-now" style="left:0.0%"'));
-  assert.ok(html.includes("周期刚开始"));
+  assert.ok(html.includes("还没开始用，额度还是满的"));
+  assert.ok(html.includes('class="tu-now" style="left:20.0%"'), "第 1 小时 = 20% 刻度");
   assert.ok(!html.includes("到期约用"));
   assert.ok(!html.includes("后见底"));
+});
+
+test("周窗口按天分档（7 档）+ 刚开窗口用了一点不误报偏快", async () => {
+  const now = Date.now();
+  const h = createHarness({
+    provider: "minimax",
+    respond: () =>
+      ok(
+        minimaxBody({
+          remaining: 95,
+          endTime: now + 5 * 3600 * 1000, // 5h 窗口第 1 小时，已用 5% ≤ 20% → 从容
+          weeklyRemaining: 70,
+          weeklyEndTime: now + 4.5 * 24 * 3600 * 1000, // 已过 2.5 天 → 第 3 天（42.9%），已用 30% 未超
+        })
+      ),
+  });
+  const html = await h.start();
+
+  assert.ok(html.includes("第 1/5 小时"));
+  assert.ok(html.includes("从容"), "本档预算 20%，已用 5% -> 从容");
+  assert.ok(html.includes("本档预算 20%"), "趋势样本不足时只显示本档预算，不外推");
+  assert.ok(!html.includes("到期约用 25%"), "开场不到全场 10% 不外推（避免误报）");
+  assert.ok(!html.includes("后见底"), "刚开窗口不应误报见底");
+  assert.ok(html.includes("第 3/7 天"), "周窗口应按天分档");
+  assert.ok(html.includes("本档预算 43%"), "周窗口第 3 天预算 42.9% -> 43%");
+  assert.ok(html.includes("按当前节奏到期约用 84%"), "趋势按住连续时间 35.7% 外推：30% ÷ 35.7%");
+  assert.ok(html.includes('style="left:28.6%"'), "2/7 天刻度线位置");
+  assert.ok(html.includes('style="left:85.7%"'), "6/7 天刻度线位置");
+  assert.equal((html.match(/class="tu-tick"/g) || []).length, 4 + 6, "5h 画 4 条、周画 6 条刻度线");
+});
+
+test("本机走时钟：不发请求，跨小时刻度后 30s 重排就把标线推到下一档", async () => {
+  const base = Date.now();
+  const endTime = base + 3.5 * 3600 * 1000; // 已过 1.5h → 第 2/5 小时
+  const h = createHarness({
+    provider: "minimax",
+    respond: () => ok(minimaxBody({ remaining: 57, endTime })),
+  });
+  const first = await h.start();
+  assert.ok(first.includes("第 2/5 小时"));
+  const callsAfterStart = h.calls.length;
+
+  h.setNow(base + 3600 * 1000 + 1000); // 再过 1h → 已过 2.5h → 第 3/5 小时（60%）
+  const second = h.runTimeTick();
+
+  assert.equal(h.calls.length, callsAfterStart, "本机走时钟不得发请求");
+  assert.ok(second.includes("第 3/5 小时"), "刻度应跟着时钟走到第 3 档");
+  assert.ok(second.includes('class="tu-now" style="left:60.0%"'), "标线应移到 60%");
+});
+
+test("本档预算边界：19% 不算超、21% 算超（第 1 小时预算 20%）", async () => {
+  const now = Date.now();
+  const under = createHarness({
+    provider: "minimax",
+    respond: () => ok(minimaxBody({ remaining: 81, endTime: now + 4.75 * 3600 * 1000 })),
+  });
+  const underHtml = await under.start();
+  assert.ok(underHtml.includes("第 1/5 小时"));
+  assert.ok(underHtml.includes("本档预算 20%"));
+  assert.ok(!underHtml.includes("偏快"), "已用 19% 未超本档预算 20%，不应判偏快");
+  assert.ok(!underHtml.includes("tu-tone-warn"));
+
+  const over = createHarness({
+    provider: "minimax",
+    respond: () => ok(minimaxBody({ remaining: 79, endTime: now + 4.75 * 3600 * 1000 })),
+  });
+  const overHtml = await over.start();
+  assert.ok(overHtml.includes("偏快"));
+  assert.ok(overHtml.includes("本档预算 20%，已超 1%"));
+});
+
+test("非整档窗口（90 分钟）：档位边界按真实时间算，不是 k / round(时长÷单位)", async () => {
+  const now = Date.now();
+  const start = now - 45 * 60 * 1000;
+  const end = start + 90 * 60 * 1000;
+  const h = createHarness({
+    provider: "mimo",
+    respond: () =>
+      ok(
+        JSON.stringify({
+          plan_code: "token-plan-pro",
+          period: { start_at: new Date(start).toISOString(), end_at: new Date(end).toISOString() },
+          quota: { total_credits: 1000, used_credits: 300, remaining_credits: 700 },
+        })
+      ),
+  });
+  const html = await h.start();
+
+  assert.ok(html.includes("第 1/2 小时"), "90 分钟 = 2 个档，已过 45 分钟仍在第 1 档");
+  assert.ok(html.includes('class="tu-now" style="left:66.7%"'), "第 1 档末 = 1h / 90min = 66.7%");
+  assert.ok(html.includes('class="tu-tick" style="left:66.7%"'), "刻度线也按真实档末定位");
 });
 
 test("低额度：剩余 7% → 告急、将尽标记与 danger tone", async () => {

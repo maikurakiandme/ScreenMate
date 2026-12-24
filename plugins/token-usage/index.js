@@ -11,6 +11,8 @@
   const CACHE_PREFIX = "cache.v2.";
   const AUTH_ERROR = "Key 无效或与所选区域不匹配";
   const FALLBACK_ACCENT = "var(--text-secondary)";
+  // 本机走时钟：不发请求，只把时间刻度 / 重置倒计时的重排跟上分钟级变化。
+  const TIME_TICK_MS = 30 * 1000;
 
   // ---------- 通用工具 ----------
 
@@ -169,24 +171,72 @@
     return left + (w.isExpiry ? "后到期" : "后重置");
   }
 
-  // 周期已过比例：只有在「知道周期时长 + 重置时刻」或「知道起止」时才算。
+  // 时间刻度：只有在「知道周期时长 + 重置时刻」或「知道起止」时才算。
   // 滚动 5 小时窗口 / 固定周窗口都用「重置时刻 − 时长」还原起点；
-  // 不知道起点或时长的（如到期时间、余额）一律返回 null，不硬编造时间进度。
-  function computeElapsed(w, now, explicitStart) {
+  // 不知道起点或时长的（如到期时间、余额）一律返回 null，不硬编造时间刻度。
+  //
+  // 口径与宿主托盘孪生（Core/Usage/UsageSectionMapper.ElapsedPercent，改一边必须同步另一边）：
+  // ≤ 24h 的窗口按小时分档、> 24h 的按天分档，已进入第 k 档 → 档末时间 = min(k × 单位, 总时长)，
+  // percent = 档末 / 总时长 × 100（向上取整：已进入第 k 档）；不足 1 档仍用连续比例。
+  // 返回 { percent, linear, index, total, unit, ticks }：
+  // - percent = 刻度（当前档末的累计预算），用于幽灵段 / 标线 / 本档预算对比；
+  // - linear  = 连续时间比例（真实已过 %），用于趋势外推（档位比例不是真实时间，不能拿来外推）；
+  // - index/total 为 null 表示不足 1 档 / 未开始 / 已结束（不画刻度线与档位文字）。
+  function computeStep(w, now, explicitStart) {
     const resetAt = numberOf(w.resetsAt);
     if (resetAt == null) {
       return null;
     }
 
-    const start = explicitStart != null ? explicitStart : (w.durationMs ? resetAt - w.durationMs : null);
-    const end = explicitStart != null && w.durationMs ? explicitStart + w.durationMs : resetAt;
+    const durationMs = numberOf(w.durationMs);
+    const start = explicitStart != null ? explicitStart : (durationMs ? resetAt - durationMs : null);
+    const end = explicitStart != null && durationMs ? explicitStart + durationMs : resetAt;
     if (start == null || end == null || end <= start) {
       return null;
     }
 
-    return clampPercent(((now - start) / (end - start)) * 100);
+    const totalMs = end - start;
+    const elapsedMs = now - start;
+
+    if (elapsedMs < 0) {
+      return { percent: 0, linear: 0, index: null, total: null, unit: null, ticks: [] };
+    }
+
+    if (elapsedMs >= totalMs) {
+      return { percent: 100, linear: 100, index: null, total: null, unit: null, ticks: [] };
+    }
+
+    const linear = clampPercent((elapsedMs / totalMs) * 100);
+    const hourMs = 3600000;
+    const dayMs = 86400000;
+    const unitMs = totalMs <= dayMs ? hourMs : dayMs;
+
+    if (totalMs < unitMs) {
+      return { percent: linear, linear: linear, index: null, total: null, unit: null, ticks: [] };
+    }
+
+    const unitsTotal = Math.max(1, Math.ceil(totalMs / unitMs));
+    const unitsElapsed = Math.min(unitsTotal, Math.max(1, Math.ceil(elapsedMs / unitMs)));
+    const boundaryMs = Math.min(unitsElapsed * unitMs, totalMs);
+    const ticks = [];
+    for (let k = 1; k < unitsTotal; k++) {
+      ticks.push((Math.min(k * unitMs, totalMs) / totalMs) * 100);
+    }
+
+    return {
+      percent: (boundaryMs / totalMs) * 100,
+      linear: linear,
+      index: unitsElapsed,
+      total: unitsTotal,
+      unit: unitMs === dayMs ? "天" : "时",
+      ticks: ticks,
+    };
   }
 
+  // 两个指标分开讲（不要把档位比例当成真实时间）：
+  // 1) 预算状态：已用 vs 当前档末预算（第 k 小时的累计预算）→ 从容 / 平稳 / 偏快（已超出本档）；
+  // 2) 趋势外推：用连续时间比例（linear）线性外推到期用量 / 见底时间，只在走过全场 10% 后才算——
+  //    否则周期刚开始随便用一点就会被外推成几百 %，误报「偏快 / 见底」。
   function paceFor(w, now) {
     const used = clampPercent(w.usedPercent);
     const remaining = w.remainingPercent != null ? clampPercent(w.remainingPercent) : (used == null ? null : 100 - used);
@@ -204,44 +254,113 @@
       };
     }
 
+    if (used <= 0.5) {
+      return { tone: "neutral", label: "新周期", detail: "还没开始用，额度还是满的" };
+    }
+
     if (elapsed == null) {
       return { tone: null, label: null, detail: null };
     }
 
-    if (elapsed <= 0.5) {
+    if (elapsed <= 0) {
       return { tone: "neutral", label: "新周期", detail: "周期刚开始，额度还是满的" };
     }
 
-    // 按当前速度线性外推：到期时已用比例。
-    const projected = elapsed > 0 ? used / (elapsed / 100) : null;
+    const step = w.step || null;
+    const budget = step && step.index != null ? elapsed : null;
+    const linear = step && step.linear != null ? clampPercent(step.linear) : elapsed;
+    const projected = linear > 0 ? used / (linear / 100) : null;
+
+    // 趋势只给「已走完全场 ≥ 10%」的样本算，避免开窗误报。
+    let forecast = null;
+    if (linear >= 10 && projected != null) {
+      if (projected > 100 && used > 0 && w.durationMs) {
+        const elapsedMs = w.durationMs * (linear / 100);
+        const exhaustMs = elapsedMs * ((remaining == null ? 0 : remaining) / used);
+        forecast = exhaustMs > 0
+          ? "按当前节奏约 " + formatDuration(exhaustMs) + "后见底"
+          : "按当前节奏会提前用尽";
+      } else {
+        forecast = "按当前节奏到期约用 " + round(Math.min(100, projected)) + "%";
+      }
+    }
+
+    const budgetText = budget != null ? "本档预算 " + round(budget) + "%" : null;
+
+    if (budget != null && used > budget + 0.01) {
+      const over = round(used - budget);
+      return {
+        tone: "warn",
+        label: "偏快",
+        detail: budgetText + "，已超 " + over + "%" + (forecast ? " · " + forecast : ""),
+      };
+    }
+
+    // 没超本档预算，但按连续时间算已经在提前用尽（刚进新的一档时可能发生）。
+    if (projected != null && projected > 100 && used > 0 && w.durationMs && forecast) {
+      return {
+        tone: "warn",
+        label: "偏快",
+        detail: (budgetText ? budgetText + " · " : "") + forecast,
+      };
+    }
+
+    if (budget != null) {
+      const ratio = used / budget;
+      return {
+        tone: ratio < 0.6 ? "calm" : "steady",
+        label: ratio < 0.6 ? "从容" : "平稳",
+        detail: budgetText + (forecast ? " · " + forecast : ""),
+      };
+    }
+
+    // 连续窗口（不足 1 档）：没有档位预算，直接按外推结果分档。
     if (projected == null) {
       return { tone: null, label: null, detail: null };
     }
 
-    if (projected > 100 && used > 0 && w.durationMs) {
-      // 还能撑多久：已过时长 × 剩余 / 已用。
-      const elapsedMs = w.durationMs * (elapsed / 100);
-      const exhaustMs = elapsedMs * ((remaining == null ? 0 : remaining) / used);
-      return {
-        tone: "warn",
-        label: "偏快",
-        detail: exhaustMs > 0 ? "按当前节奏约 " + formatDuration(exhaustMs) + "后见底" : "按当前节奏会提前用尽",
-      };
-    }
-
     if (projected < 60) {
-      return {
-        tone: "calm",
-        label: "从容",
-        detail: "按当前节奏到期约用 " + round(Math.min(100, projected)) + "%",
-      };
+      return { tone: "calm", label: "从容", detail: forecast };
     }
 
-    return {
-      tone: "steady",
-      label: "平稳",
-      detail: "按当前节奏到期约用 " + round(Math.min(100, projected)) + "%",
-    };
+    return { tone: "steady", label: "平稳", detail: forecast };
+  }
+
+  // 时间相关字段（刻度 / 时间进度 / 配速）都是「当前时刻」的函数 → 每次渲染与每 30s 重排都重算。
+  function decorateWindow(w, now) {
+    const step = computeStep(w, now, w.metaStart != null ? w.metaStart : null);
+    w.step = step;
+    w.elapsedPercent = step ? step.percent : null;
+    w.pace = paceFor(w, now);
+  }
+
+  function decorateProvider(provider, now) {
+    if (!provider || !Array.isArray(provider.windows)) {
+      return;
+    }
+
+    for (let i = 0; i < provider.windows.length; i++) {
+      decorateWindow(provider.windows[i], now);
+    }
+  }
+
+  // 时间相关文案的指纹：变了才重渲染（本机走时钟每 30s 看一次，通常每分钟重置倒计时才变）。
+  function timeSignature(providers, now) {
+    const parts = [];
+    for (let i = 0; i < providers.length; i++) {
+      const windows = (providers[i] && providers[i].windows) || [];
+      for (let j = 0; j < windows.length; j++) {
+        const w = windows[j];
+        parts.push(
+          (w.elapsedPercent == null ? "" : round(w.elapsedPercent)) +
+            ":" + (w.step && w.step.index != null ? w.step.index + "/" + w.step.total : "") +
+            ":" + (w.pace ? (w.pace.label || "") + "/" + (w.pace.detail || "") : "") +
+            ":" + (resetText(w, now) || "")
+        );
+      }
+    }
+
+    return parts.join("|");
   }
 
   // ---------- 请求（密钥由宿主注入） ----------
@@ -906,13 +1025,7 @@
     const now = Date.now();
     const windows = parsed.windows || [];
 
-    for (let i = 0; i < windows.length; i++) {
-      const w = windows[i];
-      w.elapsedPercent = computeElapsed(w, now, w.metaStart != null ? w.metaStart : null);
-      w.pace = paceFor(w, now);
-      // 种类：余额没有窗口，直接用余额卡片渲染。
-    }
-
+    // 时间字段在渲染时统一重算（decorateProvider）——缓存里的旧数据也按当前时刻重排。
     const base = {
       id: def.id,
       name: theme.name,
@@ -983,6 +1096,13 @@
       used.toFixed(1) + '%"></span>'
     );
 
+    // 档位刻度（每小时 / 每天一格）：标线就落在这些刻度上，一眼看出「按小时/天分档」。
+    if (elapsed != null && w.step && w.step.ticks && w.step.ticks.length > 0) {
+      for (let k = 0; k < w.step.ticks.length; k++) {
+        parts.push('<span class="tu-tick" style="left:' + w.step.ticks[k].toFixed(1) + '%"></span>');
+      }
+    }
+
     if (elapsed != null) {
       parts.push('<span class="tu-now" style="left:' + elapsed.toFixed(1) + '%"></span>');
     }
@@ -996,9 +1116,12 @@
     const used = w.usedPercent == null ? "—" : round(w.usedPercent) + "%";
     const remaining = w.remainingPercent == null ? "—" : round(w.remainingPercent) + "%";
     const elapsed = w.elapsedPercent == null ? null : round(w.elapsedPercent) + "%";
+    const stepText = w.step && w.step.index != null
+      ? "（第 " + w.step.index + "/" + w.step.total + (w.step.unit === "天" ? " 天" : " 小时") + "）"
+      : "";
     const pace = w.pace && w.pace.label ? "，" + w.pace.label : "";
     return w.label + "窗口：已用 " + used + "，剩余 " + remaining +
-      (elapsed != null ? "，时间进度 " + elapsed : "") + pace;
+      (elapsed != null ? "，时间进度 " + elapsed + stepText : "") + pace;
   }
 
   function renderWindow(w, provider) {
@@ -1037,7 +1160,10 @@
     ctx.push('<span class="tu-used' + (warn ? " is-warn" : "") + '">已用 ' + usedText + '</span>');
     if (w.elapsedPercent != null) {
       ctx.push('<span class="tu-sep" aria-hidden="true">·</span>');
-      ctx.push('<span class="tu-time">时间 ' + round(w.elapsedPercent) + '%</span>');
+      const stepLabel = w.step && w.step.index != null
+        ? "第 " + w.step.index + "/" + w.step.total + (w.step.unit === "天" ? " 天" : " 小时")
+        : "时间 " + round(w.elapsedPercent) + "%";
+      ctx.push('<span class="tu-time">' + stepLabel + '</span>');
     }
 
     if (pace.label) {
@@ -1180,6 +1306,14 @@
 
     const state = self.state.lastState;
     const providers = state.providers || [];
+    const now = Date.now();
+
+    // 时间刻度 / 配速 / 重置倒计时按当前时刻重算（缓存下来的旧数据也走这一条）。
+    for (let i = 0; i < providers.length; i++) {
+      decorateProvider(providers[i], now);
+    }
+
+    self.state.timeSig = timeSignature(providers, now);
 
     if (providers.length === 0 && !state.error) {
       el.innerHTML =
@@ -1218,6 +1352,29 @@
 
     el.innerHTML = parts.join("");
     applySize(self);
+  }
+
+  // 每 30s 本机走时钟：只重算时间相关字段（不发请求），变了才重渲染。
+  function timeTick(self) {
+    const state = self.state;
+    const last = state.lastState;
+    if (!last) {
+      return;
+    }
+
+    const providers = last.providers || [];
+    if (providers.length === 0) {
+      return;
+    }
+
+    const now = Date.now();
+    for (let i = 0; i < providers.length; i++) {
+      decorateProvider(providers[i], now);
+    }
+
+    if (timeSignature(providers, now) !== state.timeSig) {
+      render(self);
+    }
   }
 
   function applySize(self) {
@@ -1337,12 +1494,24 @@
     self.state.timer = self.ctx.setInterval(function () {
       update(self);
     }, refreshIntervalMs(self.ctx));
+    self.state.timeTimer = self.ctx.setInterval(function () {
+      timeTick(self);
+    }, TIME_TICK_MS);
   }
 
   function stopTimer(self) {
-    if (self.state && self.state.timer) {
+    if (!self.state) {
+      return;
+    }
+
+    if (self.state.timer) {
       self.ctx.clearInterval(self.state.timer);
       self.state.timer = null;
+    }
+
+    if (self.state.timeTimer) {
+      self.ctx.clearInterval(self.state.timeTimer);
+      self.state.timeTimer = null;
     }
   }
 
@@ -1353,6 +1522,8 @@
         inFlight: false,
         lastState: { providers: [], error: null, updatedAt: 0, stale: false },
         timer: null,
+        timeTimer: null,
+        timeSig: "",
       };
       this.size = (ctx && ctx.size) || null;
       ctx.root.innerHTML = '<div class="tu"><div class="tu-empty">加载中…</div></div>';

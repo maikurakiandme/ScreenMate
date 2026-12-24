@@ -49,6 +49,15 @@ public sealed class TokenUsageTrayService : IDisposable
     private DateTimeOffset? _lastAttempt;
     private volatile bool _kick;
 
+    /// <summary>
+    /// 上次组装托盘内容的素材（provider 快照 / 错误 / 旧数据标记）。
+    /// <para>未到取数时间时用它按<b>当前时刻</b>重排一遍：网络数据不动，时间刻度与重置文案
+    /// 跟着本机时钟走（不用等下一个取数周期——刷新间隔最大 60 分钟，小时刻度会滞后一整格）。</para>
+    /// </summary>
+    private List<UsageProvider>? _snapshotProviders;
+    private Dictionary<string, string>? _snapshotErrors;
+    private string? _snapshotStaleNote;
+
     public TokenUsageTrayService(
         Func<PluginDescriptor?> descriptor,
         Func<AppSettings> settings,
@@ -120,19 +129,27 @@ public sealed class TokenUsageTrayService : IDisposable
         if (!enabled)
         {
             _lastAttempt = null; // 再开启时立即取数，不等间隔。
+            _snapshotProviders = null;
+            _snapshotErrors = null;
+            _snapshotStaleNote = null;
             Clear();
             return;
         }
 
         var interval = RefreshInterval(descriptor!);
-        if (!_kick && _lastAttempt is { } last && now - last < interval)
+        if (_kick || _lastAttempt is not { } last || now - last >= interval)
         {
+            _kick = false;
+            _lastAttempt = now;
+            await RefreshAsync(descriptor!, now);
             return;
         }
 
-        _kick = false;
-        _lastAttempt = now;
-        await RefreshAsync(descriptor!, now);
+        // 没到取数时间：只按当前时刻重排（内容没变时 TrayInfoService 的指纹会挡掉 UI 刷新）。
+        if (_snapshotProviders is not null)
+        {
+            PublishSnapshot(descriptor!, now, log: false);
+        }
     }
 
     private async Task RefreshAsync(PluginDescriptor descriptor, DateTimeOffset now)
@@ -156,6 +173,9 @@ public sealed class TokenUsageTrayService : IDisposable
         if (providers.Count == 0 && errors.Count == 0)
         {
             // 没有任何密钥：不显示（没用过这个插件的人不该被提示打扰）。
+            _snapshotProviders = null;
+            _snapshotErrors = null;
+            _snapshotStaleNote = null;
             Clear();
             return;
         }
@@ -166,30 +186,63 @@ public sealed class TokenUsageTrayService : IDisposable
             ? TrayUsageFormatter.FormatStaleNote(updatedAt.Value)
             : null;
 
-        // 品牌色从插件 manifest 的 theme 取（颜色单一来源，副屏与托盘同源）。
-        var sections = UsageSectionMapper.Build(providers, now, descriptor.Theme, errors, staleNote);
+        _snapshotProviders = providers;
+        _snapshotErrors = errors;
+        _snapshotStaleNote = staleNote;
 
-        // 取数彻底失败（连旧数据都没有）的 provider → 单独一个分区，只显示错误。
-        foreach (var (id, error) in errors)
+        PublishSnapshot(descriptor, now, log: true);
+    }
+
+    /// <summary>
+    /// 用最近一次取到的数据按 <paramref name="now"/> 重排并发布。
+    /// <para>纯本机计算（不发请求）：时间进度刻度、重置文案都是「当前时刻」的函数，
+    /// 每轮轮询（30s）重排一次就能跟着时钟走，不必等下一个取数周期。</para>
+    /// </summary>
+    private void PublishSnapshot(PluginDescriptor descriptor, DateTimeOffset now, bool log)
+    {
+        if (_snapshotProviders is null)
         {
-            if (providers.Any(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
-            var title = descriptor.Theme is not null
-                && descriptor.Theme.TryGetValue(id, out var themed)
-                    ? themed.Name
-                    : id;
-
-            sections = sections
-                .Append(new TrayInfoSection(UsageTraySource.Id, id, title, Array.Empty<TrayInfoEntry>(), Error: error))
-                .ToList();
+            return;
         }
 
+        // 品牌色从插件 manifest 的 theme 取（颜色单一来源，副屏与托盘同源）。
+        var sections = UsageSectionMapper.Build(
+            _snapshotProviders,
+            now,
+            descriptor.Theme,
+            _snapshotErrors,
+            _snapshotStaleNote);
+
+        // 取数彻底失败（连旧数据都没有）的 provider → 单独一个分区，只显示错误。
+        if (_snapshotErrors is not null)
+        {
+            foreach (var (id, error) in _snapshotErrors)
+            {
+                if (_snapshotProviders.Any(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                var title = descriptor.Theme is not null
+                    && descriptor.Theme.TryGetValue(id, out var themed)
+                        ? themed.Name
+                        : id;
+
+                sections = sections
+                    .Append(new TrayInfoSection(UsageTraySource.Id, id, title, Array.Empty<TrayInfoEntry>(), Error: error))
+                    .ToList();
+            }
+        }
+
+        var changed = _trayInfo.Publish(UsageTraySource.Id, sections);
+
         // 记一行结果，方便排查「托盘为什么没显示/显示不对」（用量百分比不是敏感数据）。
-        _log($"[托盘用量] {TrayUsageFormatter.FormatSummary(sections)}{(staleNote is null ? string.Empty : " | " + staleNote)}");
-        Publish(sections);
+        // 重排没改变内容时不重复记日志。
+        if (log || changed)
+        {
+            _log($"[托盘用量] {TrayUsageFormatter.FormatSummary(sections)}" +
+                (_snapshotStaleNote is null ? string.Empty : " | " + _snapshotStaleNote));
+        }
     }
 
     /// <summary>结果归档：成功进缓存；失败回退这家的旧数据并标记过期。</summary>
@@ -415,10 +468,6 @@ public sealed class TokenUsageTrayService : IDisposable
         return TimeSpan.FromMinutes(Math.Min(60, Math.Max(1, minutes)));
     }
 
-
-    /// <summary>把分区发布到托盘信息区（宿主所有；插件只提供内容）。</summary>
-    private void Publish(IReadOnlyList<TrayInfoSection> sections) =>
-        _trayInfo.Publish(UsageTraySource.Id, sections);
 
     /// <summary>清掉 token-usage 在信息区里的内容（插件关掉 / 密钥删了）。</summary>
     private void Clear() => _trayInfo.Clear(UsageTraySource.Id);

@@ -233,6 +233,17 @@
   opacity: 0;
 }
 
+/* 档位刻度（每小时 / 每天一格）：发丝竖线，标线落在刻度上 */
+.tu-tick {
+  position: absolute;
+  top: 50%;
+  width: var(--space-2);
+  height: 100%;
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--text-primary) 28%, transparent);
+  transform: translate(-50%, -50%);
+}
+
 /* 时间进度标线：比轨道高出一截，压在实心段上也看得清 */
 .tu-now {
   position: absolute;

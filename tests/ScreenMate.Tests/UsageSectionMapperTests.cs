@@ -225,6 +225,22 @@ public class UsageSectionMapperTests
     }
 
     [Fact]
+    public void ElapsedPercent_非整档时长_档位边界按真实时间算()
+    {
+        // 90 分钟：2 个档（小时）；已过 45 分钟仍在第 1 档，第 1 档末 = 1h / 90min = 66.7%。
+        var ninety = new UsageWindow("90m", 30, 70, ResetToday, Duration: TimeSpan.FromMinutes(90));
+        var start90 = ResetToday - TimeSpan.FromMinutes(90);
+        Assert.Equal(200.0 / 3, UsageSectionMapper.ElapsedPercent(ninety, start90 + TimeSpan.FromMinutes(45))!.Value, precision: 6);
+        Assert.Equal(100, UsageSectionMapper.ElapsedPercent(ninety, start90 + TimeSpan.FromMinutes(75))!.Value, precision: 6);
+
+        // 25 小时（>24h → 按天分档）：2 个档；第 1 档末 = 24h / 25h = 96%（不是一开始就 100%）。
+        var twentyFive = new UsageWindow("25h", 10, 90, ResetToday, Duration: TimeSpan.FromHours(25));
+        var start25 = ResetToday - TimeSpan.FromHours(25);
+        Assert.Equal(96, UsageSectionMapper.ElapsedPercent(twentyFive, start25 + TimeSpan.FromHours(5))!.Value, precision: 6);
+        Assert.Equal(100, UsageSectionMapper.ElapsedPercent(twentyFive, start25 + TimeSpan.FromHours(24.5))!.Value, precision: 6);
+    }
+
+    [Fact]
     public void ElapsedPercent_不知道周期时长_返回null不硬编造()
     {
         // 到期类的窗口（StepFun / 没给 start_at 的 MiMo）与余额类 → 没有时间进度。
@@ -271,11 +287,11 @@ public class UsageSectionMapperTests
         var entry = UsageSectionMapper.Build(providers, Now).Single().Entries[0];
 
         Assert.NotNull(entry.ElapsedPercent);
-        Assert.Null(entry.Text); // 以前是 "12:34重置"
+        Assert.Equal("档60%", entry.Text); // 不写 "12:34重置"，改写当前档的预算百分比
     }
 
     [Fact]
-    public void Build_有时间进度但带附加文案_只保留附加文案()
+    public void Build_有时间刻度但带附加文案_预算百分比在前保留附加文案()
     {
         var providers = new[]
         {
@@ -284,7 +300,7 @@ public class UsageSectionMapperTests
 
         var entry = UsageSectionMapper.Build(providers, Now).Single().Entries[0];
 
-        Assert.Equal("剩 100 Credits", entry.Text);
+        Assert.Equal("档60% 剩 100 Credits", entry.Text);
     }
 
     [Fact]
@@ -320,7 +336,7 @@ public class UsageSectionMapperTests
         var sections = UsageSectionMapper.Build(new[] { provider }, Now);
         var line = TrayTooltipText.Compose(sections).Split('\n')[0];
 
-        Assert.Equal("=======|===== --% MiniMax 5h", line);
+        Assert.Equal("=======|===== --% MiniMax 5h 档60%", line);
     }
 
     // ---- 错误与旧数据标记 ------------------------------------------------------
