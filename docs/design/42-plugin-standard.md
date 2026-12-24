@@ -164,7 +164,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | `system-stats` | `system.info()`、`system.stats()` | 主机名 / 显示器列表；系统快照（CPU/内存/温度/风扇/GPU，后台采样，返回上一轮） |
 | `net` | `net.fetch(url, opts)` | 受控网络代理：仅 http/https、禁内网（含 DNS 解析后）、手动跟随重定向 ≤3 跳、超时 ≤30s、响应 ≤2MB；用户可在设置里全局关闭 |
 | `net` | `secrets.list()`、`net.fetchSecret(opts)` | 密钥元信息 / 宿主带密钥发请求（当前**仅内置插件**可用，受 2.3 全部约束） |
-| `tray` | `tray.publish({sections})`、`tray.clear()` | 往系统托盘提示发布结构化内容（纯文本；宿主校验上限：分区 ≤8、条目 ≤20、文本 ≤64 字、颜色 `#RRGGBB`、百分比 0..100） |
+| `tray` | `tray.publish({sections})`、`tray.clear()` | 往系统托盘提示发布结构化内容（纯文本；宿主校验上限：分区 ≤8、条目 ≤20、文本 ≤64 字、颜色 `#RRGGBB`、百分比与 `elapsedPercent` 0..100） |
 | 无 | `settings.get()` / `settings.set(patch)` | 读写**本插件**设置（按 `pluginId` 分文件；写入后推送 `settingsChanged`） |
 | 无 | `storage.get/set/remove` | 插件私有键值存储（`ctx.storage` 封装；按插件分文件，卸载一起删） |
 | 无 | `ui.setSize(w, h)` | 运行时申请调整网格占用（宿主当前返回 true） |

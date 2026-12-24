@@ -15,8 +15,13 @@ public class TrayTooltipTextTests
         params TrayInfoEntry[] entries) =>
         new("token-usage", "minimax", title, entries);
 
-    private static TrayInfoEntry Entry(string label, double? percent, string? text = null, bool low = false) =>
-        new(label, percent, text, low);
+    private static TrayInfoEntry Entry(
+        string label,
+        double? percent,
+        string? text = null,
+        bool low = false,
+        double? elapsed = null) =>
+        new(label, percent, text, low, elapsed);
 
     /// <summary>按格数拼出条形（字形取自被测常量，避免测试里硬编码字符）。</summary>
     private static string Bar(int full, bool partial = false) =>
@@ -103,6 +108,153 @@ public class TrayTooltipTextTests
     {
         Assert.Equal(0, TrayTooltipText.BuildBar(-5).Count(c => c == TrayTooltipText.BarFilled));
         Assert.Equal(TrayTooltipText.BarSegments, TrayTooltipText.BuildBar(150).Count(c => c == TrayTooltipText.BarFilled));
+    }
+
+    // ---- 条形：时间进度标记（2026-12-24，docs/design/29） ----------------------
+
+    /// <summary>在格边界 index 处插入时间标记。</summary>
+    private static string Marked(string bar, int index) =>
+        bar[..index] + TrayTooltipText.BarTimeMarker + bar[index..];
+
+    [Fact]
+    public void BuildBarField_没有时间进度_八格加空格占位_恒九字符宽()
+    {
+        var field = TrayTooltipText.BuildBarField(43, null);
+
+        Assert.Equal(Bar(3, partial: true) + " ", field);
+        Assert.Equal(TrayTooltipText.BarSegments + 1, field.Length);
+    }
+
+    [Fact]
+    public void BuildBarField_时间进度_在格边界插入竖线不替换格子()
+    {
+        // 43% → `===>−−−−`；时间 37.5% = 3 格 → 在第 3 格后插入 `|`（用量正好跑到时间前面）。
+        Assert.Equal(Marked(Bar(3, partial: true), 3), TrayTooltipText.BuildBarField(43, 37.5));
+
+        // 用量 25%（2 格满）、时间 50%（4 格）→ 用量还在标记左边。
+        Assert.Equal(Marked(Bar(2), 4), TrayTooltipText.BuildBarField(25, 50));
+    }
+
+    [Theory]
+    [InlineData(0d, 0)]
+    [InlineData(12.5d, 1)]
+    [InlineData(50d, 4)]
+    [InlineData(100d, 8)]
+    [InlineData(-20d, 0)]
+    [InlineData(150d, 8)]
+    public void BuildBarField_时间进度编辑位置_钳到0到8格(double elapsed, int expectedIndex)
+    {
+        var field = TrayTooltipText.BuildBarField(43, elapsed);
+
+        Assert.Equal(expectedIndex, field.IndexOf(TrayTooltipText.BarTimeMarker));
+        Assert.Equal(TrayTooltipText.BarSegments + 1, field.Length);
+        // 去掉标记后与 8 格用量条形一致（只插入、不改变用量语义）。
+        Assert.Equal(TrayTooltipText.BuildBar(43), field.Remove(expectedIndex, 1));
+    }
+
+    [Theory]
+    [InlineData(43d, 43d, 3)] // 同位：时间进度刚好落在正在消耗的那一格前面
+    [InlineData(25d, 12.5d, 1)] // 时间在已吃满的格子里（用量跑在时间前面）
+    [InlineData(75d, 87.5d, 7)] // 时间在空槽里（用量落后于时间）
+    public void BuildBarField_时间与用量同位或领先或落后_只换标记位置不改用量格子(
+        double used, double elapsed, int expectedIndex)
+    {
+        var field = TrayTooltipText.BuildBarField(used, elapsed);
+
+        Assert.Equal(expectedIndex, field.IndexOf(TrayTooltipText.BarTimeMarker));
+        Assert.Equal(TrayTooltipText.BarSegments + 1, field.Length);
+        Assert.Equal(TrayTooltipText.BuildBar(used), field.Remove(expectedIndex, 1));
+    }
+
+    [Fact]
+    public void BuildLines_时间标记与正在消耗的格子同位_竖线在大于号之前()
+    {
+        // 43% 用量 + 43% 时间 → 格边界 index 3 → `===|>−−−−`（两者都指着第 4 格）。
+        var lines = TrayTooltipText.BuildLines(new[]
+        {
+            Usage("MiniMax", Entry("5h", 43, "17:14重置", elapsed: 43)),
+        });
+
+        Assert.StartsWith(
+            Marked(Bar(3, partial: true), 3) + " ",
+            lines[0]);
+        Assert.Contains("|>", lines[0]);
+    }
+
+    [Fact]
+    public void BuildLines_有时间进度与没时间进度的行_百分比列仍然对齐()
+    {
+        var lines = TrayTooltipText.BuildLines(new[]
+        {
+            Usage("MiniMax", Entry("5h", 43, "17:14重置", elapsed: 37.5)),
+            Usage("MiMo", Entry("月", 78, "12-18到期")),
+        });
+
+        Assert.Equal(lines[0].IndexOf("43%", StringComparison.Ordinal), lines[1].IndexOf("78%", StringComparison.Ordinal));
+        Assert.Contains(TrayTooltipText.BarTimeMarker, lines[0]);
+        Assert.DoesNotContain(TrayTooltipText.BarTimeMarker, lines[1]);
+    }
+
+    // ---- 行尾不画任何标记（2026-12-24 用户要求：任何情况下都不要 ⚠） --------------------
+
+    [Theory]
+    [InlineData(92d, true)] // 低额度未用光
+    [InlineData(100d, true)] // 用光（99.6% 向下同理）
+    [InlineData(43d, false)] // 正常
+    public void BuildLines_条形行_任何情况下都没有警示标记(double percent, bool low)
+    {
+        var lines = TrayTooltipText.BuildLines(new[]
+        {
+            Usage("MiniMax", Entry("周", percent, "11-30重置", low: low)),
+        });
+
+        Assert.DoesNotContain('⚠', lines[0]);
+        Assert.EndsWith("11-30重置", lines[0]);
+    }
+
+    [Fact]
+    public void BuildLines_纯文本行_低额度也没有警示标记()
+    {
+        var lines = TrayTooltipText.BuildLines(new[]
+        {
+            Usage("MiniMax", Entry("余额", null, "¥110.00", low: true)),
+        });
+
+        Assert.DoesNotContain('⚠', lines[0]);
+    }
+
+    [Theory]
+    [InlineData(100d)]
+    [InlineData(99.6d)] // 四舍五入到 100 → 已经写 `--%` + 满格
+    [InlineData(150d)]
+    public void BuildLines_用光_条形满格加双横线(double percent)
+    {
+        var lines = TrayTooltipText.BuildLines(new[]
+        {
+            Usage("MiniMax", Entry("5h", percent, "17:14重置", low: true, elapsed: 80)),
+        });
+
+        Assert.DoesNotContain('⚠', lines[0]);
+        Assert.Contains("--%", lines[0]);
+
+        // 精确前缀：条形（已按时间进度插入标记）+ `--%` → 不是靠「整行数等号」间接断言。
+        var expectedPrefix = TrayTooltipText.BuildBarField(percent, 80) + " --% MiniMax 5h";
+        Assert.StartsWith(expectedPrefix, lines[0]);
+        Assert.Equal(TrayTooltipText.BarSegments, lines[0].Split(' ')[0].Count(c => c == TrayTooltipText.BarFilled));
+    }
+
+    [Fact]
+    public void BuildLines_带时间进度的长行_仍不超单行宽度预算()
+    {
+        var lines = TrayTooltipText.BuildLines(new[]
+        {
+            Usage("SomeVeryLongVendorName", Entry("5h", 43, "17:14重置", elapsed: 37.5)),
+        });
+
+        Assert.True(
+            TrayTooltipText.EstimateWidth(lines[0]) <= TrayTooltipText.MaxLineWidth,
+            $"行宽 {TrayTooltipText.EstimateWidth(lines[0])}：{lines[0]}");
+        Assert.Contains(TrayTooltipText.BarTimeMarker, lines[0]);
     }
 
     // ---- 百分比字段 ---------------------------------------------------------
@@ -267,14 +419,14 @@ public class TrayTooltipTextTests
     }
 
     [Fact]
-    public void BuildLines_低额度_行尾加警示标记()
+    public void BuildLines_低额度_行尾不加警示标记()
     {
         var lines = TrayTooltipText.BuildLines(new[]
         {
             Usage("MiniMax", Entry("周", 92, "11-30重置", low: true)),
         });
 
-        Assert.EndsWith(TrayTooltipText.LowMarker.ToString(), lines[0]);
+        Assert.DoesNotContain('⚠', lines[0]);
     }
 
     [Fact]

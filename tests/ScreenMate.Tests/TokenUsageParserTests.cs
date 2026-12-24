@@ -348,4 +348,94 @@ public class TokenUsageParserTests
         Assert.Null(result.Provider!.RemainingCredits);
         Assert.Equal(70, result.Provider.Windows[0].RemainingPercent!.Value, 6);
     }
+
+    // ---- 周期时长（2026-12-24：托盘条形的时间进度标记要用，与插件 JS 的 durationMs 同口径）----
+
+    [Fact]
+    public void ParseMinimax_窗口带周期时长_5h与周()
+    {
+        var body = """
+            {
+              "base_resp": { "status_code": 0, "status_msg": "success" },
+              "model_remains": [
+                {
+                  "model_name": "general",
+                  "current_interval_remaining_percent": 57,
+                  "end_time": 4102444800000,
+                  "current_weekly_status": 1,
+                  "current_weekly_remaining_percent": 94,
+                  "weekly_end_time": 4102444800000
+                }
+              ]
+            }
+            """;
+
+        var windows = TokenUsageParser.ParseMinimax(body).Provider!.Windows;
+
+        Assert.Equal(TimeSpan.FromHours(5), windows[0].Duration);
+        Assert.Equal(TimeSpan.FromDays(7), windows[1].Duration);
+    }
+
+    [Fact]
+    public void ParseMimo_有period起止_算出周期时长_没给start_at则无()
+    {
+        var withStart = """{ "quota": { "total_credits": 100, "used_credits": 30 }, "period": { "start_at": "2099-12-01 00:00:00", "end_at": "2099-12-31 00:00:00" } }""";
+        var withoutStart = """{ "quota": { "total_credits": 100, "used_credits": 30 }, "period": { "end_at": "2099-12-31T00:00:00Z" } }""";
+
+        Assert.Equal(TimeSpan.FromDays(30), TokenUsageParser.ParseMimo(withStart).Provider!.Windows[0].Duration);
+        Assert.Null(TokenUsageParser.ParseMimo(withoutStart).Provider!.Windows[0].Duration);
+    }
+
+    [Fact]
+    public void ParseGlm_按unit与number换算周期时长_月限额不知道时长()
+    {
+        var body = """
+            {
+              "code": 200, "success": true,
+              "data": {
+                "limits": [
+                  { "type": "TOKENS_LIMIT", "unit": 3, "number": 5, "percentage": 68, "nextResetTime": 4102444800000 },
+                  { "type": "TOKENS_LIMIT", "unit": 6, "number": 1, "percentage": 31, "nextResetTime": 4102444800000 },
+                  { "type": "TIME_LIMIT", "unit": 5, "number": 1, "usage": 1000, "remaining": 800, "percentage": 20, "nextResetTime": 4102444800000 }
+                ]
+              }
+            }
+            """;
+
+        var windows = TokenUsageParser.ParseGlm(body).Provider!.Windows;
+
+        Assert.Equal(TimeSpan.FromHours(5), windows[0].Duration);
+        Assert.Equal(TimeSpan.FromDays(7), windows[1].Duration);
+        Assert.Null(windows[2].Duration);
+    }
+
+    [Fact]
+    public void ParseKimiCode_比例池带周期时长_5h周与月()
+    {
+        var body = """
+            {
+              "usages": {
+                "limit_5h": { "used_ratio": 0.22, "reset_time": "2099-12-31T23:59:59Z" },
+                "limit_7d": { "used_ratio": 0.35, "reset_time": "2099-12-31T23:59:59Z" },
+                "limit_month_total": { "used_ratio": 0.5, "reset_time": "2099-12-31T23:59:59Z" }
+              }
+            }
+            """;
+
+        var windows = TokenUsageParser.ParseKimiCode(body).Provider!.Windows;
+
+        Assert.Equal(TimeSpan.FromHours(5), windows[0].Duration);
+        Assert.Equal(TimeSpan.FromDays(7), windows[1].Duration);
+        Assert.Equal(TimeSpan.FromDays(30), windows[2].Duration);
+    }
+
+    [Fact]
+    public void ParseStepfun_到期类窗口_不知道周期时长()
+    {
+        var body = """{ "quota": { "credit_buckets": [ { "type": "subscription", "total": 100, "remaining": 70, "expires_at_ms": 4102444800000 } ] } }""";
+
+        var windows = TokenUsageParser.ParseStepfun(body).Provider!.Windows;
+
+        Assert.Null(windows[0].Duration);
+    }
 }

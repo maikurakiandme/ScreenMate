@@ -13,7 +13,8 @@ namespace ScreenMate.Core.Tray;
 /// <para>payload 形如：
 /// <code>
 /// { "sections": [ { "id": "weather", "title": "天气", "accent": "#4C8DFF",
-///                    "entries": [ { "label": "北京", "percent": 62, "text": "26° 多云" } ] } ] }
+///                    "entries": [ { "label": "北京", "percent": 62, "text": "26° 多云",
+///                                   "elapsedPercent": 40 } ] } ] }
 /// </code>
 /// </para>
 /// </summary>
@@ -150,7 +151,16 @@ public static class TrayInfoParser
                 var low = entryEl.TryGetProperty("low", out var lowEl)
                     && lowEl.ValueKind == JsonValueKind.True;
 
-                entries.Add(new TrayInfoEntry(label, percent, text, low));
+                // 周期时间进度（可选，0..100）：托盘条形里用它插一个 `|` 标出时间进展。
+                double? elapsedPercent = null;
+                if (entryEl.TryGetProperty("elapsedPercent", out var elapsedEl)
+                    && elapsedEl.ValueKind == JsonValueKind.Number
+                    && elapsedEl.TryGetDouble(out var rawElapsed))
+                {
+                    elapsedPercent = Math.Clamp(rawElapsed, 0, 100);
+                }
+
+                entries.Add(new TrayInfoEntry(label, percent, text, low, elapsedPercent));
             }
 
             var accent = ReadAccent(sectionEl, "accent");

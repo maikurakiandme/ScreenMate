@@ -76,8 +76,21 @@ public static class TrayTooltipText
     /// </summary>
     public const char BarPartial = '>';
 
-    /// <summary>低额度标记（渲染成彩色 emoji，只影响行尾、不影响列对齐）。</summary>
-    public const char LowMarker = '⚠';
+    /// <summary>
+    /// 条形「时间进度」标记（竖线 U+007C，2026-12-24 用户要求）。
+    /// <para><b>不是格子字形</b>：它是<b>插入</b>到 8 格之间的第 9 个字符（不替换格子）：
+    /// 用量在标记右边 = 用得比时间快。字宽与 <c>=</c> 不同（2.87 vs 8.21px，9pt Segoe UI）——
+    /// 没有时间进度的行用空格占位（3.29px）→ 列宽差 ≤0.42px（Tahoma ≤0.84px），不可见。
+    /// 不用 <c>│</c>(U+2502)：9.35 / 8.50px，既不逼近 8.21 也不与空格等宽。</para>
+    /// </summary>
+    public const char BarTimeMarker = '|';
+
+    /// <summary>没有时间进度时的占位（空格，宽度逼近 <see cref="BarTimeMarker"/>）。</summary>
+    public const char BarTimePlaceholder = ' ';
+
+    // 注：低额度（TrayInfoEntry.Low）**不再在托盘文字里画标记**
+    // （2026-12-24 用户要求：任何情况下都不要行尾 `⚠`）——系统 tooltip 里那个符号是彩色 emoji，
+    // 既多余又抢眼。`Low` 字段保留在模型 / 桥协议里（数据没丢），只是不参与排版。
 
     /// <summary>百分比单元格里数字部分的宽度（2 字符 = 两位补零）。</summary>
     public const int PercentFieldWidth = 2;
@@ -239,7 +252,7 @@ public static class TrayTooltipText
                 // 第二行省略厂商名就看不出这条数据属于谁（2026-12-04 用户反馈）。
                 lines.Add(entry.HasBar
                     ? ComposeBarLine(title, entry, titleColumn)
-                    : ComposeTextLine(title, entry.SafeLabel, entry.Text, entry.Low ? LowMarker.ToString() : null));
+                    : ComposeTextLine(title, entry.SafeLabel, entry.Text));
             }
         }
 
@@ -252,14 +265,15 @@ public static class TrayTooltipText
     }
 
     /// <summary>
-    /// 带条形的一行：「===>−−−− 43% MiniMax 5h 17:14重置」。
+    /// 带条形的一行：「===>−−−− 43% MiniMax 5h 17:14重置」/（有时间进度时）
+    /// 「===|>−−−− 43% MiniMax 5h 17:14重置」。
     ///
     /// <para><b>标题列按最宽的厂商名补空格</b>（2026-12-05 用户要求）：
     /// 厂商名短的那几行补上空格 → 后面的标签列（5h / 月 / …）近似对齐。</para>
     /// </summary>
     private static string ComposeBarLine(string? title, TrayInfoEntry entry, int titleColumn)
     {
-        var line = BuildBar(entry.Percent) + " " + FormatPercentField(entry.Percent);
+        var line = BuildBarField(entry.Percent, entry.ElapsedPercent) + " " + FormatPercentField(entry.Percent);
 
         if (titleColumn > 0)
         {
@@ -278,18 +292,14 @@ public static class TrayTooltipText
             line += " " + entry.Text.Trim();
         }
 
-        if (entry.Low)
-        {
-            line += " " + LowMarker;
-        }
-
+        // 行尾不再挂任何标记（`Low` / 用光一律不画，2026-12-24 用户要求）。
         return TruncateLine(line);
     }
 
     /// <summary>
     /// 纯文本一行（没有百分比）：「本机时间: 现在 10:12:03」。
     /// </summary>
-    private static string ComposeTextLine(string? title, string? label, string? text, string? suffix)
+    private static string ComposeTextLine(string? title, string? label, string? text)
     {
         var parts = new List<string>();
 
@@ -306,11 +316,6 @@ public static class TrayTooltipText
         if (!string.IsNullOrWhiteSpace(text))
         {
             parts.Add(text.Trim());
-        }
-
-        if (!string.IsNullOrWhiteSpace(suffix))
-        {
-            parts.Add(suffix.Trim());
         }
 
         return TruncateLine(string.Join(" ", parts));
@@ -355,6 +360,40 @@ public static class TrayTooltipText
 
         return bar;
     }
+
+    /// <summary>
+    /// 条形字段（<b>恒 9 字符宽</b>）= 8 格用量条形 + 时间进度标记。
+    ///
+    /// <para><b>时间进度标记</b>（2026-12-24 用户要求）：按 <paramref name="elapsedPercent"/>
+    /// 在格边界（<c>round(elapsed/100 × 8)</c>，钳 0..8）<b>插入</b>一个 <c>|</c>（不替换格子）；
+    /// 没有时间进度（null）写空格占位 → 后面几列（百分比 / 标题）仍然对齐。
+    /// 宽度账：<c>|</c> 2.87px vs 空格 3.29px（9pt Segoe UI）→ 行间列宽差 ≤0.42px，不可见。</para>
+    /// </summary>
+    public static string BuildBarField(double? usedPercent, double? elapsedPercent)
+    {
+        var bar = BuildBar(usedPercent);
+
+        if (elapsedPercent is null)
+        {
+            return bar + BarTimePlaceholder;
+        }
+
+        var clamped = Math.Clamp(elapsedPercent.Value, 0, 100);
+        var index = Math.Clamp(
+            (int)Math.Round(clamped / 100.0 * BarSegments, MidpointRounding.AwayFromZero),
+            0,
+            BarSegments);
+
+        return bar[..index] + BarTimeMarker + bar[index..];
+    }
+
+    /// <summary>
+    /// 用量已经用光（四舍五入到 100%）：与 <see cref="FormatPercentField"/> 写 <c>--%</c>
+    /// 以及 <see cref="BuildBar"/> 满格 8/8 用同一个取整值 → 三个地方讲同一个故事。
+    /// </summary>
+    public static bool IsExhausted(double? percent) =>
+        percent is not null
+        && Math.Round(Math.Clamp(percent.Value, 0, 100), MidpointRounding.AwayFromZero) >= 100;
 
     /// <summary>
     /// 厂商名/标题列的宽度（半角单位）= 所有分区标题里最宽的那个。
@@ -404,14 +443,14 @@ public static class TrayTooltipText
             return UnknownPercentField + "%";
         }
 
-        var value = Math.Round(Math.Clamp(percent.Value, 0, 100), MidpointRounding.AwayFromZero);
-
         // 四舍五入后到 100 → 当作「用光」（99.6% 与 100% 在整数量级上没有区别，
         // 而条形此时也已经是满格 8/8）。
-        if (value >= 100)
+        if (IsExhausted(percent))
         {
             return ExhaustedPercentField + "%";
         }
+
+        var value = Math.Round(Math.Clamp(percent.Value, 0, 100), MidpointRounding.AwayFromZero);
 
         // 补零到固定宽度（PercentFieldWidth = 2）→ 整列的数字起点一致。
         var digits = value.ToString("0", CultureInfo.InvariantCulture).PadLeft(PercentFieldWidth, '0');

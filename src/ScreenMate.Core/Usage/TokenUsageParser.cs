@@ -73,11 +73,16 @@ public static class TokenUsageParser
 
         var windows = new List<UsageWindow>();
 
-        // end_time = 5h 窗口的重置时刻（毫秒时间戳）。
+        // end_time = 5h 窗口的重置时刻（毫秒时间戳）；周期时长与插件 JS 同口径（durationMs）。
         var interval = WindowUsage(item.Value, "current_interval");
         if (interval is not null)
         {
-            windows.Add(interval with { Label = "5h", ResetsAt = ReadEpochMs(item.Value, "end_time") });
+            windows.Add(interval with
+            {
+                Label = "5h",
+                ResetsAt = ReadEpochMs(item.Value, "end_time"),
+                Duration = TimeSpan.FromHours(5),
+            });
         }
 
         // 周窗口：status=3 = 无周限额（不展示）；1 正常计时、2 已用尽都照常显示；
@@ -87,7 +92,12 @@ public static class TokenUsageParser
             var weekly = WindowUsage(item.Value, "current_weekly");
             if (weekly is not null)
             {
-                windows.Add(weekly with { Label = "周", ResetsAt = ReadEpochMs(item.Value, "weekly_end_time") });
+                windows.Add(weekly with
+                {
+                    Label = "周",
+                    ResetsAt = ReadEpochMs(item.Value, "weekly_end_time"),
+                    Duration = TimeSpan.FromDays(7),
+                });
             }
         }
 
@@ -130,14 +140,26 @@ public static class TokenUsageParser
         // 「剩 X Credits」用 remaining_credits 字段；百分比按 used/total 算（与 JS 一致）。
         var remaining = TryGetNumber(quota, "remaining_credits", out var r) ? r : (double?)null;
 
+        // period.start_at / end_at → 周期时长（与插件 JS 同口径；没给 start_at 就不知道时长）。
+        DateTimeOffset? endAt = null;
+        DateTimeOffset? startAt = null;
+        if (root.TryGetProperty("period", out var period) && period.ValueKind == JsonValueKind.Object)
+        {
+            endAt = ParseMimoTime(TryGetString(period, "end_at"));
+            startAt = ParseMimoTime(TryGetString(period, "start_at"));
+        }
+
+        var duration = startAt is not null && endAt is not null && endAt > startAt
+            ? endAt - startAt
+            : (TimeSpan?)null;
+
         var window = new UsageWindow(
             "月",
             ClampPercent(used.Value / total.Value * 100),
             ClampPercent((total.Value - used.Value) / total.Value * 100),
-            ResetsAt: root.TryGetProperty("period", out var period) && period.ValueKind == JsonValueKind.Object
-                ? ParseMimoTime(TryGetString(period, "end_at"))
-                : null,
-            IsExpiry: true);
+            ResetsAt: endAt,
+            IsExpiry: true,
+            Duration: duration);
 
         return TokenUsageParseResult.Success(
             new UsageProvider("mimo", "MiMo", new[] { window }, remaining));
@@ -181,27 +203,33 @@ public static class TokenUsageParser
             }
 
             string? label = null;
+            TimeSpan? duration = null;
             if (type is "TOKENS_LIMIT" or "CREDIT_LIMIT")
             {
                 if (unit == 3 && number == 5)
                 {
                     label = "5h";
+                    duration = TimeSpan.FromHours(5);
                 }
                 else if (unit == 6 && number == 1)
                 {
                     label = "周";
+                    duration = TimeSpan.FromDays(7);
                 }
                 else if (unit == 3 && number > 0)
                 {
                     label = ((long)number.Value).ToString(CultureInfo.InvariantCulture) + "h";
+                    duration = TimeSpan.FromHours(number.Value);
                 }
                 else if (unit == 6 && number > 0)
                 {
                     label = ((long)number.Value).ToString(CultureInfo.InvariantCulture) + "周";
+                    duration = TimeSpan.FromDays(number.Value * 7);
                 }
                 else if (unit == 4 && number > 0)
                 {
                     label = ((long)number.Value).ToString(CultureInfo.InvariantCulture) + "天";
+                    duration = TimeSpan.FromDays(number.Value);
                 }
             }
             else if (type == "TIME_LIMIT")
@@ -229,7 +257,13 @@ public static class TokenUsageParser
                 }
             }
 
-            windows.Add(new UsageWindow(label, usedPercent.Value, 100 - usedPercent.Value, resetsAt, Detail: detail));
+            windows.Add(new UsageWindow(
+                label,
+                usedPercent.Value,
+                100 - usedPercent.Value,
+                resetsAt,
+                Detail: detail,
+                Duration: duration));
         }
 
         return windows.Count == 0
@@ -268,9 +302,9 @@ public static class TokenUsageParser
 
         if (root.TryGetProperty("usages", out var usages) && usages.ValueKind == JsonValueKind.Object)
         {
-            AddRatioPool(usages, "limit_5h", "5h");
-            AddRatioPool(usages, "limit_7d", "周");
-            AddRatioPool(usages, "limit_month_total", "月");
+            AddRatioPool(usages, "limit_5h", "5h", TimeSpan.FromHours(5));
+            AddRatioPool(usages, "limit_7d", "周", TimeSpan.FromDays(7));
+            AddRatioPool(usages, "limit_month_total", "月", TimeSpan.FromDays(30));
         }
 
         if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
@@ -282,7 +316,8 @@ public static class TokenUsageParser
                     "周",
                     usedPercent.Value,
                     100 - usedPercent.Value,
-                    ParseIsoTime(TryGetString(usage, "resetTime"))));
+                    ParseIsoTime(TryGetString(usage, "resetTime")),
+                    Duration: TimeSpan.FromDays(7)));
             }
         }
 
@@ -312,7 +347,8 @@ public static class TokenUsageParser
                     label,
                     usedPercent.Value,
                     100 - usedPercent.Value,
-                    ParseIsoTime(TryGetString(detail, "resetTime"))));
+                    ParseIsoTime(TryGetString(detail, "resetTime")),
+                    Duration: TimeSpan.FromMilliseconds(durationMs.Value)));
             }
         }
 
@@ -320,7 +356,7 @@ public static class TokenUsageParser
             ? TokenUsageParseResult.Fail("返回内容里没有可展示的额度窗口")
             : TokenUsageParseResult.Success(new UsageProvider("kimicode", "Kimi Code", windows));
 
-        void AddRatioPool(JsonElement container, string key, string label)
+        void AddRatioPool(JsonElement container, string key, string label, TimeSpan duration)
         {
             if (!container.TryGetProperty(key, out var pool) || pool.ValueKind != JsonValueKind.Object
                 || !TryGetNumberish(pool, "used_ratio", out var ratio) || ratio < 0)
@@ -333,7 +369,8 @@ public static class TokenUsageParser
                 label,
                 usedPercent,
                 100 - usedPercent,
-                ParseIsoTime(TryGetString(pool, "reset_time"))));
+                ParseIsoTime(TryGetString(pool, "reset_time")),
+                Duration: duration));
         }
     }
 

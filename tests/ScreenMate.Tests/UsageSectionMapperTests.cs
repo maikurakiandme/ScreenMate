@@ -180,6 +180,84 @@ public class UsageSectionMapperTests
         Assert.False(UsageSectionMapper.Build(providers, Now).Single().Entries[0].Low);
     }
 
+    // ---- 时间进度（2026-12-24：托盘条形的时间标记） -------------------------
+
+    [Fact]
+    public void ElapsedPercent_知道周期时长与重置时刻_算时间进度()
+    {
+        // 重置 12:34、周期 5h → 起点 07:34；当前 10:00 → 已过 2h26m / 5h = 146/300 ≈ 48.67%。
+        var window = new UsageWindow("5h", 60, 40, ResetToday, Duration: TimeSpan.FromHours(5));
+
+        var elapsed = UsageSectionMapper.ElapsedPercent(window, Now);
+
+        Assert.NotNull(elapsed);
+        Assert.Equal(146.0 / 300.0 * 100, elapsed!.Value, precision: 6);
+    }
+
+    [Fact]
+    public void ElapsedPercent_不知道周期时长_返回null不硬编造()
+    {
+        // 到期类的窗口（StepFun / 没给 start_at 的 MiMo）与余额类 → 没有时间进度。
+        Assert.Null(UsageSectionMapper.ElapsedPercent(
+            new UsageWindow("月", 58, 42, ExpiryYearEnd, IsExpiry: true), Now));
+        Assert.Null(UsageSectionMapper.ElapsedPercent(
+            new UsageWindow("5h", 38, 62, ResetToday), Now));
+        Assert.Null(UsageSectionMapper.ElapsedPercent(
+            new UsageWindow("5h", 38, 62, Duration: TimeSpan.FromHours(5)), Now));
+    }
+
+    [Fact]
+    public void ElapsedPercent_越过重置点或未到起点_钳到0和100()
+    {
+        var beforeStart = new UsageWindow("5h", 0, 100, ResetToday, Duration: TimeSpan.FromHours(5));
+        Assert.Equal(0, UsageSectionMapper.ElapsedPercent(beforeStart, ResetToday.AddDays(-1)));
+
+        var pastReset = new UsageWindow("5h", 100, 0, ResetToday, Duration: TimeSpan.FromHours(5));
+        Assert.Equal(100, UsageSectionMapper.ElapsedPercent(pastReset, ResetToday.AddHours(1)));
+    }
+
+    [Fact]
+    public void Build_把时间进度传给条目()
+    {
+        var providers = new[]
+        {
+            Minimax(new UsageWindow("5h", 60, 40, ResetToday, Duration: TimeSpan.FromHours(5))),
+            Mimo(58, ExpiryYearEnd),
+        };
+
+        var sections = UsageSectionMapper.Build(providers, Now);
+
+        Assert.Equal(146.0 / 300.0 * 100, sections[0].Entries[0].ElapsedPercent!.Value, precision: 6);
+        Assert.Null(sections[1].Entries[0].ElapsedPercent);
+    }
+
+    [Fact]
+    public void 端到端_从MiniMax响应到托盘提示_条形带时间标记且用光不挂警告()
+    {
+        // ResetToday（12:34）作为 5h 窗口重置时刻；Now（10:00）→ 时间进度 ≈48.67%
+        // → 标记落 index 4；用量 100%（--% + 满格）→ 不挂 ⚠。
+        var body = $$"""
+            {
+              "base_resp": { "status_code": 0, "status_msg": "success" },
+              "model_remains": [
+                {
+                  "model_name": "general",
+                  "current_interval_remaining_percent": 0,
+                  "end_time": {{ResetToday.ToUnixTimeMilliseconds()}},
+                  "current_weekly_status": 3
+                }
+              ]
+            }
+            """;
+
+        var provider = TokenUsageParser.ParseMinimax(body).Provider!;
+        var sections = UsageSectionMapper.Build(new[] { provider }, Now);
+        var line = TrayTooltipText.Compose(sections).Split('\n')[0];
+
+        Assert.StartsWith("====|==== --% MiniMax 5h 12:34重置", line);
+        Assert.DoesNotContain('⚠', line);
+    }
+
     // ---- 错误与旧数据标记 ------------------------------------------------------
 
     [Fact]

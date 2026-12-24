@@ -172,7 +172,8 @@ public sealed class TrayInfoService
                     entry.Label,
                     entry.Percent?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty,
                     entry.Text ?? string.Empty,
-                    entry.Low ? "1" : "0");
+                    entry.Low ? "1" : "0",
+                    entry.ElapsedPercent?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty);
             }
 
             parts.Add(head);

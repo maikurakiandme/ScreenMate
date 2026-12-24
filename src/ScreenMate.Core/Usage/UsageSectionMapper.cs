@@ -56,7 +56,8 @@ public static class UsageSectionMapper
                     string.IsNullOrWhiteSpace(window.Label) ? "—" : window.Label,
                     window.UsedPercent,
                     detail ?? reset,
-                    IsLow(window)));
+                    IsLow(window),
+                    ElapsedPercent(window, now)));
             }
 
             sections.Add(new TrayInfoSection(
@@ -76,6 +77,24 @@ public static class UsageSectionMapper
     /// <summary>低额度判定（剩余 ≤ 10%）。</summary>
     public static bool IsLow(UsageWindow window) =>
         window.RemainingPercent is { } remaining && remaining <= WarnRemainingPercent;
+
+    /// <summary>
+    /// 周期时间进度 0..100（2026-12-24：托盘条形里用它插一个 <c>|</c> 标出时间进展）。
+    ///
+    /// <para><b>与插件 JS 的 <c>computeElapsed</c> 同口径</b>：知道重置时刻 + 周期时长才算，
+    /// 起点 = 重置时刻 − 时长；不知道时长（到期 / 余额）返回 null → 不硬编造时间进度。
+    /// 钳到 0..100（越过重置点 / 时钟偏差不外溢）。</para>
+    /// </summary>
+    public static double? ElapsedPercent(UsageWindow window, DateTimeOffset now)
+    {
+        if (window.ResetsAt is not { } resetsAt || window.Duration is not { } duration || duration <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
+        var start = resetsAt - duration;
+        return Math.Clamp((now - start) / duration * 100, 0, 100);
+    }
 }
 
 /// <summary>托盘信息区里 token-usage 的来源 id（宿主内置来源；插件侧用自己的 pluginId）。</summary>

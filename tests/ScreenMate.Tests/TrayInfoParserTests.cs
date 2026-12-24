@@ -161,6 +161,30 @@ public class TrayInfoParserTests
     }
 
     [Fact]
+    public void 时间进度可选_越界钳到0到100_不传就是没有()
+    {
+        var ok = TrayInfoParser.TryParse(
+            Payload("""
+            { "sections": [ { "id": "x", "title": "T", "entries": [
+              { "label": "a", "percent": 43, "elapsedPercent": 37 },
+              { "label": "b", "percent": 43, "elapsedPercent": 180 },
+              { "label": "c", "percent": 43, "elapsedPercent": -5 },
+              { "label": "d", "percent": 43 }
+            ] } ] }
+            """),
+            "p", out var sections, out _);
+
+        Assert.True(ok);
+        var entries = sections[0].Entries;
+        Assert.Equal(37, entries[0].ElapsedPercent);
+        Assert.True(entries[0].HasTimeMarker);
+        Assert.Equal(100, entries[1].ElapsedPercent);
+        Assert.Equal(0, entries[2].ElapsedPercent);
+        Assert.Null(entries[3].ElapsedPercent);
+        Assert.False(entries[3].HasTimeMarker);
+    }
+
+    [Fact]
     public void 文本超长_截断()
     {
         var longText = new string('x', TrayInfoParser.MaxTextLength + 50);

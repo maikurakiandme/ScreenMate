@@ -148,6 +148,26 @@ public class TrayInfoServiceTests
     }
 
     [Fact]
+    public void Publish_只变了时间进度_也算内容变了()
+    {
+        // 条形里的时间标记（`|`）靠 elapsedPercent 画 → 它变了必须重排提示。
+        var service = new TrayInfoService();
+        var count = 0;
+        service.Changed += () => count++;
+
+        TrayInfoSection WithElapsed(double elapsed) => new(
+            "token-usage",
+            "minimax",
+            "标题",
+            new[] { new TrayInfoEntry("5h", 43, "17:14重置", ElapsedPercent: elapsed) });
+
+        service.Publish("token-usage", new[] { WithElapsed(30) });
+        service.Publish("token-usage", new[] { WithElapsed(40) });
+
+        Assert.Equal(2, count);
+    }
+
+    [Fact]
     public void 并发发布不会丢数据也不会崩()
     {
         var service = new TrayInfoService();
