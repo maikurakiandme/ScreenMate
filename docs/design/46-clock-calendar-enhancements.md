@@ -166,3 +166,25 @@
   年度进度）、农历与节日开关独立、2025–2027 官方休 / 班全量对照、闰月 / 清明 / 超出年表退化 / 2030 回退、
   跨天刷新、尺寸档位、主题变量注入、高对比度；删除 `tests/frontend/calendar-plugin.test.mjs`。
 - `tests/ScreenMate.Tests/DefaultDashboardTests.cs` 更新为 4 卡布局与几何断言。
+
+---
+
+## 七、v3.1.0（2026-12-26）：日期海报去掉自有底板
+
+> 用户反馈：日期海报那层带斜纹的底板不需要了，整体设计保留，去掉后保证字体可读性。
+> manifest 3.0.0 → 3.1.0（纯视觉调整，设置项不变）。
+
+- **去掉 `.ck-poster` 自己的底板**：背景渐变 / 圆角描边 / 外阴影 / `overflow:hidden` 全删，
+  以及 `::before` 的斜纹底纹——海报文字直接坐在宿主卡片玻璃上（与其他内置插件同一块玻璃，
+  不再出现「卡片里套一块深色底板」的层次）。
+- **可读性改吃宿主 token**（原来用的是 manifest 里写死的米白墨色，亮壁纸 + 低不透明度下会糊）：
+  - `--ck-po-ink = var(--text-primary)`、`--ck-po-muted = var(--text-secondary)`
+    （宿主智能底色按壁纸 / 不透明度派生，亮壁纸自动翻成深色字；关闭智能底色时由前景保护兜底）；
+  - `--ck-po-accent = color-mix(in srgb, var(--ck-accent) 26%, var(--text-primary))`
+    （保留黄铜强调的一点暖调，但 74% 跟主文字走 → 两种极性下都不掉对比度）；
+  - 进度条底槽 `--ck-po-track` 由 `--text-primary` 12% 派生（亮底深字时不再看不见）；
+  - `text-shadow: var(--glass-text-shadow, 柔软的 --surface-base 阴影)`（低不透明度由宿主按极性给深 / 浅阴影）。
+- **高对比度 / forced-colors 仍画实色面**（`--surface-base` / `Canvas` + 系统色描边），保证系统色模式下的可读性。
+- 翻页 / 极简样式不动（极简本来就是无底板路线）。
+- 验证：`tests/frontend/clock-plugin.test.mjs` 新增「海报不画自有背景 / 边框 / 斜纹、颜色用宿主 token、
+  阴影走 `--glass-text-shadow`」；`--layout-shot` 在 16% / 16px / 智能底色下目检（文字清晰、进度条可见）。

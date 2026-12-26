@@ -361,7 +361,15 @@
   display: none;
 }
 
+/* v3.1（2026-12-26）：去掉海报自己的底板（深色底板 + 斜纹），文字直接坐在卡片玻璃上。
+   颜色改用宿主按壁纸 / 不透明度算好的文字 token（亮壁纸会自动翻成深色字），
+   强调色与主文字混一点保住对比度；可读性靠 --glass-text-shadow 兜底（与极简样式同一条路）。 */
 .ck-poster {
+  --ck-po-ink: var(--text-primary);
+  --ck-po-muted: var(--text-secondary);
+  --ck-po-accent: color-mix(in srgb, var(--ck-accent) 26%, var(--text-primary));
+  --ck-po-track: color-mix(in srgb, var(--text-primary) 12%, transparent);
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -371,34 +379,11 @@
   width: 100%;
   height: 100%;
   padding: var(--space-20);
-  border-radius: var(--radius-x-large);
-  border: var(--stroke-width-thin) solid color-mix(in srgb, var(--ck-case-edge) 65%, transparent);
-  background:
-    radial-gradient(120% 90% at 82% 8%, color-mix(in srgb, var(--ck-accent) 18%, transparent) 0%, transparent 56%),
-    linear-gradient(
-      150deg,
-      color-mix(in srgb, var(--ck-flap-top) 82%, var(--ck-case)) 0%,
-      var(--ck-case) 46%,
-      color-mix(in srgb, var(--ck-flap-bottom) 88%, var(--ck-hinge)) 100%
-    );
-  box-shadow:
-    var(--shadow-8),
-    inset 0 var(--stroke-width-thin) 0 0 color-mix(in srgb, var(--ck-ink) 10%, transparent);
-  overflow: hidden;
-  text-shadow: none;
-}
-
-/* 极淡斜纹质感（不改变底色语义，只是让大面积深色不死板） */
-.ck-poster::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image: repeating-linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--ck-ink) 3%, transparent) 0 2px,
-    transparent 2px 8px
+  color: var(--ck-po-ink);
+  text-shadow: var(
+    --glass-text-shadow,
+    0 var(--space-2) var(--space-8) color-mix(in srgb, var(--surface-base) 62%, transparent)
   );
-  pointer-events: none;
 }
 
 .ck-po-head,
@@ -413,14 +398,14 @@
   align-items: baseline;
   gap: var(--space-10);
   min-width: 0;
-  color: var(--ck-ink-muted);
+  color: var(--ck-po-muted);
 }
 
 .ck-po-month {
   font-size: var(--font-size-body-large);
   line-height: var(--line-height-body-large);
   font-weight: var(--font-weight-semi-bold);
-  color: var(--ck-ink);
+  color: var(--ck-po-ink);
   white-space: nowrap;
 }
 
@@ -435,7 +420,7 @@
   margin-left: auto;
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
-  color: var(--ck-ink);
+  color: var(--ck-po-ink);
   white-space: nowrap;
 }
 
@@ -455,7 +440,7 @@
   font-weight: var(--font-weight-semi-bold);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
-  color: var(--ck-ink);
+  color: var(--ck-po-ink);
   white-space: nowrap;
 }
 
@@ -477,12 +462,12 @@
   font-weight: var(--font-weight-semi-bold);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-  color: var(--ck-ink);
+  color: var(--ck-po-ink);
   white-space: nowrap;
 }
 
 .ck-po-colon {
-  color: var(--ck-accent);
+  color: var(--ck-po-accent);
 }
 
 .ck-po-sec {
@@ -493,12 +478,12 @@
   font-family: var(--font-family-text);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-regular);
-  color: var(--ck-ink-muted);
+  color: var(--ck-po-muted);
 }
 
 .ck-po-sec-num {
   font-variant-numeric: tabular-nums;
-  color: var(--ck-accent);
+  color: var(--ck-po-accent);
   font-weight: var(--font-weight-semi-bold);
 }
 
@@ -506,7 +491,7 @@
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
   font-weight: var(--font-weight-semi-bold);
-  color: var(--ck-accent);
+  color: var(--ck-po-accent);
   white-space: nowrap;
 }
 
@@ -518,14 +503,14 @@
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
   font-weight: var(--font-weight-semi-bold);
-  color: var(--ck-accent);
+  color: var(--ck-po-accent);
   white-space: nowrap;
 }
 
 .ck-po-lunar {
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
-  color: var(--ck-ink-muted);
+  color: var(--ck-po-muted);
   white-space: nowrap;
 }
 
@@ -551,7 +536,7 @@
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
   font-variant-numeric: tabular-nums;
-  color: var(--ck-ink-muted);
+  color: var(--ck-po-muted);
   white-space: nowrap;
 }
 
@@ -560,7 +545,7 @@
   flex: 1 1 auto;
   height: var(--progress-bar-height);
   border-radius: var(--radius-circular);
-  background: color-mix(in srgb, var(--ck-ink) 12%, transparent);
+  background: var(--ck-po-track);
   overflow: hidden;
 }
 
@@ -568,7 +553,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--ck-accent) 60%, transparent), var(--ck-accent));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ck-po-accent) 60%, transparent), var(--ck-po-accent));
 }
 
 .clock.ck-hide-sec .ck-po-sec {
@@ -1011,12 +996,10 @@
 
 .clock.is-hc .ck-poster {
   background: var(--surface-base);
-  border-color: var(--stroke-accessible);
+  border: var(--stroke-width-thin) solid var(--stroke-accessible);
+  border-radius: var(--radius-x-large);
   box-shadow: none;
-}
-
-.clock.is-hc .ck-poster::before {
-  display: none;
+  text-shadow: none;
 }
 
 .clock.is-hc .ck-po-day,
@@ -1103,12 +1086,10 @@
 
   .ck-poster {
     background: Canvas;
-    border-color: CanvasText;
+    border: var(--stroke-width-thin) solid CanvasText;
+    border-radius: var(--radius-x-large);
     box-shadow: none;
-  }
-
-  .ck-poster::before {
-    display: none;
+    text-shadow: none;
   }
 
   .ck-po-day,

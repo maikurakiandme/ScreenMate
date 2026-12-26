@@ -168,7 +168,7 @@ function boot({ settings, appearance, size } = {}) {
     root: dom.root,
     settings: Object.assign({ style: "flip", format24h: true, showSeconds: true }, settings),
     size: size || { w: 620, h: 116 },
-    plugin: { id: "clock", name: "时间", version: "3.0.0" },
+    plugin: { id: "clock", name: "时间", version: "3.1.0" },
     theme: { providers: manifest.theme.providers },
     appearance: Object.assign(
       { performanceTier: "balanced", reducedMotion: false, highContrast: false, colorScheme: "dark" },
@@ -677,4 +677,17 @@ test("日期海报样式：CSS 有海报结构 / 默认字号以 display 为基�
   assert.match(css, /\.ck-po-day\s*\{[\s\S]*?font-size:\s*calc\(var\(--font-size-display\) \* 2\.2\)/);
   assert.match(css, /\.clock\.is-hc \.ck-poster\s*\{/);
   assert.match(css, /\.clock:not\(\.is-poster\) \.ck-poster/);
+});
+
+test("日期海报样式：去掉自有底板与斜纹，文字用宿主 token + 可读性阴影", () => {
+  const css = fs.readFileSync(stylePath, "utf8");
+  const block = (css.match(/\n\.ck-poster\s*\{[\s\S]*?\n\}/) || [""])[0];
+  assert.ok(block, "找到 .ck-poster 规则块");
+  assert.ok(!/\bbackground\s*:/.test(block), "海报不再画自己的底板背景");
+  assert.ok(!/\bborder\s*:/.test(block), "海报不再画自己的边框（只有高对比度才有）");
+  assert.ok(!/\.ck-poster::before/.test(css), "斜纹底纹已移除");
+  assert.ok(!/var\(--ck-ink\)/.test(block), "海报文字用宿主文字 token（亮壁纸自动翻深色字）");
+  assert.match(block, /--ck-po-ink:\s*var\(--text-primary\)/);
+  assert.match(block, /--ck-po-muted:\s*var\(--text-secondary\)/);
+  assert.match(block, /text-shadow:\s*var\(\s*--glass-text-shadow/, "可读性阴影走宿主 --glass-text-shadow");
 });

@@ -214,7 +214,7 @@ function boot({ settings, bridge, scenario, heights, size } = {}) {
     root: rootEl,
     settings: Object.assign({ locations: "自动定位", unit: "C", animations: true }, settings),
     size: size || { w: 688, h: 520 },
-    plugin: { id: "weather", name: "天气", version: "4.0.0" },
+    plugin: { id: "weather", name: "天气", version: "4.1.0" },
     theme: { providers: manifest.theme.providers },
     appearance: { performanceTier: "balanced", reducedMotion: false, highContrast: false, colorScheme: "dark" },
     bridge: bridge || makeBridge({ scenario }),
@@ -362,7 +362,14 @@ test("场景色来自 manifest theme.providers（JS 源码零颜色字面量）"
 
   const sky = activeLayer(app, "sky").style.backgroundImage;
   assert.ok(sky && sky.includes("linear-gradient"), "天空渐变由 JS 注入（活动天空层）");
+  assert.ok(sky.includes("radial-gradient"), "天光洗染 / 光源辉光是大椭圆径向渐变");
   assert.match(sky, /rgba|#/, "渐变使用注入的颜色");
+  assert.match(sky, /00 78%\)/, "天光渐变渐隐到透明（不画不透明天空板）");
+
+  const rootHtml = app.rootEl.innerHTML;
+  assert.ok(!rootHtml.includes("wx-scrim"), "不再用整卡压暗遮罩（天空只是光，底板是宿主玻璃）");
+  const css = fs.readFileSync(path.join(repoRoot, "plugins", "weather", "style.css"), "utf8");
+  assert.ok(!css.includes("wx-scrim"), "样式里也没有 .wx-scrim 残留");
 
   const source = fs.readFileSync(pluginPath, "utf8");
   assert.ok(!/#[0-9A-Fa-f]{6}\b/.test(source), "插件 JS 里不得出现颜色字面量");
@@ -375,13 +382,18 @@ test("场景形状不被拉伸：云是等比 SVG，雨雪是固定像素瓦片"
   const fx = activeLayer(app, "fx").innerHTML;
   assert.match(fx, /wx-rain/, "有雨层");
   assert.match(fx, /background-size:480px 56px/, "雨丝瓦片按固定像素平铺（不随卡片拉伸）");
-  assert.match(fx, /wx-cloud-inner/, "云是等比 SVG");
+  assert.match(fx, /wx-cloud-inner/, "云纱是等比 SVG");
   assert.ok(!/preserveAspectRatio="none"/.test(fx), "场景里没有非等比缩放的 SVG");
+
+  const clear = boot({ scenario: "clear-day" });
+  await settle();
+  const clearFx = activeLayer(clear, "fx").innerHTML;
+  assert.match(clearFx, /wx-aura/, "有日月时有光源呼吸圈");
 
   const storm = boot({ scenario: "storm-night" });
   await settle();
   const stormFx = activeLayer(storm, "fx").innerHTML;
-  assert.match(stormFx, /viewBox="0 0 120 56"/, "云有固定比例 viewBox");
+  assert.match(stormFx, /viewBox="0 0 240 84"/, "云纱有固定比例 viewBox");
   assert.match(stormFx, /wx-lightning/, "雷暴闪电是等比 SVG");
 });
 

@@ -354,7 +354,7 @@ test("亮底深字极性：插件暗色遮罩换成浅色、天气场景衰减�
   const smart = tint.buildSmartTheme(bright, { opacityPercent: 0, defaultFill: DEFAULT_FILL });
   assert.equal(smart.lightText, false);
   assert.match(smart.vars["--surface-overlay"], /^rgba\(255, 255, 255/);
-  assert.equal(smart.vars["--wx-scene-opacity"], "0.35");
+  assert.equal(smart.vars["--wx-scene-opacity"], "0.6");
 
   const neutral = tint.buildNeutralCardTheme(bright, {
     opacityPercent: 0,
@@ -363,7 +363,7 @@ test("亮底深字极性：插件暗色遮罩换成浅色、天气场景衰减�
   });
   assert.equal(neutral.lightText, false);
   assert.match(neutral.vars["--surface-overlay"], /^rgba\(255, 255, 255/);
-  assert.equal(neutral.vars["--wx-scene-opacity"], "0.35");
+  assert.equal(neutral.vars["--wx-scene-opacity"], "0.6");
 
   const dark = tint.buildSmartTheme(samplePalettes[0], { opacityPercent: 90, defaultFill: DEFAULT_FILL });
   assert.equal(dark.lightText, true);

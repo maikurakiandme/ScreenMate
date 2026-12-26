@@ -174,6 +174,7 @@ RUNTIME_CSS_VARS = {
     "sm-light-color", "sm-light-x", "sm-light-y", "sm-light-strength",  # 光效层写入的每卡光强（js/effects.js）
     # 天气插件按风况注入的场景动画变量（plugins/weather）
     "wx-cloud-dur", "wx-cloud-dir",
+    "wx-sky-fade", "wx-sky-end",     # 天气场景在「天空区」（Hero 底边）之前淡出（plugins/weather JS 写入）
     "wx-daylight",                    # 天光弧的日 / 月光色（manifest theme.providers → JS 注入）
     "wx-fog-dur", "wx-fog-dir",
     "wx-rain-k", "wx-sway-x",
@@ -182,6 +183,8 @@ RUNTIME_CSS_VARS = {
     "ck-ink", "ck-ink-muted", "ck-accent", "ck-on-accent",
     "ck-size", "ck-lh", "ck-min-size", "ck-min-lh",
     "ck-min-w-size", "ck-min-w-lh", "ck-min-h-size", "ck-min-h-lh",
+    # 时间插件「日期海报」的派生色（在 .ck-poster 里由宿主文字 token + 强调色混出）
+    "ck-po-ink", "ck-po-muted", "ck-po-accent", "ck-po-track",
     "cal-paper", "cal-paper-edge", "cal-paper-shade",
     "cal-ink", "cal-ink-muted", "cal-accent", "cal-on-accent",
     "cal-metal", "cal-metal-hi",

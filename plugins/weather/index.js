@@ -76,9 +76,8 @@
 
   // 高度降级：块级（不是行级）→ 不可能露半行（变体集合定义见「尺寸 / 布局」段）。
   var FIT_TOLERANCE = 8;
-  // 地平线在卡片高度上的位置（百分比）→ 日月弧与辉光都围着它走。
-  var HORIZON_PCT = 44;
-  // 日 / 月（及其光晕）允许到达的最高位置（百分比）→ 不得掉进数据区
+  // 日月弧：早晚在天区下沿（24%），正午抬到 12% 左右 → 见 lightPos。
+  // 日 / 月（及其光晕）允许到达的最低位置（天区下沿，百分比）→ 不得掉进数据区
   // （离 24h 曲线太近会被误读成图表数据点 → 截图实证）。
   var SKY_MAX_PCT = 24;
   // 降水/雪的循环 tile 高（CSS 像素）→ 必须与 CSS 里的 translateY 数值一致（无缝循环）。
@@ -657,32 +656,30 @@
 
   /* ---- 场景绘制（SVG，形状优先）------------------------------------------ */
 
-  /// 云 = 一个**可辨认的云形**（多个圆 + 圆角矩形并成一个轮廓）+ 柔和光晕。
+  /// 云光 = **柔和云纱**（不是剪影）：几枚重叠的径向渐变椭圆，边缘自然消散。
   ///
-  /// v5（2026-12-18）：以前用一堆径向渐变 blob 直接铺在卡片上，既随宽高比被压扁，
-  /// 读起来也只是一团「糊掉的白斑」。现在改成 viewBox 固定比例的 SVG 云：
-  /// 形状永远等比、轮廓一眼是云；颜色仍来自 manifest provider（零字面量）。
+  /// v11（2026-12-26）：旧版是描边清晰的卡通云块，贴在玻璃上像「贴纸」，
+  /// 与宿主深色玻璃的质感割裂。现在只留一团缓慢漂移的云气（光，而不是形状），
+  /// viewBox 固定比例（240×84）→ 不会随卡片宽高比被拉扁；颜色仍来自 manifest provider。
   function cloudSvg(uid, top, base) {
     return (
-      "<svg class=\"wx-cloud-inner\" viewBox=\"0 0 120 56\" preserveAspectRatio=\"xMidYMid meet\" aria-hidden=\"true\">" +
+      "<svg class=\"wx-cloud-inner\" viewBox=\"0 0 240 84\" preserveAspectRatio=\"xMidYMid meet\" aria-hidden=\"true\">" +
       "<defs>" +
-      "<linearGradient id=\"wx-cloud-g-" + uid + "\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"10\" x2=\"0\" y2=\"52\">" +
-      "<stop offset=\"0\" stop-color=\"" + alpha(top, "ff") + "\"/>" +
-      "<stop offset=\"1\" stop-color=\"" + alpha(base || top, "ff") + "\"/>" +
-      "</linearGradient>" +
-      "<radialGradient id=\"wx-cloud-h-" + uid + "\">" +
-      "<stop offset=\"0\" stop-color=\"" + alpha(top, "40") + "\"/>" +
+      "<radialGradient id=\"wx-cloud-a-" + uid + "\" cx=\"50%\" cy=\"50%\" r=\"50%\">" +
+      "<stop offset=\"0\" stop-color=\"" + alpha(top, "78") + "\"/>" +
+      "<stop offset=\"0.55\" stop-color=\"" + alpha(top, "36") + "\"/>" +
       "<stop offset=\"1\" stop-color=\"" + alpha(top, "00") + "\"/>" +
       "</radialGradient>" +
+      "<radialGradient id=\"wx-cloud-b-" + uid + "\" cx=\"50%\" cy=\"50%\" r=\"50%\">" +
+      "<stop offset=\"0\" stop-color=\"" + alpha(base || top, "5c") + "\"/>" +
+      "<stop offset=\"0.6\" stop-color=\"" + alpha(base || top, "20") + "\"/>" +
+      "<stop offset=\"1\" stop-color=\"" + alpha(base || top, "00") + "\"/>" +
+      "</radialGradient>" +
       "</defs>" +
-      "<ellipse cx=\"60\" cy=\"34\" rx=\"58\" ry=\"22\" fill=\"url(#wx-cloud-h-" + uid + ")\"/>" +
-      "<g opacity=\"0.84\" fill=\"url(#wx-cloud-g-" + uid + ")\">" +
-      "<rect x=\"12\" y=\"34\" width=\"96\" height=\"16\" rx=\"8\"/>" +
-      "<circle cx=\"36\" cy=\"36\" r=\"14\"/>" +
-      "<circle cx=\"56\" cy=\"27\" r=\"19\"/>" +
-      "<circle cx=\"78\" cy=\"32\" r=\"15\"/>" +
-      "<circle cx=\"94\" cy=\"38\" r=\"11\"/>" +
-      "</g></svg>"
+      "<ellipse cx=\"120\" cy=\"46\" rx=\"116\" ry=\"32\" fill=\"url(#wx-cloud-a-" + uid + ")\"/>" +
+      "<ellipse cx=\"84\" cy=\"36\" rx=\"78\" ry=\"30\" fill=\"url(#wx-cloud-a-" + uid + ")\"/>" +
+      "<ellipse cx=\"164\" cy=\"40\" rx=\"66\" ry=\"24\" fill=\"url(#wx-cloud-b-" + uid + ")\"/>" +
+      "</svg>"
     );
   }
 
@@ -765,7 +762,7 @@
     var w = layer === 0 ? STAR_TILE_W : 340;
     var h = layer === 0 ? STAR_TILE_H : 190;
     var rand = rng((layer + 1) * 101 + 7);
-    var d = dotsTilePath(rand, saver ? 40 : 64, 0.45, 1.25, w, h);
+    var d = dotsTilePath(rand, saver ? 32 : 52, 0.45, 1.25, w, h);
     return svgDataUri(
       "<svg xmlns='http://www.w3.org/2000/svg' width='" + w + "' height='" + h + "' viewBox='0 0 " + w + " " + h + "'>" +
       "<path d='" + d + "' fill='" + alpha(color, layer === 0 ? "e6" : "8c") + "'/></svg>"
@@ -775,11 +772,11 @@
   /// 雨丝瓦片：固定像素尺寸 + 平铺 → 卡片再宽再窄，雨丝粗细与倾角都不变。
   function rainTile(color, layer, rain, slant) {
     var rand = rng(seedOf(layer, 701));
-    var dens = rain >= 3 ? 32 : rain === 2 ? 23 : 14;
+    var dens = rain >= 3 ? 22 : rain === 2 ? 16 : 10;
     var count = Math.round(dens * (RAIN_TILE_W / 260));
-    var d = rainTilePath(rand, count, RAIN_TILE_W, TILE, slant, 6 + layer * 2, 18 + layer * 8);
-    var a = layer === 0 ? "9c" : layer === 1 ? "66" : "3e";
-    var sw = (1.35 - layer * 0.28).toFixed(2);
+    var d = rainTilePath(rand, count, RAIN_TILE_W, TILE, slant, 8 + layer * 2, 20 + layer * 8);
+    var a = layer === 0 ? "78" : layer === 1 ? "48" : "2c";
+    var sw = (1.1 - layer * 0.22).toFixed(2);
     return svgDataUri(
       "<svg xmlns='http://www.w3.org/2000/svg' width='" + RAIN_TILE_W + "' height='" + TILE + "' viewBox='0 0 " + RAIN_TILE_W + " " + TILE + "'>" +
       "<path d='" + d + "' fill='none' stroke='" + alpha(color, a) + "' stroke-width='" + sw + "' stroke-linecap='round'/></svg>"
@@ -789,12 +786,12 @@
   /// 雪点瓦片：同上，固定像素平铺。
   function snowTile(color, layer, snow) {
     var rand = rng(seedOf(layer, 907));
-    var dens = snow >= 3 ? 58 : snow === 2 ? 42 : 26;
+    var dens = snow >= 3 ? 40 : snow === 2 ? 30 : 20;
     var count = Math.round(dens * (SNOW_TILE_W / 200));
-    var d = dotsTilePath(rand, count, 0.7, 2.2, SNOW_TILE_W, TILE);
+    var d = dotsTilePath(rand, count, 0.8, 2.0, SNOW_TILE_W, TILE);
     return svgDataUri(
       "<svg xmlns='http://www.w3.org/2000/svg' width='" + SNOW_TILE_W + "' height='" + TILE + "' viewBox='0 0 " + SNOW_TILE_W + " " + TILE + "'>" +
-      "<path d='" + d + "' fill='" + alpha(color, layer === 0 ? "f0" : "b8") + "'/></svg>"
+      "<path d='" + d + "' fill='" + alpha(color, layer === 0 ? "dc" : "9c") + "'/></svg>"
     );
   }
 
@@ -872,11 +869,21 @@
       abs: abs,
       strength: strength,
       right: !dirKnown || horizontal >= 0,
-      cloudDur: Math.round(140 - 75 * strength * factor),
-      fogDur: Math.round(70 - 30 * strength * factor),
+      cloudDur: Math.round(64 - 36 * strength * factor),
+      fogDur: Math.round(52 - 24 * strength * factor),
       slant: dirKnown ? horizontal * (0.10 + 0.28 * strength) : 0.12,
       rainK: (1 - 0.22 * strength).toFixed(2),
       swayX: (swayDir * swayAmp).toFixed(2) + "em",
+    };
+  }
+
+  /// 日 / 月（光源）在卡片上的位置（百分比）：沿日弧横移 + 纵向在天区上下移动。
+  /// 天空辉光 / 光晕 / 日月光盘共用同一坐标，不会各算各的。
+  function lightPos(scene) {
+    var p = scene.progress;
+    return {
+      x: 62 + 26 * p,
+      y: clamp(28 - 16 * Math.sin(Math.PI * p), 10, SKY_MAX_PCT),
     };
   }
 
@@ -926,13 +933,14 @@
           '<svg class="wx-sun" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true">',
           '<defs><radialGradient id="wx-sun-glow">',
           '<stop offset="0" stop-color="' + alpha(disc, "ff") + '"/>',
-          '<stop offset="0.2" stop-color="' + alpha(disc, "cc") + '"/>',
-          '<stop offset="0.46" stop-color="' + alpha(disc, "52") + '"/>',
+          '<stop offset="0.18" stop-color="' + alpha(disc, "d8") + '"/>',
+          '<stop offset="0.42" stop-color="' + alpha(disc, "5c") + '"/>',
+          '<stop offset="0.72" stop-color="' + alpha(disc, "1c") + '"/>',
           '<stop offset="1" stop-color="' + alpha(disc, "00") + '"/>',
           "</radialGradient></defs>",
           '<circle cx="50" cy="50" r="50" fill="url(#wx-sun-glow)"/>',
-          '<circle cx="50" cy="50" r="15" fill="' + alpha(disc, "ff") + '"/>',
-          '<circle cx="45" cy="44" r="5" fill="' + alpha(disc, "ff") + '" fill-opacity="0.55"/>',
+          '<circle cx="50" cy="50" r="20" fill="' + alpha(disc, "ff") + '"/>',
+          '<circle cx="42" cy="42" r="6" fill="' + alpha(disc, "ff") + '" fill-opacity="0.45"/>',
           "</svg>"
         );
       }
@@ -947,19 +955,33 @@
         html.push(
           '<svg class="wx-moon" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true">',
           '<defs><radialGradient id="wx-moon-glow">',
-          '<stop offset="0" stop-color="' + alpha(moonColor, "78") + '"/>',
-          '<stop offset="0.5" stop-color="' + alpha(moonColor, "24") + '"/>',
+          '<stop offset="0" stop-color="' + alpha(moonColor, "8c") + '"/>',
+          '<stop offset="0.4" stop-color="' + alpha(moonColor, "2e") + '"/>',
+          '<stop offset="0.75" stop-color="' + alpha(moonColor, "10") + '"/>',
           '<stop offset="1" stop-color="' + alpha(moonColor, "00") + '"/>',
           "</radialGradient></defs>",
-          '<circle cx="50" cy="50" r="48" fill="url(#wx-moon-glow)"/>',
-          '<circle cx="50" cy="50" r="24" fill="' + dark + '"/>',
-          '<g transform="translate(50,50)"><path d="' + moonPhasePath(24, scene.moonInfo.phase) + '" fill="' + alpha(moonColor, "f8") + '"/></g>',
+          '<circle cx="50" cy="50" r="50" fill="url(#wx-moon-glow)"/>',
+          '<circle cx="50" cy="50" r="26" fill="' + dark + '"/>',
+          '<g transform="translate(50,50)"><path d="' + moonPhasePath(26, scene.moonInfo.phase) + '" fill="' + alpha(moonColor, "f8") + '"/></g>',
           "</svg>"
         );
       }
     }
 
-    // ---- 云（固定宽高比盒子 + 径向渐变 blob）----
+    // ---- 光源呼吸圈（柔光，只动 transform / opacity）：给整卡一点「活着」的呼吸感 ----
+    if (scene.sun || scene.moon) {
+      var lp = lightPos(scene);
+      var auraColor = scene.night ? providerHex(ctx, "moon") : scene.dusk ? providerToHex(ctx, "sun") : providerHex(ctx, "sun");
+      if (auraColor) {
+        html.push(
+          '<div class="wx-aura" style="left:' + lp.x.toFixed(1) + "%;top:" + lp.y.toFixed(1) +
+          "%;background-image:radial-gradient(circle at 50% 50%," + alpha(auraColor, scene.night ? "3a" : "40") +
+          " 0%," + alpha(auraColor, "16") + " 40%," + alpha(auraColor, "00") + ' 72%)"></div>'
+        );
+      }
+    }
+
+    // ---- 云（柔和云纱：固定宽高比盒子 + 径向渐变椭圆，无描边）----
     if (scene.clouds > 0) {
       var cloudTop = providerHex(ctx, "cloud");
       var cloudBase = providerToHex(ctx, "cloud");
@@ -968,14 +990,15 @@
         cloudBase = providerToHex(ctx, "cloud") || cloudBase;
       }
       if (cloudTop) {
-        var cloudCount = scene.clouds >= 3 ? 5 : scene.clouds === 2 ? 4 : 2;
+        var cloudCount = scene.clouds >= 3 ? 4 : scene.clouds === 2 ? 3 : 1;
         for (var c = 0; c < cloudCount; c++) {
           var rand2 = rng(sceneSeedGlobal + 401 + c * 53);
-          var left = -14 + (c / Math.max(1, cloudCount)) * 108 + (rand2() - 0.5) * 8;
+          // 横向铺开（−6%..80%）：每一团都在画面里，只做小幅度慢漂（云停在原地呼吸）。
+          var left = -6 + (c / Math.max(1, cloudCount)) * 86 + (rand2() - 0.5) * 10;
           var isBack = c % 2 === 1;
-          var top = isBack ? 1 + rand2() * 10 : 4 + rand2() * 20;
-          var width = isBack ? 26 + rand2() * 14 : 34 + rand2() * 20;
-          var opacity = isBack ? 0.5 : 0.9;
+          var top = isBack ? 2 + rand2() * 14 : 6 + rand2() * 22;
+          var width = isBack ? 44 + rand2() * 16 : 54 + rand2() * 20;
+          var opacity = isBack ? 0.52 : 0.88;
           var delay = -(10 + rand2() * 120);
           html.push(
             '<div class="wx-cloud" style="left:' + left.toFixed(1) + "%;top:" + top.toFixed(1) +
@@ -1025,11 +1048,11 @@
       if (fogColor) {
         var fogLayers = [
           "linear-gradient(180deg," +
-            alpha(fogColor, "22") + " 0%," +
-            alpha(fogTo || fogColor, "36") + " 26%," +
-            alpha(fogColor, "44") + " 52%," +
-            alpha(fogTo || fogColor, "1c") + " 100%)",
-          "radial-gradient(70% 40% at 28% 62%," + alpha(fogTo || fogColor, "3a") + " 0%," + alpha(fogColor, "00") + " 100%)",
+            alpha(fogColor, "14") + " 0%," +
+            alpha(fogTo || fogColor, "28") + " 26%," +
+            alpha(fogColor, "32") + " 52%," +
+            alpha(fogTo || fogColor, "00") + " 86%)",
+          "radial-gradient(70% 40% at 28% 52%," + alpha(fogTo || fogColor, "2a") + " 0%," + alpha(fogColor, "00") + " 100%)",
         ];
         html.push(
           '<div class="wx-fog" style="--wx-fog-dur:' + wind.fogDur + "s;--wx-fog-dir:" + (wind.right ? "normal" : "reverse") +
@@ -1047,7 +1070,7 @@
           var rr = 44 + a * 5;
           arcs +=
             '<path d="M' + (50 - rr) + " 76A" + rr + " " + rr + " 0 0 1 " + (50 + rr) + ' 76" fill="none" stroke="' +
-            alpha(hueRotate(base, a * 40), "42") + '" stroke-width="2.4"/>';
+            alpha(hueRotate(base, a * 40), "30") + '" stroke-width="2.2"/>';
         }
         html.push('<svg class="wx-rainbow" viewBox="0 0 100 80" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + arcs + "</svg>");
       }
@@ -1156,62 +1179,66 @@
       return;
     }
 
-    // 天空 = 一张**贯穿整卡**的底色渐变（天顶深 → 中景 → 地面暗 → 透明）+ **局部**地平线辉光。
-    //
-    // 关键的两条（v3 的病根都在这）：
-    // ① 渐变的作用域 = 整张卡，不是「只露出的那一段」→ 不会读成一条横带；
-    // ② 地平线辉光是**椭圆局部光晕**（只在地平线附近、且偏太阳一侧），不是全宽亮条
-    //    → 文字区不会骑在一条亮带上（对比度硬线）。
+    // 「玻璃里的天光」（v11）：不再画一整块不透明天空板。
+    // 玻璃质感就是卡片本身（可调不透明度 / 模糊 / 智能底色），场景只往上叠**会消散的光**：
+    // 顶部一片淡入淡出的天光洗染 + 光源附近一团辉光。所有层都渐隐到透明，
+    // 再加上 .wx-scene / .wx-clip 的柔边遮罩 → 四周没有矩形切线，亮壁纸下也还是同一块玻璃。
     var zenith = providerHex(ctx, scene.skyId);
     var horizon = providerToHex(ctx, scene.skyId);
     if (!zenith || !horizon) {
       zenith = zenith || horizon;
       horizon = horizon || zenith;
     }
-    var mid = mix(zenith, horizon, 0.48);
-    var ground = shade(horizon, 0.34);
-    var deep = shade(zenith, 0.42);
-    // 黄昏/黎明的地平线暖光很抢眼 → 往上收一点、强度降一档（不能压到数据区）。
-    var hz = scene.dusk ? mix(horizon, mid, 0.28) : horizon;
+    var mid = mix(zenith, horizon, 0.5);
+    var deep = shade(zenith, 0.5);
 
-    // 太阳 / 月亮的位置（横向偏右，避开左侧大温度；纵向沿日弧）。
-    // **钳制在天区**（≤ SKY_MAX_PCT）：否则黄昏的落日会落进 24h 图表区。
-    var p = scene.progress;
-    var lightX = 62 + 26 * p;
-    var lightY = clamp(HORIZON_PCT - 28 * Math.sin(Math.PI * p), 10, SKY_MAX_PCT);
+    var lp = lightPos(scene);
+    var lightX = lp.x;
+    var lightY = lp.y;
 
     var glowColor = scene.night ? providerHex(ctx, "moon") : scene.dusk ? providerToHex(ctx, "sun") : providerHex(ctx, "sun");
     var glow = glowColor || horizon;
+    var hasLight = !!(scene.sun || scene.moon);
 
     var layers = [];
-    // ① 局部日月光晕（大幅椭圆辉光，跟着日月走）—— 只在真的有日/月时才画。
-    if (scene.sun || scene.moon) {
+    // ① 光源辉光（有日 / 月时才画）：大椭圆柔光，跟着光源走。
+    if (hasLight) {
       layers.push(
-        "radial-gradient(58% 30% at " + lightX.toFixed(1) + "% " + lightY.toFixed(1) + "%," +
-        alpha(glow, scene.night ? "52" : scene.dusk ? "58" : "66") + " 0%," +
-        alpha(glow, "26") + " 38%," +
-        alpha(glow, "00") + " 76%)"
+        "radial-gradient(58% 46% at " + lightX.toFixed(1) + "% " + lightY.toFixed(1) + "%," +
+        alpha(glow, scene.night ? "5c" : scene.dusk ? "7a" : "72") + " 0%," +
+        alpha(glow, "28") + " 40%," +
+        alpha(glow, "00") + " 78%)"
       );
     }
-    // ② 天顶方向的高光幕（让整卡有「剧场幕布」式的纵深，而不是平涂）
+    // ①′ 云后薄光（没有日 / 月时）：画面右上方留一团柔光当作视觉落点，上半部不至于一片平。
+    if (!hasLight) {
+      layers.push(
+        "radial-gradient(46% 34% at 70% 16%," +
+        alpha(horizon, "3e") + " 0%," +
+        alpha(horizon, "18") + " 42%," +
+        alpha(horizon, "00") + " 78%)"
+      );
+    }
+    // ② 天光洗染：以光源（或顶部中央）为心的大椭圆，向外自然消散到透明。
+    //    越夜 / 雷暴越深一点；数据区（~75% 以下）完全露宿主玻璃。
+    var washX = hasLight ? lightX.toFixed(1) : "50";
+    var washY = hasLight ? lightY.toFixed(1) : "10";
+    var lead = scene.night || scene.storm ? deep : zenith;
+    var leadAlpha = scene.storm ? "80" : scene.night ? "7c" : scene.dusk ? "88" : scene.rain > 0 ? "60" : scene.skyId === "sky-overcast" ? "5a" : "70";
     layers.push(
-      "radial-gradient(86% 48% at 50% 0%," +
-      alpha(mix(zenith, horizon, 0.75), "52") + " 0%," +
-      alpha(mid, "18") + " 55%," +
-      alpha(mid, "00") + " 100%)"
+      "radial-gradient(126% 96% at " + washX + "% " + washY + "%," +
+      alpha(lead, leadAlpha) + " 0%," +
+      alpha(mid, "40") + " 34%," +
+      alpha(mid, "18") + " 56%," +
+      alpha(mid, "00") + " 78%)"
     );
-    // ③ 贯穿整卡的深色天空底色（天顶 → 中景 → 地平 → 暗带 → 透明）
+    // ③ 上沿薄光：给玻璃顶边一点受光（首尾透明 → 不会形成横带）。
     layers.push(
       "linear-gradient(180deg," +
-      alpha(deep, "ff") + " 0%," +
-      alpha(zenith, "f7") + " 12%," +
-      alpha(mid, "e6") + " 24%," +
-      alpha(hz, scene.dusk ? "d8" : "b8") + " 35%," +
-      alpha(ground, "96") + " 44%," +
-      alpha(ground, "58") + " 53%," +
-      alpha(ground, "20") + " 61%," +
-      "transparent 68%," +
-      "transparent 100%)"
+      alpha(mid, "00") + " 0%," +
+      alpha(mid, "2e") + " 12%," +
+      alpha(horizon, "18") + " 30%," +
+      alpha(horizon, "00") + " 54%)"
     );
     var skyValue = layers.join(",");
     if (skyValue !== self.skyValue) {
@@ -1243,7 +1270,7 @@
       }
     }
 
-    // 日 / 月本体：落在辉光中心（只动活动层里的节点，淡出中的旧层不管）。
+    // 日 / 月本体与光晕：落在辉光中心（只动活动层里的节点，淡出中的旧层不管）。
     var layer = activeFxLayer(self);
     var sunEl = layer.querySelector(".wx-sun");
     var moonEl = layer.querySelector(".wx-moon");
@@ -1254,6 +1281,11 @@
     if (moonEl) {
       moonEl.style.left = lightX.toFixed(1) + "%";
       moonEl.style.top = lightY.toFixed(1) + "%";
+    }
+    var auraEl = layer.querySelector(".wx-aura");
+    if (auraEl) {
+      auraEl.style.left = lightX.toFixed(1) + "%";
+      auraEl.style.top = lightY.toFixed(1) + "%";
     }
   }
 
@@ -1737,6 +1769,28 @@
   /// 变体的自然高度 → 上一档永远「装不下」→ 自激升档不可能发生；自由布局下装得下就该升。
   /// 旧实现升档还要求 bodyH 单次增量 > 40px —— 拖拽是一帧一帧来的（每帧几像素），
   /// 永远跨不过去 → 拖小再拖回原大小就永久卡在低档（2026-12-18 真机：重启前都不恢复）。
+  /// 天光区的下沿（百分比）= Hero 底边：场景只在「天空区」（顶栏 + Hero）里出现，
+  /// 到数据区之前淡出。卡片被压矮时数据区上移 → 淡出线跟着上移，雨雪不会飘到图表上。
+  function updateSkyEnd(self) {
+    var el = self.el;
+    if (!el) {
+      return;
+    }
+    var hero = q(self, ".wx-hero");
+    var rootRect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    var heroRect = hero && hero.getBoundingClientRect ? hero.getBoundingClientRect() : null;
+    var end = 0.78;
+    if (rootRect && heroRect && rootRect.height > 0) {
+      end = clamp((heroRect.bottom - rootRect.top) / rootRect.height, 0.3, 0.82);
+    }
+    if (!el.style || typeof el.style.setProperty !== "function") {
+      return;
+    }
+    var fade = Math.max(0.06, end - 0.2);
+    el.style.setProperty("--wx-sky-fade", (fade * 100).toFixed(1) + "%");
+    el.style.setProperty("--wx-sky-end", (end * 100).toFixed(1) + "%");
+  }
+
   function syncLayout(self) {
     var el = self.el;
     if (!el) {
@@ -1747,6 +1801,7 @@
     if (bodyH <= 0) {
       return;
     }
+    updateSkyEnd(self);
     var pieces = measurePieces(self);
     var sets = variantSets(self);
     var idx = indexOfSet(sets, self.blocks || sets[0]);
@@ -2103,7 +2158,6 @@
         '    <div class="wx-clip">',
         '      <div class="wx-sky"><div class="wx-sky-layer wx-sky-a"></div><div class="wx-sky-layer wx-sky-b"></div></div>',
         '      <div class="wx-fx"><div class="wx-fx-layer wx-fx-a"></div><div class="wx-fx-layer wx-fx-b"></div></div>',
-        '      <div class="wx-scrim"></div>',
         "    </div>",
         "  </div>",
         '  <div class="wx-content">',

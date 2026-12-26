@@ -20,8 +20,9 @@
 
 /* ---- 场景层（装饰，aria-hidden）---------------------------------------- */
 
-/* 外层：左右羽化；内层 .wx-clip：上下羽化（嵌套遮罩相乘，不依赖 mask-composite）。
-   四边都渐隐到宿主玻璃底板 → 不再有「动画区与底版之间一条清晰分界线」。 */
+/* 「玻璃里的天光」：场景只是叠在宿主玻璃上的一层光，不是一块自己的底板。
+   外层左右羽化 + 内层 .wx-clip 上下羽化（嵌套遮罩相乘，不依赖 mask-composite）：
+   四边都渐隐到透明 → 卡片边距、亮壁纸 / 模糊玻璃都能透上来，没有矩形切线。 */
 .wx-scene {
   position: absolute;
   inset: 0;
@@ -29,15 +30,29 @@
   pointer-events: none;
   /* 亮底深字极性时由宿主把场景衰减（--wx-scene-opacity），避免深字压在深色天空上。 */
   opacity: var(--wx-scene-opacity, 1);
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 5%, black 95%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, black 5%, black 95%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 6%, black 94%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, black 6%, black 94%, transparent 100%);
 }
 
 .wx-clip {
   position: absolute;
   inset: 0;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 7%, black 86%, transparent 100%);
-  mask-image: linear-gradient(180deg, transparent 0%, black 7%, black 86%, transparent 100%);
+  /* 上沿淡入（不在卡片顶部切硬边）；下方按「天空区」下沿（Hero 底边，JS 写 --wx-sky-*）淡出，
+     → 数据区完全露宿主玻璃，卡片压矮时淡出线跟着上移。 */
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    black 6%,
+    black var(--wx-sky-fade, 58%),
+    transparent var(--wx-sky-end, 78%)
+  );
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    black 6%,
+    black var(--wx-sky-fade, 58%),
+    transparent var(--wx-sky-end, 78%)
+  );
 }
 
 .wx-sky {
@@ -71,27 +86,13 @@
   animation-play-state: paused;
 }
 
-/* 文字区压暗（token 黑；天空只在上半可见，数据区保持深底可读）。 */
-.wx-scrim {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    transparent 0%,
-    transparent 14%,
-    var(--surface-overlay) 36%,
-    var(--surface-overlay) 100%
-  );
-}
-
-/* 云：等比 SVG 云形（viewBox 120×56，宽度按卡片百分比、高度按比例）。
-   卡片再宽再扁，云仍是云，不会被压成糊带。 */
+/* 云光：等比 SVG 云纱（viewBox 240×84，宽度按卡片百分比、高度按比例）。
+   卡片再宽再扁，云气也不会被压成糊带。 */
 .wx-cloud {
   position: absolute;
   pointer-events: none;
-  /* 时长/方向由 JS 按风况注入（--wx-cloud-dur / --wx-cloud-dir）；缺省保持旧节奏。 */
-  animation: wx-drift var(--wx-cloud-dur, 170s) linear infinite;
+  /* 时长/方向由 JS 按风况注入（--wx-cloud-dur / --wx-cloud-dir）。 */
+  animation: wx-drift var(--wx-cloud-dur, 48s) ease-in-out infinite;
   animation-direction: var(--wx-cloud-dir, normal);
 }
 
@@ -106,14 +107,25 @@
 .wx-moon {
   position: absolute;
   pointer-events: none;
-  width: calc(var(--space-48) * 2);
-  height: calc(var(--space-48) * 2);
+  width: calc(var(--space-48) * 3);
+  height: calc(var(--space-48) * 3);
   transform: translate(-50%, -50%);
   animation: wx-breathe 9s ease-in-out infinite;
 }
 
 .wx-moon {
   animation-duration: 12s;
+}
+
+/* 光源呼吸圈（背景径向渐变由 JS 注入）：极缓慢的缩放 + 明暗，给光一点生命感。 */
+.wx-aura {
+  position: absolute;
+  pointer-events: none;
+  width: calc(var(--space-48) * 7);
+  height: calc(var(--space-48) * 7);
+  border-radius: var(--radius-circular);
+  transform: translate(-50%, -50%);
+  animation: wx-aura 16s ease-in-out infinite;
 }
 
 /* 降水：只覆盖天区，底部渐隐（不糊住数据区）。
@@ -175,6 +187,8 @@
   inset: 0;
   pointer-events: none;
   opacity: 0.9;
+  -webkit-mask-image: linear-gradient(180deg, black 0%, black 42%, transparent 78%);
+  mask-image: linear-gradient(180deg, black 0%, black 42%, transparent 78%);
   animation: wx-fog-drift var(--wx-fog-dur, 80s) ease-in-out infinite alternate;
   animation-direction: var(--wx-fog-dir, normal);
 }
@@ -186,7 +200,7 @@
   top: 2%;
   width: 42%;
   height: auto;
-  opacity: 0.85;
+  opacity: 0.55;
   animation: wx-fade-in 1.2s var(--easing-decelerate) both;
 }
 
@@ -263,14 +277,15 @@
   animation-direction: reverse;
 }
 
-/* 云漂移（按自身宽度从左外侧飘到右外侧） */
+/* 云漂移：云停在画面里，只做缓慢的左右呼吸（±10% 自身宽度）→ 永远看得见，不飘出画面。 */
 @keyframes wx-drift {
-  from {
-    transform: translateX(-120%);
+  0%,
+  100% {
+    transform: translateX(-10%);
   }
 
-  to {
-    transform: translateX(320%);
+  50% {
+    transform: translateX(10%);
   }
 }
 
@@ -308,11 +323,25 @@
 @keyframes wx-breathe {
   0%,
   100% {
-    opacity: 0.92;
+    opacity: 0.94;
   }
 
   50% {
-    opacity: 0.74;
+    opacity: 0.78;
+  }
+}
+
+/* 光晕呼吸：只动 transform / opacity（合成层动画）。 */
+@keyframes wx-aura {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(0.9);
+    opacity: 0.7;
+  }
+
+  50% {
+    transform: translate(-50%, -50%) scale(1.06);
+    opacity: 1;
   }
 }
 
@@ -943,7 +972,8 @@
 .weather.saver .wx-rain-1,
 .weather.saver .wx-rain-2,
 .weather.saver .wx-snow-1,
-.weather.saver .wx-cloud {
+.weather.saver .wx-cloud,
+.weather.saver .wx-aura {
   display: none;
 }
 

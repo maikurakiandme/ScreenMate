@@ -533,7 +533,7 @@
       vars["--glass-stroke-hover"] = rgbaString(ink, 0.48);
       vars["--glass-highlight"] = rgbaString(ink, 0.14);
       vars["--surface-overlay"] = rgbaString(color(255, 255, 255), 0.55);
-      vars["--wx-scene-opacity"] = "0.35";
+      vars["--wx-scene-opacity"] = SCENE_OPACITY_LIGHT_TEXT;
     }
 
     return {
@@ -543,6 +543,10 @@
       opacityPercent: opacityPercent,
     };
   }
+
+  /// 亮底深字极性下的天气场景不透明度：天气场景（v11）只是一层会消散的天光洗染，
+  /// 不再是整块深色天空，所以只需压到 0.6（深字仍然可读，天气动画 / 日月还看得见）。
+  const SCENE_OPACITY_LIGHT_TEXT = "0.6";
 
   /// 从壁纸调色板派生卡片主题。
   /// options: { opacityPercent, defaultFill }；返回 { vars, lightText, surface, backgrounds, text, opacityPercent }。
@@ -637,11 +641,12 @@
     }
 
     // 亮底深字极性：插件里自带暗色场景 / 半透明遮罩的（天气）需要一起翻转——
-    // 遮罩换成浅色半透明、场景层降不透明度，否则深字压在插件自己的深色天空上看不清。
+    // 遮罩换成浅色半透明、场景层降不透明度（见 activeSceneOpacity），
+    // 否则深字压在插件自己的深色天空上看不清。
     if (!lightText) {
       const lightOverlay = hsvToRgb(hue, 0.05 * tint, 1.0);
       vars["--surface-overlay"] = rgbaString(lightOverlay, 0.55);
-      vars["--wx-scene-opacity"] = "0.35";
+      vars["--wx-scene-opacity"] = SCENE_OPACITY_LIGHT_TEXT;
     }
 
     const shadow = buildShadow(opacityPercent, lightText, hue, surface1);

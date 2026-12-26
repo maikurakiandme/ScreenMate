@@ -5,7 +5,7 @@
   "iconGlyph": "E823",
   "description": "日期海报 / 机械翻页 / 极简大字：时间、日期与星期，可选农历、节日与公休日、年度进度",
   "author": "ScreenMate",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
