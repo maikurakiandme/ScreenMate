@@ -1,28 +1,29 @@
 {
   "id": "clock",
-  "name": "时钟",
+  "name": "时间",
   "icon": "🕒",
   "iconGlyph": "E823",
-  "description": "机械翻页与极简大字两种样式：大号时间、日期与秒窗，支持 12 / 24 小时制",
+  "description": "日期海报 / 机械翻页 / 极简大字：时间、日期与星期，可选农历、节日与公休日、年度进度",
   "author": "ScreenMate",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
   "category": "time",
   "license": "MIT",
   "tags": [
+    "时间",
+    "日期",
     "时钟",
-    "翻页钟",
-    "时间"
+    "农历"
   ],
   "size": {
     "w": 2,
-    "h": 1
+    "h": 2
   },
   "minSize": {
-    "w": 120,
-    "h": 80
+    "w": 160,
+    "h": 120
   },
   "permissions": [
     "time"
@@ -72,16 +73,18 @@
       "key": "style",
       "type": "select",
       "label": "外观样式",
-      "default": "flip",
+      "default": "poster",
       "options": [
+        "poster",
         "flip",
         "minimal"
       ],
       "optionLabels": {
+        "poster": "日期海报（超大日期 + 时间）",
         "flip": "机械翻页",
-        "minimal": "极简大字（更大、更简洁）"
+        "minimal": "极简大字（只保留时间与一行日期）"
       },
-      "description": "极简大字去掉机身与页片，只保留大号时间与一行日期"
+      "description": "日期海报以超大日期为主视觉，右侧显示时间与农历 / 节日；机械翻页与极简大字保持原样"
     },
     {
       "key": "format24h",
@@ -95,7 +98,21 @@
       "type": "boolean",
       "label": "显示秒",
       "default": true,
-      "description": "在时钟旁显示一个小秒窗"
+      "description": "在时间旁显示秒"
+    },
+    {
+      "key": "showHolidays",
+      "type": "boolean",
+      "label": "显示节日与公休日",
+      "default": true,
+      "description": "在日期海报里标出今天的节日与法定放假（休）/ 调休上班（班）"
+    },
+    {
+      "key": "showLunar",
+      "type": "boolean",
+      "label": "显示农历",
+      "default": true,
+      "description": "在日期海报里显示今天的完整农历（如「冬月初十」）"
     }
   ]
 }

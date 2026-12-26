@@ -3,9 +3,9 @@
   "name": "天气",
   "icon": "🌤",
   "iconGlyph": "E706",
-  "description": "完整天气面板：实况、逐时、7 天、空气质量、天光弧与天气简报，整卡连续天气场景随真实天气变化",
+  "description": "实况、24 小时温度趋势与未来 7 天预报；整卡天气场景随真实天气变化",
   "author": "ScreenMate",
-  "version": "3.5.0",
+  "version": "4.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
@@ -147,7 +147,7 @@
       "key": "animations",
       "type": "boolean",
       "label": "天气动画",
-      "description": "按当前天气在卡片背景播放云、雨、雪等动态效果；关掉后只保留静态天空。",
+      "description": "按当前天气在卡片背景播放天空、云、雨、雪、雷电等氛围动画；关掉后只保留静态场景。",
       "default": true
     }
   ]

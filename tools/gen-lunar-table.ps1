@@ -2,7 +2,7 @@
   [switch]$Verify
 )
 
-# 生成 / 校验 plugins/calendar/index.js 里的农历年表（1901–2100，200 项 17 位码）。
+# 生成 / 校验 plugins/clock/index.js 里的农历年表（1901–2100，200 项 17 位码）。
 # 数据源：.NET System.Globalization.ChineseLunisolarCalendar（.NET Framework / .NET 8+ 均自带）。
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-lunar-table.ps1          # 打印年表
@@ -121,7 +121,7 @@ if (-not $leapStarts.ContainsKey(2025) -or $leapStarts[2025] -ne [datetime]::new
 }
 
 if ($Verify) {
-  $indexPath = Join-Path (Split-Path -Parent $PSScriptRoot) "plugins\calendar\index.js"
+  $indexPath = Join-Path (Split-Path -Parent $PSScriptRoot) "plugins\clock\index.js"
   $text = [System.IO.File]::ReadAllText($indexPath)
   $m = [regex]::Match($text, "var LUNAR_YEAR_INFO\s*=\s*\[(.*?)\];", [System.Text.RegularExpressions.RegexOptions]::Singleline)
   if (-not $m.Success) { throw "在 $indexPath 里找不到 LUNAR_YEAR_INFO 年表" }

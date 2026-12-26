@@ -22,6 +22,7 @@ public sealed class PluginSettingsStore
     public PluginSettingsStore(string root)
     {
         _root = root;
+        MigrateLegacyCalendarSettings();
     }
 
     public IReadOnlyDictionary<string, JsonElement> Load(string pluginId)
@@ -54,6 +55,40 @@ public sealed class PluginSettingsStore
 
         // 写盘成功才更新缓存（写失败时内存与文件保持一致）。
         _cache[pluginId] = new CacheEntry(StampOf(path), new Dictionary<string, JsonElement>(values));
+    }
+
+    /// <summary>
+    /// 月历并入「时间」插件后的设置迁移（2026-12-24，docs/design/46 §六）：
+    /// 旧 <c>calendar.json</c> 的 <c>showHolidays</c> / <c>showLunar</c> 抄到 <c>clock.json</c>
+    /// （不覆盖 clock 已有值），随后删掉旧文件。幂等。
+    /// </summary>
+    public void MigrateLegacyCalendarSettings()
+    {
+        const string legacyId = "calendar";
+        const string clockId = "clock";
+        var legacy = Load(legacyId);
+        if (legacy.Count == 0)
+        {
+            return;
+        }
+
+        var current = new Dictionary<string, JsonElement>(Load(clockId));
+        var changed = false;
+        foreach (var key in new[] { "showHolidays", "showLunar" })
+        {
+            if (legacy.TryGetValue(key, out var value) && !current.ContainsKey(key))
+            {
+                current[key] = value.Clone();
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Save(clockId, current);
+        }
+
+        Delete(legacyId);
     }
 
     /// <summary>删除某个插件的设置（卸载插件时调用）。</summary>

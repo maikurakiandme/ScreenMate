@@ -32,7 +32,10 @@ public sealed class SettingsStore
                     return new AppSettings();
                 }
 
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path), JsonOptions) ?? new AppSettings();
+                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path), JsonOptions) ?? new AppSettings();
+                // 月历并入「时间」后的旧设置迁移（layout / 顺序 / 场景里的 calendar → clock；幂等）。
+                LegacyPluginMigration.Apply(loaded);
+                return loaded;
             }
             catch (JsonException)
             {

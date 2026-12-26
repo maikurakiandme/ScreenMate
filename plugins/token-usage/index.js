@@ -1096,13 +1096,6 @@
       used.toFixed(1) + '%"></span>'
     );
 
-    // 档位刻度（每小时 / 每天一格）：标线就落在这些刻度上，一眼看出「按小时/天分档」。
-    if (elapsed != null && w.step && w.step.ticks && w.step.ticks.length > 0) {
-      for (let k = 0; k < w.step.ticks.length; k++) {
-        parts.push('<span class="tu-tick" style="left:' + w.step.ticks[k].toFixed(1) + '%"></span>');
-      }
-    }
-
     if (elapsed != null) {
       parts.push('<span class="tu-now" style="left:' + elapsed.toFixed(1) + '%"></span>');
     }
@@ -1127,10 +1120,12 @@
   function renderWindow(w, provider) {
     const pace = w.pace || { tone: null, label: null, detail: null };
     const warn = w.remainingPercent != null && w.remainingPercent <= 10;
-    const usedText = w.usedPercent == null ? "—" : round(w.usedPercent) + "%";
     const remaining = w.remainingPercent != null
       ? clampPercent(w.remainingPercent)
       : (w.usedPercent == null ? null : 100 - clampPercent(w.usedPercent));
+    // 正常态（从容 / 平稳）不再显示节奏词：配速条的几何关系已经表达；只在需要关注时出声。
+    const showChip = pace.tone === "danger" || pace.tone === "warn" || pace.tone === "neutral";
+    const showDetail = (pace.tone === "danger" || pace.tone === "warn") && pace.detail;
 
     const parts = [];
     parts.push('<div class="tu-window' + (pace.tone ? " tu-window-" + pace.tone : "") + '">');
@@ -1152,84 +1147,38 @@
     parts.push("</span>");
     parts.push("</div>");
 
-    // 第二行：配速条（实心 = 已用，幽灵段 + 竖线 = 时间进度）
+    // 第二行：配速条（实心 = 已用，幽灵段 + 竖线 = 时间进度；档位不画刻度，由下方文字说明）
     parts.push(paceBarMarkup(w));
 
-    // 第三行：已用 / 时间 / 节奏判定 / 重置时间
-    const ctx = [];
-    ctx.push('<span class="tu-used' + (warn ? " is-warn" : "") + '">已用 ' + usedText + '</span>');
+    // 第三行：档位 / 节奏（仅异常或新周期）/ 重置倒计时 —— 合并为一行
+    const meta = [];
+    if (showChip) {
+      meta.push('<span class="tu-pace-chip tu-tone-' + pace.tone + '">' + escapeHtml(pace.label) + '</span>');
+    }
     if (w.elapsedPercent != null) {
-      ctx.push('<span class="tu-sep" aria-hidden="true">·</span>');
       const stepLabel = w.step && w.step.index != null
         ? "第 " + w.step.index + "/" + w.step.total + (w.step.unit === "天" ? " 天" : " 小时")
         : "时间 " + round(w.elapsedPercent) + "%";
-      ctx.push('<span class="tu-time">' + stepLabel + '</span>');
+      meta.push('<span class="tu-time">' + stepLabel + '</span>');
     }
-
-    if (pace.label) {
-      ctx.push('<span class="tu-sep" aria-hidden="true">·</span>');
-      ctx.push('<span class="tu-pace-chip tu-tone-' + pace.tone + '">' + escapeHtml(pace.label) + '</span>');
+    if (w.detail) {
+      meta.push('<span class="tu-wdetail">' + escapeHtml(w.detail) + '</span>');
     }
-
     const reset = resetText(w, Date.now());
     if (reset) {
-      ctx.push('<span class="tu-reset">' + escapeHtml(reset) + '</span>');
+      meta.push('<span class="tu-reset">' + escapeHtml(reset) + '</span>');
+    }
+    if (meta.length > 0) {
+      parts.push('<div class="tu-meta">' + meta.join("") + '</div>');
     }
 
-    parts.push('<div class="tu-context">' + ctx.join("") + '</div>');
-
-    // 第四行：配速推算 / 厂商明细（空间不够时先收）
-    const details = [];
-    if (pace.detail) {
-      details.push(escapeHtml(pace.detail));
-    }
-
-    if (w.detail) {
-      details.push(escapeHtml(w.detail));
-    }
-
-    if (details.length > 0) {
-      parts.push('<div class="tu-pace-detail">' + details.join(" · ") + '</div>');
+    // 第四行：只在偏快 / 告急时显示可执行信息（预算超额 / 预计见底）
+    if (showDetail) {
+      parts.push('<div class="tu-pace-detail tu-tone-' + pace.tone + '">' + escapeHtml(pace.detail) + '</div>');
     }
 
     parts.push("</div>");
     return parts.join("");
-  }
-
-  function renderHealth(provider, windows) {
-    let health = null;
-    if (provider.alert) {
-      health = { tone: "danger", label: "受限", title: provider.alert };
-    } else if (provider.kind === "balance") {
-      health = provider.available === false
-        ? { tone: "danger", label: "余额不足" }
-        : { tone: "calm", label: "可用" };
-    } else {
-      const tones = (windows || []).map(function (w) { return w.pace && w.pace.tone; }).filter(Boolean);
-      if (tones.length > 0) {
-        if (tones.indexOf("danger") >= 0) {
-          health = { tone: "danger", label: "告急" };
-        } else if (tones.indexOf("warn") >= 0) {
-          health = { tone: "warn", label: "偏快" };
-        } else if (tones.every(function (t) { return t === "calm"; })) {
-          health = { tone: "calm", label: "从容" };
-        } else if (tones.every(function (t) { return t === "neutral"; })) {
-          health = { tone: "neutral", label: "新周期" };
-        } else {
-          health = { tone: "steady", label: "平稳" };
-        }
-      }
-    }
-
-    if (!health) {
-      return "";
-    }
-
-    return (
-      '<span class="tu-health tu-tone-' + health.tone + '"' +
-      (health.title ? ' title="' + escapeHtml(health.title) + '"' : "") +
-      ">" + escapeHtml(health.label) + "</span>"
-    );
   }
 
   function renderHead(provider, windows) {
@@ -1245,7 +1194,6 @@
       parts.push('<span class="tu-stale">上次数据</span>');
     }
 
-    parts.push(renderHealth(provider, windows));
     parts.push("</div>");
     return parts.join("");
   }
@@ -1262,12 +1210,9 @@
       parts.push('<span class="tu-balance-cap">' + escapeHtml(provider.caption || "账户余额") + "</span>");
       parts.push("</div>");
       if (provider.lines && provider.lines.length > 0) {
-        parts.push('<div class="tu-balance-lines">');
-        for (let i = 0; i < provider.lines.length; i++) {
-          parts.push('<span class="tu-balance-line">' + escapeHtml(provider.lines[i]) + "</span>");
-        }
-
-        parts.push("</div>");
+        // 明细（充值 / 赠金 / 现金 / 代金券）合并成一行，减少右侧多行噪音。
+        parts.push('<div class="tu-balance-lines"><span class="tu-balance-line">' +
+          escapeHtml(provider.lines.join(" · ")) + "</span></div>");
       }
 
       parts.push("</div>");
@@ -1340,10 +1285,6 @@
     const footer = [];
     if (state.updatedAt) {
       footer.push("更新于 " + new Date(state.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-    }
-
-    if (state.stale) {
-      footer.push("部分数据来自上次结果");
     }
 
     if (footer.length > 0) {

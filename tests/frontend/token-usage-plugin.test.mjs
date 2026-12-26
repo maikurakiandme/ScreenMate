@@ -235,11 +235,11 @@ test("时间刻度：5h 窗口按小时分档（第 2/5 小时 = 40%）→ 已�
   assert.ok(html.includes('class="tu-fill" style="width:43.0%"'), "用量填充应到 43%");
   assert.ok(html.includes('class="tu-pct">57<'), "中心应显示剩余 57%");
   assert.ok(html.includes('<span class="tu-rem-cap">剩余</span>'), "主读数必须标明「剩余」，避免与已用混淆");
-  assert.ok(html.includes("已用 43%"), "缺已用百分比");
+  assert.ok(html.includes("已用 43%"), "可访问名里仍有已用百分比");
   assert.ok(html.includes("第 2/5 小时"), "5h 窗口应按小时分档并写出第几档");
-  assert.equal((html.match(/class="tu-tick"/g) || []).length, 4, "5h 窗口应画 4 条档位刻度线");
+  assert.ok(!html.includes("tu-tick"), "不再画逐档刻度线（减少噪音）");
   assert.ok(html.includes("偏快"), "已用 43% > 本档预算 40% 应判偏快");
-  assert.ok(html.includes("本档预算 40%，已超 3%"), "明细应写出本档预算与超额");
+  assert.ok(html.includes("本档预算 40%，已超 3%"), "偏快时可见明细写出本档预算与超额");
   assert.ok(html.includes("后见底"), "趋势偏快且周期已知时应估算见底时间");
   assert.ok(html.includes('aria-label="5h窗口：已用 43%，剩余 57%，时间进度 40%（第 2/5 小时），偏快"'));
   assert.ok(!html.includes("tu-warn"), "剩余 57% 不应标记将尽");
@@ -257,10 +257,12 @@ test("配速条：第 3/5 小时（60%）/ 已用 20% → 从容（按连续时�
   assert.ok(html.includes("第 3/5 小时"));
   assert.ok(html.includes('class="tu-expected" style="width:60.0%"'));
   assert.ok(html.includes('class="tu-now" style="left:60.0%"'));
-  assert.ok(html.includes("从容"), "用得太慢应判从容");
-  assert.ok(html.includes("本档预算 60%"), "明细应写出本档预算");
-  assert.ok(html.includes("按当前节奏到期约用 33%"), "趋势应用连续时间线性外推，不是拿档位比例外推");
-  assert.ok(html.includes("tu-tone-calm"));
+  assert.ok(html.includes("从容"), "可访问名保留节奏判定");
+  assert.ok(!html.includes("tu-pace-chip"), "正常态（从容）不显示节奏 chip");
+  assert.ok(!html.includes("tu-pace-detail"), "正常态不显示推算明细（减少噪音）");
+  assert.ok(!html.includes("本档预算 60%"), "推算明细已收进 aria-label / title，不在正常态占版面");
+  assert.ok(!html.includes("按当前节奏到期约用 33%"));
+  assert.ok(html.includes("tu-window-calm"), "窗口仍带从容语义类");
   assert.ok(!html.includes("后见底"));
 });
 
@@ -273,7 +275,8 @@ test("新周期：没用过（0%）→ 新周期，不外推", async () => {
   const html = await h.start();
 
   assert.ok(html.includes("新周期"));
-  assert.ok(html.includes("还没开始用，额度还是满的"));
+  assert.ok(html.includes('<span class="tu-pace-chip tu-tone-neutral">新周期</span>'));
+  assert.ok(!html.includes("还没开始用，额度还是满的"), "新周期的说明文字不常驻显示");
   assert.ok(html.includes('class="tu-now" style="left:20.0%"'), "第 1 小时 = 20% 刻度");
   assert.ok(!html.includes("到期约用"));
   assert.ok(!html.includes("后见底"));
@@ -296,16 +299,13 @@ test("周窗口按天分档（7 档）+ 刚开窗口用了一点不误报偏快"
   const html = await h.start();
 
   assert.ok(html.includes("第 1/5 小时"));
-  assert.ok(html.includes("从容"), "本档预算 20%，已用 5% -> 从容");
-  assert.ok(html.includes("本档预算 20%"), "趋势样本不足时只显示本档预算，不外推");
+  assert.ok(html.includes("从容"), "本档预算 20%，已用 5% -> 从容（aria-label）");
+  assert.ok(!html.includes("tu-pace-chip"), "正常态不显示节奏 chip");
   assert.ok(!html.includes("到期约用 25%"), "开场不到全场 10% 不外推（避免误报）");
   assert.ok(!html.includes("后见底"), "刚开窗口不应误报见底");
   assert.ok(html.includes("第 3/7 天"), "周窗口应按天分档");
-  assert.ok(html.includes("本档预算 43%"), "周窗口第 3 天预算 42.9% -> 43%");
-  assert.ok(html.includes("按当前节奏到期约用 84%"), "趋势按住连续时间 35.7% 外推：30% ÷ 35.7%");
-  assert.ok(html.includes('style="left:28.6%"'), "2/7 天刻度线位置");
-  assert.ok(html.includes('style="left:85.7%"'), "6/7 天刻度线位置");
-  assert.equal((html.match(/class="tu-tick"/g) || []).length, 4 + 6, "5h 画 4 条、周画 6 条刻度线");
+  assert.ok(html.includes('class="tu-now" style="left:42.9%"'), "周窗口第 3 天标线在 42.9%");
+  assert.ok(!html.includes("tu-tick"), "不画逐档刻度线");
 });
 
 test("本机走时钟：不发请求，跨小时刻度后 30s 重排就把标线推到下一档", async () => {
@@ -335,7 +335,7 @@ test("本档预算边界：19% 不算超、21% 算超（第 1 小时预算 20%�
   });
   const underHtml = await under.start();
   assert.ok(underHtml.includes("第 1/5 小时"));
-  assert.ok(underHtml.includes("本档预算 20%"));
+  assert.ok(!underHtml.includes("tu-pace-chip"), "未超预算时无告警 chip");
   assert.ok(!underHtml.includes("偏快"), "已用 19% 未超本档预算 20%，不应判偏快");
   assert.ok(!underHtml.includes("tu-tone-warn"));
 
@@ -367,7 +367,7 @@ test("非整档窗口（90 分钟）：档位边界按真实时间算，不是 k
 
   assert.ok(html.includes("第 1/2 小时"), "90 分钟 = 2 个档，已过 45 分钟仍在第 1 档");
   assert.ok(html.includes('class="tu-now" style="left:66.7%"'), "第 1 档末 = 1h / 90min = 66.7%");
-  assert.ok(html.includes('class="tu-tick" style="left:66.7%"'), "刻度线也按真实档末定位");
+  assert.ok(!html.includes("tu-tick"), "不再画逐档刻度线");
 });
 
 test("低额度：剩余 7% → 告急、将尽标记与 danger tone", async () => {
@@ -439,9 +439,8 @@ test("余额卡：DeepSeek 显示金额与充值/赠金明细，而不是配速�
 
   assert.ok(html.includes("tu-balance"), "余额类 provider 应渲染余额卡");
   assert.ok(html.includes("¥110.00"));
-  assert.ok(html.includes("充值 ¥100.00"));
-  assert.ok(html.includes("赠金 ¥10.00"));
-  assert.ok(html.includes("tu-tone-calm"));
+  assert.ok(html.includes("充值 ¥100.00 · 赠金 ¥10.00"), "余额明细合并成一行");
+  assert.ok(!html.includes("tu-health"), "正常余额不再显示聚合状态词");
   assert.ok(!html.includes("tu-pacebar"), "余额卡不应出现配速条");
   assert.ok(!html.includes("tu-coin"), "余额卡不再用硬币图标");
 });
@@ -576,7 +575,7 @@ test("刷新失败但有缓存 → 保留上次数据并标 stale", async () => 
   assert.ok(second.includes("上次数据"), "失败后应标记 stale");
   assert.ok(second.includes("is-stale"));
   assert.ok(second.includes("已用 43%"), "应保留缓存里的旧数字");
-  assert.ok(second.includes("部分数据来自上次结果"));
+  assert.ok(second.includes("更新于"), "页脚只留更新时间（不再重复 stale 说明）");
 });
 
 test("尺寸回调：160×120 加 is-compact/is-short，拉大后去掉", async () => {

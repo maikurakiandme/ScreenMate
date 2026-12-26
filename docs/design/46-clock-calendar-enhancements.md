@@ -103,3 +103,66 @@
   用户现有 settings 里没有 `showHolidays` / `showLunar` / `style` 时按默认值工作（默认全开、翻页样式）。
 - 农历年表覆盖 1901–2100；范围外不显示农历（需要时扩表）。
 - 2028 年及以后需在 `HOLIDAY_SCHEDULES` 补充当年国务院放假安排（未补时自动回退法定节假日当天）。
+
+---
+
+## 六、v3.0.0（2026-12-24）：时钟 + 月历合并为「时间」插件（日期海报）
+
+> 用户决定：**把月历并入时钟插件**，统一叫「时间」（插件 id 保持 `clock`，现有设置与布局引用不失效）；
+> 删除 `plugins/calendar` 目录；默认外观改为新的「日期海报」（冲击力优先）。
+> manifest 2.1.0 → 3.0.0（新增 `poster` 样式，删除月历插件）。
+
+### 6.1 能力合并
+
+- 时钟插件吸收月历的**日期数据与逻辑**：内嵌 1901–2100 农历年表（`tools/gen-lunar-table.ps1` 生成 / 校验）、
+  公历 / 农历节日、清明节气公式（2000–2099）、2025–2027 官方放假安排（未收录年份回退法定当天）；
+  原月历的设置项 `showHolidays`（默认 true）/ `showLunar`（默认 true）迁到时钟 manifest。
+- `weekStart` 随月网格一起删除（新样式不显示整月网格）。
+- 三个外观样式（`style` 设置）：`poster`（默认）/ `flip`（机械翻页，原样）/ `minimal`（极简大字，原样）。
+- 根节点类名：`is-poster` / `is-minimal` / `is-plain`（关节日）/ `is-no-lunar`（关农历）/ `has-notes`；
+  `showHolidays` / `showLunar` 只影响海报样式的**今日节日 / 农历一行**（不再有整月网格）。
+
+### 6.2 「日期海报」样式（`style = poster`，默认）
+
+```
+┌──────────────────────────────────────┐
+│ 12月  2026            星期五          │   ← 小字元信息
+│                                      │
+│ 18        14:05                        │   ← 超大日号 + 时间（+ 秒）
+│           冬月初十                       │   ← 农历（可关）
+│           春节 · 休                      │   ← 节日 / 公休（可关）
+│                                      │
+│ 第 352 天 · 已过 96%                  │   ← 年度进度一行
+│ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬ │   ← 年度进度细条
+└──────────────────────────────────────┘
+```
+
+- **唯一主视觉 = 超大日号**（`calc(var(--font-size-display) * 2.2)` ≈ 150px；高卡片 `is-tall` / `is-xtall` 放大到 2.8× / 3.4×，容器 / 高度逐档回落）；
+  右侧一列：时间（HH:MM，字号 title × 1.5，等宽数字）+ 秒（可关）+ 上午 / 下午（12 小时制）+ 农历 + 节日 / 休班；
+- 顶部一行：月份（body-large semibold）+ 年份（caption）+ 星期（body，右对齐）；
+- 底部：**年度进度**（`今年第 N 天 · 已过 X%` + 细条）；**不做月进度**（与日期重复）；
+- 质感：深色玻璃底（`--ck-case` / `--ck-flap-*` 渐变 + 顶部一侧 `--ck-accent` 柔和径向光晕 +
+  极淡斜纹），墨色 / 米白数字由 `--ck-ink`，强调由 `--ck-accent`；**无圆环 / 无装订孔 / 无整月网格**；
+- 与时钟本身不重复：翻页 / 极简样式仍只显示时间 + 一行日期；海报样式是合并后的默认外观，日期成为主角。
+- 数据不变量：日期比较一律本地年月日；农历换算与年度安排按日期 key 缓存，500ms 节拍只在跨日时重算今日信息；
+  `aria-label` 带完整日期 / 星期 / 时间 / 农历 / 节日 / 年度进度；
+- 响应式：宽 < 24em 缩小日号与时间；< 16em 收起年份 / 节日 / 进度；高度 `is-low` / `is-tight` / `is-short`
+  收起进度行与次要信息（字号逐档回落）；高对比度与 forced-colors 用实色 / 系统色兜底。
+
+### 6.3 默认仪表盘（docs/design/47 同步）
+
+- 内置插件从 5 个变 4 个：`clock`（时间）/ `weather` / `sysmon` / `token-usage`；删除 `calendar`。
+- 标准布局：左列 `token-usage`（上）+ `sysmon`（下），中列 `clock`（时间，全高），右列 `weather`（全高）。
+- 紧凑布局：左列 `clock`（时间，全高），中列 `weather`（全高），右列 `token-usage`（上）+ `sysmon`（下）。
+- 旧设置迁移（`Core/Settings/LegacyPluginMigration` + `SettingsStore.Load`，幂等）：布局里的 `calendar` 改名为 `clock`
+  （两张都在时保留面积更大的那块几何）；`PluginOrder` / `DisabledPlugins` / 各场景的 `PluginIds` 里的 `calendar`
+  迁到 `clock` 并去重；旧插件设置 `calendar.json` 的 `showHolidays` / `showLunar` 在 `PluginSettingsStore`
+  构造时并入 `clock.json`（不覆盖已有值）并删除旧文件。
+
+### 6.4 验证
+
+- `tests/frontend/clock-plugin.test.mjs` 更新 / 扩充：原翻页 / 极简用例保留（默认样式改为 poster：
+  需要切到 flip 的用例显式给 `style: "flip"`）；新增海报渲染（日号 / 月份 / 年份 / 星期 / 时间 / 农历 / 节日 /
+  年度进度）、农历与节日开关独立、2025–2027 官方休 / 班全量对照、闰月 / 清明 / 超出年表退化 / 2030 回退、
+  跨天刷新、尺寸档位、主题变量注入、高对比度；删除 `tests/frontend/calendar-plugin.test.mjs`。
+- `tests/ScreenMate.Tests/DefaultDashboardTests.cs` 更新为 4 卡布局与几何断言。

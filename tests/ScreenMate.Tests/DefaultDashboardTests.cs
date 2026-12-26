@@ -30,12 +30,11 @@ public sealed class DefaultDashboardTests
         Assert.NotNull(layout);
 
         var byId = layout!.ToDictionary(i => i.PluginId);
-        Assert.Equal(5, byId.Count);
-        AssertPixels(byId["clock"], 1920, 1080, 24, 24, 576, 200);
-        AssertPixels(byId["token-usage"], 1920, 1080, 24, 240, 576, 368);
-        AssertPixels(byId["calendar"], 1920, 1080, 616, 24, 639, 584);
+        Assert.Equal(4, byId.Count);
+        AssertPixels(byId["token-usage"], 1920, 1080, 24, 24, 576, 368);
+        AssertPixels(byId["sysmon"], 1920, 1080, 24, 408, 576, 648);
+        AssertPixels(byId["clock"], 1920, 1080, 616, 24, 639, 1032);
         AssertPixels(byId["weather"], 1920, 1080, 1271, 24, 625, 1032);
-        AssertPixels(byId["sysmon"], 1920, 1080, 24, 624, 1231, 432);
     }
 
     [Fact]
@@ -45,8 +44,7 @@ public sealed class DefaultDashboardTests
         Assert.NotNull(layout);
 
         var byId = layout!.ToDictionary(i => i.PluginId);
-        AssertPixels(byId["clock"], 1600, 900, 24, 24, 506, 200);
-        AssertPixels(byId["calendar"], 1600, 900, 24, 240, 506, 636);
+        AssertPixels(byId["clock"], 1600, 900, 24, 24, 506, 852);
         AssertPixels(byId["weather"], 1600, 900, 546, 24, 506, 852);
         AssertPixels(byId["token-usage"], 1600, 900, 1068, 24, 508, 372);
         AssertPixels(byId["sysmon"], 1600, 900, 1068, 412, 508, 464);
@@ -58,8 +56,8 @@ public sealed class DefaultDashboardTests
     {
         var layout = DefaultDashboard.BuildLayout(w, h);
         Assert.NotNull(layout);
-        Assert.Equal(5, layout!.Count);
-        Assert.Equal(5, layout.Select(i => i.PluginId).Distinct().Count());
+        Assert.Equal(4, layout!.Count);
+        Assert.Equal(4, layout.Select(i => i.PluginId).Distinct().Count());
 
         foreach (var item in layout)
         {
@@ -98,16 +96,18 @@ public sealed class DefaultDashboardTests
         var compact = DefaultDashboard.BuildLayout(1920, 1039)!.ToDictionary(i => i.PluginId);
         var standard = DefaultDashboard.BuildLayout(1920, 1040)!.ToDictionary(i => i.PluginId);
 
-        // 紧凑：clock 与 calendar 同列（X 相同）、token 与 sysmon 同列且在右侧。
-        Assert.Equal(compact["clock"].X, compact["calendar"].X, 9);
+        // 紧凑：clock（时间）与 weather 同为全高、token 与 sysmon 同列在右侧。
+        Assert.Equal(compact["clock"].Y, compact["weather"].Y, 9);
+        Assert.True(compact["clock"].H > compact["token-usage"].H);
         Assert.Equal(compact["token-usage"].X, compact["sysmon"].X, 9);
         Assert.True(compact["token-usage"].X > compact["weather"].X);
 
-        // 标准：token 在 clock 下方同列；sysmon 在底部横跨左 + 中两列；weather 占右列全高。
-        Assert.Equal(standard["clock"].X, standard["token-usage"].X, 9);
-        Assert.True(standard["token-usage"].Y > standard["clock"].Y);
-        Assert.True(standard["sysmon"].W > standard["calendar"].W);
+        // 标准：token 在 sysmon 上方同列；clock（时间）占中列全高；weather 占右列全高。
+        Assert.Equal(standard["token-usage"].X, standard["sysmon"].X, 9);
+        Assert.True(standard["sysmon"].Y > standard["token-usage"].Y);
+        Assert.Equal(standard["clock"].Y, standard["weather"].Y, 9);
         Assert.Equal(992.0 / 1040, standard["weather"].H, 6);
+        Assert.Equal(992.0 / 1040, standard["clock"].H, 6);
     }
 
     [Theory]
@@ -161,7 +161,7 @@ public sealed class DefaultDashboardTests
         DefaultDashboard.Apply(settings, 1920, 1080);
 
         Assert.Equal(LayoutModes.Free, settings.LayoutMode);
-        Assert.Equal(5, settings.Layout.Count);
+        Assert.Equal(4, settings.Layout.Count);
         Assert.Equal(DefaultDashboard.BuiltInPluginIds.ToArray(), settings.PluginOrder.ToArray());
         Assert.Equal(new[] { "my-plugin" }, settings.DisabledPlugins);
         Assert.Equal(WallpaperNetworkSource.None, settings.WallpaperNetworkSource);
@@ -245,8 +245,7 @@ public sealed class DefaultDashboardTests
 
     private static (int MinW, int MinH) MinSize(string id) => id switch
     {
-        "clock" => (120, 80),
-        "calendar" => (160, 160),
+        "clock" => (160, 120),
         "weather" => (120, 80),
         "sysmon" => (180, 160),
         "token-usage" => (160, 120),

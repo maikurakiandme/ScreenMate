@@ -13,7 +13,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
 
 ## 当前状态
 
-- **阶段**：v1 功能维护期；**当前已发布 v1.30.4**，**开发中的版本号 `1.30.5-dev`**（csproj 里的 `<Version>`）。
+- **阶段**：v1 功能维护期；**当前已发布 v1.31.0**，**开发中的版本号 `1.31.1-dev`**（csproj 里的 `<Version>`）。
   **发布历史不在本文件**——见 [CHANGELOG.md](CHANGELOG.md)；设计文档索引见 [docs/README.md](docs/README.md)。
   （本文件只回答「现在必须遵守什么」，不记录版本流水账。）
 - **设计系统**：**规范唯一权威 = docs/design/40**（38 / 39 是过程记录）；token 取值只引用
@@ -25,12 +25,17 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   内容预设（场景）一键切换、副屏布局编辑器（拖拽/缩放/吸附/对齐/撤销/**编辑模式下增删插件卡片**）、托盘信息区（系统 tooltip + 插件 `tray.publish` 通道）、
   拓扑热插拔自动接管、Velopack 应用内更新（GitHub Releases）、
   系统监控（CPU/内存/GPU/温度/风扇，v2.1.1 遥测车道 + 每条指标自己的 30 次趋势，docs/design/33）、
-  规模化插件运行时（100 卡：容量/自适应/光效/性能档位/暂停状态机，docs/research/10；内置插件 5 个——
-  时钟（机械翻页 / 极简大字，docs/design/46）/ 月历（可选节日与公休日、农历显示，docs/design/46）/ 系统监控（遥测车道）/ 天气 / Token 用量（7 家国内厂商 + 配额账本/配速条；设置页密钥只列在用、下拉框添加，docs/design/12））；
-  **天气插件**（完整天气面板 + 整卡连续天气场景
-  （固定像素粒子瓦片 + 等比 SVG 云 + CSS 动画，场景/天空双槽交叉淡入淡出）+ IP 自动定位 / 多地点（区县级，设置里逐条添加 + 候选搜索；当前地点 = 列表第一项，其余地点竖向最多 2 行轮换、无点击交互）
-  + 24h 图内刻度和竖向虚线 + 日出日落小竖线 + 7 天左右式竖向温标条 + 风兜/口罩/水滴/太阳/眼睛/气压表图标，
-  docs/design/43 §九/§十/§十一/§十三/§十五/§十六；渲染回归测试 `tests/frontend/weather-plugin.test.mjs`）。
+  规模化插件运行时（100 卡：容量/自适应/光效/性能档位/暂停状态机，docs/research/10；内置插件 4 个——
+  时间 `clock`（2026-12-24 月历并入：日期海报默认 / 机械翻页 / 极简大字 + 农历 / 节日 / 年度进度，docs/design/46 §六）/
+  系统监控（遥测车道）/ 天气 / Token 用量（7 家国内厂商；v3 精简：剩余% + 配速条 + 单行 meta，docs/design/12 v3））；
+  **时间插件**（原「月历」已并入 clock 并改名「时间」：`style` = poster（默认）/ flip / minimal，
+  海报 = 超大日号 + 时间 + 月份 / 年份 / 星期 + 农历 / 节日 + 年度进度细条；离线农历 1901–2100 年表 / 2025–2027 官方放假安排，
+  2028+ 待补；`showHolidays` / `showLunar` 开关）；
+  **天气插件**（v10 精简：只留顶栏 + Hero（大温度/图标/现象/高低温）+ 24h 纯温度曲线 + 7 天左右式温标条 + 多地点块；
+  已删天光弧（日落圆环）/ 天气简报 / 风空气行 / 指标行 / 页脚 / 降水柱 / 日出日落竖线；场景 = 深色玻璃里的剧场天空
+  （固定像素粒子瓦片 + 等比 SVG 云 + 大日/月光盘 + CSS 动画，场景/天空双槽交叉淡入淡出）+ IP 自动定位 / 多地点
+  （区县级，设置里逐条添加 + 候选搜索；当前地点 = 列表第一项，其余地点竖向最多 2 行轮换、无点击交互），
+  docs/design/43 §十七；渲染回归测试 `tests/frontend/weather-plugin.test.mjs`）。
 - **架构里程碑**：M1–M16 已落地并实测通过（里程碑索引见 docs/design/01「实现进度（里程碑索引）」）。
 - 已确认决策：①**v1 只做兼容模式**（光标裁剪 + 窗口守卫 + 置顶容器）；原计划的 v2 专业模式（Specialized Display + 自定义合成器）**随「只支持一块外屏」决策整体作废**，不再作为路线备选；②副屏内容：纯展示为主 + 过界手势（长按 Alt 解锁、松开裁回）；③技术栈 **.NET 10 + WPF + WebView2**（net10.0-windows；原定 .NET 8 已于 2026-11-10 EOL，经用户确认升级）；④插件 = Web 模块、本地即信任无沙箱；⑤~~宿主应用窗口保留在 v1~~（**2026-12-12 重做为「托管模式」**：按应用「钉」副屏、与接管互斥、不建容器不抢 z 序；见 docs/design/41）；⑥~~视频壁纸~~（**2026-12-12 删除视频与网页壁纸**，壁纸只留图片 / 文件夹轮播，用户要求「更清亮」；当时的选型实测存档在 docs/archive/04-video-decode-pipeline.md）；⑦**只支持一块外屏**（2026-11-18 用户确认：产品形态就是「主屏 + 一块副屏」，**多副屏同时接管不做**）；⑧**插件市场已删除**（2026-12-19 用户确认不再支持：索引仓库 / 市场页 / 来源记录 / 探针全部移除；本地导入、模板、打包工具与 R8 隔离保留，原方案归档见 docs/archive/11-plugin-market.md）
 - **改引擎 / 控制器 / 导航 / 设置写入前必读 docs/design/32**（2026-12-04 加固的不变式与回归网）。
@@ -45,7 +50,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
   - **默认仪表盘的真机路径未跑**（v1.30.0）：无 `settings.json` 的首装启动、
     「恢复默认仪表盘」的真机点击流（逻辑已被 `DefaultDashboardTests` 覆盖）；
     1536×864 紧凑档未截图目检（sysmon 428 < 430 收趋势属预期）。
-  - **月历 2028+ 放假安排待补**：`HOLIDAY_SCHEDULES` 只有 2025–2027 官方安排，
+  - **时间插件 2028+ 放假安排待补**：`HOLIDAY_SCHEDULES`（原月历，已并入 clock）只有 2025–2027 官方安排，
     2028 年及以后回退到法定当天（v1.28.0）。
   - **Token 用量真实 Key 只验过 MiniMax**：其余 6 家（含 GLM 的非 Bearer 鉴权）
     需真实 Key 复验（v1.29.x）。
@@ -303,7 +308,7 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     插件内容里 `height: 100%` 链同理都依赖它；量自然高度时靠 `data-fill=0` 临时脱钩（SDK `measureNaturalHeight`）。
   - **默认仪表盘**（2026-12-19，docs/design/47）：全新安装（settings.json 不存在）时
     `Core/Settings/DefaultDashboard.ApplyFresh` 按副屏 CSS 视口（物理像素 ÷ DPI/96，无副屏回退 1920×1080）生成
-    默认布局（标准四卡 / 紧凑三列两套几何，竖屏回退网格）+ 默认外观 + 内置 5 插件顺序与启用 + 必应每日一图壁纸，
+    默认布局（标准三列四卡 / 紧凑三列四卡两套几何，竖屏回退网格）+ 默认外观 + 内置 4 插件顺序与启用 + 必应每日一图壁纸，
     **不主动写盘**（首次保存前每次启动重算）；设置 → 显示页「恢复默认仪表盘」调 `DefaultDashboard.Apply`
     （不动壁纸与第三方插件，经 `SettingsWindow.RestoreDefaultDashboard` 事务化：捕获全部页面草稿 →
     同一草稿内应用 → 落盘提交 → 重建插件状态 + 回填全部页面）。改默认几何 / 顺序只改 `DefaultDashboard`
@@ -760,7 +765,7 @@ ScreenMate/
 │   ├── ScreenMate.Content/    # 壁纸内容引擎、宿主窗口管理（Content/Hosting）
 │   ├── ScreenMate.Plugins/    # 插件宿主、manifest 解析、安装器（导入/卸载/排序）、JS 桥
 │   └── frontend/              # 仪表盘前端（HTML/JS/CSS + 插件 SDK）
-├── plugins/                   # 内置插件（clock、calendar、sysmon、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
+├── plugins/                   # 内置插件（clock「时间」、sysmon、weather、token-usage）；用户插件在 %APPDATA%\ScreenMate\user-plugins\
 ├── templates/                 # 插件模板（plugin-template），随包输出到程序目录 templates\
 ├── tests/                     # 单元测试（ScreenMate.Tests，覆盖 Core / Content / Plugins 三层；App/WPF 层无自动化测试）
 │   └── fixtures/              # 共享契约 fixture（如 token-usage 孪生解析器：C# 与 node 读同一份）
@@ -769,7 +774,7 @@ ScreenMate/
     ├── check.ps1              # **单一验证入口**（编译/单测/格式/前端单测/JS 语法/架构预算/主题产物/设计门禁/链接/覆盖率）
     ├── check-design.py        # 设计门禁（颜色字面量 / 尺寸越界 / 图标码位未验证）
     ├── theme-gen/             # 设计 token 产物生成器（--write 写产物 / --verify 校验）
-    ├── gen-lunar-table.ps1    # 生成 / 校验月历插件内嵌农历年表（.NET ChineseLunisolarCalendar）
+    ├── gen-lunar-table.ps1    # 生成 / 校验时间插件内嵌农历年表（.NET ChineseLunisolarCalendar）
     ├── make-icons.ps1         # 生成应用图标 assets/app.ico（无头 Edge 栅格化 SVG；带小尺寸专用简化版）
     ├── gen-tray-icon.ps1      # 生成静态托盘图标 tray*.ico（调 `--tray-icon-ico`，与运行时同一渲染器）
     ├── design/icon-glyphs.json  # 已渲染验证过的 Segoe Fluent Icons 码位清单
@@ -866,7 +871,7 @@ ScreenMate/
 - **GDI 句柄泄漏自检**：`ScreenMate.App.exe --gdi-probe`（在单实例互斥体之前分流，不影响正在跑的实例）→ 逐段跑热路径**两轮**并打印增量，判据是「第二轮增量 ≤ 2」（一次性分配 / 懒缓存只在第一轮出现，卡 Δ=0 会误报）；**不收敛自动复测一轮再判**（瞬时抖动实测造出过 Δ3 假信号；真泄漏每轮都涨，复测照样不收敛）；退出码 1 = 有泄漏嫌疑；段内异常不连坐其它段；**CI 会话里「菜单重建」「光标换图」两段自动跳过**（无 shell 服务会话里动全局光标 / shell 资源会无规律硬崩、死点会漂移，2026-12-13 三次 CI 实测；防泄漏判据本体照跑，本地自检照跑，真机回归另有覆盖）；改了 Win32 互操作路径必跑，**CI 每次也跑这一步**（docs/design/28）
 - **100 卡压测 / 插件链路探针**（docs/research/10）：`ScreenMate.App.exe --perf-probe [n]`（默认 100 张合成卡片；
   R8 后在临时目录生成 n 个真实插件目录走完整 iframe 链路，1920×1080 窗口基线，日志看 `[perf-probe] report`：
-  帧时间 p50/p95、长任务、JS 堆）；`ScreenMate.App.exe --plugins-probe`（不接管、不进托盘，验证 5 个内置插件在
+  帧时间 p50/p95、长任务、JS 堆）；`ScreenMate.App.exe --plugins-probe`（不接管、不进托盘，验证 4 个内置插件在
   iframe 隔离链路下能注册并渲染出内容——插件文本由宿主 `CollectFrameReportAsync` 代读；
   并隔 2.5 秒比对两帧时钟文本，`clock ticks: True` 才算托管定时器真的在走）。
   两者都在单实例互斥体之前分流，不影响正在跑的实例。

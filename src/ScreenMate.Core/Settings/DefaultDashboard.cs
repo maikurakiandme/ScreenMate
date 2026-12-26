@@ -15,7 +15,6 @@ public static class DefaultDashboard
     public static readonly IReadOnlyList<string> BuiltInPluginIds = new[]
     {
         "clock",
-        "calendar",
         "weather",
         "sysmon",
         "token-usage",
@@ -39,10 +38,8 @@ public static class DefaultDashboard
     /// <summary>低于这个视口尺寸不做默认自由布局（回退固定网格）。</summary>
     public const int MinLayoutHeight = 600;
 
-    private const int MinClockW = 120;
-    private const int MinClockH = 80;
-    private const int MinCalendarW = 160;
-    private const int MinCalendarH = 160;
+    private const int MinClockW = 160;
+    private const int MinClockH = 120;
     private const int MinWeatherW = 120;
     private const int MinWeatherH = 80;
     private const int MinSysmonW = 180;
@@ -169,7 +166,7 @@ public static class DefaultDashboard
 
     private readonly record struct PixelRect(string Id, int X, int Y, int W, int H);
 
-    /// <summary>标准（横向、CSS 高 ≥ 1040）：左列 clock / token，中列 calendar，右列全高 weather，底行 sysmon。</summary>
+    /// <summary>标准（横向、CSS 高 ≥ 1040）：左列 token（上）+ sysmon（下），中列时间全高，右列天气全高。</summary>
     private static PixelRect[] BuildStandard(double cssWidth, double cssHeight)
     {
         const int margin = 24;
@@ -185,22 +182,19 @@ public static class DefaultDashboard
         var colA = (int)Math.Round(leftW * 0.468, MidpointRounding.AwayFromZero);
         var colB = leftW - colA - gap;
 
-        var sysmonH = Math.Clamp((int)Math.Round(h * 0.40, MidpointRounding.AwayFromZero), 360, 520);
-        var upperH = innerH - sysmonH - gap;
-        var clockH = Math.Clamp((int)Math.Round(upperH * 0.342, MidpointRounding.AwayFromZero), 200, 320);
-        var tokenH = upperH - clockH - gap;
+        var tokenH = Math.Clamp((int)Math.Round(innerH * 0.357, MidpointRounding.AwayFromZero), 320, 440);
+        var sysmonH = innerH - tokenH - gap;
 
         return new[]
         {
-            new PixelRect("clock", margin, margin, colA, clockH),
-            new PixelRect("token-usage", margin, margin + clockH + gap, colA, tokenH),
-            new PixelRect("calendar", margin + colA + gap, margin, colB, upperH),
+            new PixelRect("token-usage", margin, margin, colA, tokenH),
+            new PixelRect("sysmon", margin, margin + tokenH + gap, colA, sysmonH),
+            new PixelRect("clock", margin + colA + gap, margin, colB, innerH),
             new PixelRect("weather", w - margin - weatherW, margin, weatherW, innerH),
-            new PixelRect("sysmon", margin, margin + upperH + gap, leftW, sysmonH),
         };
     }
 
-    /// <summary>紧凑（横向、CSS 高 &lt; 1040）：左列 clock / calendar，中列全高 weather，右列 token / sysmon。</summary>
+    /// <summary>紧凑（横向、CSS 高 &lt; 1040）：左列时间全高，中列天气全高，右列 token（上）+ sysmon（下）。</summary>
     private static PixelRect[] BuildCompact(double cssWidth, double cssHeight)
     {
         var w = (int)Math.Round(cssWidth);
@@ -213,10 +207,8 @@ public static class DefaultDashboard
         var colW = (innerW - gap * 2) / 3;
         var lastW = innerW - gap * 2 - colW * 2;
 
-        const int clockH = 200;
         // 372：双厂商窗口的 Token 卡实测不出滚动条的最小高度（340 仍会出，2026-12-19 探针截图）。
         var tokenH = h >= 800 ? 372 : 320;
-        var calendarH = innerH - clockH - gap;
         var sysmonH = innerH - tokenH - gap;
 
         var xLeft = margin;
@@ -225,8 +217,7 @@ public static class DefaultDashboard
 
         return new[]
         {
-            new PixelRect("clock", xLeft, margin, colW, clockH),
-            new PixelRect("calendar", xLeft, margin + clockH + gap, colW, calendarH),
+            new PixelRect("clock", xLeft, margin, colW, innerH),
             new PixelRect("weather", xMid, margin, colW, innerH),
             new PixelRect("token-usage", xRight, margin, lastW, tokenH),
             new PixelRect("sysmon", xRight, margin + tokenH + gap, lastW, sysmonH),
@@ -272,7 +263,6 @@ public static class DefaultDashboard
     private static (int MinW, int MinH) MinSize(string id) => id switch
     {
         "clock" => (MinClockW, MinClockH),
-        "calendar" => (MinCalendarW, MinCalendarH),
         "weather" => (MinWeatherW, MinWeatherH),
         "sysmon" => (MinSysmonW, MinSysmonH),
         "token-usage" => (MinTokenW, MinTokenH),

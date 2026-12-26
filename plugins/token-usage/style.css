@@ -133,7 +133,7 @@
 .tu-window {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -233,17 +233,6 @@
   opacity: 0;
 }
 
-/* 档位刻度（每小时 / 每天一格）：发丝竖线，标线落在刻度上 */
-.tu-tick {
-  position: absolute;
-  top: 50%;
-  width: var(--space-2);
-  height: 100%;
-  border-radius: var(--radius-small);
-  background: color-mix(in srgb, var(--text-primary) 28%, transparent);
-  transform: translate(-50%, -50%);
-}
-
 /* 时间进度标线：比轨道高出一截，压在实心段上也看得清 */
 .tu-now {
   position: absolute;
@@ -256,13 +245,12 @@
   transform: translate(-50%, -50%);
 }
 
-/* ---- 已用 / 时间 / 节奏 / 重置 ---- */
+/* ---- 档位 / 节奏（仅异常或新周期）/ 重置 ---- */
 
-.tu-context {
+.tu-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 var(--space-6);
+  gap: var(--space-8);
   min-width: 0;
   color: var(--text-secondary);
   font-size: var(--font-size-caption);
@@ -270,26 +258,29 @@
   line-height: var(--line-height-caption);
 }
 
-.tu-used.is-warn {
-  color: var(--warning);
-}
-
-.tu-time {
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.tu-sep {
-  color: var(--text-tertiary);
-}
-
 .tu-pace-chip {
+  flex: none;
   color: var(--tu-tone, var(--text-secondary));
   font-weight: var(--font-weight-semi-bold);
   white-space: nowrap;
 }
 
+.tu-time {
+  min-width: 0;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.tu-wdetail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tu-reset {
+  flex: none;
   margin-left: auto;
   padding-left: var(--space-8);
   color: var(--text-tertiary);
@@ -297,8 +288,9 @@
   white-space: nowrap;
 }
 
+/* 偏快 / 告急时才出现的可执行信息（预算超额 / 预计见底） */
 .tu-pace-detail {
-  color: var(--text-tertiary);
+  color: var(--tu-tone, var(--text-tertiary));
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
   overflow-wrap: anywhere;
@@ -340,12 +332,9 @@
 }
 
 .tu-balance-lines {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  flex: 1 1 100%;
   min-width: 0;
-  margin-left: auto;
-  text-align: right;
+  margin-top: var(--space-2);
 }
 
 .tu-balance-line {
@@ -354,6 +343,8 @@
   font-variant-numeric: tabular-nums;
   line-height: var(--line-height-caption);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---- 错误 / 页脚 ---- */
@@ -388,7 +379,7 @@
 
   .tu-tag,
   .tu-stale,
-  .tu-context,
+  .tu-meta,
   .tu-balance-cap,
   .tu-balance-lines {
     display: none;

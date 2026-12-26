@@ -2,7 +2,7 @@
 
 > 状态：现行（2026-12-19）
 >
-> 结论：全新安装的副屏默认是一套**按 5 个内置插件设计的自由布局**，并配套启用「智能卡片底色」等外观能力；
+> 结论：全新安装的副屏默认是一套**按 4 个内置插件设计的自由布局**（2026-12-24：月历并入「时间」后从 5 张变 4 张），并配套启用「智能卡片底色」等外观能力；
 > 设置 → 显示页提供「恢复默认仪表盘」整体重置。布局由 `ScreenMate.Core.Settings.DefaultDashboard`
 > 按目标副屏的 **CSS 视口（物理像素 ÷ 缩放）** 计算成比例坐标，App 层只负责接线。
 
@@ -10,6 +10,7 @@
 
 1. 原先全新安装是「4 列固定网格 + 默认 90% 不透明 / 无智能底色 / 无壁纸」：5 张卡片按网格硬排，
    时钟、天气、月历、系统监控挤在同样大小的格子里，既不好看也没有语义层次。
+   （2026-12-24 起月历并入「时间」插件，内置插件为 4 个：`clock` / `weather` / `sysmon` / `token-usage`。）
 2. 卡片外观能力（不透明度 / 模糊 / 外框线 / 智能卡片底色）默认只用到一半，看不出设计意图。
 3. 用户把布局改乱后没有「整体回到默认」的入口（只有「重置为网格」与「恢复默认外观」两个局部按钮）。
 
@@ -30,8 +31,8 @@
 
 ### 2.2 插件顺序与启用
 
-- 默认 `PluginOrder`：`clock, calendar, weather, sysmon, token-usage`（内置 5 个）；
-- 内置 5 个 id 从 `DisabledPlugins` 中移除（确保启用）；
+- 默认 `PluginOrder`：`clock, weather, sysmon, token-usage`（内置 4 个；`clock` 显示名「时间」）；
+- 内置 4 个 id 从 `DisabledPlugins` 中移除（确保启用）；
 - **其他（第三方）插件的启用状态与 id 保留不动**；`PluginOrderResolver` 会把未列出的插件按 id 排在后面。
 
 ### 2.3 默认壁纸（仅全新安装）
@@ -47,43 +48,41 @@
 - 无副屏 / 无选中时用回退 **1920×1080**；竖屏（宽 < 高 × 1.15）回退为**固定网格**（`LayoutMode = grid`，`Layout = []`）；
 - 输出 `List<LayoutItem>`，坐标按 `x / cssW`、`y / cssH` 归一化（0..1），全部在边界内、互不重叠；
 - 所有边距 / 间距是**整数 CSS px**，先按像素算矩形再归一化（避免比例取整误差导致 1px 重叠）；
-- 布局包含内置 5 个插件；第三方插件由前端既有 `ensureFreeLayoutEntries` 自动补位。
+- 布局包含内置 4 个插件；第三方插件由前端既有 `ensureFreeLayoutEntries` 自动补位。
 
-### 3.1 标准（横向、CSS 高 ≥ 1040）——L7 结构
+### 3.1 标准（横向、CSS 高 ≥ 1040）——三列四卡
 
 ```
 ┌──────────────┬────────────────┬──────────────────┐
-│ clock        │ calendar       │                  │
-├──────────────┤                │ weather          │
-│ token-usage  │                │ （全高）          │
-├──────────────┴────────────────┤                  │
-│ sysmon（横跨左 + 中两列）        │                  │
-└───────────────────────────────┴──────────────────┘
+│ token-usage  │                │                  │
+├──────────────┤ clock（时间）   │ weather          │
+│ sysmon       │ （全高）        │ （全高）          │
+│              │                │                  │
+└──────────────┴────────────────┴──────────────────┘
 ```
 
 像素公式（`w = cssW, h = cssH`）：
 
 - `margin = 24`，`gap = 16`；`innerW = w - 48`，`innerH = h - 48`；
 - `weatherW = clamp(round(innerW × 0.334), 500, 900)`；`leftW = innerW - weatherW - 16`；
-- `colA = round(leftW × 0.468)`（`clock` / `token-usage` 列）；`colB = leftW - colA - 16`（`calendar` 列）；
-- `sysmonH = clamp(round(h × 0.40), 360, 520)`；`upperH = innerH - sysmonH - 16`；
-- `clockH = clamp(round(upperH × 0.342), 200, 320)`；`tokenH = upperH - clockH - 16`；
-- 位置：`clock (24, 24, colA, clockH)`、`token-usage (24, 24+clockH+16, colA, tokenH)`、
-  `calendar (24+colA+16, 24, colB, upperH)`、`weather (w-24-weatherW, 24, weatherW, innerH)`、
-  `sysmon (24, 24+upperH+16, leftW, sysmonH)`。
+- `colA = round(leftW × 0.468)`（`token-usage` / `sysmon` 列）；`colB = leftW - colA - 16`（`clock` 列）；
+- `tokenH = clamp(round(innerH × 0.357), 320, 440)`；`sysmonH = innerH - tokenH - 16`；
+- 位置：`token-usage (24, 24, colA, tokenH)`、`sysmon (24, 24+tokenH+16, colA, sysmonH)`、
+  `clock (24+colA+16, 24, colB, innerH)`、`weather (w-24-weatherW, 24, weatherW, innerH)`。
 
-关键分辨率结果（实测）：
-- 1920×1080：clock 576×200、token 576×368、calendar 639×584、weather 625×1032、sysmon 1231×432；
-- 1920×1200：sysmon 480 高（dense 模式 + 车道均分）；2560×1440：sysmon 520 高（带趋势，完整）；
+关键分辨率结果：
+- 1920×1080：token 576×368、sysmon 576×648、clock（时间）639×1032、weather 625×1032；
+- 1920×1200：token 411 高 / sysmon 725 高；2560×1440：token 440 高（上限） / sysmon 936 高；
 - 2560×1080（带鱼屏）：weather 838 宽、其余按比例变宽；均无滚动条 / 裁切。
 
-### 3.2 紧凑（横向、CSS 高 < 1040）——C 结构
+### 3.2 紧凑（横向、CSS 高 < 1040）——三列四卡
 
 ```
 ┌──────────┬──────────┬──────────────┐
-│ clock    │          │ token-usage  │
-├──────────┤ weather  ├──────────────┤
-│ calendar │ （全高）  │ sysmon       │
+│          │          │ token-usage  │
+│ clock    │ weather  ├──────────────┤
+│ （时间）  │ （全高）  │ sysmon       │
+│ 全高      │          │              │
 └──────────┴──────────┴──────────────┘
 ```
 
@@ -91,14 +90,14 @@
 
 - `margin = h >= 800 ? 24 : 16`，`gap = h >= 800 ? 16 : 12`；`innerW = w - 2×margin`，`innerH = h - 2×margin`；
 - 三列等宽：`colW = floor((innerW - 2×gap) / 3)`（第三列吃掉取整余数）；
-- `clockH = 200`；`tokenH = h >= 800 ? 372 : 320`（372 = 双厂商窗口 Token 卡不出滚动条的实测下限，340 仍会出）；
-  `calendarH = innerH - clockH - gap`；`sysmonH = innerH - tokenH - gap`；
-- 左列 `clock` / `calendar`，中列 `weather` 全高，右列 `token-usage` / `sysmon`。
+- `tokenH = h >= 800 ? 372 : 320`（372 = 双厂商窗口 Token 卡不出滚动条的实测下限，340 仍会出）；
+  `sysmonH = innerH - tokenH - gap`；
+- 左列 `clock`（时间）全高，中列 `weather` 全高，右列 `token-usage` / `sysmon`。
 
 关键分辨率结果：
-- 1600×900：列宽 506，clock 200 / calendar 636 / token 372 / sysmon 464 / weather 852；
-- 1536×864：列宽 485，clock 200 / calendar 600 / token 372 / sysmon 428 / weather 816；
-- 1280×720：margin 16 / gap 12，列宽 408，token 320 / sysmon 356（dense 可完整显示）。
+- 1600×900：列宽 506，clock 506×852 / weather 506×852 / token 508×372 / sysmon 508×464；
+- 1536×864：列宽 485，clock 485×816 / token 372 / sysmon 428；
+- 1280×720：margin 16 / gap 12，列宽 408，clock/weather 全高 688，token 320 / sysmon 356。
 
 ### 3.3 竖屏 / 无法排布
 
