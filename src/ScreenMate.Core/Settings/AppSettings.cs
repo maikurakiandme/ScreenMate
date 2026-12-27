@@ -208,6 +208,12 @@ public sealed class AppSettings
     public bool DashboardCardSmartColor { get; set; } = CardAppearance.DefaultSmartColor;
 
     /// <summary>
+    /// 副屏皮肤（<see cref="DashboardSkins" />；默认 <c>standard</c>，官方预设「舷窗」用 <c>cockpit</c>）。
+    /// 皮肤只决定四个内置插件与卡片外壳的视觉语言，不改插件功能与数据（docs/design/48）。
+    /// </summary>
+    public string DashboardSkin { get; set; } = DashboardSkins.Standard;
+
+    /// <summary>
     /// 副屏渲染性能档位（<c>performance</c> / <c>balanced</c> / <c>saver</c>，见
     /// <see cref="PerformanceTiers" /> 与 docs/research/10-scale-to-100-plugins.md）。
     /// 档位决定同时动画卡片数、光效层与背景模糊；未知值按平衡处理。

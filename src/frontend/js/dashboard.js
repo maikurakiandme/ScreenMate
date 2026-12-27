@@ -96,12 +96,18 @@
   const reduceMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const highContrastQuery = window.matchMedia ? window.matchMedia("(forced-colors: active)") : null;
 
+  /// 当前皮肤 id（宿主 theme.json / theme 事件写到根元素的 data-skin；未知值按标准皮肤）。
+  function currentSkin() {
+    return document.documentElement.getAttribute("data-skin") === "cockpit" ? "cockpit" : "standard";
+  }
+
   function pushAppearance() {
     window.PluginHost.setAppearance({
       performanceTier: window.ScreenEffects.currentTier ? window.ScreenEffects.currentTier() : "balanced",
       reducedMotion: !!(reduceMotionQuery && reduceMotionQuery.matches),
       highContrast: !!(highContrastQuery && highContrastQuery.matches),
       colorScheme: document.documentElement.getAttribute("data-theme") || "dark",
+      skin: currentSkin(),
     });
   }
 
@@ -226,7 +232,10 @@
     document.body.classList.toggle("sm-no-blur", blur <= 0);
     document.body.classList.toggle("sm-no-card-border", card.border === false);
 
-    const smart = card.smart === true && !!window.CardTint;
+    // 驾驶舱全息皮肤没有卡片底：文字极性按壁纸本身的平均亮度判（不再按「玻璃填充压在壁纸上」判），
+    // 亮壁纸 → 深色墨水，暗壁纸 → 浅色墨水；这样全透明面板在亮 / 暗壁纸上都读得清。
+    const skinCockpit = document.documentElement.getAttribute("data-skin") === "cockpit";
+    const smart = !skinCockpit && card.smart === true && !!window.CardTint;
 
     SMART_CARD_VARS.forEach(function (name) {
       cardRoot.style.removeProperty(name);
@@ -258,7 +267,7 @@
       // （例如 0% 透明 + 亮壁纸 → 浅色字改用深色字），并保留低不透明度文字阴影。
       if (wallpaperPalette && window.CardTint && window.CardTint.buildNeutralCardTheme) {
         const neutral = window.CardTint.buildNeutralCardTheme(wallpaperPalette, {
-          opacityPercent: opacity,
+          opacityPercent: skinCockpit ? 0 : opacity,
           defaultFill: card.fill,
           baseColors: BASE_TEXT_COLORS,
           semanticColors: BASE_SEMANTIC_COLORS,
@@ -266,7 +275,21 @@
         lightText = neutral.lightText;
         putVars(neutral.vars);
       }
-      const shadow = window.CardTint ? window.CardTint.neutralTextShadow(opacity, lightText) : null;
+      let shadow;
+      if (skinCockpit) {
+        document.body.classList.toggle("sm-ink-dark", !lightText);
+        // 全透明面板的紧贴轮廓暗影 / 亮影（三层：1px 紧晕 + 4px + 16px 柔晕；随壁纸极性切换）。
+        shadow = lightText
+          ? "0 0 var(--stroke-width-thin) color-mix(in srgb, var(--surface-base) 98%, transparent), " +
+            "0 0 var(--space-4) color-mix(in srgb, var(--surface-base) 92%, transparent), " +
+            "0 0 var(--space-16) color-mix(in srgb, var(--surface-base) 82%, transparent)"
+          : "0 0 var(--stroke-width-thin) color-mix(in srgb, var(--text-on-brand) 98%, transparent), " +
+            "0 0 var(--space-4) color-mix(in srgb, var(--text-on-brand) 90%, transparent), " +
+            "0 0 var(--space-16) color-mix(in srgb, var(--text-on-brand) 70%, transparent)";
+      } else {
+        document.body.classList.remove("sm-ink-dark");
+        shadow = window.CardTint ? window.CardTint.neutralTextShadow(opacity, lightText) : null;
+      }
       if (shadow) {
         cardRoot.style.setProperty("--glass-text-shadow", shadow);
         vars["--glass-text-shadow"] = shadow;
@@ -316,6 +339,8 @@
     accentThemeVars = accentVars;
 
     root.setAttribute("data-theme", theme.variant || "dark");
+    // 皮肤（docs/design/48）：宿主页用 html[data-skin] 切卡片外壳；插件 iframe 由 appearance.skin 中继。
+    root.setAttribute("data-skin", theme.skin === "cockpit" ? "cockpit" : "standard");
     pushAppearance();
 
     // 副屏卡片全局外观（宿主设置：不透明度 / 模糊程度 / 外框线 / 智能底色，docs/design/40 §2.5）。

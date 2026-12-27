@@ -1106,6 +1106,50 @@
     return parts.join("");
   }
 
+  // ---- 驾驶舱皮肤：燃料表盘（docs/design/48）---------------------------------
+  // 270° 弧形表盘：刻度环 + 品牌色剩余量弧 + 指针 + 中央剩余百分比。
+  // 时间进度仍由下方配速条表达（实心 = 已用、幽灵段 + 竖线 = 时间进度）。
+  function fuelDialMarkup(percent, prevPercent) {
+    var has = typeof percent === "number" && isFinite(percent);
+    var pct = has ? clampPercent(percent) : 0;
+    var fromPct = typeof prevPercent === "number" && isFinite(prevPercent) ? clampPercent(prevPercent) : 0;
+    var cx = 60;
+    var cy = 60;
+    var start = 135;
+    var sweep = 270;
+    function pt(deg, radius) {
+      var rad = (deg * Math.PI) / 180;
+      return { x: cx + radius * Math.cos(rad), y: cy + radius * Math.sin(rad) };
+    }
+    var ticks = [];
+    for (var i = 0; i <= 9; i++) {
+      var a = start + (sweep / 9) * i;
+      var p1 = pt(a, 50);
+      var p2 = pt(a, 55);
+      ticks.push('<line class="tu-dial-tick" x1="' + p1.x.toFixed(1) + '" y1="' + p1.y.toFixed(1) +
+        '" x2="' + p2.x.toFixed(1) + '" y2="' + p2.y.toFixed(1) + '"></line>');
+    }
+    var offset = ((1 - pct / 100) * (sweep / 360) * 100).toFixed(2);
+    var fromOffset = ((1 - fromPct / 100) * (sweep / 360) * 100).toFixed(2);
+    var angle = (start + (pct / 100) * sweep).toFixed(1);
+    var fromAngle = (start + (fromPct / 100) * sweep).toFixed(1);
+    var parts = ['<svg class="tu-dial" viewBox="0 0 120 120" preserveAspectRatio="xMidYMid meet" aria-hidden="true">'];
+    parts.push('<circle class="tu-dial-rim" cx="60" cy="60" r="57"></circle>');
+    parts.push(ticks.join(""));
+    parts.push('<circle class="tu-dial-inner" cx="60" cy="60" r="36"></circle>');
+    parts.push('<circle class="tu-dial-track" cx="60" cy="60" r="46" pathLength="100" stroke-dasharray="75 25" transform="rotate(135 60 60)"></circle>');
+    if (has) {
+      parts.push('<circle class="tu-dial-fill tu-dial-anim" cx="60" cy="60" r="46" pathLength="100" stroke-dasharray="75 100" transform="rotate(135 60 60)" style="--tu-o-from:' +
+        fromOffset + ';--tu-o-to:' + offset + '"></circle>');
+      parts.push('<line class="tu-dial-needle tu-dial-anim" x1="51" y1="60" x2="102" y2="60" style="--tu-a-from:' + fromAngle +
+        'deg;--tu-a-to:' + angle + 'deg"></line>');
+    }
+    parts.push('<circle class="tu-dial-hub" cx="60" cy="60" r="3"></circle>');
+    parts.push('<circle class="tu-dial-hub-in" cx="60" cy="60" r="1"></circle>');
+    parts.push("</svg>");
+    return parts.join("");
+  }
+
   function dialAria(w) {
     const used = w.usedPercent == null ? "—" : round(w.usedPercent) + "%";
     const remaining = w.remainingPercent == null ? "—" : round(w.remainingPercent) + "%";
@@ -1118,18 +1162,33 @@
       (elapsed != null ? "，时间进度 " + elapsed + stepText : "") + pace;
   }
 
-  function renderWindow(w, provider) {
+  function renderWindow(w, provider, cockpit, prevPercent, mapKey, nextMap) {
     const pace = w.pace || { tone: null, label: null, detail: null };
     const warn = w.remainingPercent != null && w.remainingPercent <= 10;
     const remaining = w.remainingPercent != null
       ? clampPercent(w.remainingPercent)
       : (w.usedPercent == null ? null : 100 - clampPercent(w.usedPercent));
+    if (nextMap && mapKey != null) nextMap[mapKey] = remaining;
     // 正常态（从容 / 平稳）不再显示节奏词：配速条的几何关系已经表达；只在需要关注时出声。
     const showChip = pace.tone === "danger" || pace.tone === "warn" || pace.tone === "neutral";
     const showDetail = (pace.tone === "danger" || pace.tone === "warn") && pace.detail;
 
     const parts = [];
     parts.push('<div class="tu-window' + (pace.tone ? " tu-window-" + pace.tone : "") + '">');
+
+    if (cockpit) {
+      // 驾驶舱皮肤：剩余量做成「燃料表盘」，中央读数就是剩余百分比（原 tu-rem 由 CSS 隐藏）。
+      parts.push('<div class="tu-gauge" aria-hidden="true">');
+      parts.push(fuelDialMarkup(remaining, prevPercent));
+      parts.push('<span class="tu-gauge-readout">');
+      parts.push('<span class="tu-gauge-num">');
+      parts.push('<span class="tu-gauge-pct">' + (remaining == null ? "—" : round(remaining)) + '</span>');
+      if (remaining != null) parts.push('<span class="tu-gauge-unit">%</span>');
+      parts.push('</span>');
+      parts.push('<span class="tu-gauge-cap">剩余</span>');
+      parts.push('</span>');
+      parts.push('</div>');
+    }
 
     // 第一行：窗口名（左）+ 剩余百分比大号读数（右）
     parts.push('<div class="tu-wrow">');
@@ -1199,7 +1258,7 @@
     return parts.join("");
   }
 
-  function renderProvider(provider) {
+  function renderProvider(provider, cockpit, prevMap, nextMap) {
     const parts = [];
     parts.push('<section class="tu-provider' + (provider.stale ? " is-stale" : "") + '"' + providerStyle(provider) + ">");
     parts.push(renderHead(provider, provider.windows || []));
@@ -1221,7 +1280,8 @@
       parts.push('<div class="tu-windows">');
       const windows = provider.windows || [];
       for (let i = 0; i < windows.length; i++) {
-        parts.push(renderWindow(windows[i], provider));
+        const mapKey = provider.id + ":" + i;
+        parts.push(renderWindow(windows[i], provider, cockpit, prevMap[mapKey], mapKey, nextMap));
       }
 
       parts.push("</div>");
@@ -1253,6 +1313,10 @@
     const state = self.state.lastState;
     const providers = state.providers || [];
     const now = Date.now();
+    const appearance = (self.ctx && self.ctx.appearance) || null;
+    const cockpit = !!(appearance && appearance.skin === "cockpit");
+    const prevMap = self.state.cockpitPrev || {};
+    const nextMap = {};
 
     // 时间刻度 / 配速 / 重置倒计时按当前时刻重算（缓存下来的旧数据也走这一条）。
     for (let i = 0; i < providers.length; i++) {
@@ -1277,8 +1341,10 @@
       parts.push('<div class="tu-grid">');
       for (let i = 0; i < providers.length; i++) {
         const provider = providers[i];
-        parts.push(provider.kind === "error" ? renderErrorProvider(provider) : renderProvider(provider));
+        parts.push(provider.kind === "error" ? renderErrorProvider(provider) : renderProvider(provider, cockpit, prevMap, nextMap));
       }
+
+      self.state.cockpitPrev = nextMap;
 
       parts.push("</div>");
     }
@@ -1466,6 +1532,7 @@
         timer: null,
         timeTimer: null,
         timeSig: "",
+        cockpitPrev: {},
       };
       this.size = (ctx && ctx.size) || null;
       ctx.root.innerHTML = '<div class="tu"><div class="tu-empty">加载中…</div></div>';
@@ -1487,6 +1554,13 @@
       this.ctx.settings = settings;
       update(this);
       startTimer(this);
+    },
+
+    onAppearanceChanged: function () {
+      // 皮肤切换（标准 ⇄ cockpit）会改变窗口结构（燃料表盘只在驾驶舱皮肤出现），用最后一份数据重绘。
+      if (this.el && this.state && this.state.lastState) {
+        render(this);
+      }
     },
 
     dispose: function () {

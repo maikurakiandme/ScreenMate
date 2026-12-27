@@ -114,4 +114,110 @@ public class SceneTests
 
         Assert.Equal(scene.Id, target.ActiveSceneId);
     }
+
+    [Fact]
+    public void CreateFrom_SnapshotsSkinAppearanceAndLayout()
+    {
+        var settings = NewSettings();
+        settings.DashboardSkin = DashboardSkins.Cockpit;
+        settings.DashboardCardOpacity = 42;
+        settings.DashboardCardBlur = 12;
+        settings.DashboardCardBorder = false;
+        settings.DashboardCardSmartColor = false;
+        settings.LayoutMode = LayoutModes.Free;
+        settings.Layout = new List<LayoutItem>
+        {
+            new() { PluginId = "clock", X = 0.1, Y = 0.2, W = 0.3, H = 0.4 },
+        };
+
+        var scene = Scene.CreateFrom(settings, "驾驶舱", new[] { "clock" });
+
+        Assert.Equal(DashboardSkins.Cockpit, scene.Skin);
+        Assert.Equal(42, scene.CardOpacityPercent);
+        Assert.Equal(12, scene.CardBlurPx);
+        Assert.False(scene.CardBorder);
+        Assert.False(scene.CardSmartColor);
+        Assert.Equal(LayoutModes.Free, scene.LayoutMode);
+        Assert.Single(scene.Layout);
+        Assert.Equal(0.1, scene.Layout[0].X);
+
+        // 快照必须是拷贝：改原设置不影响场景里的布局。
+        settings.Layout[0].X = 0.9;
+        Assert.Equal(0.1, scene.Layout[0].X);
+    }
+
+    [Fact]
+    public void ApplyTo_WritesSkinAppearanceAndLayout()
+    {
+        var scene = Scene.CreateFrom(NewSettings(), "驾驶舱", new[] { "clock" });
+        scene.Skin = DashboardSkins.Cockpit;
+        scene.CardOpacityPercent = 64;
+        scene.CardBlurPx = 16;
+        scene.CardBorder = true;
+        scene.CardSmartColor = false;
+        scene.LayoutMode = LayoutModes.Free;
+        scene.Layout = new List<LayoutItem>
+        {
+            new() { PluginId = "clock", X = 0.1, Y = 0.2, W = 0.3, H = 0.4 },
+        };
+
+        var target = new AppSettings();
+        scene.ApplyTo(target, new[] { "clock" });
+
+        Assert.Equal(DashboardSkins.Cockpit, target.DashboardSkin);
+        Assert.Equal(64, target.DashboardCardOpacity);
+        Assert.Equal(16, target.DashboardCardBlur);
+        Assert.True(target.DashboardBlur);
+        Assert.True(target.DashboardCardBorder);
+        Assert.False(target.DashboardCardSmartColor);
+        Assert.Equal(LayoutModes.Free, target.LayoutMode);
+        Assert.Single(target.Layout);
+        Assert.Equal("clock", target.Layout[0].PluginId);
+    }
+
+    [Fact]
+    public void ApplyTo_PreserveWallpaper_LeavesWallpaperUntouched()
+    {
+        var target = new AppSettings
+        {
+            WallpaperPath = "keep.jpg",
+            WallpaperNetworkSource = WallpaperNetworkSource.BirdPaperScenery,
+            WallpaperIntervalSeconds = 120,
+            WallpaperOrder = WallpaperOrder.Random,
+            WallpaperFit = WallpaperFit.Contain,
+        };
+        var scene = Scene.CreateFrom(NewSettings(), "舷窗", new[] { "clock" });
+        scene.PreserveWallpaper = true;
+
+        scene.ApplyTo(target, new[] { "clock" });
+
+        Assert.Equal("keep.jpg", target.WallpaperPath);
+        Assert.Equal(WallpaperNetworkSource.BirdPaperScenery, target.WallpaperNetworkSource);
+        Assert.Equal(120, target.WallpaperIntervalSeconds);
+        Assert.Equal(WallpaperOrder.Random, target.WallpaperOrder);
+        Assert.Equal(WallpaperFit.Contain, target.WallpaperFit);
+    }
+
+    [Fact]
+    public void ApplyTo_LegacySceneWithoutLayout_KeepsCurrentLayout_AndResetsSkin()
+    {
+        // 旧版本存的场景没有 Skin / 外观 / 布局字段：反序列化后落到默认值。
+        var legacy = new Scene { Name = "旧预设", PluginIds = new List<string> { "clock" } };
+        var target = new AppSettings
+        {
+            DashboardSkin = DashboardSkins.Cockpit,
+            DashboardCardOpacity = 20,
+            LayoutMode = LayoutModes.Free,
+            Layout = new List<LayoutItem> { new() { PluginId = "clock", X = 0.5, Y = 0.5, W = 0.2, H = 0.2 } },
+        };
+
+        legacy.ApplyTo(target, new[] { "clock" });
+
+        // 皮肤 / 外观回到标准（不会残留驾驶舱外观）；布局保持当前不变（旧场景不掌控布局）。
+        Assert.Equal(DashboardSkins.Standard, target.DashboardSkin);
+        Assert.Equal(CardAppearance.DefaultOpacityPercent, target.DashboardCardOpacity);
+        Assert.Equal(LayoutModes.Free, target.LayoutMode);
+        Assert.Single(target.Layout);
+        Assert.Equal(0.5, target.Layout[0].X);
+    }
 }

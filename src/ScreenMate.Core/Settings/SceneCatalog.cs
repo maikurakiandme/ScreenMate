@@ -1,3 +1,5 @@
+using ScreenMate.Core.Display;
+
 namespace ScreenMate.Core.Settings;
 
 /// <summary>
@@ -10,6 +12,20 @@ namespace ScreenMate.Core.Settings;
 /// </summary>
 public static class SceneCatalog
 {
+    /// <summary>
+    /// 按 id / 名字解析场景：先找用户预设，再找官方预设（布局按选中副屏 / 首块副屏的 CSS 视口生成）。
+    /// </summary>
+    public static Scene? Resolve(AppSettings settings, string idOrName, IEnumerable<DisplayInfo>? screens)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var screen = screens?.FirstOrDefault(s => string.Equals(s.Id, settings.SecondaryScreenId, StringComparison.OrdinalIgnoreCase))
+            ?? screens?.FirstOrDefault();
+        return settings.Scenes.FirstOrDefault(s => s.Id == idOrName)
+            ?? settings.Scenes.FirstOrDefault(s => string.Equals(s.Name, idOrName, StringComparison.OrdinalIgnoreCase))
+            ?? OfficialScenes.Find(idOrName, screen);
+    }
+
     /// <summary>按 id 找场景（找不到返回 null）。</summary>
     public static Scene? FindById(IEnumerable<Scene> scenes, string id)
     {

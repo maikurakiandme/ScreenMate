@@ -106,6 +106,7 @@
 
 ## 四、应用时机与持久化语义
 
+0. **皮肤**：`Apply` / `ApplyFresh` 把 `DashboardSkin` 重置为标准皮肤（`standard`）——「恢复默认仪表盘」同时退出官方预设「舷窗」的驾驶舱皮肤（docs/design/48）。
 1. **全新安装**（`App.xaml.cs` 启动时 `!File.Exists(settings.json)`）：
    - 在拓扑枚举之后、`SettingsMutator` 构造之前，把 `DefaultDashboard.ApplyFresh(_appSettings, cssW, cssH)` 应用到刚加载的默认设置；
    - 不主动写盘：在用户第一次保存设置（或任何通过 `SettingsMutator` 的写入，如接管意图）之前，

@@ -427,6 +427,272 @@
   line-height: var(--line-height-subtitle);
 }
 
+
+/* ---- 驾驶舱皮肤（舷窗，docs/design/48）：配额仪表 ——
+   方形品牌色标、3px 平直配速条、2px 时间标线；品牌色仍只用于色标与用量条。 */
+@media (forced-colors: none) {
+  /* 浮空面板没有硬底：文字靠这层柔和暗影在亮壁纸上保持可读。 */
+  html[data-skin="cockpit"] body {
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .tu-mark {
+    width: var(--space-8);
+    height: var(--space-8);
+    border-radius: var(--radius-circular);
+    box-shadow: 0 0 var(--space-8) color-mix(in srgb, var(--tu-accent) 60%, transparent);
+  }
+
+  html[data-skin="cockpit"] .tu-name {
+    letter-spacing: 0.06em;
+  }
+
+  html[data-skin="cockpit"] .tu-provider + .tu-provider {
+    border-top-color: color-mix(in srgb, var(--info) 16%, transparent);
+  }
+
+  html[data-skin="cockpit"] .tu-track {
+    height: var(--space-6);
+    border-radius: var(--radius-circular);
+  }
+
+  html[data-skin="cockpit"] .tu-expected {
+    border-radius: inherit;
+  }
+
+  html[data-skin="cockpit"] .tu-fill {
+    border-radius: inherit;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--tu-dial-accent, var(--info)) 55%, transparent),
+      var(--tu-dial-accent, var(--info))
+    );
+  }
+
+  html[data-skin="cockpit"] .tu-now {
+    width: var(--stroke-width-thick);
+    height: var(--space-12);
+    border-radius: var(--radius-circular);
+    box-shadow: 0 0 var(--space-4) color-mix(in srgb, var(--text-primary) 45%, transparent);
+  }
+
+  html[data-skin="cockpit"] .tu-pct {
+    letter-spacing: 0;
+  }
+
+  html[data-skin="cockpit"] .tu-wlabel {
+    letter-spacing: 0.04em;
+  }
+
+  /* ---- 驾驶舱皮肤：燃料表盘（每个额度窗口一只 270° 表盘）---- */
+  html[data-skin="cockpit"] .tu-windows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-8) var(--space-12);
+    align-items: start;
+  }
+
+  html[data-skin="cockpit"] .tu-window {
+    /* 正常额度用中性冷色（不再整盘品牌红）；将尽 / 告急才切告警色；品牌色留给厂商色标。 */
+    --tu-dial-accent: var(--info);
+    align-items: stretch;
+    gap: var(--space-4);
+  }
+
+  html[data-skin="cockpit"] .tu-window-warn {
+    --tu-dial-accent: var(--warning);
+  }
+
+  html[data-skin="cockpit"] .tu-window-danger {
+    --tu-dial-accent: var(--danger);
+  }
+
+  html[data-skin="cockpit"] .tu-window:only-child {
+    grid-column: 1 / -1;
+  }
+
+  /* 表盘中央已是剩余百分比 → 收掉行内的重复读数（保持日期行只留窗口名 + 警示）。 */
+  html[data-skin="cockpit"] .tu-rem {
+    display: none;
+  }
+
+  html[data-skin="cockpit"] .tu-gauge {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    max-width: calc(var(--space-48) * 4);
+    aspect-ratio: 1 / 1;
+    margin: 0 auto;
+  }
+
+  html[data-skin="cockpit"] .tu-dial {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  html[data-skin="cockpit"] .tu-dial-rim {
+    fill: none;
+    stroke: color-mix(in srgb, var(--info) 16%, transparent);
+    stroke-width: var(--stroke-width-thin);
+  }
+
+  html[data-skin="cockpit"] .tu-dial-inner {
+    display: none;
+  }
+
+  html[data-skin="cockpit"] .tu-dial-tick {
+    stroke: color-mix(in srgb, var(--text-primary) 24%, transparent);
+    stroke-width: var(--stroke-width-thin);
+    stroke-linecap: round;
+  }
+
+  html[data-skin="cockpit"] .tu-dial-track {
+    fill: none;
+    stroke: color-mix(in srgb, var(--text-primary) 10%, transparent);
+    stroke-width: var(--stroke-width-thicker);
+    stroke-linecap: round;
+  }
+
+  html[data-skin="cockpit"] .tu-dial-fill {
+    fill: none;
+    stroke: var(--tu-dial-accent, var(--info));
+    stroke-width: var(--stroke-width-thicker);
+    stroke-linecap: round;
+    stroke-dashoffset: var(--tu-o-to);
+    filter: drop-shadow(0 0 var(--space-8) color-mix(in srgb, var(--tu-dial-accent, var(--info)) 55%, transparent));
+  }
+
+  html[data-skin="cockpit"] .tu-dial-needle {
+    stroke: var(--tu-dial-accent, var(--info));
+    stroke-width: var(--stroke-width-thick);
+    stroke-linecap: round;
+    transform: rotate(var(--tu-a-to));
+    transform-box: view-box;
+    transform-origin: 50% 50%;
+    filter: drop-shadow(0 0 var(--space-4) color-mix(in srgb, var(--tu-dial-accent, var(--info)) 65%, transparent));
+  }
+
+  html[data-skin="cockpit"] .tu-dial-fill.tu-dial-anim {
+    animation: tu-dial-arc var(--duration-slower) var(--easing-decelerate) both;
+  }
+
+  html[data-skin="cockpit"] .tu-dial-needle.tu-dial-anim {
+    animation: tu-dial-sweep var(--duration-slower) var(--easing-decelerate) both;
+  }
+
+  @keyframes tu-dial-arc {
+    from {
+      stroke-dashoffset: var(--tu-o-from);
+    }
+    to {
+      stroke-dashoffset: var(--tu-o-to);
+    }
+  }
+
+  @keyframes tu-dial-sweep {
+    from {
+      transform: rotate(var(--tu-a-from));
+    }
+    to {
+      transform: rotate(var(--tu-a-to));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html[data-skin="cockpit"] .tu-dial-anim {
+      animation: none;
+    }
+  }
+
+  html[data-skin="cockpit"] .tu-dial-hub {
+    fill: color-mix(in srgb, var(--tu-dial-accent, var(--info)) 70%, var(--surface-base));
+    stroke: var(--tu-dial-accent, var(--info));
+    stroke-width: var(--stroke-width-thin);
+  }
+
+  html[data-skin="cockpit"] .tu-dial-hub-in {
+    fill: var(--text-primary);
+  }
+
+  html[data-skin="cockpit"] .tu-gauge-readout {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    pointer-events: none;
+  }
+
+  html[data-skin="cockpit"] .tu-gauge-num {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  html[data-skin="cockpit"] .tu-gauge-pct {
+    color: var(--text-primary);
+    font-family: "Bahnschrift", var(--font-family-display);
+    font-size: var(--font-size-large-title);
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--font-weight-regular);
+    letter-spacing: 0;
+    line-height: var(--line-height-large-title);
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .tu-gauge-unit {
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+  }
+
+  html[data-skin="cockpit"] .tu-gauge-cap {
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+    letter-spacing: 0.14em;
+  }
+
+  html[data-skin="cockpit"] .tu-window .tu-pacebar {
+    padding: var(--space-2) 0;
+  }
+
+  html[data-skin="cockpit"] .tu-window .tu-meta {
+    flex-wrap: wrap;
+    gap: 0 var(--space-6);
+  }
+
+  html[data-skin="cockpit"] .tu-window .tu-reset {
+    margin-left: 0;
+    padding-left: 0;
+    color: var(--text-secondary);
+  }
+
+  /* 窄卡（如 1366×768 的 360px 列）：表盘缩一档，给两行文字留出空间（不出滚动条）。 */
+  @container (max-width: 26em) {
+    html[data-skin="cockpit"] .tu-gauge {
+      max-width: calc(var(--space-48) * 2 + var(--space-24));
+    }
+  }
+
+  /* 余额类厂商（DeepSeek / Kimi 开放平台）：大号读数用同一套技术字体 + 刻度底线。 */
+  html[data-skin="cockpit"] .tu-balance-amount {
+    font-family: "Bahnschrift", var(--font-family-display);
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .tu-balance {
+    padding-bottom: var(--space-8);
+    border-bottom: var(--stroke-width-thin) solid color-mix(in srgb, var(--info) 16%, transparent);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tu-fill {
     transition: none;

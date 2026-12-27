@@ -456,7 +456,8 @@ public partial class App : Application
 
         // 界面主题：跟随系统深浅色 + 系统强调色（docs/design/38）。
         // 必须早于任何窗口创建 —— 设置窗口与欢迎窗口一开就要是对的颜色。
-        _theme = new Themes.ThemeService(_paths, () => _dashboard, msg => _log?.Info(msg), () => Core.Settings.CardAppearance.Resolve(_appSettings));
+        _theme = new Themes.ThemeService(_paths, () => _dashboard, msg => _log?.Info(msg),
+            () => Core.Settings.CardAppearance.Resolve(_appSettings), () => _appSettings.DashboardSkin);
         _theme.Initialize(_appSettings.AppTheme, _appSettings.AccentMode, _appSettings.AccentColor);
 
         _log.Info($"主屏 {_topology.Primary}；副屏 {string.Join(" / ", _topology.SecondaryScreens.Select(s => $"{s.DisplayName} {s.Rect}"))}。");
@@ -967,8 +968,7 @@ public partial class App : Application
             return;
         }
 
-        var scene = _appSettings.Scenes.FirstOrDefault(s => s.Id == idOrName)
-            ?? _appSettings.Scenes.FirstOrDefault(s => string.Equals(s.Name, idOrName, StringComparison.OrdinalIgnoreCase));
+        var scene = SceneCatalog.Resolve(_appSettings, idOrName, _topology?.SecondaryScreens);
 
         if (scene is null)
         {

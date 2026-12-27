@@ -194,6 +194,10 @@ RUNTIME_CSS_VARS = {
     "tu-accent", "tu-accent-to", "tu-tone",
     # 系统监控插件每张仪表卡的强调色（CPU / 内存 / GPU 厂商色，manifest theme.providers → JS 注入）
     "sm-accent",
+    # 驾驶舱皮肤表盘的起止值（plugins/sysmon 与 plugins/token-usage 在重绘时写在元素上，驱动指针/弧线补间）
+    "sm-o-from", "sm-o-to", "sm-a-from", "sm-a-to",
+    "tu-o-from", "tu-o-to", "tu-a-from", "tu-a-to",
+    "tu-dial-accent",              # 驾驶舱皮肤燃料表盘当前色调（正常冷色 / 将尽警告 / 告急危险）
 }
 
 

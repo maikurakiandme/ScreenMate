@@ -433,6 +433,13 @@
   min-height: 0;
 }
 
+.ck-po-dial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
 .ck-po-day {
   font-family: var(--font-family-display);
   font-size: calc(var(--font-size-display) * 2.2);
@@ -442,6 +449,11 @@
   letter-spacing: -0.04em;
   color: var(--ck-po-ink);
   white-space: nowrap;
+}
+
+/* 驾驶舱皮肤的秒进度环：标准皮肤下不显示（只在 html[data-skin="cockpit"] 里打开）。 */
+.ck-po-ring {
+  display: none;
 }
 
 .ck-po-side {
@@ -925,6 +937,205 @@
 
   .ck-flap {
     display: none;
+  }
+}
+
+/* ---- 驾驶舱皮肤（舷窗，docs/design/48）----
+   舱内计时器：时间为主读数，日期 / 农历 / 节日 / 年度进度全部保留；
+   颜色收进宿主冷色强调（--info），去掉机身与阴影，不改任何功能与设置。 */
+@media (forced-colors: none) {
+  /* 浮空面板没有硬底：文字靠这层柔和暗影在亮壁纸上保持可读。 */
+  html[data-skin="cockpit"] body {
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .clock {
+    --ck-case: transparent;
+    --ck-case-edge: color-mix(in srgb, var(--info) 30%, transparent);
+    --ck-flap-top: color-mix(in srgb, var(--surface-tertiary) 82%, transparent);
+    --ck-flap-bottom: color-mix(in srgb, var(--surface-tertiary) 66%, transparent);
+    --ck-hinge: color-mix(in srgb, var(--info) 40%, transparent);
+    --ck-ink: var(--text-primary);
+    --ck-ink-muted: var(--text-secondary);
+    --ck-accent: var(--info);
+    --ck-on-accent: var(--surface-tertiary);
+    justify-content: flex-start;
+    align-items: stretch;
+  }
+
+  html[data-skin="cockpit"] .clock .ck-plate {
+    max-width: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  html[data-skin="cockpit"] .clock .ck-card {
+    border-radius: var(--radius-small);
+    box-shadow: none;
+  }
+
+  html[data-skin="cockpit"] .clock.is-minimal .ck-min-colon {
+    color: var(--info);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-poster {
+    --ck-po-accent: color-mix(in srgb, var(--info) 72%, var(--text-primary));
+    --ck-po-track: color-mix(in srgb, var(--text-primary) 10%, transparent);
+    gap: var(--space-8);
+    padding: 0;
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-head {
+    display: flex;
+    gap: var(--space-8);
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+    letter-spacing: 0.08em;
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-month {
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+    font-weight: var(--font-weight-semi-bold);
+    letter-spacing: 0.08em;
+    color: var(--text-primary);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-year {
+    display: inline;
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-main {
+    align-items: center;
+    gap: var(--space-16);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-side {
+    order: 1;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-time {
+    font-family: "Bahnschrift", var(--font-family-display);
+    font-size: calc(var(--font-size-display) * 0.82);
+    line-height: 1;
+    font-weight: var(--font-weight-regular);
+    letter-spacing: 0.01em;
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-colon {
+    color: var(--info);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-sec {
+    margin-left: var(--space-4);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-sec-num {
+    color: var(--info);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-dial {
+    position: relative;
+    order: 2;
+    flex: 0 0 auto;
+    width: calc(var(--space-48) * 2);
+    height: calc(var(--space-48) * 2);
+    align-self: center;
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster.is-tight .ck-po-dial {
+    width: calc(var(--space-48) + var(--space-16));
+    height: calc(var(--space-48) + var(--space-16));
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-day {
+    font-family: "Bahnschrift", var(--font-family-display);
+    font-size: var(--font-size-large-title);
+    line-height: 1;
+    font-weight: var(--font-weight-regular);
+    letter-spacing: 0;
+    color: var(--text-primary);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster.is-tight .ck-po-day {
+    font-size: var(--font-size-title);
+    line-height: var(--line-height-title);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-ring {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-ring-ticks {
+    fill: none;
+    stroke: color-mix(in srgb, var(--info) 34%, transparent);
+    stroke-width: var(--stroke-width-thin);
+    stroke-linecap: round;
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-ring-track {
+    fill: none;
+    stroke: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    stroke-width: var(--stroke-width-thick);
+    stroke-linecap: round;
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-ring-fill {
+    fill: none;
+    stroke: var(--info);
+    stroke-width: var(--stroke-width-thick);
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 var(--space-8) color-mix(in srgb, var(--info) 55%, transparent));
+    transition: stroke-dashoffset var(--duration-ultra-slow) linear;
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-fest {
+    color: var(--info);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-foot {
+    display: flex;
+    gap: var(--space-8);
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-progress-text {
+    font-size: var(--font-size-caption);
+  }
+
+  /* 年度进度：圆头细光条（去掉硬刻度，靠冷色流光表达） */
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-bar {
+    display: flex;
+    align-items: center;
+    height: var(--space-4);
+    border-radius: var(--radius-circular);
+    background-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    background-image: none;
+    overflow: hidden;
+  }
+
+  html[data-skin="cockpit"] .clock.is-poster .ck-po-fill {
+    height: 100%;
+    border-radius: var(--radius-circular);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--info) 55%, transparent), var(--info));
+    filter: drop-shadow(0 0 var(--space-4) color-mix(in srgb, var(--info) 55%, transparent));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html[data-skin="cockpit"] .clock.is-poster .ck-ring-fill {
+      transition: none;
+    }
   }
 }
 

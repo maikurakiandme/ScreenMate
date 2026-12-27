@@ -303,7 +303,211 @@ function renderFans(snapshot, showFan) {
   return '<div class="sm-fans"><span class="sm-fans-title">风扇</span>' + parts.join("") + '</div>';
 }
 
-function renderBody(ctx, snapshot, history) {
+function skinOf(ctx) {
+  return ctx && ctx.appearance && ctx.appearance.skin === "cockpit" ? "cockpit" : "standard";
+}
+
+// ---- 驾驶舱皮肤：仪表盘（docs/design/48）-----------------------------------
+// 每条指标一个 270° 弧形表盘（刻度环 + 数据色弧 + 指针 + 中央数字读数），
+// 四个表盘 2×2 排成仪表面板；矮态（iframe < 200px）切成 4 列小表盘。全部 SVG，无动画新增。
+
+var DIAL_CX = 60;
+var DIAL_CY = 60;
+var DIAL_R = 46;
+var DIAL_START = 135;
+var DIAL_SWEEP = 270;
+
+function dialPoint(deg, radius) {
+  var rad = (deg * Math.PI) / 180;
+  return { x: DIAL_CX + radius * Math.cos(rad), y: DIAL_CY + radius * Math.sin(rad) };
+}
+
+function dialTicksMarkup() {
+  var out = [];
+  for (var i = 0; i <= 9; i++) {
+    var a = DIAL_START + (DIAL_SWEEP / 9) * i;
+    var inner = dialPoint(a, 50);
+    var outer = dialPoint(a, 55);
+    out.push('<line class="sm-dial-tick" x1="' + inner.x.toFixed(1) + '" y1="' + inner.y.toFixed(1) +
+      '" x2="' + outer.x.toFixed(1) + '" y2="' + outer.y.toFixed(1) + '"></line>');
+  }
+  return out.join("");
+}
+
+function dialOffsetOf(pct) {
+  return ((1 - clampPercent(pct) / 100) * (DIAL_SWEEP / 360) * 100).toFixed(2);
+}
+
+function dialAngleOf(pct) {
+  return (DIAL_START + (clampPercent(pct) / 100) * DIAL_SWEEP).toFixed(1);
+}
+
+function gaugeDialMarkup(percent, prevPercent) {
+  var has = isNum(percent);
+  var pct = has ? clampPercent(percent) : 0;
+  var fromPct = isNum(prevPercent) ? clampPercent(prevPercent) : 0;
+  var offset = dialOffsetOf(pct);
+  var fromOffset = dialOffsetOf(fromPct);
+  var angle = dialAngleOf(pct);
+  var fromAngle = dialAngleOf(fromPct);
+  var parts = ['<svg class="sm-gauge-dial" viewBox="0 0 120 120" preserveAspectRatio="xMidYMid meet" aria-hidden="true">'];
+  parts.push('<circle class="sm-dial-rim" cx="60" cy="60" r="57"></circle>');
+  parts.push(dialTicksMarkup());
+  parts.push('<circle class="sm-dial-inner" cx="60" cy="60" r="36"></circle>');
+  parts.push('<circle class="sm-dial-track" cx="60" cy="60" r="46" pathLength="100" stroke-dasharray="75 25" transform="rotate(135 60 60)"></circle>');
+  if (has) {
+    parts.push('<circle class="sm-dial-fill sm-dial-anim" cx="60" cy="60" r="46" pathLength="100" stroke-dasharray="75 100" transform="rotate(135 60 60)" style="--sm-o-from:' +
+      fromOffset + ';--sm-o-to:' + offset + '"></circle>');
+    parts.push('<line class="sm-dial-needle sm-dial-anim" x1="51" y1="60" x2="102" y2="60" style="--sm-a-from:' + fromAngle +
+      'deg;--sm-a-to:' + angle + 'deg"></line>');
+  }
+  parts.push('<circle class="sm-dial-hub" cx="60" cy="60" r="3"></circle>');
+  parts.push('<circle class="sm-dial-hub-in" cx="60" cy="60" r="1"></circle>');
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+function gaugeMarkup(opts) {
+  var has = isNum(opts.percent);
+  var pct = has ? clampPercent(opts.percent) : null;
+  var parts = [];
+  parts.push('<section class="sm-gauge ' + (opts.className || "") + '" style="--sm-accent:' + escapeHtml(opts.accent) + '">');
+  parts.push('<div class="sm-gauge-head">');
+  parts.push('<span class="sm-dot" aria-hidden="true"></span>');
+  parts.push('<span class="sm-gauge-name">' + escapeHtml(opts.name) + '</span>');
+  if (opts.meta) parts.push('<span class="sm-gauge-meta">' + opts.meta + '</span>');
+  parts.push('</div>');
+  parts.push('<div class="sm-gauge-body">');
+  parts.push(gaugeDialMarkup(pct, opts.prevPercent));
+  parts.push('<div class="sm-gauge-readout" role="img" aria-label="' + escapeHtml(opts.aria) + '">');
+  parts.push('<span class="sm-gauge-num">');
+  parts.push('<span class="sm-gauge-pct">' + (pct == null ? "—" : Math.round(pct)) + '</span>');
+  if (pct != null) parts.push('<span class="sm-gauge-unit">%</span>');
+  parts.push('</span>');
+  parts.push('<span class="sm-gauge-cap">' + escapeHtml(opts.caption || "占用") + '</span>');
+  parts.push('</div>');
+  parts.push('</div>');
+  if (opts.foot) parts.push(opts.foot);
+  if (opts.spark) parts.push(opts.spark);
+  parts.push('</section>');
+  return parts.join("");
+}
+
+function cockpitMetaHtml(parts) {
+  return parts.join("");
+}
+
+function renderCockpitBody(ctx, snapshot, history, els) {
+  var showTemp = settingOf(ctx, "showTemperatures", true);
+  var showFan = settingOf(ctx, "showFans", true);
+  var showMem = settingOf(ctx, "showGpuMemory", true);
+  var showPower = settingOf(ctx, "showGpuPower", true);
+
+  var prevMap = (els && els.cockpitPrev) || {};
+  var nextMap = {};
+  var gauges = [];
+
+  // CPU
+  var cpu = isNum(snapshot.cpuPercent) ? clampPercent(snapshot.cpuPercent) : null;
+  var temp = showTemp ? pickTemperature(snapshot) : null;
+  var cpuMeta = "";
+  if (temp) {
+    cpuMeta = '<span class="sm-temp' + tempTone(temp.celsius) + '">' + text(temp.celsius, "°C") + '</span>';
+    if (temp.source && temp.source !== "CPU") {
+      cpuMeta += '<span class="sm-src">' + escapeHtml(temp.source) + '</span>';
+    }
+  }
+  nextMap.cpu = cpu;
+  gauges.push(gaugeMarkup({
+    className: "sm-gauge-cpu",
+    name: "CPU",
+    accent: "var(--data-cpu)",
+    percent: cpu,
+    prevPercent: prevMap.cpu,
+    meta: cockpitMetaHtml([cpuMeta]),
+    aria: "CPU 占用 " + text(cpu, "%"),
+    spark: sparkHtml(history, "cpu", "cpu", "sm-line-cpu"),
+  }));
+
+  // 内存
+  var total = isNum(snapshot.memoryTotalMb) ? snapshot.memoryTotalMb : 0;
+  var used = isNum(snapshot.memoryUsedMb) ? snapshot.memoryUsedMb : null;
+  var memRatio = total > 0 && used != null ? clampPercent((used / total) * 100) : null;
+  nextMap.mem = memRatio;
+  gauges.push(gaugeMarkup({
+    className: "sm-gauge-mem",
+    name: "内存",
+    accent: "var(--data-mem)",
+    percent: memRatio,
+    prevPercent: prevMap.mem,
+    meta: cockpitMetaHtml(['<span class="sm-mem-note">' + escapeHtml(memoryText(used, total)) + '</span>']),
+    aria: "内存占用 " + text(memRatio, "%"),
+    spark: sparkHtml(history, "mem", "mem", "sm-line-mem"),
+  }));
+
+  // GPU（每块一张表盘）
+  var gpus = snapshot.gpus || [];
+  for (var i = 0; i < gpus.length; i++) {
+    var gpu = gpus[i];
+    var gpuName = gpu && gpu.name ? String(gpu.name) : "GPU";
+    var vendor = gpu && gpu.vendor ? String(gpu.vendor) : "";
+    var util = gpu && isNum(gpu.utilizationPercent) ? clampPercent(gpu.utilizationPercent) : null;
+    var accent = gpuAccent(ctx.theme, vendor);
+    var title = gpuName + (vendor ? " · " + vendor : "");
+    var metaParts = [];
+    if (gpuName && gpuName !== "GPU") {
+      metaParts.push('<span class="sm-model" title="' + escapeHtml(title) + '">' + escapeHtml(gpuName) + '</span>');
+    }
+    if (showTemp && gpu && isNum(gpu.temperatureCelsius)) {
+      metaParts.push('<span class="sm-temp' + tempTone(gpu.temperatureCelsius) + '">' +
+        text(gpu.temperatureCelsius, "°C") + '</span>');
+    }
+    var sub = [];
+    if (showMem) {
+      sub.push('<span class="sm-sub-item">显存 ' +
+        escapeHtml(memoryText(gpu && gpu.memoryUsedMb, gpu && gpu.memoryTotalMb)) + '</span>');
+    }
+    if (showFan && gpu && isNum(gpu.fanPercent)) {
+      sub.push('<span class="sm-sub-item">显卡风扇 ' + text(gpu.fanPercent, "%") + '</span>');
+    }
+    if (showPower && gpu && isNum(gpu.powerWatts)) {
+      sub.push('<span class="sm-sub-item">' + text(gpu.powerWatts, " W", 1) + '</span>');
+    }
+    var gpuKey = "gpu" + i;
+    nextMap[gpuKey] = util;
+    gauges.push(gaugeMarkup({
+      className: "sm-gauge-gpu",
+      name: gpus.length > 1 ? "GPU " + (i + 1) : "GPU",
+      accent: accent,
+      percent: util,
+      prevPercent: prevMap[gpuKey],
+      meta: cockpitMetaHtml(metaParts),
+      aria: gpuName + " 占用 " + text(util, "%"),
+      foot: sub.length > 0 ? '<div class="sm-sub">' + sub.join("") + '</div>' : "",
+      spark: sparkHtml(history, "gpu", "gpu-" + i, "sm-line-gpu"),
+    }));
+  }
+
+  if (els) els.cockpitPrev = nextMap;
+
+  var parts = ['<div class="sm-body sm-body-cockpit">'];
+  parts.push('<div class="sm-gauge-grid">' + gauges.join("") + '</div>');
+  if (gpus.length === 0) {
+    parts.push('<div class="sm-empty">未检测到显卡</div>');
+  }
+  if (!hasAnyTrend(history)) {
+    parts.push('<div class="sm-trend-empty">正在积累趋势…</div>');
+  }
+  parts.push(renderFans(snapshot, showFan));
+  parts.push("</div>");
+  return parts.join("");
+}
+
+function renderBody(ctx, snapshot, history, els) {
+  if (skinOf(ctx) === "cockpit") {
+    return renderCockpitBody(ctx, snapshot, history, els);
+  }
+
   var showTemp = settingOf(ctx, "showTemperatures", true);
   var showFan = settingOf(ctx, "showFans", true);
   var showMem = settingOf(ctx, "showGpuMemory", true);
@@ -355,13 +559,18 @@ function render(ctx, els, snapshot) {
     return;
   }
 
-  els.history.push(sampleHistory(snapshot));
-  while (els.history.length > MAX_HISTORY) {
-    els.history.shift();
+  // 皮肤切换重绘复用同一份快照时不重复记历史点（否则趋势会突然多一个重复样本）。
+  els.snapshot = snapshot;
+  if (els.historySnapshot !== snapshot) {
+    els.historySnapshot = snapshot;
+    els.history.push(sampleHistory(snapshot));
+    while (els.history.length > MAX_HISTORY) {
+      els.history.shift();
+    }
   }
 
   var scrollTop = els.el.scrollTop || 0;
-  els.body.innerHTML = renderBody(ctx, snapshot, els.history);
+  els.body.innerHTML = renderBody(ctx, snapshot, els.history, els);
   els.el.scrollTop = scrollTop;
 }
 
@@ -441,6 +650,9 @@ ScreenMate.register({
       el: el,
       body: el ? el.querySelector(".sm-body") : null,
       history: [],
+      snapshot: null,
+      historySnapshot: null,
+      cockpitPrev: {},
       timer: null,
       timerCtx: null,
     };
@@ -455,6 +667,14 @@ ScreenMate.register({
   onSizeChanged: function (size) {
     this.size = size;
     applySize(this);
+  },
+
+  onAppearanceChanged: function () {
+    // 皮肤切换（标准 ⇄ cockpit）要重绘：两种皮肤的表盘 / 车道标记结构不同。
+    if (!this.els || !this.els.snapshot || !this.els.body || !this.ctx) return;
+    var scrollTop = this.els.el ? this.els.el.scrollTop || 0 : 0;
+    this.els.body.innerHTML = renderBody(this.ctx, this.els.snapshot, this.els.history, this.els);
+    if (this.els.el) this.els.el.scrollTop = scrollTop;
   },
 
   onSettingsChanged: function (settings) {

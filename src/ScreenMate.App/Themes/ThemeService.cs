@@ -38,6 +38,7 @@ public sealed class ThemeService : IDisposable
     private readonly Func<DashboardHost?> _dashboard;
     private readonly Action<string>? _log;
     private readonly Func<CardAppearanceValues> _cardAppearance;
+    private readonly Func<string> _dashboardSkin;
     private readonly HwndSource _watcher;
 
     private ThemeMode _mode = ThemeMode.Auto;
@@ -54,12 +55,19 @@ public sealed class ThemeService : IDisposable
     /// <param name="dashboard">仪表盘宿主（推强调色给页面用；启动早期可能还没有）。</param>
     /// <param name="log">日志。</param>
     /// <param name="cardAppearance">副屏卡片全局外观（不透明度 / 模糊 / 外框线；见 docs/design/40 §2.5）。</param>
-    public ThemeService(AppPaths paths, Func<DashboardHost?> dashboard, Action<string>? log = null, Func<CardAppearanceValues>? cardAppearance = null)
+    /// <param name="dashboardSkin">副屏皮肤 id（见 docs/design/48）。</param>
+    public ThemeService(
+        AppPaths paths,
+        Func<DashboardHost?> dashboard,
+        Action<string>? log = null,
+        Func<CardAppearanceValues>? cardAppearance = null,
+        Func<string>? dashboardSkin = null)
     {
         _paths = paths;
         _dashboard = dashboard;
         _log = log;
         _cardAppearance = cardAppearance ?? (() => CardAppearance.Defaults);
+        _dashboardSkin = dashboardSkin ?? (() => DashboardSkins.Standard);
 
         var surface = ThemeTokens.ColorOf("SurfaceBase", ThemeVariant.Dark)!.Value;
         _accent = ThemeAccent.Derive(ThemeTokens.AccentDarkDefault, surface);
@@ -339,6 +347,7 @@ public sealed class ThemeService : IDisposable
         return new
         {
             variant = Variant == ThemeVariant.Light ? "light" : "dark",
+            skin = DashboardSkins.Normalize(_dashboardSkin()),
             // 旧页面兼容字段（= 模糊是否开启）；新页面读 card 对象。
             glassBlur = card.BlurPx > 0,
             card = new

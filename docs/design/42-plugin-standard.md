@@ -224,7 +224,7 @@ DOM / 全局对象 / 存储与宿主页面和其它插件隔离；frame.html 由
 | `ctx.size` | 当前卡片像素尺寸 `{ w, h }`（实时更新；变化时回调 `onSizeChanged`） |
 | `ctx.plugin` | `{ id, name, version }` 只读身份信息 |
 | `ctx.theme` | manifest 的 `theme.providers`（没声明为 `null`） |
-| `ctx.appearance` | 运行时外观快照：`{ performanceTier: 'performance'\|'balanced'\|'saver', reducedMotion, highContrast, colorScheme }`（`colorScheme` 当前恒为 `'dark'`，见第五节） |
+| `ctx.appearance` | 运行时外观快照：`{ performanceTier: 'performance'\|'balanced'\|'saver', reducedMotion, highContrast, colorScheme, skin }`（`colorScheme` 当前恒为 `'dark'`，见第五节；`skin` 为 `'standard'\|'cockpit'`，未知值按 `'standard'`，SDK 同时写到 iframe 的 `html[data-skin]`，见 docs/design/48） |
 | `ctx.bridge` | 已按插件 id 作用域化的桥：`ctx.bridge.call(method, params)`（自动带 `pluginId`；SDK 会把同一微任务里的多次调用合并成一批） |
 | `ctx.storage` | 私有存储：`get(key)` / `set(key, value)` / `remove(key)`（均返回 Promise；值必须可 JSON 序列化） |
 | `ctx.setInterval(fn, ms)` / `ctx.clearInterval(handle)` | **托管定时器**：全页一个调度器；页面遮挡自动暂停、恢复不补跑；间隔下限 100ms；**回调以注册对象（`ScreenMate.register` 的对象）为 `this` 调用**（回调里可以直接写 `this.ctx` / `this.el`；建议再 `.bind(this)` 双保险） |

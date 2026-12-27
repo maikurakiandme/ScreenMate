@@ -898,6 +898,154 @@ body.sm-no-card-border .plugin::before {
   background: transparent;
 }
 
+/* ---- 官方皮肤：舷窗（cockpit，docs/design/48）---------------------------------
+   视觉语言：全息浮空（SAO 式）—— 面板完全透明：不画底色 / 描边 / 圆角矩形 / 整块暗雾，
+   内容直接浮在窗外风景上（可读性靠文字暗影 + 发光圆点 + 圆头弧线 + 渐隐基准线）。
+   中间风景全空（不画准星 / 刻度），只留极淡中心冷光 + 四周暗角把整屏托成舷窗。
+   动效：皮肤切入 500ms 上浮淡入、表盘/秒环补间（减少动效时全关）。
+   高对比度下整块让位给系统配色（@media forced-colors: none）。 */
+@media (forced-colors: none) {
+  /* 座舱氛围层：坐在壁纸与卡片之间；中心一点冷光 + 极淡的四周暗角（中间不画任何图形）。 */
+  html[data-skin="cockpit"] #hud-layer {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background-image:
+      radial-gradient(42% 42% at 50% 50%, color-mix(in srgb, var(--info) 8%, transparent) 0%, transparent 72%),
+      radial-gradient(120% 120% at 50% 50%, transparent 58%, color-mix(in srgb, var(--surface-base) 40%, transparent) 100%);
+    animation: sm-hud-in var(--duration-slower) var(--easing-standard) both;
+  }
+}
+
+@keyframes sm-hud-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-12));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-skin="cockpit"] #hud-layer,
+  html[data-skin="cockpit"] .plugin {
+    animation: none;
+  }
+}
+
+@media (forced-colors: none) {
+
+  /* 全息浮空面板：不画底色、不画描边、不画角标；软雾暗底只在内容区出现，四周完全淡出。
+     不透明度设置仍通过 --glass-fill 参与（color-mix 缩放 alpha），亮壁纸上的对比由这层软雾 + 文字阴影兜底。 */
+  html[data-skin="cockpit"] .plugin {
+    animation: sm-hud-in var(--duration-slower) var(--easing-standard) both;
+    border-color: transparent;
+    border-radius: 0;
+    box-shadow: none;
+    padding: var(--space-8) var(--space-16) var(--space-12);
+    background-image: none;
+  }
+
+  html[data-skin="cockpit"] .plugin:hover {
+    border-color: transparent;
+  }
+
+  /* 真·全透明浮空：面板自己没有底，也不画整块暗雾/边框/圆角；
+     可读性靠文字暗影 + 插件内部的局部软雾（图表区 / 读数区）各自兜底。 */
+  html[data-skin="cockpit"] .plugin::before {
+    background: transparent;
+  }
+
+  html[data-skin="cockpit"] .plugin-head,
+  html[data-skin="cockpit"] .plugin-body {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* 悬浮标题：发光圆点 + 字距标题 + 一条向右淡出的渐隐基准线（不是硬边框）。 */
+  html[data-skin="cockpit"] .plugin-head {
+    gap: var(--space-6);
+    margin-bottom: var(--space-8);
+    padding-bottom: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  html[data-skin="cockpit"] .plugin-head::after {
+    content: "";
+    flex: 1 1 auto;
+    height: var(--stroke-width-thin);
+    min-width: var(--space-16);
+    border-radius: var(--radius-circular);
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--text-primary) 58%, transparent),
+      color-mix(in srgb, var(--info) 22%, transparent) 55%,
+      transparent
+    );
+  }
+
+  html[data-skin="cockpit"] .plugin-icon {
+    display: none;
+  }
+
+  html[data-skin="cockpit"] .plugin-title {
+    color: var(--text-primary);
+    font-family: "Bahnschrift", "Segoe UI Variable Text", "Microsoft YaHei", sans-serif;
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+    font-weight: var(--font-weight-semi-bold);
+    letter-spacing: 0.18em;
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .plugin-title::before {
+    content: "";
+    display: inline-block;
+    width: var(--space-6);
+    height: var(--space-6);
+    margin-right: var(--space-6);
+    vertical-align: middle;
+    border-radius: var(--radius-circular);
+    background: var(--info);
+    box-shadow: 0 0 var(--space-8) color-mix(in srgb, var(--info) 70%, transparent);
+  }
+
+  /* 语义面板 ID（时间 01 / Token 02 / 系统监控 03 / 天气 04），与预设布局顺序一致；
+     用户拖动卡片后编号不表示空间位置（也不随 DOM 顺序漂移）。 */
+  html[data-skin="cockpit"] .plugin-title::after {
+    margin-left: var(--space-8);
+    color: var(--text-secondary);
+    font-weight: var(--font-weight-regular);
+    letter-spacing: 0.08em;
+  }
+
+  html[data-skin="cockpit"] #plugin-clock .plugin-title::after {
+    content: "01";
+  }
+
+  html[data-skin="cockpit"] #plugin-token-usage .plugin-title::after {
+    content: "02";
+  }
+
+  html[data-skin="cockpit"] #plugin-sysmon .plugin-title::after {
+    content: "03";
+  }
+
+  html[data-skin="cockpit"] #plugin-weather .plugin-title::after {
+    content: "04";
+  }
+}
+
+/* 座舱 HUD 层默认不显示（只在 cockpit 皮肤且非高对比度下显示）。 */
+#hud-layer {
+  display: none;
+}
+
 /* ---- 高对比度（docs/design/40 §9）---- */
 
 /* 系统强制颜色（Windows 高对比度）：玻璃层退成系统色，去掉模糊与阴影 */

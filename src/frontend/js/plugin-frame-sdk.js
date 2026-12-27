@@ -217,12 +217,31 @@
       reducedMotion: false,
       highContrast: false,
       colorScheme: "dark",
+      skin: "standard",
     },
     inputMode: "locked",
     visible: true,
   };
   var themeVars = {};
   var appliedThemeVarNames = [];
+
+  /// 皮肤 id 归一化（未知值按标准皮肤；docs/design/48）。
+  function normalizeSkin(value) {
+    return value === "cockpit" ? "cockpit" : "standard";
+  }
+
+  /// 皮肤落到 iframe 根元素（插件样式用 html[data-skin="cockpit"] 作用域化，标准皮肤不受影响）。
+  function applySkin(appearance) {
+    try {
+      if (document.documentElement && document.documentElement.dataset) {
+        document.documentElement.dataset.skin = normalizeSkin(appearance && appearance.skin);
+      }
+    } catch (err) {
+      // 极简 DOM 垫片 / 异常环境：忽略
+    }
+  }
+
+  applySkin(state.appearance);
 
   var root = document.getElementById("sm-root");
   var scopeEl = root ? root.parentElement : null;
@@ -451,6 +470,7 @@
         ctx.size = state.size;
         state.appearance = msg.appearance || state.appearance;
         ctx.appearance = state.appearance;
+        applySkin(state.appearance);
         state.inputMode = msg.inputMode === "unlocked" ? "unlocked" : "locked";
         state.visible = msg.visible !== false;
         themeVars = msg.themeVars || {};
@@ -481,6 +501,7 @@
         if (msg.appearance) {
           state.appearance = msg.appearance;
           ctx.appearance = state.appearance;
+          applySkin(state.appearance);
           invoke("onAppearanceChanged", state.appearance);
         }
         break;

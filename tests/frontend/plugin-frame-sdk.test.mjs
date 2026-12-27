@@ -85,6 +85,7 @@ function boot() {
   return {
     parentMessages,
     rootStyle,
+    dataset: document.documentElement.dataset,
     register: (definition) => sandbox.window.ScreenMate.register(definition),
     /// 向 iframe 投递宿主页面消息（校验 source/origin 与真实链路一致）。
     deliver(data) {
@@ -173,6 +174,36 @@ test("连续两轮「暂停→恢复」都不断", async () => {
       await sleep(400);
       assert.ok(counter.ticks > frozen, `第 ${round + 1} 轮恢复后定时器应继续走`);
     }
+  } finally {
+    env.dispose();
+  }
+});
+
+test("皮肤 id 落到 iframe 根元素：sm.state / sm.appearance 都能切换，未知值归一化为标准", () => {
+  const env = boot();
+  try {
+    assert.equal(env.dataset.skin, "standard", "初始应为标准皮肤");
+
+    let seen = null;
+    env.register({
+      init(ctx) {
+        this.ctx = ctx;
+        ctx.root.innerHTML = "";
+      },
+      onAppearanceChanged(a) {
+        seen = a.skin;
+      },
+    });
+    env.fire("load");
+    env.deliver({ sm: true, type: "sm.state", settings: {}, visible: true, appearance: { skin: "cockpit" } });
+    assert.equal(env.dataset.skin, "cockpit", "sm.state 里带来 cockpit 皮肤时应写到根元素");
+
+    env.deliver({ sm: true, type: "sm.appearance", appearance: { skin: "standard" } });
+    assert.equal(env.dataset.skin, "standard", "切回标准皮肤时根元素属性要跟着变");
+    assert.equal(seen, "standard", "插件通过 onAppearanceChanged 看到的皮肤也要同步");
+
+    env.deliver({ sm: true, type: "sm.appearance", appearance: { skin: "something-else" } });
+    assert.equal(env.dataset.skin, "standard", "未知皮肤按标准处理");
   } finally {
     env.dispose();
   }

@@ -96,6 +96,12 @@ public sealed class SettingsContext
     /// 立刻保存并应用 —— 事务化与页面刷新由设置窗口实现（docs/design/47）。
     /// </summary>
     public Action? RestoreDefaultDashboard { get; set; }
+
+    /// <summary>
+    /// 生效设置被窗口之外的写入整体改动后（应用内容预设含布局 / 外观 / 皮肤快照），
+    /// 重建插件状态并把所有已打开页面重新读入生效值（避免旧页面里的待保存布局覆盖回去）。
+    /// </summary>
+    public Action? ReloadAllPages { get; set; }
 }
 
 /// <summary>
@@ -143,6 +149,7 @@ public partial class SettingsWindow : Window
 
         _context.CaptureAll = CaptureAllPages;
         _context.RestoreDefaultDashboard = RestoreDefaultDashboard;
+        _context.ReloadAllPages = ReloadAllPagesFromSettings;
 
         LoadPluginStates();
         BuildNavigation();
@@ -435,6 +442,27 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        ReloadAllPagesFromSettings();
+
+        try
+        {
+            _context.OnSaved(before, draft);
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error(
+                this,
+                $"恢复默认仪表盘后应用设置失败：{ex.Message}\n\n请检查磁盘空间与文件夹权限后重试。日志目录：{_context.LogDirectory}",
+                "ScreenMate");
+        }
+    }
+
+    /// <summary>
+    /// 生效设置整体变化后（恢复默认仪表盘 / 应用内容预设）：丢弃插件下钻页的旧状态，
+    /// 把所有已打开页面重新读入生效值，并刷新当前页。
+    /// </summary>
+    private void ReloadAllPagesFromSettings()
+    {
         // 插件下钻页持有旧的 PluginEntryState 对象 → 丢弃，之后按需重建。
         foreach (var key in _pages.Keys
                      .Where(k => k.StartsWith("plugin:", StringComparison.OrdinalIgnoreCase))
@@ -453,18 +481,6 @@ public partial class SettingsWindow : Window
         if (_pages.TryGetValue(_currentPageKey, out var current) && current is ISettingsPage shown)
         {
             shown.OnShown();
-        }
-
-        try
-        {
-            _context.OnSaved(before, draft);
-        }
-        catch (Exception ex)
-        {
-            Dialogs.Error(
-                this,
-                $"恢复默认仪表盘后应用设置失败：{ex.Message}\n\n请检查磁盘空间与文件夹权限后重试。日志目录：{_context.LogDirectory}",
-                "ScreenMate");
         }
     }
 

@@ -86,4 +86,22 @@ public class SceneCatalogTests
 
         Assert.NotNull(SceneCatalog.FindById(draft, id));
     }
+
+    [Fact]
+    public void Resolve_先用户预设_再官方预设()
+    {
+        var settings = new AppSettings();
+        settings.Scenes.Add(new Scene { Id = "user-1", Name = "工作" });
+
+        Assert.Equal("user-1", SceneCatalog.Resolve(settings, "工作", null)!.Id);
+        Assert.Equal("user-1", SceneCatalog.Resolve(settings, "user-1", null)!.Id);
+
+        var official = SceneCatalog.Resolve(settings, "舷窗", null);
+        Assert.NotNull(official);
+        Assert.Equal(OfficialScenes.CockpitId, official!.Id);
+
+        // CSS 视口未知（无副屏）时回退 1920×1080 的自由布局。
+        Assert.Equal(LayoutModes.Free, official.LayoutMode);
+        Assert.Equal(4, official.Layout.Count);
+    }
 }

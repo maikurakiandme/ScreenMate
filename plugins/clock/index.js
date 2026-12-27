@@ -465,7 +465,14 @@
         '<span class="ck-po-week"></span>',
         "</div>",
         '<div class="ck-po-main">',
+        '<span class="ck-po-dial">',
         '<span class="ck-po-day"></span>',
+        '<svg class="ck-po-ring" viewBox="0 0 120 120" aria-hidden="true">',
+        '<circle class="ck-ring-ticks" cx="60" cy="60" r="54" pathLength="100" stroke-dasharray="0.6 4.4"></circle>',
+        '<circle class="ck-ring-track" cx="60" cy="60" r="46" pathLength="100" transform="rotate(-90 60 60)"></circle>',
+        '<circle class="ck-ring-fill" cx="60" cy="60" r="46" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="100" transform="rotate(-90 60 60)"></circle>',
+        '</svg>',
+        '</span>',
         '<div class="ck-po-side">',
         '<span class="ck-po-time">',
         '<span class="ck-po-hh"></span><span class="ck-po-colon">:</span><span class="ck-po-mm"></span>',
@@ -537,6 +544,7 @@
         poYear: ctx.root.querySelector(".ck-po-year"),
         poWeek: ctx.root.querySelector(".ck-po-week"),
         poDay: ctx.root.querySelector(".ck-po-day"),
+        poRingFill: ctx.root.querySelector(".ck-ring-fill"),
         poHh: ctx.root.querySelector(".ck-po-hh"),
         poMm: ctx.root.querySelector(".ck-po-mm"),
         poSecNum: ctx.root.querySelector(".ck-po-sec-num"),
@@ -685,6 +693,9 @@
       setText(this.els.poYear, String(now.getFullYear()));
       setText(this.els.poWeek, parts.week);
       setText(this.els.poDay, String(now.getDate()));
+      if (this.els.poRingFill && this.els.poRingFill.style) {
+        this.els.poRingFill.style.strokeDashoffset = (100 - (now.getSeconds() / 60) * 100).toFixed(2);
+      }
       setText(this.els.poHh, parts.hh);
       setText(this.els.poMm, parts.mm);
       setText(this.els.poSecNum, parts.seconds);

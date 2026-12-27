@@ -698,6 +698,176 @@
   }
 }
 
+
+/* ---- 驾驶舱皮肤（舷窗，docs/design/48）：舱外环境面板 ——
+   小号字距段标题 + 发丝分隔线、冷色曲线（--info），温标条改平直；信息层级与降档不变。 */
+@media (forced-colors: none) {
+  /* 浮空面板没有硬底：文字靠这层柔和暗影在亮壁纸上保持可读。 */
+  html[data-skin="cockpit"] body {
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .wx-content {
+    padding: 0;
+  }
+
+  html[data-skin="cockpit"] .weather * {
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .wx-place-single {
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+    font-weight: var(--font-weight-semi-bold);
+    letter-spacing: 0.14em;
+  }
+
+  html[data-skin="cockpit"] .wx-hero {
+    margin-top: var(--space-8);
+    padding: var(--space-12) 0 var(--space-8);
+  }
+
+  html[data-skin="cockpit"] .wx-temp {
+    font-family: "Bahnschrift", var(--font-family-display);
+    font-weight: var(--font-weight-regular);
+    letter-spacing: 0;
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .wx-hero-sub {
+    padding-bottom: var(--space-8);
+  }
+
+  html[data-skin="cockpit"] .wx-sec-head {
+    padding-bottom: var(--space-4);
+    background-image: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--info) 46%, transparent),
+      color-mix(in srgb, var(--info) 10%, transparent) 55%,
+      transparent
+    );
+    background-size: 100% var(--stroke-width-thin);
+    background-position: bottom;
+    background-repeat: no-repeat;
+  }
+
+  html[data-skin="cockpit"] .wx-sec-title {
+    color: var(--text-secondary);
+    font-weight: var(--font-weight-regular);
+    letter-spacing: 0.16em;
+  }
+
+  html[data-skin="cockpit"] .wx-sec-title::before {
+    content: "";
+    display: inline-block;
+    width: var(--space-4);
+    height: var(--space-4);
+    margin-right: var(--space-6);
+    vertical-align: middle;
+    border-radius: var(--radius-circular);
+    background: var(--info);
+    box-shadow: 0 0 var(--space-8) color-mix(in srgb, var(--info) 70%, transparent);
+  }
+
+  html[data-skin="cockpit"] .wx-chart-line {
+    stroke: var(--info);
+    filter: drop-shadow(0 0 var(--space-4) color-mix(in srgb, var(--info) 65%, transparent));
+  }
+
+  html[data-skin="cockpit"] .wx-chart-labels {
+    font-family: "Bahnschrift", var(--font-family-text);
+  }
+
+  html[data-skin="cockpit"] .wx-hilo {
+    font-family: "Bahnschrift", var(--font-family-display);
+    font-variant-numeric: tabular-nums;
+  }
+
+  html[data-skin="cockpit"] .wx-area-stop {
+    stop-color: var(--info);
+    stop-opacity: 0.2;
+  }
+
+  html[data-skin="cockpit"] .wx-area-stop-end {
+    stop-color: var(--info);
+  }
+
+  html[data-skin="cockpit"] .wx-now-dot {
+    width: var(--space-6);
+    height: var(--space-6);
+    border-radius: 0;
+    background: var(--info);
+  }
+
+  html[data-skin="cockpit"] .wx-day-vbar {
+    border-radius: var(--radius-circular);
+    background-image: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--text-primary) 8%, transparent),
+      color-mix(in srgb, var(--text-primary) 14%, transparent)
+    );
+  }
+
+  html[data-skin="cockpit"] .wx-day-vfill {
+    border-radius: var(--radius-circular);
+  }
+
+  html[data-skin="cockpit"] .wx-day.is-today .wx-day-name {
+    color: var(--info);
+  }
+
+  /* 天气图标的细圆环准星（像舱外传感器读数） */
+  html[data-skin="cockpit"] .wx-hero-glyph {
+    position: relative;
+  }
+
+  html[data-skin="cockpit"] .wx-hero-glyph::before {
+    content: "";
+    position: absolute;
+    inset: calc(var(--space-6) * -1);
+    border: var(--stroke-width-thin) solid color-mix(in srgb, var(--info) 34%, transparent);
+    border-radius: var(--radius-circular);
+    box-shadow: 0 0 var(--space-12) color-mix(in srgb, var(--info) 32%, transparent);
+    pointer-events: none;
+  }
+
+  /* 24h 曲线：示波器式网格（3 条横线 + 4 条竖线），压在曲线下面 */
+  html[data-skin="cockpit"] .wx-chart-plot::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--info) 10%, transparent) 0 var(--stroke-width-thin), transparent var(--stroke-width-thin)),
+      linear-gradient(to bottom, color-mix(in srgb, var(--info) 10%, transparent) 0 var(--stroke-width-thin), transparent var(--stroke-width-thin));
+    background-size: calc(100% / 4) 100%, 100% calc(100% / 3);
+    pointer-events: none;
+  }
+
+  /* 7 天：圆点编号飞行条（无行间硬线，靠留白与温标圆角条分隔） */
+  html[data-skin="cockpit"] .wx-day-list {
+    counter-reset: wxday;
+    row-gap: var(--space-6);
+  }
+
+  html[data-skin="cockpit"] .wx-day {
+    grid-template-columns: 4.4em var(--icon-size-x-large) 3.2em minmax(0, 1fr) auto;
+    counter-increment: wxday;
+  }
+
+  html[data-skin="cockpit"] .wx-day-name::before {
+    content: "0" counter(wxday);
+    margin-right: var(--space-6);
+    color: color-mix(in srgb, var(--info) 64%, transparent);
+    font-family: "Bahnschrift", var(--font-family-text);
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-regular);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .weather *,
   .weather {

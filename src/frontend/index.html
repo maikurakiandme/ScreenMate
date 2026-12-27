@@ -38,6 +38,10 @@
     <!-- 插件网格（默认固定列数；自由布局下卡片绝对定位，见 docs/design/13） -->
     <main id="grid" class="grid"></main>
 
+    <!-- 官方皮肤「舷窗」的座舱氛围层（只在 html[data-skin="cockpit"] 下显示；docs/design/48）：
+         中间不画准星 / 刻度，只保留极淡的中心冷光与四周暗角，把整块副屏托成向外看的舷窗。 -->
+    <div id="hud-layer" aria-hidden="true"></div>
+
     <!-- 光效层（氛围光近似，docs/research/10）：只画光，不吃指针 -->
     <canvas id="effects-layer" aria-hidden="true"></canvas>
   </div>

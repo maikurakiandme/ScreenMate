@@ -382,6 +382,325 @@
   line-height: var(--line-height-subtitle);
 }
 
+
+/* ---- 驾驶舱皮肤（舷窗，docs/design/48）：遥测仪表 ——
+   小号字距标签、方形色标、3px 平直线性条（无圆角渐变），数据色只用于条 / 线 / 色标。 */
+@media (forced-colors: none) {
+  /* 浮空面板没有硬底：文字靠这层柔和暗影在亮壁纸上保持可读。 */
+  html[data-skin="cockpit"] body {
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .sm-dot {
+    width: var(--space-4);
+    height: var(--space-4);
+    border-radius: 0;
+  }
+
+  html[data-skin="cockpit"] .sm-mname {
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+    font-weight: var(--font-weight-semi-bold);
+    letter-spacing: 0.12em;
+    color: var(--text-secondary);
+  }
+
+  html[data-skin="cockpit"] .sm-meter + .sm-meter {
+    border-top-color: color-mix(in srgb, var(--info) 16%, transparent);
+  }
+
+  html[data-skin="cockpit"] .sm-bar {
+    height: var(--stroke-width-thicker);
+    border-radius: 0;
+    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  }
+
+  html[data-skin="cockpit"] .sm-bar-fill {
+    border-radius: 0;
+    background: var(--sm-accent, var(--data-gpu));
+  }
+
+  html[data-skin="cockpit"] .sm-spark-dot {
+    width: var(--space-4);
+    height: var(--space-4);
+    border-radius: 0;
+  }
+
+  html[data-skin="cockpit"] .sm-pct {
+    letter-spacing: 0;
+  }
+
+  html[data-skin="cockpit"] .sm-fans {
+    border-top-color: color-mix(in srgb, var(--info) 16%, transparent);
+  }
+
+  /* 驾驶舱尺寸偏紧（高度 < 430 时插件自己收掉趋势）：车道内边距再收一档，四条车道更稳地落在卡内。 */
+  html[data-skin="cockpit"] .sysmon.is-dense .sm-meter {
+    padding: var(--space-2) 0;
+  }
+
+  /* ---- 驾驶舱皮肤：弧形表盘仪表群（与标准皮肤的车道结构并存）---- */
+  html[data-skin="cockpit"] .sm-body-cockpit {
+    gap: var(--space-6);
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-grid {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    gap: var(--space-8) var(--space-16);
+    align-content: stretch;
+    min-height: 0;
+  }
+
+  html[data-skin="cockpit"] .sm-gauge {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-head {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: baseline;
+    gap: var(--space-6);
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+    white-space: nowrap;
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-name {
+    flex: 0 0 auto;
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-semi-bold);
+    letter-spacing: 0.12em;
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-meta {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    gap: var(--space-6);
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-meta .sm-model,
+  html[data-skin="cockpit"] .sm-gauge-meta .sm-src {
+    color: var(--text-secondary);
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-meta .sm-model {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-body {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 0;
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-dial {
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-width: calc(var(--space-48) * 6);
+    max-height: calc(var(--space-48) * 6);
+    overflow: visible;
+  }
+
+  html[data-skin="cockpit"] .sm-dial-rim {
+    fill: none;
+    stroke: color-mix(in srgb, var(--info) 16%, transparent);
+    stroke-width: var(--stroke-width-thin);
+  }
+
+  html[data-skin="cockpit"] .sm-dial-inner {
+    fill: none;
+    stroke: color-mix(in srgb, var(--info) 8%, transparent);
+    stroke-width: var(--stroke-width-thin);
+  }
+
+  html[data-skin="cockpit"] .sm-dial-tick {
+    stroke: color-mix(in srgb, var(--text-primary) 24%, transparent);
+    stroke-width: var(--stroke-width-thin);
+    stroke-linecap: round;
+  }
+
+  html[data-skin="cockpit"] .sm-dial-track {
+    fill: none;
+    stroke: color-mix(in srgb, var(--text-primary) 10%, transparent);
+    stroke-width: var(--stroke-width-thicker);
+    stroke-linecap: round;
+  }
+
+  html[data-skin="cockpit"] .sm-dial-fill {
+    fill: none;
+    stroke: var(--sm-accent, var(--data-gpu));
+    stroke-width: var(--stroke-width-thicker);
+    stroke-linecap: round;
+    stroke-dashoffset: var(--sm-o-to);
+    filter: drop-shadow(0 0 var(--space-8) color-mix(in srgb, var(--sm-accent, var(--data-gpu)) 55%, transparent));
+  }
+
+  html[data-skin="cockpit"] .sm-dial-needle {
+    stroke: var(--sm-accent, var(--data-gpu));
+    stroke-width: var(--stroke-width-thick);
+    stroke-linecap: round;
+    transform: rotate(var(--sm-a-to));
+    transform-box: view-box;
+    transform-origin: 50% 50%;
+    filter: drop-shadow(0 0 var(--space-4) color-mix(in srgb, var(--sm-accent, var(--data-gpu)) 65%, transparent));
+  }
+
+  /* 数据刷新时的指针扫动 + 弧线补间（每次重绘用上一拍的数值做起止点，元素重建也能接着动）。 */
+  html[data-skin="cockpit"] .sm-dial-fill.sm-dial-anim {
+    animation: sm-dial-arc var(--duration-slower) var(--easing-decelerate) both;
+  }
+
+  html[data-skin="cockpit"] .sm-dial-needle.sm-dial-anim {
+    animation: sm-dial-sweep var(--duration-slower) var(--easing-decelerate) both;
+  }
+
+  @keyframes sm-dial-arc {
+    from {
+      stroke-dashoffset: var(--sm-o-from);
+    }
+    to {
+      stroke-dashoffset: var(--sm-o-to);
+    }
+  }
+
+  @keyframes sm-dial-sweep {
+    from {
+      transform: rotate(var(--sm-a-from));
+    }
+    to {
+      transform: rotate(var(--sm-a-to));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html[data-skin="cockpit"] .sm-dial-anim {
+      animation: none;
+    }
+  }
+
+  html[data-skin="cockpit"] .sm-dial-hub {
+    fill: color-mix(in srgb, var(--sm-accent, var(--data-gpu)) 70%, var(--surface-base));
+    stroke: var(--sm-accent, var(--data-gpu));
+    stroke-width: var(--stroke-width-thin);
+  }
+
+  html[data-skin="cockpit"] .sm-dial-hub-in {
+    fill: var(--text-primary);
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-readout {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    pointer-events: none;
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-num {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-pct {
+    color: var(--text-primary);
+    font-family: "Bahnschrift", var(--font-family-display);
+    font-size: var(--font-size-large-title);
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--font-weight-regular);
+    letter-spacing: 0;
+    line-height: var(--line-height-large-title);
+    text-shadow: var(--glass-text-shadow, none);
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-unit {
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-cap {
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+    letter-spacing: 0.12em;
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-foot {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  html[data-skin="cockpit"] .sm-gauge-foot .sm-sub {
+    justify-content: center;
+  }
+
+  /* 驾驶舱皮肤里趋势线不单独占位（表盘是主视觉；标准皮肤的原车道照旧显示趋势）。 */
+  html[data-skin="cockpit"] .sm-gauge .sm-spark-wrap {
+    display: none;
+  }
+
+  /* 矮态（iframe < 200px，如 1366×768）：切成 4 列小表盘，收起次要读数，保证四个仪表都在卡内。 */
+  html[data-skin="cockpit"] .sysmon.is-short .sm-gauge-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-content: stretch;
+    gap: var(--space-4);
+  }
+
+  html[data-skin="cockpit"] .sysmon.is-short .sm-gauge-foot,
+  html[data-skin="cockpit"] .sysmon.is-short .sm-gauge .sm-spark-wrap,
+  html[data-skin="cockpit"] .sysmon.is-short .sm-gauge-meta {
+    display: none;
+  }
+
+  html[data-skin="cockpit"] .sysmon.is-short .sm-gauge-body {
+    flex: 1 1 auto;
+  }
+
+  html[data-skin="cockpit"] .sysmon.is-short .sm-gauge-pct {
+    font-size: var(--font-size-subtitle);
+    line-height: var(--line-height-subtitle);
+  }
+
+  html[data-skin="cockpit"] .sysmon.is-short .sm-gauge-num {
+    gap: 0;
+  }
+
+  html[data-skin="cockpit"] .sysmon.is-short .sm-gauge-cap {
+    display: none;
+  }
+
+  html[data-skin="cockpit"] .sysmon.is-short .sm-gauge-dial {
+    filter: none;
+  }
+}
+
 /* 无障碍：系统「减少动态效果」时关掉用量条宽度过渡。 */
 @media (prefers-reduced-motion: reduce) {
   .sm-bar-fill {

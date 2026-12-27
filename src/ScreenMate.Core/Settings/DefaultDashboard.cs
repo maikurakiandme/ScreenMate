@@ -121,6 +121,8 @@ public static class DefaultDashboard
     private static void ApplyAppearance(AppSettings settings)
     {
         var defaults = CardAppearance.Defaults;
+        // 恢复默认仪表盘 = 回到标准皮肤（官方预设「舷窗」的驾驶舱皮肤不在默认里）。
+        settings.DashboardSkin = DashboardSkins.Standard;
         settings.DashboardCardOpacity = defaults.OpacityPercent;
         settings.DashboardCardBlur = defaults.BlurPx;
         settings.DashboardCardBorder = defaults.Border;

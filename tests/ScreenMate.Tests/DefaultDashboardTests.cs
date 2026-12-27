@@ -156,10 +156,12 @@ public sealed class DefaultDashboardTests
             DisabledPlugins = new List<string> { "my-plugin", "clock", "weather" },
             WallpaperNetworkSource = WallpaperNetworkSource.None,
             WallpaperPath = @"C:\pics",
+            DashboardSkin = DashboardSkins.Cockpit,
         };
 
         DefaultDashboard.Apply(settings, 1920, 1080);
 
+        Assert.Equal(DashboardSkins.Standard, settings.DashboardSkin);
         Assert.Equal(LayoutModes.Free, settings.LayoutMode);
         Assert.Equal(4, settings.Layout.Count);
         Assert.Equal(DefaultDashboard.BuiltInPluginIds.ToArray(), settings.PluginOrder.ToArray());

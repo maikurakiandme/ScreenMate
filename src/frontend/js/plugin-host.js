@@ -14,6 +14,7 @@
     reducedMotion: false,
     highContrast: false,
     colorScheme: "dark",
+    skin: "standard",
   };
 
   const entries = new Map(); // pluginId -> entry

@@ -49,12 +49,13 @@ public partial class SceneSection : UserControl
     /// <summary>列表项：名字 + 摘要 + 缩略图（缩略图是展示件，不进设置）。</summary>
     private sealed class SceneListItem
     {
-        public SceneListItem(string id, string name, string meta, FrameworkElement thumbnail)
+        public SceneListItem(string id, string name, string meta, FrameworkElement thumbnail, bool isOfficial = false)
         {
             Id = id;
             Name = name;
             Meta = meta;
             Thumbnail = thumbnail;
+            IsOfficial = isOfficial;
         }
 
         public string Id { get; }
@@ -64,17 +65,32 @@ public partial class SceneSection : UserControl
         public string Meta { get; }
 
         public FrameworkElement Thumbnail { get; }
+
+        public bool IsOfficial { get; }
     }
 
     private void RefreshSceneList(string? selectId)
     {
+        var items = new List<SceneListItem>();
+
+        // 官方自带预设排在最前面（虚拟条目：不写进 settings.Scenes，不可改名 / 删除 / 更新）。
+        var css = CurrentCssViewport();
+        foreach (var info in OfficialScenes.All)
+        {
+            var scene = OfficialScenes.Find(info.Id, css.Width, css.Height);
+            if (scene is not null)
+            {
+                items.Add(ToListItem(scene, isOfficial: true));
+            }
+        }
+
+        items.AddRange(_context.Settings.Scenes.Select(scene => ToListItem(scene)));
+
         ScenesList.ItemsSource = null;
-        ScenesList.ItemsSource = _context.Settings.Scenes
-            .Select(ToListItem)
-            .ToList();
+        ScenesList.ItemsSource = items;
 
         // 空列表时卡片不要撑满整页（不然是一大块空白卡片）。
-        var empty = _context.Settings.Scenes.Count == 0;
+        var empty = items.Count == 0;
         ScenesEmptyHost.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
 
         if (selectId is not null)
@@ -86,17 +102,32 @@ public partial class SceneSection : UserControl
         UpdateActionStates();
     }
 
+    /// <summary>当前选中副屏的 CSS 视口（官方预设的布局按它生成；没有副屏回退 1920×1080）。</summary>
+    private (double Width, double Height) CurrentCssViewport()
+    {
+        var screens = _context.SecondaryScreens();
+        var selected = screens.FirstOrDefault(s =>
+                string.Equals(s.Id, _context.Settings.SecondaryScreenId, StringComparison.OrdinalIgnoreCase))
+            ?? screens.FirstOrDefault();
+        return DefaultDashboard.CssViewport(selected);
+    }
+
     /// <summary>场景 → 列表项（摘要一行 + 缩略图）。</summary>
-    private SceneListItem ToListItem(Scene scene)
+    private SceneListItem ToListItem(Scene scene, bool isOfficial = false)
     {
         var plugins = scene.PluginIds.Count;
-        var wallpaper = string.IsNullOrWhiteSpace(scene.WallpaperPath)
-            ? "无壁纸"
-            : Path.GetFileName(scene.WallpaperPath.TrimEnd('/', '\\'));
-        var columns = scene.DashboardColumns > 0 ? $"{scene.DashboardColumns} 列" : "自动列";
-        var meta = $"{plugins} 个插件 · {wallpaper} · {columns}";
+        var wallpaper = scene.PreserveWallpaper
+            ? "保留当前壁纸"
+            : string.IsNullOrWhiteSpace(scene.WallpaperPath)
+                ? (scene.WallpaperNetworkSource == WallpaperNetworkSource.None ? "无壁纸" : "网络壁纸")
+                : Path.GetFileName(scene.WallpaperPath.TrimEnd('/', '\\'));
+        var layout = string.Equals(scene.LayoutMode, LayoutModes.Free, StringComparison.OrdinalIgnoreCase)
+            ? "自由布局"
+            : scene.DashboardColumns > 0 ? $"{scene.DashboardColumns} 列" : "自动列";
+        var prefix = isOfficial ? "官方 · " : string.Empty;
+        var meta = $"{prefix}{plugins} 个插件 · {wallpaper} · {layout}";
 
-        return new SceneListItem(scene.Id, scene.Name, meta, MakeSceneThumbnail(scene));
+        return new SceneListItem(scene.Id, scene.Name, meta, MakeSceneThumbnail(scene), isOfficial);
     }
 
     /// <summary>
@@ -132,30 +163,52 @@ public partial class SceneSection : UserControl
             });
         }
 
-        // 插件格子：一眼看出「摆了几个卡片、几列」。最多画 8 个（再多缩略图里也数不清）。
-        var tiles = Math.Min(Math.Max(scene.PluginIds.Count, 0), 8);
-        if (tiles > 0)
+        if (scene.Layout.Count > 0 && string.Equals(scene.LayoutMode, LayoutModes.Free, StringComparison.OrdinalIgnoreCase))
         {
-            var columns = scene.DashboardColumns > 0
-                ? Math.Min(scene.DashboardColumns, 4)
-                : Math.Min(tiles, 2);
-            var rows = (tiles + columns - 1) / columns;
-
-            var panel = new UniformGrid
+            // 自由布局缩略：按比例画出每张卡片（官方预设「舷窗」中间留空的构图一眼可见）。
+            foreach (var item in scene.Layout.Take(8))
             {
-                Columns = columns,
-                Rows = rows,
-                Margin = new Thickness(4),
-            };
-            for (var i = 0; i < tiles; i++)
-            {
-                var tile = new Border { Margin = new Thickness(1) };
-                tile.SetResourceReference(Border.BackgroundProperty, "AccentSubtleBrush");
-                tile.SetResourceReference(Border.CornerRadiusProperty, "RadiusSmallCorner");
-                panel.Children.Add(tile);
+                var x = Math.Clamp(item.X, 0, 1);
+                var y = Math.Clamp(item.Y, 0, 1);
+                var w = Math.Clamp(item.W, 0, 1 - x);
+                var h = Math.Clamp(item.H, 0, 1 - y);
+                var tile = new System.Windows.Shapes.Rectangle
+                {
+                    Margin = new Thickness(x * thumbWidth, y * thumbHeight, (1 - x - w) * thumbWidth, (1 - y - h) * thumbHeight),
+                    StrokeThickness = 1,
+                };
+                tile.SetResourceReference(System.Windows.Shapes.Rectangle.FillProperty, "AccentSubtleBrush");
+                tile.SetResourceReference(System.Windows.Shapes.Rectangle.StrokeProperty, "AccentForegroundBrush");
+                grid.Children.Add(tile);
             }
+        }
+        else
+        {
+            // 网格缩略：一眼看出「摆了几个卡片、几列」。最多画 8 个（再多缩略图里也数不清）。
+            var tiles = Math.Min(Math.Max(scene.PluginIds.Count, 0), 8);
+            if (tiles > 0)
+            {
+                var columns = scene.DashboardColumns > 0
+                    ? Math.Min(scene.DashboardColumns, 4)
+                    : Math.Min(tiles, 2);
+                var rows = (tiles + columns - 1) / columns;
 
-            grid.Children.Add(panel);
+                var panel = new UniformGrid
+                {
+                    Columns = columns,
+                    Rows = rows,
+                    Margin = new Thickness(4),
+                };
+                for (var i = 0; i < tiles; i++)
+                {
+                    var tile = new Border { Margin = new Thickness(1) };
+                    tile.SetResourceReference(Border.BackgroundProperty, "AccentSubtleBrush");
+                    tile.SetResourceReference(Border.CornerRadiusProperty, "RadiusSmallCorner");
+                    panel.Children.Add(tile);
+                }
+
+                grid.Children.Add(panel);
+            }
         }
 
         screen.Child = grid;
@@ -197,14 +250,18 @@ public partial class SceneSection : UserControl
     /// <summary>没选中预设时，「应用 / 更新 / 重命名 / 删除」都不可点（点了也不会有结果）。</summary>
     private void UpdateActionStates()
     {
-        var hasSelection = SelectedSceneId is not null;
-        UpdateSceneButton.IsEnabled = hasSelection;
-        RenameSceneButton.IsEnabled = hasSelection;
-        DeleteSceneButton.IsEnabled = hasSelection;
+        var item = ScenesList.SelectedItem as SceneListItem;
+        var hasSelection = item is not null;
+        var editable = hasSelection && !item!.IsOfficial;
+        UpdateSceneButton.IsEnabled = editable;
+        RenameSceneButton.IsEnabled = editable;
+        DeleteSceneButton.IsEnabled = editable;
         ApplySceneButton.IsEnabled = hasSelection;
     }
 
     private string? SelectedSceneId => (ScenesList.SelectedItem as SceneListItem)?.Id;
+
+    private bool SelectedIsOfficial => (ScenesList.SelectedItem as SceneListItem)?.IsOfficial == true;
 
     private Scene? SelectedScene =>
         SelectedSceneId is { } id ? SceneCatalog.FindById(_context.Settings.Scenes, id) : null;
@@ -214,6 +271,10 @@ public partial class SceneSection : UserControl
         if (SelectedScene is { } scene)
         {
             SceneNameBox.Text = scene.Name;
+        }
+        else if (ScenesList.SelectedItem is SceneListItem item)
+        {
+            SceneNameBox.Text = item.Name;
         }
 
         UpdateActionStates();
@@ -231,9 +292,9 @@ public partial class SceneSection : UserControl
             return;
         }
 
-        if (validation == Scene.SceneNameValidation.Duplicate)
+        if (validation == Scene.SceneNameValidation.Duplicate || OfficialScenes.IsReservedName(name))
         {
-            SceneStatus.Text = nameError!;
+            SceneStatus.Text = validation == Scene.SceneNameValidation.Duplicate ? nameError! : $"「{name}」是官方预设的名字，换一个吧。";
             SceneNameBox.Focus();
             return;
         }
@@ -252,6 +313,12 @@ public partial class SceneSection : UserControl
 
     private void OnUpdateScene(object sender, RoutedEventArgs e)
     {
+        if (SelectedIsOfficial)
+        {
+            SceneStatus.Text = "官方预设不能更新；想留一份自己的版本，就直接「存为预设」。";
+            return;
+        }
+
         if (SelectedScene is not { } scene)
         {
             SceneStatus.Text = "先在列表里选一个预设。";
@@ -271,6 +338,12 @@ public partial class SceneSection : UserControl
 
     private void OnRenameScene(object sender, RoutedEventArgs e)
     {
+        if (SelectedIsOfficial)
+        {
+            SceneStatus.Text = "官方预设不能改名。";
+            return;
+        }
+
         if (SelectedScene is not { } scene)
         {
             SceneStatus.Text = "先在列表里选一个预设。";
@@ -286,9 +359,9 @@ public partial class SceneSection : UserControl
             return;
         }
 
-        if (validation == Scene.SceneNameValidation.Duplicate)
+        if (validation == Scene.SceneNameValidation.Duplicate || OfficialScenes.IsReservedName(name))
         {
-            SceneStatus.Text = nameError!;
+            SceneStatus.Text = validation == Scene.SceneNameValidation.Duplicate ? nameError! : $"「{name}」是官方预设的名字，换一个吧。";
             SceneNameBox.Focus();
             return;
         }
@@ -302,6 +375,12 @@ public partial class SceneSection : UserControl
 
     private void OnDeleteScene(object sender, RoutedEventArgs e)
     {
+        if (SelectedIsOfficial)
+        {
+            SceneStatus.Text = "官方预设不能删除。";
+            return;
+        }
+
         if (SelectedScene is not { } scene)
         {
             SceneStatus.Text = "先在列表里选一个预设。";
@@ -331,7 +410,18 @@ public partial class SceneSection : UserControl
 
     private void OnApplyScene(object sender, RoutedEventArgs e)
     {
-        if (SelectedScene is not { } scene)
+        Scene? scene;
+        if (SelectedIsOfficial)
+        {
+            var css = CurrentCssViewport();
+            scene = OfficialScenes.Find(SelectedSceneId ?? string.Empty, css.Width, css.Height);
+        }
+        else
+        {
+            scene = SelectedScene;
+        }
+
+        if (scene is null)
         {
             SceneStatus.Text = "先在列表里选一个预设。";
             return;
@@ -340,11 +430,27 @@ public partial class SceneSection : UserControl
         // 应用 = 预设快照写回设置 → 保存 → 通知组合根生效（壁纸重载 + 清单重写 + 仪表盘重载）。
         // 同样走草稿：写盘失败不污染生效中的设置。
         var installed = _context.PluginService.ListAll().Select(p => p.Id).ToList();
-        var (before, draft) = _context.SettingsMutator.SaveAndCommit(target =>
+        AppSettings before;
+        AppSettings draft;
+        try
         {
-            var snapshot = SceneCatalog.FindById(_context.Settings.Scenes, scene.Id) ?? scene;
-            snapshot.ApplyTo(target, installed);
-        });
+            (before, draft) = _context.SettingsMutator.SaveAndCommit(target =>
+            {
+                var snapshot = OfficialScenes.IsOfficialId(scene.Id)
+                    ? scene
+                    : (SceneCatalog.FindById(_context.Settings.Scenes, scene.Id) ?? scene);
+                snapshot.ApplyTo(target, installed);
+            });
+        }
+        catch (Exception ex)
+        {
+            SceneStatus.Text = $"应用预设失败：{ex.Message}";
+            return;
+        }
+
+        // 预设现在包含布局 / 外观 / 皮肤快照：其他已打开页面里的旧值必须重新读入，
+        // 否则之后点「保存」会把刚切换的布局覆盖回去。
+        _context.ReloadAllPages?.Invoke();
         _context.OnSaved(before, draft);
 
         RefreshSceneList(scene.Id);

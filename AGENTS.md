@@ -321,6 +321,13 @@ Windows 常驻托盘小工具。外接屏幕时进入「接管模式」：
     （不动壁纸与第三方插件，经 `SettingsWindow.RestoreDefaultDashboard` 事务化：捕获全部页面草稿 →
     同一草稿内应用 → 落盘提交 → 重建插件状态 + 回填全部页面）。改默认几何 / 顺序只改 `DefaultDashboard`
     （纯逻辑有单测 `DefaultDashboardTests`）。
+  - **官方皮肤「舷窗」**（2026-12-27，docs/design/48）：官方内容预设（`Core/Settings/OfficialScenes.cs`，不写进 `Scenes`，
+    不可改名/删除/更新；`--scene 舷窗` 可解析）；皮肤 id `cockpit` 经 `AppSettings.DashboardSkin` →
+    `theme.json.skin` → 宿主页 `html[data-skin]` → `ctx.appearance.skin` → 插件 iframe `html[data-skin]`；
+    插件皮肤 CSS 只在 `html[data-skin="cockpit"]` 下生效并包在 `@media (forced-colors: none)` 里（原有皮肤不动）；
+    预设保留当前壁纸、布局按副屏 CSS 视口生成（右侧天气全高、左侧时间/Token/系统监控、中间留白 ≥35%）；
+    场景现在也快照皮肤 / 卡片外观 / 布局（旧预设缺 `LayoutMode` = 保持当前布局）；应用预设后要
+    `ReloadAllPages` 防止旧页面草稿覆盖回去，恢复默认仪表盘会把皮肤重置为标准。
   - **卡片外观全局设置**（2026-12-16；2026-12-18 扩充；2026-12-19 默认值随默认仪表盘更新）：设置 → 外观 → 副屏仪表盘可调所有卡片的**底版不透明度**
     （**0%–100%**，默认 76%；0 = 完全透明）、**模糊程度**（0–60px，默认 30px，0 = 关闭）、**外框线显隐**（默认开）
     与**智能卡片底色**（默认开；docs/design/45、47）。

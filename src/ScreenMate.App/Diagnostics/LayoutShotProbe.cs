@@ -31,10 +31,14 @@ internal static class LayoutShotProbe
         var (cssW, cssH) = ParseCss(args);
         var wallpaper = ArgValue(args, "--wallpaper");
         var layoutFile = ArgValue(args, "--layoutfile");
-        var opacity = int.TryParse(ArgValue(args, "--opacity"), out var o) ? o : 70;
-        var blur = int.TryParse(ArgValue(args, "--blur"), out var b) ? b : 30;
-        var border = ArgValue(args, "--border") != "0";
-        var smart = ArgValue(args, "--smart") != "0";
+        // 官方预设（如 --preset official-cockpit）：布局 / 外观 / 皮肤都按预设快照来（参数可单独覆盖）。
+        var presetArg = ArgValue(args, "--preset");
+        var preset = string.IsNullOrWhiteSpace(presetArg) ? null : OfficialScenes.Find(presetArg, cssW, cssH);
+        var opacity = int.TryParse(ArgValue(args, "--opacity"), out var o) ? o : preset?.CardOpacityPercent ?? 70;
+        var blur = int.TryParse(ArgValue(args, "--blur"), out var b) ? b : preset?.CardBlurPx ?? 30;
+        var border = ArgValue(args, "--border") is { } borderArg ? borderArg != "0" : preset?.CardBorder ?? true;
+        var smart = ArgValue(args, "--smart") is { } smartArg ? smartArg != "0" : preset?.CardSmartColor ?? true;
+        var skin = ArgValue(args, "--skin") ?? preset?.Skin ?? DashboardSkins.Standard;
         var columns = int.TryParse(ArgValue(args, "--columns"), out var c) ? c : 0;
         var waitMs = int.TryParse(ArgValue(args, "--wait"), out var w) ? w : 7000;
 
@@ -71,13 +75,28 @@ internal static class LayoutShotProbe
             diagnostics: false);
 
         // 布局文件：直接写到 web-data（页面自己 fetch）。
-        var layoutJson = layoutFile is not null && File.Exists(layoutFile)
-            ? File.ReadAllText(layoutFile)
-            : "{\"mode\":\"grid\",\"items\":[]}";
+        string layoutJson;
+        if (layoutFile is not null && File.Exists(layoutFile))
+        {
+            layoutJson = File.ReadAllText(layoutFile);
+        }
+        else if (preset is not null)
+        {
+            layoutJson = JsonSerializer.Serialize(new
+            {
+                mode = preset.LayoutMode,
+                items = preset.Layout.Select(i => new { id = i.PluginId, x = i.X, y = i.Y, w = i.W, h = i.H }),
+            }, new JsonSerializerOptions { WriteIndented = true });
+        }
+        else
+        {
+            layoutJson = "{\"mode\":\"grid\",\"items\":[]}";
+        }
+
         File.WriteAllText(Path.Combine(paths.WebDataRoot, "layout.json"), layoutJson);
 
-        // 主题文件：复制用户当前主题的强调色，卡片外观按参数覆盖（读不到就用默认蓝）。
-        var themeJson = BuildThemeJson(opacity, blur, border, smart);
+        // 主题文件：复制用户当前主题的强调色，卡片外观 / 皮肤按参数覆盖（读不到就用默认蓝）。
+        var themeJson = BuildThemeJson(opacity, blur, border, smart, skin);
         File.WriteAllText(Path.Combine(paths.WebDataRoot, "theme.json"), themeJson);
 
         // 壁纸：单张图片所在目录交给 WallpaperHost；页面就绪后再推 wallpaperChanged。
@@ -162,7 +181,7 @@ internal static class LayoutShotProbe
         app.Run(window);
     }
 
-    private static string BuildThemeJson(int opacity, int blur, bool border, bool smart)
+    private static string BuildThemeJson(int opacity, int blur, bool border, bool smart, string skin)
     {
         var fill = CardAppearance.FillCss(opacity);
         var accent = new
@@ -209,6 +228,7 @@ internal static class LayoutShotProbe
         return JsonSerializer.Serialize(new
         {
             variant = "dark",
+            skin = DashboardSkins.Normalize(skin),
             glassBlur = blur > 0,
             card = new { fill, opacity, blur, border, smart },
             accent,

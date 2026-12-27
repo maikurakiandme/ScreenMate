@@ -415,5 +415,6 @@ WPF 侧没有对应能力时用单层近似并在注释里说明；**阴影色�
 - `docs/design/38-fluent-visual-language.md` —— 第一轮 token 化的过程与实锤知识（`SPI_GETACCENTCOLOR` 不存在、画刷冻结、`FontWeight` 资源类型、TextBlock 默认前景）
 - `docs/design/39-visual-audit-and-refresh.md` —— 设置窗口结构重做的过程（SettingsCard / 行基元 / 控件模板的坑）
 - `docs/design/02-plugin-api-v1.md` —— 插件契约（`iconGlyph`、卡片头由宿主渲染）
+- `docs/design/48-cockpit-skin.md` —— 官方皮肤「舷窗」（驾驶舱模式）的皮肤契约与克制视觉语言（不新增 token，复用 `--info` 与现有字阶）
 - `docs/design/29-tray-tooltip-fallback.md` —— 托盘 tooltip 为什么做不到 Fluent
 - `docs/design/28-gdi-object-leak.md` —— GDI 纪律（托盘图标渲染器为什么要绕开 `GetHicon`）

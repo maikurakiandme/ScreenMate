@@ -13,10 +13,10 @@
     -->
     <StackPanel>
         <TextBlock Style="{DynamicResource HintTextStyle}"
-                   Text="把当前的显示方式存成预设（哪些插件、什么壁纸、几列），以后一键切换。" />
+                   Text="把当前的显示方式存成预设（哪些插件、什么壁纸、布局、外观与皮肤），以后一键切换。" />
 
         <settings:SettingRow Header="存为预设"
-                             Description="给这组显示方式起个名字，点「存为预设」把当前设置存下来。">
+                             Description="给这组显示方式起个名字，点「存为预设」把当前设置存下来；官方预设（带「官方」标记）不能改名或删除。">
             <StackPanel Orientation="Horizontal">
                 <TextBox x:Name="SceneNameBox" Width="{DynamicResource InputWidthNarrowValue}" />
                 <Button Content="存为预设" Margin="8,0,0,0" Click="OnCreateScene" />
