@@ -1,11 +1,10 @@
-/* 天气插件 v4 样式：整卡连续的天空 + 三层信息结构。
+/* 天气插件样式：三层信息结构（顶栏 / Hero / 数据区）。
+ * v13 删除了整卡场景动画与「天气动画」设置（docs/design/43 §二十）。
  *
- * 合规要点（docs/design/43 §九，规范 docs/design/42）：
- * - 颜色字面量一律没有：文字/表面用 token；场景色由 JS 从 manifest theme.providers
- *   注入内联样式（含运行时插值出来的中间色）；
- * - px 只用官方 ramp，负偏移用 em/%；动画只动 transform / opacity；
- * - 文字保护用 --glass-fill + 遮罩渐入（不叠第二块不透明玻璃）；
- * - reduced-motion 双保险：媒体查询 + JS 的 .static 类。
+ * 合规要点（docs/design/43，规范 docs/design/42）：
+ * - 颜色字面量一律没有：文字/表面用 token；图标与 7 天温标的颜色由 JS 从
+ *   manifest theme.providers 注入内联样式；
+ * - px 只用官方 ramp；唯一保留的动画是其他地点行的淡入（reduced-motion 下关闭）。
  */
 
 .weather {
@@ -18,376 +17,9 @@
   color: var(--text-primary);
 }
 
-/* ---- 场景层（装饰，aria-hidden）---------------------------------------- */
-
-/* 「玻璃里的天光」：场景只是叠在宿主玻璃上的一层光，不是一块自己的底板。
-   外层左右羽化 + 内层 .wx-clip 上下羽化（嵌套遮罩相乘，不依赖 mask-composite）：
-   四边都渐隐到透明 → 卡片边距、亮壁纸 / 模糊玻璃都能透上来，没有矩形切线。 */
-.wx-scene {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  /* 亮底深字极性时由宿主把场景衰减（--wx-scene-opacity），避免深字压在深色天空上。 */
-  opacity: var(--wx-scene-opacity, 1);
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 6%, black 94%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, black 6%, black 94%, transparent 100%);
-}
-
-.wx-clip {
-  position: absolute;
-  inset: 0;
-  /* 上沿淡入（不在卡片顶部切硬边）；下方按「天空区」下沿（Hero 底边，JS 写 --wx-sky-*）淡出，
-     → 数据区完全露宿主玻璃，卡片压矮时淡出线跟着上移。 */
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    transparent 0%,
-    black 6%,
-    black var(--wx-sky-fade, 58%),
-    transparent var(--wx-sky-end, 78%)
-  );
-  mask-image: linear-gradient(
-    180deg,
-    transparent 0%,
-    black 6%,
-    black var(--wx-sky-fade, 58%),
-    transparent var(--wx-sky-end, 78%)
-  );
-}
-
-.wx-sky {
-  position: absolute;
-  inset: 0;
-}
-
-/* 天空 / 粒子各拆两个槽（a / b）：JS 把新内容写到另一槽并切 is-on，
-   CSS 做交叉淡入淡出（旧云不会“突然消失”，新云缓慢浮出）。
-   淡出结束后 visibility:hidden → 不再绘制（不占 GPU）。 */
-.wx-sky-layer,
-.wx-fx-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.8s var(--easing-standard), visibility 0s 0.8s;
-}
-
-.wx-sky-layer.is-on,
-.wx-fx-layer.is-on {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity 0.8s var(--easing-standard), visibility 0s;
-}
-
-/* 淡出中的旧层暂停子动画（淡完 visibility:hidden 也不再绘制），不白耗 GPU。 */
-.wx-sky-layer:not(.is-on) *,
-.wx-fx-layer:not(.is-on) * {
-  animation-play-state: paused;
-}
-
-/* 云光：等比 SVG 云纱（viewBox 240×84，宽度按卡片百分比、高度按比例）。
-   卡片再宽再扁，云气也不会被压成糊带。 */
-.wx-cloud {
-  position: absolute;
-  pointer-events: none;
-  /* 时长/方向由 JS 按风况注入（--wx-cloud-dur / --wx-cloud-dir）。 */
-  animation: wx-drift var(--wx-cloud-dur, 48s) ease-in-out infinite;
-  animation-direction: var(--wx-cloud-dir, normal);
-}
-
-.wx-cloud-inner {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-/* 日 / 月：方形 SVG。尺寸固定、居中在辉光位置（JS 给 left/top）。 */
-.wx-sun,
-.wx-moon {
-  position: absolute;
-  pointer-events: none;
-  width: calc(var(--space-48) * 3);
-  height: calc(var(--space-48) * 3);
-  transform: translate(-50%, -50%);
-  animation: wx-breathe 9s ease-in-out infinite;
-}
-
-.wx-moon {
-  animation-duration: 12s;
-}
-
-/* 光源呼吸圈（背景径向渐变由 JS 注入）：极缓慢的缩放 + 明暗，给光一点生命感。 */
-.wx-aura {
-  position: absolute;
-  pointer-events: none;
-  width: calc(var(--space-48) * 7);
-  height: calc(var(--space-48) * 7);
-  border-radius: var(--radius-circular);
-  transform: translate(-50%, -50%);
-  animation: wx-aura 16s ease-in-out infinite;
-}
-
-/* 降水：只覆盖天区，底部渐隐（不糊住数据区）。
-   瓦片用固定像素背景平铺（JS 注入 background-size）→ 雨丝/雪点不被拉伸。 */
-.wx-rain,
-.wx-snow {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 56%;
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, black 0%, black 46%, transparent 96%);
-  mask-image: linear-gradient(180deg, black 0%, black 46%, transparent 96%);
-}
-
-.wx-rain {
-  opacity: 0.95;
-}
-
-.wx-snow {
-  opacity: 0.95;
-}
-
-/* 下落层：比容器高一个 tile（56px）且上移一个 tile → 向下平移 56px 后无缝循环。 */
-.wx-fall {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(-1 * 56px);
-  height: calc(100% + 56px);
-  background-repeat: repeat;
-  background-position: 0 0;
-}
-
-.wx-sway {
-  position: absolute;
-  inset: 0;
-  background-repeat: repeat;
-  background-position: 0 0;
-  animation: wx-sway 5s ease-in-out infinite;
-}
-
-/* 星：固定像素瓦片平铺，底部渐隐（不出现矩形下边缘）。 */
-.wx-stars {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 52%;
-  background-repeat: repeat;
-  -webkit-mask-image: linear-gradient(180deg, black 0%, black 48%, transparent 100%);
-  mask-image: linear-gradient(180deg, black 0%, black 48%, transparent 100%);
-}
-
-/* 雾：弥散光罩（背景由 JS 注入多层极淡渐变）。 */
-.wx-fog {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.9;
-  -webkit-mask-image: linear-gradient(180deg, black 0%, black 42%, transparent 78%);
-  mask-image: linear-gradient(180deg, black 0%, black 42%, transparent 78%);
-  animation: wx-fog-drift var(--wx-fog-dur, 80s) ease-in-out infinite alternate;
-  animation-direction: var(--wx-fog-dir, normal);
-}
-
-/* 彩虹：等比 SVG，不拉伸。 */
-.wx-rainbow {
-  position: absolute;
-  right: 4%;
-  top: 2%;
-  width: 42%;
-  height: auto;
-  opacity: 0.55;
-  animation: wx-fade-in 1.2s var(--easing-decelerate) both;
-}
-
-/* 闪电：局部泛光 + 折线（等比 SVG，绝不全卡闪白 / 不拉变形）。 */
-.wx-lightning {
-  position: absolute;
-  left: 18%;
-  top: 0;
-  width: 64%;
-  aspect-ratio: 1 / 0.8;
-  height: auto;
-  opacity: 0;
-}
-
-/* ---- 场景动画 ---------------------------------------------------------- */
-
-/* 降水下落：平移一个 tile 周期（tile 内容上下各铺一份）→ 无缝循环。 */
-/* 下落一个 tile：位移值必须与 JS 里的 TILE 一致（SVG 用户单位 = CSS px）。
-   图案画在 [-TILE, TILE) 两处 → 向下平移一个 tile 后接缝处图案完全重合。 */
-@keyframes wx-fall {
-  from {
-    transform: translateY(0);
-  }
-
-  to {
-    transform: translateY(56px);
-  }
-}
-
-@keyframes wx-fall-s {
-  from {
-    transform: translateY(0);
-  }
-
-  to {
-    transform: translateY(56px);
-  }
-}
-
-.wx-rain .wx-fall {
-  animation: wx-fall calc(0.95s * var(--wx-rain-k, 1)) linear infinite;
-}
-
-.wx-rain-1 .wx-fall {
-  animation-duration: calc(1.45s * var(--wx-rain-k, 1));
-}
-
-.wx-rain-2 .wx-fall {
-  animation-duration: calc(2.1s * var(--wx-rain-k, 1));
-}
-
-.wx-snow .wx-fall {
-  animation: wx-fall-s 9s linear infinite;
-}
-
-.wx-snow-1 .wx-fall {
-  animation-duration: 14s;
-}
-
-/* 雪：横向轻摆（叠在下落之外 → 两层动画各管各的轴）。 */
-@keyframes wx-sway {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-
-  50% {
-    transform: translateX(var(--wx-sway-x, 0.6em));
-  }
-}
-
-.wx-snow-1 .wx-sway {
-  animation-duration: 8s;
-  animation-direction: reverse;
-}
-
-/* 云漂移：云停在画面里，只做缓慢的左右呼吸（±10% 自身宽度）→ 永远看得见，不飘出画面。 */
-@keyframes wx-drift {
-  0%,
-  100% {
-    transform: translateX(-10%);
-  }
-
-  50% {
-    transform: translateX(10%);
-  }
-}
-
-@keyframes wx-fog-drift {
-  from {
-    transform: translateX(-4%);
-  }
-
-  to {
-    transform: translateX(4%);
-  }
-}
-
-/* 星：整层微闪（两层错开周期 → 不规则）。 */
-@keyframes wx-twinkle {
-  0%,
-  100% {
-    opacity: 0.85;
-  }
-
-  50% {
-    opacity: 0.42;
-  }
-}
-
-.wx-stars-0 {
-  animation: wx-twinkle 5.5s ease-in-out infinite;
-}
-
-.wx-stars-1 {
-  animation: wx-twinkle 8.5s ease-in-out infinite reverse;
-}
-
-/* 日 / 月呼吸 */
-@keyframes wx-breathe {
-  0%,
-  100% {
-    opacity: 0.94;
-  }
-
-  50% {
-    opacity: 0.78;
-  }
-}
-
-/* 光晕呼吸：只动 transform / opacity（合成层动画）。 */
-@keyframes wx-aura {
-  0%,
-  100% {
-    transform: translate(-50%, -50%) scale(0.9);
-    opacity: 0.7;
-  }
-
-  50% {
-    transform: translate(-50%, -50%) scale(1.06);
-    opacity: 1;
-  }
-}
-
-/* 彩虹淡入 */
-@keyframes wx-fade-in {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 0.85;
-  }
-}
-
-/* 闪电：局部一次泛光（~600ms）。 */
-@keyframes wx-flash {
-  0% {
-    opacity: 0;
-  }
-
-  10% {
-    opacity: 0.8;
-  }
-
-  22% {
-    opacity: 0.1;
-  }
-
-  34% {
-    opacity: 0.55;
-  }
-
-  100% {
-    opacity: 0;
-  }
-}
-
-.weather.flashing .wx-lightning {
-  animation: wx-flash 620ms linear;
-}
-
 /* ---- 内容区 ------------------------------------------------------------ */
 
 .wx-content {
-  position: relative;
-  z-index: 1;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -521,6 +153,54 @@
 .wx-hilo-sep {
   display: inline-block;
   width: var(--space-8);
+}
+
+/* 次要信息行（v12）：体感温度 + 蒲福风级 + 放风筝可行性图标。
+   放在 Hero 内部 → 与 Hero 同生共死，任何高度降档都不断它（体感是「很有必要显示」的次要信息）。 */
+.wx-hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+  min-width: 0;
+  font-size: var(--font-size-body);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 var(--stroke-width-thin) var(--space-8) var(--surface-overlay);
+}
+
+.wx-fact-k {
+  margin-right: var(--space-4);
+  color: var(--text-tertiary);
+}
+
+.wx-fact-sep {
+  display: inline-block;
+  width: var(--stroke-width-thin);
+  height: var(--icon-size-small);
+  background: var(--stroke-default);
+}
+
+.wx-kite {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.wx-kite-svg {
+  width: var(--icon-size-large);
+  height: var(--icon-size-large);
+}
+
+/* 结论不只靠颜色：适合 = 风筝（绿），不适合 = 带斜线的风筝（灰）。 */
+.wx-kite.is-good {
+  color: var(--success);
+}
+
+.wx-kite.is-bad {
+  color: var(--text-tertiary);
 }
 
 .wx-empty {
@@ -954,6 +634,19 @@
     display: none;
   }
 
+  .wx-hero-facts {
+    gap: var(--space-4);
+    font-size: var(--font-size-caption);
+  }
+
+  .wx-fact-sep {
+    display: none;
+  }
+
+  .wx-fact-k {
+    margin-right: var(--space-2);
+  }
+
   .wx-temp {
     font-size: var(--font-size-title);
   }
@@ -967,50 +660,10 @@
   }
 }
 
-/* ---- 降级模式（JS 写类）------------------------------------------------ */
-
-.weather.saver .wx-rain-1,
-.weather.saver .wx-rain-2,
-.weather.saver .wx-snow-1,
-.weather.saver .wx-cloud,
-.weather.saver .wx-aura {
-  display: none;
-}
-
-.weather.saver .wx-rain .wx-fall {
-  animation-duration: 1.8s;
-}
-
-.weather.saver .wx-snow .wx-fall {
-  animation-duration: 16s;
-}
-
-.weather.hc .wx-scene {
-  display: none;
-}
-
-.weather.static .wx-scene *,
-.weather.static .wx-scene {
-  animation: none;
-  transition: none;
-}
-
-.weather.static .wx-lightning {
-  display: none;
-}
-
-.weather.static .wx-prow {
-  animation: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .weather *,
   .weather {
     animation: none;
     transition: none;
-  }
-
-  .weather .wx-lightning {
-    display: none;
   }
 }

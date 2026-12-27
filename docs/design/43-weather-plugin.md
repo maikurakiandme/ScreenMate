@@ -642,7 +642,7 @@ manifest `3.4.0 → 3.5.0`；零宿主改动，纯 `plugins/weather/` 前端增�
 
 ---
 
-## 十七、v10：全面精简 + 场景动画重做（2026-12-24）
+## 十七、v10：全面精简 + 场景动画重做（2026-12-24）〔场景动画部分已被 §二十 取代〕
 
 > 用户要求：信息太多、有些显示不合适 → 精简，只保留**气温变化、接下来几天天气、温度趋势**这类关键信息；
 > 场景动画与整个卡片风格不符、没冲击力 → **完全重做**；**取消日落圆环（天光弧）** 与重复元素。
@@ -710,7 +710,7 @@ Hero      大温度 + 天气图标 + 现象 + 高 / 低温（去体感，去简�
 
 ---
 
-## 十八、v11：场景重做「玻璃里的天光」（2026-12-26）
+## 十八、v11：场景重做「玻璃里的天光」（2026-12-26）〔已被 §二十 整体取代〕
 
 > 用户反馈：v10 的天气动画与卡片整体「分离感太强」——不简约、没冲击力；尤其在
 > **低不透明度 + 模糊 + 亮壁纸**的实际配置下（16% / 16px / 智能底色），
@@ -768,3 +768,116 @@ v10 的场景在同一张卡里造了「第二块底板」：
   16% 透明玻璃 + 90% 实色玻璃 × 416×1032 竖卡 / 560×400 横卡）逐张目检；
   `--layout-shot` 真链路（16% / 16px / 无边框 / 智能底色 / 真实壁纸）确认卡片与玻璃同源、无矩形切线。
 - 门禁：`node --check`、`tools/check-design.py`、`tools/check-plugins.py`、`tools/check.ps1`。
+
+---
+
+## 十九、v12：体感温度 + 风级与放风筝可行性（2026-12-26）
+
+> 用户要求：①体感温度很有必要显示，作为次要信息用合适的位置和方式展示；②显示风速（主要体现**几级风**），
+> 并判断是否适合放风筝，**只用一个图标**表示结论，不查更多详细信息。
+> manifest 4.1.0 → 4.2.0（纯新增展示，设置项与插件契约不变）。
+> 数据来源**全部复用既有 `current` 请求字段**（`apparent_temperature` / `wind_speed_10m` / `wind_gusts_10m` /
+> `precipitation` / `snowfall` / `weather_code`，v10 起就在 URL 里）→ **无新增查询参数、无新请求**。
+
+### 19.1 展示位置：Hero 内的「次要信息行」
+
+```
+Hero
+  [图标] 4°C
+  大致晴朗                 高10° 低2°
+  体感 0° │ 风 2 级 [风筝图标]
+  ▲ .wx-hero-facts（v12 新增）
+```
+
+- 新增 `.wx-hero-facts` 行放在 **Hero 内部**（`.wx-hero-sub` 之下）→ 与 Hero 同生共死：
+  任何高度降档只丢 `hours / days / places` 块，**体感与风级永不被降档丢掉**。
+- 体感：`体感 23°`（标签 `--text-tertiary`，数值 `--text-secondary`，tabular-nums，跟随单位设置）。
+- 风级：`风 3 级`（蒲福风级整数，由 `BEAUFORT_MIN_KMH` 分档表换算；`wind_speed_10m` 单位即 km/h）。
+- **缺数据不写 0**：`apparent_temperature` 缺失 → 体感项不显示；`wind_speed_10m` 缺失 → 风级 + 风筝图标整簇不显示。
+- 放风筝判别是纯逻辑：`beaufortOf(kmh)` / `kiteVerdict(now)`，只读 `now.wind / now.gust / now.precip / now.snow / weather_code`。
+
+### 19.2 放风筝判别规则（二态 + 原因）
+
+| 条件 | 结论 | 原因文案（aria/title） |
+|---|---|---|
+| 有降水（rain/drizzle/snow/sleet/storm 族，或 precip > 0.2mm / snow > 0） | 不适合 | 有降水 |
+| 风级 < 3（< 12 km/h，2 级放不起来） | 不适合 | 风太小 |
+| 风级 > 4（≥ 29 km/h，5 级起控不住） | 不适合 | 风太大 |
+| 阵风 ≥ 39 km/h（蒲福 6 级起点，风不稳易失控） | 不适合 | 阵风太强 |
+| 其余（3~4 级 + 无降水 + 阵风 < 39） | **适合** | 适合放风筝 |
+
+缺字段的语义（明确、不隐式当 0）：**阵风缺失 → 不因阵风判不适合**（只看风级 / 降水）；**降水与天气码缺失 → 视作无已知降水**；
+风速缺失 → 不给结论（整簇不显示）；负风速按 0 级处理。
+
+- 图标：`kite`（菱形风筝 + 交叉骨架 + 尾巴，绿 `--success`）= 适合；
+  `kiteOff`（菱形 + 尾巴 + 斜线，**去掉骨架**避免 20px 下挤成一团，灰 `--text-tertiary`）= 不适合。
+  **不只靠颜色**：不适合有斜线，高对比度 / 色弱也读得出来。图标 20px（`--icon-size-large`）：
+  16px 下斜线与风筝糊成一团（实测目检），20px 下两种形态都能认出是风筝。
+- `aria-label` / `title` 写全结论与原因（副屏不能 hover，主要供读屏与鼠标端提示）。
+
+### 19.3 响应式
+
+- 窄卡（≤14em）：`wx-hilo` 照旧隐藏，次要信息行保留。
+- 极窄（≤10em）：次要信息行降到 caption 字号、去掉分隔竖线、收紧间距，体感 / 风级都保留。
+
+### 19.4 验证
+
+- `tests/frontend/weather-plugin.test.mjs`（35 项全绿）：
+  主路径断言体感 / 风级 / 适合图标与 aria；新增「放风筝判断」用例（12 km/h→3 级适合、11→2 级风太小、
+  29→5 级风太大、阵风 38 仍适合 / 39 阵风太强、缺阵风不误判、雨天→有降水、缺风速→整簇不显示且无 NaN、
+  缺体感→只隐体感项）与「蒲福风级分档」逐档边界表（0/1、5/6、11/12、19/20、28/29、38/39、50、90、负值）。
+- `--layout-shot` 真链路目检：760×760 自由布局卡、416×1032 竖卡、560×400 横卡、320×420 极窄（天气卡约 307px 宽）
+  —— 次要行均单行对齐不裁切，图标 100% 尺寸下可辨（另有 20px 两态对照图）。
+- 门禁：`node --check plugins/weather/index.js`、`node --test tests/frontend/weather-plugin.test.mjs`、
+  `python tools/check-design.py`、`python tools/check-plugins.py`、`tools/check.ps1`。
+
+---
+
+## 二十、v13：删掉整卡场景动画（2026-12-26）
+
+> 用户决定：天气插件的动画底版「没有意思，删掉」。
+> manifest 4.2.0 → 5.0.0（删除「天气动画」设置项与一批场景专用 provider，属破坏性清理）。
+> §十七 / §十八 是 v10 / v11 的场景方案记录，**已整体作废**，保留仅作历史。
+
+### 20.1 删了什么
+
+- **场景层 DOM**：`.wx-scene` / `.wx-clip` / `.wx-sky`（天光洗染）/ `.wx-fx`（粒子层）整块从模板移除；
+  插件 DOM 只剩 `.wx-content`（顶栏 + Hero + 数据区）。`index.js` 2224 → 1316 行，`style.css` 1016 → 669 行。
+- **JS**：`sceneOf`（场景描述）/ `sceneSvg` / `applyScene` / `updateWindVisuals` / `windParams` / `lightPos` /
+  `cloudSvg` / `rainTile` / `snowTile` / `starsTile` / `boltPath` / `moonPhase` / `moonPhasePath` /
+  `lightningTick` / `updateSkyEnd`（`--wx-sky-fade` / `--wx-sky-end`）/ `swapSlot` / `activeFxLayer` /
+  `syncAppearance`（`.static` / `.saver` / `.hc` 类）/ `animationsOn` 及配色工具（`mix` / `shade` / `alpha` /
+  `hueRotate` / `rgbOf` / `hexOf` / `providerToHex`）/ `rng` / `hashKey` 全部删除。
+- **保留的「外观」**：`lookOf(model)` 只产出渲染需要的三样 —— 现象文字（`CODES`）、字形（`FAMILY` 的昼 / 夜字形）、
+  tint 色调 id。`FAMILY` 去掉 `sky` 字段。
+- **CSS**：场景层 / 粒子 / 关键帧 / `.weather.flashing` / `.weather.saver|.static|.hc` 全部删除；
+  唯一保留的动画是其他地点行的淡入 `wx-row-in`（`prefers-reduced-motion` 下关闭）。
+- **设置项**：`animations`（天气动画）删除；旧 settings 里的值安全忽略。
+- **manifest providers**：只留渲染实际用到的 8 个 —— `sun / cloud / rain / snow / fog / bolt`（图标 tint）与
+  `temp-cool / temp-warm`（7 天温标）。删掉 `sky-day / sky-dusk / sky-night / sky-overcast / sky-rain / sky-snow /
+  sky-storm / moon / rainbow` 9 个场景专用 provider。
+- **请求精简**：只服务动画的字段不再请求 —— `current` 去掉 `relative_humidity_2m / cloud_cover / pressure_msl /
+  wind_direction_10m`（`hum / cloud / pressure / dir` 字段同步从模型删掉）；`hourly` 只要 `temperature_2m`；
+  `daily` 只要 `weather_code / temperature_2m_max / temperature_2m_min / precipitation_probability_max`；
+  去掉 `minutely_15` 与 `hours[].pop/code/vis/uv/dew`、`days[].uv/gust/rise/set`、`model.m15`、`model.sun`。
+  天气码判定与风筝判断用到的 `precipitation / snowfall / weather_code / is_day / wind_speed_10m / wind_gusts_10m`
+  仍在 `current` 里。
+- **宿主联动清理**：`--wx-scene-opacity`（天气场景在亮底深字极性下衰减）只有天气场景用 → 从
+  `js/card-tint.js`（`SCENE_OPACITY_LIGHT_TEXT` 与两处下发）与 `js/dashboard.js` 的运行时变量中继名单移除。
+  `--surface-overlay`（浅色遮罩）等通用 token 仍保留。
+
+### 20.2 验证
+
+- `tests/frontend/weather-plugin.test.mjs`（29 项全绿）：删掉场景相关用例（场景形状 / 月相几何 / 风感联动 /
+  闪电 / reduced-motion / saver / 高对比度 / 场景切换）；新增「昼夜图标」（`isDay` → 月亮 / 太阳字形）、
+  「天气码映射」（表驱动覆盖全部 28 个 WMO 码 —— 含 `71/73/75/77/85/86` 全部雪码，钉住「73 中雪 / 75 大雪」等地温语义，
+  `def.look.label / glyph`）、「色调来自 manifest theme.providers」、
+  「旧配置兼容」（settings 残留 `animations` 键被安全忽略、无 `.static` 类、源码无 `requestAnimationFrame /
+  setTimeout / addEventListener / MutationObserver / ResizeObserver` 残留）；
+  主路径断言 DOM 无 `.wx-scene/.wx-sky/.wx-fx`、源码无场景函数残留、CSS 无场景规则残留、JS 零颜色字面量。
+- `tests/frontend/card-tint.test.mjs`（20 项全绿）：断言 `--wx-scene-opacity` 不再下发。
+- `--layout-shot` 真链路截图（760×760 自由布局卡）：天气卡可见区域已无场景层 / 场景节点，文字与次要信息行直接坐宿主玻璃。
+  ⚠️ 该探针仍会把其他内置插件按网格叠在画面上（布局文件只定义了天气卡也不行）→ 截图只用来确认天气卡自身没有残留底板，
+  不能当作「单卡隔离」证据；隔离结论来自单测的 DOM / 源码 / CSS 断言。
+- 门禁：`node --check`、`node --test tests/frontend/*.test.mjs`、`python tools/check-design.py`、
+  `python tools/check-plugins.py`、`tools/check.ps1`。

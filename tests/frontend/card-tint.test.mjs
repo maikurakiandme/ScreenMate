@@ -342,7 +342,7 @@ test("关闭智能底色时的前景保护：亮壁纸 + 0% 切成深色字并�
 });
 
 
-test("亮底深字极性：插件暗色遮罩换成浅色、天气场景衰减（避免深字压在插件暗场景上）", () => {
+test("亮底深字极性：插件暗色遮罩换成浅色（避免深字压在暗遮罩上）", () => {
   const bright = {
     chromatic: false,
     primary: { h: 0, s: 0, v: 0.1 },
@@ -354,7 +354,7 @@ test("亮底深字极性：插件暗色遮罩换成浅色、天气场景衰减�
   const smart = tint.buildSmartTheme(bright, { opacityPercent: 0, defaultFill: DEFAULT_FILL });
   assert.equal(smart.lightText, false);
   assert.match(smart.vars["--surface-overlay"], /^rgba\(255, 255, 255/);
-  assert.equal(smart.vars["--wx-scene-opacity"], "0.6");
+  assert.equal(smart.vars["--wx-scene-opacity"], undefined, "天气场景已删（v13）→ 不再下发场景透明度变量");
 
   const neutral = tint.buildNeutralCardTheme(bright, {
     opacityPercent: 0,
@@ -363,7 +363,7 @@ test("亮底深字极性：插件暗色遮罩换成浅色、天气场景衰减�
   });
   assert.equal(neutral.lightText, false);
   assert.match(neutral.vars["--surface-overlay"], /^rgba\(255, 255, 255/);
-  assert.equal(neutral.vars["--wx-scene-opacity"], "0.6");
+  assert.equal(neutral.vars["--wx-scene-opacity"], undefined);
 
   const dark = tint.buildSmartTheme(samplePalettes[0], { opacityPercent: 90, defaultFill: DEFAULT_FILL });
   assert.equal(dark.lightText, true);

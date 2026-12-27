@@ -214,7 +214,7 @@ function boot({ settings, bridge, scenario, heights, size } = {}) {
     root: rootEl,
     settings: Object.assign({ locations: "自动定位", unit: "C", animations: true }, settings),
     size: size || { w: 688, h: 520 },
-    plugin: { id: "weather", name: "天气", version: "4.1.0" },
+    plugin: { id: "weather", name: "天气", version: "4.2.0" },
     theme: { providers: manifest.theme.providers },
     appearance: { performanceTier: "balanced", reducedMotion: false, highContrast: false, colorScheme: "dark" },
     bridge: bridge || makeBridge({ scenario }),
@@ -245,16 +245,6 @@ function boot({ settings, bridge, scenario, heights, size } = {}) {
 function settle(ms = 20) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
-// 交叉淡入淡出：天空 / 粒子各有 a、b 两个槽，当前可见的是带 is-on 的那个。
-function activeLayer(app, kind) {
-  for (const slot of ["a", "b"]) {
-    const el = app.weatherEl.querySelector(`.wx-${kind}-${slot}`);
-    if (el.classes.has("is-on")) return el;
-  }
-  return null;
-}
-
 /* ---- 用例 --------------------------------------------------------------- */
 
 test("主路径：实况 / 24h 温度曲线 / 7 天 / 场景（精简后只留三层）", async () => {
@@ -267,7 +257,11 @@ test("主路径：实况 / 24h 温度曲线 / 7 天 / 场景（精简后只留�
   assert.match(hero, /高/, "今日高温");
   assert.match(hero, /低/, "今日低温");
   assert.match(hero, /<svg/, "Hero 必须有天气图标（场景不是图标）");
-  assert.ok(!hero.includes("体感"), "体感温度不再显示（精简）");
+  assert.match(hero, /wx-hero-facts/, "次要信息行（体感 / 风级 / 放风筝图标）");
+  assert.match(hero, /体感[^<]*<\/span>23°/, "体感温度（fixture 24-1=23）作为次要信息显示");
+  assert.match(hero, /<span class="wx-wind-lv">3 级/, "风速以蒲福风级显示（12 km/h = 3 级）");
+  assert.match(hero, /wx-kite is-good/, "无降水 + 3 级风 → 适合放风筝");
+  assert.ok(!hero.includes("M4.4 20.4"), "适合时用不带斜线的风筝图标");
   assert.ok(!hero.includes("wx-brief"), "天气简报已删除");
   assert.ok(!hero.includes("wx-daylight"), "天光弧（日落圆环）已取消");
 
@@ -300,10 +294,194 @@ test("主路径：实况 / 24h 温度曲线 / 7 天 / 场景（精简后只留�
   assert.ok(!rootHtml.includes("wx-metrics"), "指标行已删除");
   assert.ok(!rootHtml.includes("wx-atmos"), "风 / 空气行已删除");
   assert.ok(!rootHtml.includes("wx-foot"), "页脚已删除");
+  assert.ok(!rootHtml.includes("wx-scene"), "v13：整卡场景动画层已删除");
+  assert.ok(!rootHtml.includes("wx-sky"), "v13：天空层已删除");
+  assert.ok(!rootHtml.includes("wx-fx"), "v13：粒子层已删除");
   const src = fs.readFileSync(pluginPath, "utf8");
-  for (const dead of ["fetchAir", "renderAtmos", "renderMetrics", "renderFoot", "briefOf", "daylightOf", "sunMarksOf", "wx-precip-bar", "wx-sunmark", "windsockSvg", "airGlyphSvg"]) {
+  for (const dead of [
+    "fetchAir", "renderAtmos", "renderMetrics", "renderFoot", "briefOf", "daylightOf", "sunMarksOf",
+    "wx-precip-bar", "wx-sunmark", "windsockSvg", "airGlyphSvg",
+    // v13 删除的场景动画能力
+    "sceneOf", "applyScene", "sceneSvg", "updateWindVisuals", "windParams", "cloudSvg", "rainTile",
+    "snowTile", "starsTile", "boltPath", "moonPhase", "lightningTick", "updateSkyEnd", "animationsOn",
+  ]) {
     assert.ok(!src.includes(dead), `删除能力的源码不应残留：${dead}`);
   }
+  const css = fs.readFileSync(path.join(repoRoot, "plugins", "weather", "style.css"), "utf8");
+  for (const dead of ["wx-scene", "wx-sky", "wx-fx", "wx-clip", "wx-cloud", "wx-rain", "wx-snow", "wx-stars", "wx-fog", "wx-aura", "wx-lightning", "wx-rainbow"]) {
+    assert.ok(!css.includes(dead), `样式里不应残留场景规则：${dead}`);
+  }
+  assert.ok(!/#[0-9A-Fa-f]{6}\b/.test(src), "插件 JS 里不得出现颜色字面量");
+});
+
+test("放风筝判断：风级窗口 / 降水 / 阵风 / 缺数据", async () => {
+  async function heroWith(mutate) {
+    const forecast = forecastFixture("clear-day");
+    mutate(forecast.current);
+    const app = boot({ bridge: makeBridge({ forecast }) });
+    await settle();
+    return app.weatherEl.querySelector(".wx-hero");
+  }
+
+  // 风级边界：12 km/h = 3 级（适合）；11 → 2 级（风太小）；29 → 5 级（风太大）。
+  const good = await heroWith((c) => { c.wind_speed_10m = 12; c.wind_gusts_10m = 30; });
+  assert.match(good.innerHTML, /3 级/);
+  assert.match(good.attrs["aria-label"], /适合放风筝/);
+
+  const light = await heroWith((c) => { c.wind_speed_10m = 11; c.wind_gusts_10m = 20; });
+  assert.match(light.innerHTML, /2 级/);
+  assert.match(light.innerHTML, /wx-kite is-bad/);
+  assert.ok(light.innerHTML.includes("M4.4 20.4"), "不适合用带斜线的风筝图标");
+  assert.match(light.innerHTML, /aria-label="不适合放风筝（风太小）"/);
+
+  const strong = await heroWith((c) => { c.wind_speed_10m = 29; c.wind_gusts_10m = 35; });
+  assert.match(strong.innerHTML, /5 级/);
+  assert.match(strong.innerHTML, /不适合放风筝（风太大）/);
+
+  const gusty = await heroWith((c) => { c.wind_speed_10m = 15; c.wind_gusts_10m = 45; });
+  assert.match(gusty.innerHTML, /3 级/);
+  assert.match(gusty.innerHTML, /不适合放风筝（阵风太强）/);
+
+  // 雨天（12 km/h 本在窗口内）→ 有降水 → 不适合。
+  const rainy = forecastFixture("rain-day");
+  const rainyApp = boot({ bridge: makeBridge({ scenario: "rain-day", forecast: rainy }) });
+  await settle();
+  const rainyHero = rainyApp.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.match(rainyHero, /不适合放风筝（有降水）/);
+
+  // 阵风边界：38 仍适合；39（蒲福 6 级起点）→ 阵风太强；缺阵风 → 不因阵风判不适合。
+  const gust38 = await heroWith((c) => { c.wind_speed_10m = 15; c.wind_gusts_10m = 38; });
+  assert.match(gust38.innerHTML, /wx-kite is-good/, "阵风 38 仍在窗口内");
+  const gust39 = await heroWith((c) => { c.wind_speed_10m = 15; c.wind_gusts_10m = 39; });
+  assert.match(gust39.innerHTML, /不适合放风筝（阵风太强）/, "阵风 39 = 6 级下限 → 不适合");
+  const gustNull = await heroWith((c) => { c.wind_speed_10m = 15; c.wind_gusts_10m = null; });
+  assert.match(gustNull.innerHTML, /wx-kite is-good/, "缺阵风不按 0 处理、也不误判不适合");
+
+  // 缺风速：整个风 / 风筝簇不显示（不写 0 级），体感仍显示。
+  const missing = await heroWith((c) => { c.wind_speed_10m = null; c.wind_gusts_10m = null; });
+  assert.ok(!missing.innerHTML.includes("wx-wind"), "缺风速不写 0 级");
+  assert.ok(!missing.innerHTML.includes("wx-kite"), "缺风速不画风筝图标");
+  assert.match(missing.innerHTML, /体感/, "体感仍显示");
+  assert.ok(!missing.innerHTML.includes("NaN"), "不出现 NaN");
+
+  // 缺体感：只隐藏体感项，风级仍显示（不显「体感 --°」占位）。
+  const noFeels = await heroWith((c) => { c.apparent_temperature = null; });
+  assert.ok(!noFeels.innerHTML.includes("wx-feels"), "缺体感整项不显示");
+  assert.match(noFeels.innerHTML, /wx-wind/, "风级不受影响");
+});
+
+test("蒲福风级分档：0/1、5/6、11/12、19/20、28/29、38/39 km/h 边界（逐档验证）", async () => {
+  async function levelAt(kmh) {
+    const forecast = forecastFixture("clear-day");
+    forecast.current.wind_speed_10m = kmh;
+    forecast.current.wind_gusts_10m = kmh; // 让阵风不干扰（3~4 级时 < 39）
+    const app = boot({ bridge: makeBridge({ forecast }) });
+    await settle();
+    const html = app.weatherEl.querySelector(".wx-hero").innerHTML;
+    const m = html.match(/wx-wind-lv">(\d+) 级/);
+    return m ? Number(m[1]) : null;
+  }
+  const table = [
+    [0, 0], [1, 1], [5, 1], [6, 2], [11, 2], [12, 3], [19, 3], [20, 4], [28, 4],
+    [29, 5], [38, 5], [39, 6], [50, 7], [90, 10],
+  ];
+  for (const [kmh, expect] of table) {
+    assert.equal(await levelAt(kmh), expect, `${kmh} km/h 应为 ${expect} 级`);
+  }
+  // 负值（坏的接口数据）按 0 级处理，不出现负数 / NaN。
+  const neg = await levelAt(-3);
+  assert.equal(neg, 0, "负风速按 0 级");
+});
+
+test("昼夜图标：夜间用月亮字形，白天用太阳字形", async () => {
+  const night = boot({ scenario: "clear-night" });
+  await settle();
+  const nightHero = night.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.match(nightHero, /M20 14\.4A8\.4/, "夜间 Hero 图标是月亮");
+  assert.match(night.weatherEl.querySelector(".wx-meta").innerHTML, /22:50 更新/, "夜间时间");
+
+  const day = boot({ scenario: "clear-day" });
+  await settle();
+  assert.match(day.weatherEl.querySelector(".wx-hero").innerHTML, /<circle cx="12" cy="12" r="4"/, "白天 Hero 图标是太阳");
+});
+
+test("天气码映射：WMO 码 → 现象文字与字形（表驱动，含全部雪码）", async () => {
+  // code 来自 fixtures 的真实 WMO 码表：71/73/75/77 小雪/中雪/大雪/米雪，85/86 阵雪，61/63/65 小雨/中雨/大雨
+  const table = [
+    [0, "晴", "sun"],
+    [1, "大致晴朗", "suncloud"],
+    [2, "多云", "suncloud"],
+    [3, "阴", "cloud"],
+    [45, "有雾", "fog"],
+    [48, "雾凇", "fog"],
+    [51, "毛毛雨", "drizzle"],
+    [53, "细毛毛雨", "drizzle"],
+    [55, "浓毛毛雨", "drizzle"],
+    [56, "冻毛毛雨", "sleet"],
+    [57, "强冻毛毛雨", "sleet"],
+    [61, "小雨", "rain"],
+    [63, "中雨", "rain"],
+    [65, "大雨", "rain"],
+    [66, "冻雨", "sleet"],
+    [67, "强冻雨", "sleet"],
+    [71, "小雪", "snow"],
+    [73, "中雪", "snow"],
+    [75, "大雪", "snow"],
+    [77, "米雪", "snow"],
+    [80, "阵雨", "rain"],
+    [81, "强阵雨", "rain"],
+    [82, "暴雨", "rain"],
+    [85, "阵雪", "snow"],
+    [86, "强阵雪", "snow"],
+    [95, "雷阵雨", "storm"],
+    [96, "雷阵雨伴冰雹", "storm"],
+    [99, "强雷阵雨伴冰雹", "storm"],
+  ];
+  for (const [code, label, glyph] of table) {
+    const forecast = forecastFixture("clear-day");
+    forecast.current.weather_code = code;
+    const app = boot({ bridge: makeBridge({ forecast }) });
+    await settle();
+    assert.equal(app.def.look.label, label, `code ${code} 现象文字`);
+    assert.equal(app.def.look.glyph, glyph, `code ${code} 字形`);
+  }
+  // 雷暴夜间字形仍是 storm；未知码兜底为云字形 + 「未知」。
+  const storm = boot({ scenario: "storm-night" });
+  await settle();
+  assert.equal(storm.def.look.label, "雷阵雨");
+  assert.equal(storm.def.look.glyph, "storm");
+  const unknown = boot({ scenario: "unknown" });
+  await settle();
+  assert.equal(unknown.def.look.label, "未知", "未知码显示「未知」");
+  assert.equal(unknown.def.look.glyph, "cloud", "未知码兜底为阴天字形（不抛错）");
+  assert.match(unknown.weatherEl.querySelector(".wx-hero").innerHTML, /未知/);
+});
+
+test("旧配置兼容：settings 里残留 animations 键被安全忽略（不影响渲染）", async () => {
+  const app = boot({ settings: { locations: "自动定位", unit: "C", animations: false } });
+  await settle();
+  const hero = app.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.match(hero, /24/, "温度照常显示");
+  assert.match(hero, /不时|晴|多云|雨|雪|雾|阴/, "现象照常显示");
+  assert.match(hero, /体感/, "体感行照常显示");
+  assert.ok(!app.weatherEl.classes.has("static"), "不再有场景的 static 降级类");
+  const src = fs.readFileSync(pluginPath, "utf8");
+  for (const dead of ["animations", "requestAnimationFrame", "addEventListener", "MutationObserver", "ResizeObserver", "setTimeout"]) {
+    assert.ok(!src.includes(dead), `不应残留运行时场景机制：${dead}`);
+  }
+});
+
+test("色调来自 manifest theme.providers（图标 tint / 7 天温标）", async () => {
+  const app = boot({ scenario: "clear-day" });
+  await settle();
+  const sunAccent = manifest.theme.providers.sun.accent;
+  const hero = app.weatherEl.querySelector(".wx-hero").innerHTML;
+  assert.ok(hero.includes("color:" + sunAccent), "晴天图标用默认主题的 sun 色调（manifest provider）");
+  assert.ok(manifest.theme.providers["temp-cool"] && manifest.theme.providers["temp-warm"], "7 天温标仍需冷暖两色");
+  for (const dead of ["sky-day", "sky-night", "sky-dusk", "sky-overcast", "sky-rain", "sky-snow", "sky-storm", "moon", "rainbow"]) {
+    assert.equal(manifest.theme.providers[dead], undefined, `场景专用 provider 已清理：${dead}`);
+  }
+  assert.ok(!manifest.settings.some((x) => x.key === "animations"), "「天气动画」设置项已删除");
 });
 
 test("顶栏：地点名常驻（单地点也显示）+ 当地时间", async () => {
@@ -313,88 +491,6 @@ test("顶栏：地点名常驻（单地点也显示）+ 当地时间", async () 
   const meta = app.weatherEl.querySelector(".wx-meta").innerHTML;
   assert.match(meta, /青羊区/, "单地点也要显示地点名");
   assert.match(meta, /13:50 更新/, "更新时间用当地时间");
-});
-
-test("昼夜边界：夜间无太阳有月亮；黄昏有暖色日盘", async () => {
-  const night = boot({ scenario: "clear-night" });
-  await settle();
-  assert.equal(night.def.scene.night, true, "夜间");
-  assert.equal(night.def.scene.sun, 0, "夜间不画太阳");
-  assert.equal(night.def.scene.moon, 1, "夜间画月亮");
-  assert.match(night.weatherEl.querySelector(".wx-meta").innerHTML, /22:50 更新/, "夜间时间");
-
-  const dusk = boot({ scenario: "dusk" });
-  await settle();
-  assert.equal(dusk.def.scene.dusk, true, "黄昏");
-  assert.equal(dusk.def.scene.sun, 1, "黄昏有太阳");
-});
-
-test("天气码映射：雨 / 雪 / 雨夹雪 / 雷暴 / 未知码全覆盖", async () => {
-  const rain = boot({ scenario: "rain-day" });
-  await settle();
-  assert.equal(rain.def.scene.rain, 2, "中雨 → 雨强 2 档");
-  assert.equal(rain.def.scene.snow, 0, "雨没有雪");
-
-  const snow = boot({ scenario: "snow-day" });
-  await settle();
-  assert.equal(snow.def.scene.snow, 2, "中雪 → 雪强 2 档");
-  assert.equal(snow.def.scene.rain, 0, "雪没有雨");
-
-  const sleet = boot({ scenario: "sleet" });
-  await settle();
-  assert.equal(sleet.def.scene.family, "sleet", "冻雨 → 雨夹雪族");
-  assert.ok(sleet.def.scene.rain > 0 && sleet.def.scene.snow > 0, "雨夹雪同时有雨有雪");
-
-  const storm = boot({ scenario: "storm-night" });
-  await settle();
-  assert.equal(storm.def.scene.storm, 1, "雷暴");
-  assert.equal(storm.def.scene.rain, 3, "暴雨 → 雨强 3 档");
-
-  const unknown = boot({ scenario: "unknown" });
-  await settle();
-  assert.equal(unknown.def.scene.family, "cloudy", "未知天气码兜底为阴天（不抛错）");
-  assert.match(unknown.weatherEl.querySelector(".wx-hero").innerHTML, /未知/, "未知码显示「未知」");
-});
-
-test("场景色来自 manifest theme.providers（JS 源码零颜色字面量）", async () => {
-  const app = boot({ scenario: "clear-day" });
-  await settle();
-
-  const sky = activeLayer(app, "sky").style.backgroundImage;
-  assert.ok(sky && sky.includes("linear-gradient"), "天空渐变由 JS 注入（活动天空层）");
-  assert.ok(sky.includes("radial-gradient"), "天光洗染 / 光源辉光是大椭圆径向渐变");
-  assert.match(sky, /rgba|#/, "渐变使用注入的颜色");
-  assert.match(sky, /00 78%\)/, "天光渐变渐隐到透明（不画不透明天空板）");
-
-  const rootHtml = app.rootEl.innerHTML;
-  assert.ok(!rootHtml.includes("wx-scrim"), "不再用整卡压暗遮罩（天空只是光，底板是宿主玻璃）");
-  const css = fs.readFileSync(path.join(repoRoot, "plugins", "weather", "style.css"), "utf8");
-  assert.ok(!css.includes("wx-scrim"), "样式里也没有 .wx-scrim 残留");
-
-  const source = fs.readFileSync(pluginPath, "utf8");
-  assert.ok(!/#[0-9A-Fa-f]{6}\b/.test(source), "插件 JS 里不得出现颜色字面量");
-});
-
-test("场景形状不被拉伸：云是等比 SVG，雨雪是固定像素瓦片", async () => {
-  const app = boot({ scenario: "rain-day" });
-  await settle();
-
-  const fx = activeLayer(app, "fx").innerHTML;
-  assert.match(fx, /wx-rain/, "有雨层");
-  assert.match(fx, /background-size:480px 56px/, "雨丝瓦片按固定像素平铺（不随卡片拉伸）");
-  assert.match(fx, /wx-cloud-inner/, "云纱是等比 SVG");
-  assert.ok(!/preserveAspectRatio="none"/.test(fx), "场景里没有非等比缩放的 SVG");
-
-  const clear = boot({ scenario: "clear-day" });
-  await settle();
-  const clearFx = activeLayer(clear, "fx").innerHTML;
-  assert.match(clearFx, /wx-aura/, "有日月时有光源呼吸圈");
-
-  const storm = boot({ scenario: "storm-night" });
-  await settle();
-  const stormFx = activeLayer(storm, "fx").innerHTML;
-  assert.match(stormFx, /viewBox="0 0 240 84"/, "云纱有固定比例 viewBox");
-  assert.match(stormFx, /wx-lightning/, "雷暴闪电是等比 SVG");
 });
 
 test("多地点（places 数组）：其他地点集中到专属块，含图标/现象/温度/高低温", async () => {
@@ -626,18 +722,6 @@ test("网络全挂：错误态不空屏", async () => {
   assert.match(app.weatherEl.querySelector(".wx-hero").innerHTML, /暂时拿不到天气/, "错误态占位");
 });
 
-test("雷暴：闪电随机节奏走一次性 class（dispose 清理）", async () => {
-  const app = boot({ scenario: "storm-night" });
-  await settle();
-
-  const tick = app.intervals[0].fn;
-  tick();
-  assert.ok(app.weatherEl.classes.has("flashing"), "tick 触发闪光");
-
-  app.pendingTimers.forEach((fn) => fn()); // 620ms 一次性定时器
-  assert.ok(!app.weatherEl.classes.has("flashing"), "闪光结束后摘掉 class");
-});
-
 test("降级不塌缩：宿主给的高度接近自然高度时保持完整布局", async () => {
   // 网格模式：宿主按插件上报的自然高度给 iframe → bodyH ≈ 自然高度。
   const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
@@ -770,13 +854,10 @@ test("长地点名：顶栏不撑破布局", async () => {
 test("缺数据：字段缺失时显「—」不写 0、不抛错", async () => {
   const base = forecastFixture("clear-day");
   base.current.temperature_2m = null;
-  base.current.relative_humidity_2m = null;
-  base.current.pressure_msl = null;
+  base.current.apparent_temperature = null;
   base.current.wind_speed_10m = null;
-  base.current.wind_direction_10m = null;
   base.current.wind_gusts_10m = null;
-  base.hourly.visibility = base.hourly.visibility.map(() => null);
-  base.hourly.uv_index = base.hourly.uv_index.map(() => null);
+  base.current.weather_code = null;
   const app = boot({ bridge: makeBridge({ forecast: base }) });
   await settle();
 
@@ -802,98 +883,6 @@ test("跨午夜：逐时序列跨日仍连续且不报错", async () => {
   assert.match(hoursEl.attrs["aria-label"], /01时/, "跨到 01 时（跨午夜连续）");
   assert.match(hours, /04时/, "刻度跨午夜到次日");
   assert.match(hours, /wx-chart-line/, "跨午夜仍正常出曲线");
-});
-
-test("月相几何：亮面比例与相位一致（栅格化实测）", async () => {
-  // 月相路径是手写弧线，极易画反（亮面变暗面）。这里在 Node 里用采样验证：
-  // 把路径按极坐标采样，判断亮面落在哪一侧、朝哪边凸。
-  const src = fs.readFileSync(pluginPath, "utf8");
-  const m = src.match(/function moonPhasePath\(r, phase\) \{[\s\S]*?\n  \}/);
-  assert.ok(m, "能找到月相路径函数");
-  const fn = new Function(m[0] + " return moonPhasePath;")();
-
-  // 满月（phase=0.5）：亮面 = 整个盘 → 路径应覆盖整个圆。
-  const full = fn(20, 0.5);
-  assert.match(full, /^M0 -20A20 20 0 0 0 0 20/, "满月的明暗界取左半圆（亮面在左）");
-
-  // 新月（phase=0）：亮面 = 0 → 终止线与明暗界重合（路径退化）。
-  assert.match(fn(20, 0), /Z$/, "新月路径闭合");
-
-  // 上弦（phase=0.25）：终止线是直线（a=0）→ 路径含 L。
-  assert.match(fn(20, 0.25), /L0 -20/, "上弦的终止线是直线（半圆）");
-
-  // 上下弦的亮面方向相反（弧的 sweep 相反）。
-  const waxing = fn(20, 0.25);
-  const waning = fn(20, 0.75);
-  assert.notEqual(waxing, waning, "上下弦的亮面方向不同");
-});
-
-test("风感联动：风向决定云/雨/雪方向，风速影响动画节奏", async () => {
-  // 东风（90°）：风从东边来 → 横向风向左、云反向漂、雪向左摆。
-  const east = forecastFixture("rain-day");
-  east.current.wind_direction_10m = 90;
-  east.current.wind_speed_10m = 30;
-  east.current.wind_gusts_10m = 45;
-  const eastApp = boot({ scenario: "rain-day", bridge: makeBridge({ scenario: "rain-day", forecast: east }) });
-  await settle();
-  assert.ok(eastApp.def.scene.windHorizontal < -0.9, "东风 → 横向风向左");
-  assert.ok(eastApp.def.scene.windStrength > 0.8, "大风 → 风强接近 1");
-  const eastFx = activeLayer(eastApp, "fx").innerHTML;
-  assert.match(eastFx, /--wx-cloud-dir:reverse/, "东风 → 云反向漂");
-  assert.match(eastFx, /--wx-rain-k:0\.\d+/, "雨速随强风加快");
-  const eastDur = Number((eastFx.match(/--wx-cloud-dur:(\d+)s/) || [])[1]);
-  assert.ok(eastDur > 0 && eastDur < 140, `强风时云更快（实际 ${eastDur}s）`);
-
-  // 西风（270°）：风从西边来 → 横向风向右、云正常方向漂。
-  const west = forecastFixture("rain-day");
-  west.current.wind_direction_10m = 270;
-  west.current.wind_speed_10m = 30;
-  west.current.wind_gusts_10m = 45;
-  const westApp = boot({ scenario: "rain-day", bridge: makeBridge({ scenario: "rain-day", forecast: west }) });
-  await settle();
-  assert.ok(westApp.def.scene.windHorizontal > 0.9, "西风 → 横向风向右");
-  const westFx = activeLayer(westApp, "fx").innerHTML;
-  assert.match(westFx, /--wx-cloud-dir:normal/, "西风 → 云正常方向漂");
-
-  // 雨丝瓦片带斜向（tile 的 svg data URI 东西风不同 → 倾角相反）。
-  const tileOf = (html) => (html.match(/wx-rain-0[^]*?background-image:url\('([^']+)'\)/) || [])[1];
-  assert.ok(tileOf(eastFx) && tileOf(westFx), "找到雨丝瓦片");
-  assert.notEqual(tileOf(eastFx), tileOf(westFx), "东风 / 西风 → 雨丝斜向不同");
-
-  // 小雪：东风 → 横向摆动为负（向左）。
-  const snow = forecastFixture("snow-day");
-  snow.current.wind_direction_10m = 90;
-  snow.current.wind_speed_10m = 25;
-  snow.current.wind_gusts_10m = 35;
-  const snowApp = boot({ scenario: "snow-day", bridge: makeBridge({ scenario: "snow-day", forecast: snow }) });
-  await settle();
-  const snowFx = activeLayer(snowApp, "fx").innerHTML;
-  assert.match(snowFx, /--wx-sway-x:-\d+\.\d+em/, "东风 → 雪向左摆");
-  assert.ok(!/--wx-sway-x:\+?\.5[0-9]em/.test(snowFx), "摆动幅度随风变大");
-});
-
-test("reduced-motion：静态类 + 无闪电", async () => {
-  const app = boot({ scenario: "storm-night" });
-  await settle();
-  app.ctx.appearance.reducedMotion = true;
-  app.def.onAppearanceChanged.call(app.def);
-  assert.ok(app.weatherEl.classes.has("static"), "reduced-motion → static 类");
-
-  const tick = app.intervals[0].fn;
-  tick();
-  assert.ok(!app.weatherEl.classes.has("flashing"), "静态模式下不打闪");
-});
-
-test("saver / 高对比度：降级类正确挂上", async () => {
-  const app = boot({ scenario: "storm-night" });
-  await settle();
-  app.ctx.appearance.performanceTier = "saver";
-  app.def.onAppearanceChanged.call(app.def);
-  assert.ok(app.weatherEl.classes.has("saver"), "saver 类");
-
-  app.ctx.appearance.highContrast = true;
-  app.def.onAppearanceChanged.call(app.def);
-  assert.ok(app.weatherEl.classes.has("hc"), "高对比度类");
 });
 
 test("其他地点：删掉点击切换逻辑（源码无 click 监听 / 无 active 写回）", async () => {
@@ -933,44 +922,3 @@ test("7 天竖条：当日温区在全周温标里的位置与高度（低温在
   assert.match(days, /wx-day-info[^]*wx-day-pop/, "左侧信息列含降水概率");
 });
 
-test("场景切换：交叉淡入淡出（旧层保留淡出、新层切 is-on）；同场景只更新风况不换层", async () => {
-  const app = boot({ scenario: "clear-day" });
-  await settle();
-
-  const fxBefore = activeLayer(app, "fx");
-  assert.equal(fxBefore, app.weatherEl.querySelector(".wx-fx-a"), "首次场景写在 a 层");
-  assert.ok(activeLayer(app, "sky"), "天空层也是双槽切换");
-  const oldHtml = fxBefore.innerHTML;
-  assert.match(oldHtml, /wx-sun|wx-cloud|wx-stars/, "旧场景内容存在");
-
-  // 模拟 10 分钟后刷新：天气从晴变成中雨 → 换层，旧层保留内容（淡出）。
-  const base = app.ctx.bridge;
-  const originalCall = base.call.bind(base);
-  let forecast = forecastFixture("rain-day");
-  base.call = (method, params) => {
-    const url = (params && params.url) || "";
-    if (url.includes("api.open-meteo.com")) {
-      return Promise.resolve({ ok: true, body: JSON.stringify(forecast) });
-    }
-    return originalCall(method, params);
-  };
-  app.def.entries.forEach((e) => (e.at = 0));
-  const tick = app.intervals[0].fn;
-  for (let i = 0; i < 30; i++) tick();
-  await settle(40);
-
-  const fxAfter = activeLayer(app, "fx");
-  assert.equal(fxAfter, app.weatherEl.querySelector(".wx-fx-b"), "新场景写到 b 层并切 is-on");
-  assert.match(fxAfter.innerHTML, /wx-rain/, "新层是雨天场景");
-  assert.ok(!fxBefore.classes.has("is-on"), "旧层摘掉 is-on（CSS 淡出）");
-  assert.equal(fxBefore.innerHTML, oldHtml, "旧层内容保留到淡出结束");
-
-  // 同一场景只变风速：不换层（保留动画相位），仍停在 b 层。
-  forecast = forecastFixture("rain-day");
-  forecast.current.wind_speed_10m = 22;
-  forecast.current.wind_gusts_10m = 40;
-  app.def.entries.forEach((e) => (e.at = 0));
-  for (let i = 0; i < 30; i++) tick();
-  await settle(40);
-  assert.equal(activeLayer(app, "fx"), app.weatherEl.querySelector(".wx-fx-b"), "同场景刷新不换层");
-});

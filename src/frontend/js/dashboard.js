@@ -165,7 +165,6 @@
     "--success",
     "--info",
     "--surface-overlay",
-    "--wx-scene-opacity",
   ];
 
   // 语义色 / 文字 token 的基准值来自 tokens.css（只读一次，避免读到上一轮运行时改写值）。

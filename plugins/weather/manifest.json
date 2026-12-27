@@ -3,9 +3,9 @@
   "name": "天气",
   "icon": "🌤",
   "iconGlyph": "E706",
-  "description": "实况、24 小时温度趋势与未来 7 天预报；整卡天气场景随真实天气变化",
+  "description": "实况（体感温度、风级与放风筝指引）、24 小时温度趋势与未来 7 天预报",
   "author": "ScreenMate",
-  "version": "4.1.0",
+  "version": "5.0.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
@@ -14,8 +14,7 @@
   "tags": [
     "天气",
     "预报",
-    "空气质量",
-    "动画"
+    "空气质量"
   ],
   "size": {
     "w": 2,
@@ -30,50 +29,10 @@
   ],
   "theme": {
     "providers": {
-      "sky-day": {
-        "name": "白日天空",
-        "accent": "#2E5E96",
-        "accentTo": "#9CC6E8"
-      },
-      "sky-dusk": {
-        "name": "暮色天空",
-        "accent": "#2B3358",
-        "accentTo": "#E89A6B"
-      },
-      "sky-night": {
-        "name": "夜空",
-        "accent": "#0A1226",
-        "accentTo": "#2A4374"
-      },
-      "sky-overcast": {
-        "name": "阴天",
-        "accent": "#323A46",
-        "accentTo": "#7A8794"
-      },
-      "sky-rain": {
-        "name": "雨天",
-        "accent": "#28323F",
-        "accentTo": "#6A8093"
-      },
-      "sky-snow": {
-        "name": "雪天",
-        "accent": "#3A5268",
-        "accentTo": "#B4C8D8"
-      },
-      "sky-storm": {
-        "name": "雷暴",
-        "accent": "#151A26",
-        "accentTo": "#434D64"
-      },
       "sun": {
         "name": "日光",
         "accent": "#FFD27D",
         "accentTo": "#FF9E4F"
-      },
-      "moon": {
-        "name": "月光",
-        "accent": "#E4ECFA",
-        "accentTo": "#98AED9"
       },
       "cloud": {
         "name": "云层",
@@ -99,11 +58,6 @@
         "name": "闪电",
         "accent": "#FFF6CC",
         "accentTo": "#BFD9FF"
-      },
-      "rainbow": {
-        "name": "彩虹",
-        "accent": "#E85D75",
-        "accentTo": "#5D9BE8"
       },
       "temp-cool": {
         "name": "低温端",
@@ -142,13 +96,6 @@
         "C": "摄氏度（°C）",
         "F": "华氏度（°F）"
       }
-    },
-    {
-      "key": "animations",
-      "type": "boolean",
-      "label": "天气动画",
-      "description": "按当前天气在卡片背景播放天空、云、雨、雪、雷电等氛围动画；关掉后只保留静态场景。",
-      "default": true
     }
   ]
 }
