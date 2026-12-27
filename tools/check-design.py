@@ -178,6 +178,8 @@ RUNTIME_CSS_VARS = {
     "wx-daylight",                    # 天光弧的日 / 月光色（manifest theme.providers → JS 注入）
     "wx-fog-dur", "wx-fog-dir",
     "wx-rain-k", "wx-sway-x",
+    # 天气插件 7 天温标条：全周温区里的起始位置 / 跨度（百分比，JS 写入）
+    "wx-day-lo", "wx-day-span",
     # 时间（时钟 + 月历合并）插件的调色板（manifest theme.providers → JS 注入到插件根节点）
     "ck-case", "ck-case-edge", "ck-flap-top", "ck-flap-bottom", "ck-hinge",
     "ck-ink", "ck-ink-muted", "ck-accent", "ck-on-accent",

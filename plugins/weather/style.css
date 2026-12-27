@@ -67,15 +67,14 @@
 }
 
 /* Hero：天气图标 + 巨大温度 + 现象 / 体感 / 高低温。
-   flex: 1 0 auto = 可增长、不压缩（卡片变高时天区变高；变矮时宁可丢数据块也不挤 Hero）。
-   内容底对齐 → 大温度始终坐在数据区上方（天区与信息区的交界）。 */
+   v14：Hero 不再吃富余高度、也不再底对齐 —— 场景底板删掉后「上拉一段空白再把内容压到底」
+   就是卡片上半部那个大洞的来历。现在 Hero 紧接顶栏，富余高度分给下面的 24h 曲线与 7 天列表。 */
 .wx-hero {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   min-width: 0;
-  padding-bottom: var(--space-8);
+  padding: var(--space-16) 0 var(--space-8);
 }
 
 .wx-hero-main {
@@ -213,9 +212,10 @@
   padding: var(--space-20) 0;
 }
 
-/* 数据区（天区之下） */
+/* 数据区：可增长 → 卡片富余高度在「24h 曲线」与「7 天列表」之间等分（自然高度不变，
+   网格模式下宿主仍按自然高度给 iframe；自由布局的大卡片才会被撑开）。 */
 .wx-data {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
@@ -223,11 +223,26 @@
   overflow: hidden;
 }
 
-.wx-places,
-.wx-hours,
-.wx-days {
+/* 其他地点块：自然高度、不参与拉伸。 */
+.wx-places {
   flex: none;
   min-height: 0;
+}
+
+/* 24h 与 7 天都是可增长块：自然高度由内部内容决定（曲线 72 / 7 行内容高），富余高度等分。
+   曲线设上限（24h 曲线与它所在块都限高）：超高卡（竖屏 / 自由布局拉到 1500+）不再把曲线
+   无限拉成一张大图 —— 多出来的高度全给 7 天行等分（它没有上限，永远能接住）。 */
+.wx-hours,
+.wx-days {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.wx-hours {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--space-48) * 5 + var(--space-24));
 }
 
 .wx-places.is-off,
@@ -351,10 +366,23 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 24 小时曲线：只有温度曲线 + 渐变面积 + 现在圆点 + 刻度标签（高 72px）。 */
+/* 24 小时曲线：温度曲线 + 渐变面积 + 现在圆点 + 刻度标签（自然总高 72px）。
+   卡片变高时只有绘图区长高（曲线纵向拉开），刻度行固定钉在底部 —— 否则标签下面
+   会留出一大段空白（标签按 chart 高度百分比定位）。 */
 .wx-chart {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1 1 auto;
   height: calc(var(--space-48) + var(--space-8) + var(--space-16));
+  max-height: calc(var(--space-48) * 5);
+}
+
+.wx-chart-plot {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .wx-chart-svg {
@@ -397,8 +425,9 @@
 }
 
 .wx-chart-labels {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  flex: none;
+  height: var(--space-16);
   pointer-events: none;
   font-size: var(--font-size-caption);
   line-height: 1.25;
@@ -407,7 +436,7 @@
 
 .wx-tick {
   position: absolute;
-  top: 58%;
+  top: 0;
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-4);
@@ -437,8 +466,10 @@
   color: var(--text-tertiary);
 }
 
-/* 7 天：横向 7 格，每格左右式（左：星期 + 天气图标 + 降水概率；
-   右：全周公共温标的竖条 + 高/低温数字）。竖条位置直接看出冷热与相对变化。 */
+/* 7 天（v14）：竖向 7 行，每行从左到右 = 星期 / 图标 / 降水概率 / 全周公共温标横条 /
+   低温 高温。横条位置与长度直接看出冷热与全周走势（左冷右暖、低温在左端）。
+   旧版是 7 列的左右式（窄卡改 4+3 两行）—— 7 天块在竖卡里只占底部一条，上方全空。
+   行高随富余高度等分（grid-auto-rows: 1fr），自然高度仍是内容高度。 */
 .wx-days {
   display: flex;
   flex-direction: column;
@@ -448,29 +479,32 @@
 
 .wx-day-list {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  column-gap: var(--space-8);
-  row-gap: var(--space-8);
+  grid-auto-rows: minmax(0, 1fr);
+  row-gap: var(--space-4);
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
 }
 
 .wx-day {
-  display: flex;
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: 2.8em var(--icon-size-x-large) 3.2em minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-6);
+  column-gap: var(--space-8);
   min-width: 0;
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
+  min-height: var(--space-32);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
   font-variant-numeric: tabular-nums;
 }
 
+/* 行式里 info / vwrap 只做分组（DOM 结构不变）→ display: contents 让五个子项直接落进网格列。 */
+.wx-day-info,
+.wx-day-vwrap {
+  display: contents;
+}
+
 .wx-day-info {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -482,6 +516,7 @@
   text-overflow: ellipsis;
 }
 
+
 .wx-day.is-today .wx-day-name {
   color: var(--text-primary);
   font-weight: var(--font-weight-semi-bold);
@@ -489,6 +524,7 @@
 
 .wx-day-glyph {
   display: inline-flex;
+  align-items: center;
   color: var(--text-secondary);
 }
 
@@ -497,24 +533,17 @@
 }
 
 .wx-day-glyph .wx-glyph-svg {
-  width: var(--icon-size-large);
-  height: var(--icon-size-large);
+  width: var(--icon-size-x-large);
+  height: var(--icon-size-x-large);
 }
 
-.wx-day-vwrap {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: var(--space-4);
-  flex: none;
-}
-
-/* 全周公共温标：底槽 = 整周温区，实心段 = 当天 [最低, 最高]（低温在下、高温在上）。 */
+/* 全周公共温标横条：底槽 = 整周温区，实心段 = 当天 [最低, 最高]（低温在左、高温在右）。
+   位置与长度由 JS 写 CSS 变量（--wx-day-lo / --wx-day-span）→ 竖式 / 横式共用同一份数据。 */
 .wx-day-vbar {
   position: relative;
   display: block;
-  width: var(--space-6);
-  height: calc(var(--space-48) + var(--space-8));
+  height: var(--space-8);
+  min-width: 0;
   border-radius: var(--radius-circular);
   background: var(--stroke-subtle);
   overflow: hidden;
@@ -522,27 +551,35 @@
 
 .wx-day-vfill {
   position: absolute;
-  left: 0;
-  right: 0;
-  min-height: var(--space-2);
+  top: 0;
+  bottom: 0;
+  left: var(--wx-day-lo);
+  width: var(--wx-day-span);
+  min-width: var(--space-2);
   border-radius: var(--radius-circular);
 }
 
 .wx-day-vnums {
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  height: calc(var(--space-48) + var(--space-8));
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-6);
   line-height: 1;
+  white-space: nowrap;
+}
+
+.wx-day-low,
+.wx-day-high {
+  flex: none;
+  min-width: 2.2em;
+  text-align: right;
 }
 
 .wx-day-low {
-  flex: none;
   color: var(--text-tertiary);
 }
 
 .wx-day-high {
-  flex: none;
   color: var(--text-primary);
   font-weight: var(--font-weight-semi-bold);
 }
@@ -550,11 +587,9 @@
 .wx-day-pop {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: 1em;
+  justify-content: flex-start;
+  gap: var(--space-4);
   color: var(--text-tertiary);
-  font-size: var(--font-size-caption);
   white-space: nowrap;
 }
 
@@ -569,18 +604,11 @@
 
 /* ---- 宽度降级（@container；越窄越先丢次要信息）------------------------- */
 
-/* 左右式 7 天每格需要约 60px（左信息 + 右竖条与数字）：
-   窄于 46em（≈736px，含竖放的 487px 真机卡）就改 2 行（4+3），不再挤成 7 列。 */
-@container (max-width: 46em) {
-  .wx-day-list {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-/* 窄卡：7 天改 3 列；其他地点收起高低温；刻度只留时间（收起温度）；收起高低温标。 */
+/* 窄卡：7 天行距收紧（列还是五列）；其他地点收起高低温；刻度只留时间（收起温度）。 */
 @container (max-width: 22em) {
-  .wx-day-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .wx-day {
+    grid-template-columns: 2.4em var(--icon-size-x-large) 2.8em minmax(0, 1fr) auto;
+    column-gap: var(--space-6);
   }
 
   .wx-prow-hl {
@@ -592,7 +620,7 @@
   }
 }
 
-/* 很窄：图表隐藏；7 天改 2 列；其他地点收起现象文字。 */
+/* 很窄：图表隐藏；7 天收起降水概率列（温标条更宽）；其他地点收起现象文字。 */
 @container (max-width: 14em) {
   .wx-hours {
     display: none;
@@ -602,8 +630,18 @@
     display: none;
   }
 
+  .wx-day {
+    grid-template-columns: 2.4em var(--icon-size-x-large) minmax(0, 1fr) auto;
+    column-gap: var(--space-4);
+    min-height: var(--space-24);
+  }
+
   .wx-day-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--space-2);
+  }
+
+  .wx-day-pop {
+    display: none;
   }
 
   .wx-hilo {

@@ -18,14 +18,15 @@ const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "plugins", "weat
 
 /* ---- 假 DOM -------------------------------------------------------------- */
 
-// 假 DOM 里各段的默认高度（v4 的布局判定依赖 getBoundingClientRect）。
-// 数值取自真实渲染的量级：顶栏 20 / Hero 110 / 24h 130 / 7天 104 / 风与空气 20 / 指标 18 / 页脚 16。
+// 假 DOM 里各段的默认高度（布局判定依赖 getBoundingClientRect）。
+// 数值取自真实渲染的量级（v14）：顶栏 20 / Hero 132 / 24h 94（标题 + 72 高曲线）/ 7 天 214
+// （标题 + 7 行 × 24 + 行距 4）/ 其他地点 48。
 const DEFAULT_HEIGHTS = {
   ".wx-meta": 20,
-  ".wx-hero": 110,
+  ".wx-hero": 132,
   ".wx-places": 48,
-  ".wx-hours": 130,
-  ".wx-days": 104,
+  ".wx-hours": 94,
+  ".wx-days": 214,
 };
 
 function fakeEl(name = "") {
@@ -273,6 +274,7 @@ test("主路径：实况 / 24h 温度曲线 / 7 天 / 场景（精简后只留�
   assert.match(hours, /wx-tick-temp/, "刻度带该时刻温度（曲线可读）");
   assert.match(hours, /wx-now-dot/, "当前时刻圆点");
   assert.match(hours, /wx-chart-labels/, "刻度标签与曲线共用图表空间（图内标签层）");
+  assert.match(hours, /wx-chart-plot/, "v14：曲线与圆点在绘图区，刻度行独立在下方（富余高度只给绘图区）");
   assert.ok(!hours.includes("wx-chart-axis"), "没有图下方独立刻度条");
   assert.ok(!hours.includes("wx-precip-bar"), "不再画降水概率柱");
   assert.ok(!hours.includes("wx-sunmark"), "不再画日出日落竖线");
@@ -281,14 +283,15 @@ test("主路径：实况 / 24h 温度曲线 / 7 天 / 场景（精简后只留�
 
   const days = app.weatherEl.querySelector(".wx-days").innerHTML;
   assert.match(days, /今天/, "7 天预报");
-  assert.match(days, /wx-day-info/, "左右式：左侧信息列");
-  assert.match(days, /wx-day-vwrap/, "左右式：右侧竖条列");
-  assert.match(days, /wx-day-vbar/, "竖条温标");
-  assert.match(days, /wx-day-vfill/, "竖条填充段 = 当日温区");
+  assert.match(days, /wx-day-info/, "左侧信息列（行式里为 display:contents 的分组）");
+  assert.match(days, /wx-day-vwrap/, "右侧温标条与数字列");
+  assert.match(days, /wx-day-vbar/, "温标条");
+  assert.match(days, /wx-day-vfill/, "温标条填充段 = 当日温区");
   assert.match(days, /全周/, "7 天标题写明全周公共温区");
   assert.match(days, /wx-day-low/, "低温数字");
   assert.match(days, /wx-day-high/, "高温数字");
   assert.ok(!days.includes("wx-day-scale"), "不用旧的横向温区条");
+  assert.equal((days.match(/class="wx-day-pop"/g) || []).length, 7, "降水概率列恒定占位（7 行各一个，没有的给空元素）");
 
   const rootHtml = app.rootEl.innerHTML;
   assert.ok(!rootHtml.includes("wx-metrics"), "指标行已删除");
@@ -724,29 +727,29 @@ test("网络全挂：错误态不空屏", async () => {
 
 test("降级不塌缩：宿主给的高度接近自然高度时保持完整布局", async () => {
   // 网格模式：宿主按插件上报的自然高度给 iframe → bodyH ≈ 自然高度。
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 512 } });
   await settle();
   assert.deepEqual(Array.from(app.def.blocks), ["hours", "days"], "完整布局");
 
   // 连续多轮同样高度上报 → 不能逐轮丢块（塌缩）。
   for (let i = 0; i < 5; i++) {
-    app.ctx.size.h = 520;
+    app.ctx.size.h = 512;
     app.def.onSizeChanged.call(app.def);
   }
   assert.deepEqual(Array.from(app.def.blocks), ["hours", "days"], "反复上报不丢块");
 });
 
 test("用户缩小卡片：按块降级，且放大后能恢复", async () => {
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 512 } });
   await settle();
 
-  // 缩到只够 Hero + 页脚 → 指标行与 7 天、曲线都该丢掉。
+  // 缩到只够 Hero → 7 天、曲线都该丢掉。
   app.ctx.size.h = 120;
   app.def.onSizeChanged.call(app.def);
   assert.deepEqual(Array.from(app.def.blocks), [], "极窄 → 只留 Hero");
 
   // 放大回来 → 恢复完整布局（升档必须独立于降档条件）。
-  app.ctx.size.h = 520;
+  app.ctx.size.h = 512;
   app.def.onSizeChanged.call(app.def);
   assert.deepEqual(Array.from(app.def.blocks), ["hours", "days"], "放大后恢复完整布局");
 });
@@ -755,17 +758,17 @@ test("逐帧拖拽：拖小再一帧一帧拖回原大小，能恢复完整布�
   // 2026-12-18 真机回归：真实拖拽每帧只变几像素。旧实现的升档条件要求
   // `bodyH > lastBodyH + 40`（单次增量超过 40px），逐帧拖拽永远跨不过去 →
   // 拖小一次就把卡片永久锁在低档（拖回原大小也不恢复，只有重启前一直丢信息）。
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 512 } });
   await settle();
   assert.deepEqual(Array.from(app.def.blocks), ["hours", "days"], "初始完整布局");
 
-  for (let h = 520; h >= 120; h -= 20) {
+  for (let h = 512; h >= 120; h -= 20) {
     app.ctx.size.h = h;
     app.def.onSizeChanged.call(app.def);
   }
   assert.ok(app.def.blocks.length < 4, "缩小过程中确实降了档");
 
-  for (let h = 120; h <= 520; h += 20) {
+  for (let h = 120; h <= 540; h += 20) {
     app.ctx.size.h = h;
     app.def.onSizeChanged.call(app.def);
   }
@@ -777,18 +780,18 @@ test("逐帧拖拽：拖小再一帧一帧拖回原大小，能恢复完整布�
 });
 
 test("升档只判「现在装得下吗」：小幅多步放大也能逐档升回来", async () => {
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 560 } });
   await settle();
 
-  // 只降一档（去掉 7 天）：完整布局 416；体高压到 400 时降档。
-  for (let h = 450; h >= 400; h -= 5) {
+  // 只降一档（去掉 7 天）：完整布局 512；体高压到 500 时降档。
+  for (let h = 540; h >= 500; h -= 5) {
     app.ctx.size.h = h;
     app.def.onSizeChanged.call(app.def);
   }
   assert.deepEqual(Array.from(app.def.blocks), ["hours"], "只丢 7 天");
 
-  // 每次只放大 2px（远小于旧的 40px 余量）→ 到 450 时必须回到完整布局。
-  for (let h = 402; h <= 450; h += 2) {
+  // 每次只放大 2px（远小于旧的 40px 余量）→ 回到 512 时必须回到完整布局。
+  for (let h = 502; h <= 540; h += 2) {
     app.ctx.size.h = h;
     app.def.onSizeChanged.call(app.def);
   }
@@ -814,7 +817,7 @@ test("重启后高卡片直接是完整布局（不被历史状态锁住）", as
 });
 
 test("降级是块级的：绝不丢半行（7 天永远整组保留或整组丢弃）", async () => {
-  const app = boot({ scenario: "clear-day", size: { w: 688, h: 520 } });
+  const app = boot({ scenario: "clear-day", size: { w: 688, h: 512 } });
   await settle();
 
   for (const h of [500, 400, 300, 200, 150, 120]) {
@@ -908,17 +911,65 @@ test("其他地点：删掉点击切换逻辑（源码无 click 监听 / 无 act
   assert.ok(!html.includes("<button"), "非交互元素");
 });
 
-test("7 天竖条：当日温区在全周温标里的位置与高度（低温在下、高温在上）", async () => {
+test("7 天温标条：当日温区在全周温标里的位置与长度（低温在左、高温在右）", async () => {
   const app = boot({ scenario: "clear-day" });
   await settle();
   const days = app.weatherEl.querySelector(".wx-days").innerHTML;
   // fixture clear-day（temp 24）：全周 low=16°、high=31°；今天 21°..28°
-  // → bottom=(21-16)/15=33.3%、height=(28-21)/15=46.7%
-  assert.match(days, /wx-day-vfill" style="bottom:33\.3%;height:46\.7%;background:#/, "今天竖条定位与高度");
+  // → lo=(21-16)/15=33.3%、span=(28-21)/15=46.7%（位置与长度写 CSS 变量，横式共一份数据）
+  assert.match(days, /wx-day-vfill" style="--wx-day-lo:33\.3%;--wx-day-span:46\.7%;background:#/, "今天温标条定位与长度");
   // 冷色 / 暖色仍由 manifest provider 提供（最热那天 → 暖色）
-  assert.match(days, /background:#[0-9a-f]{6}/i, "竖条颜色来自主题 provider");
-  assert.match(days, /wx-day-info[^]*wx-day-name/, "左侧信息列含星期");
-  assert.match(days, /wx-day-info[^]*wx-day-glyph/, "左侧信息列含天气图标");
-  assert.match(days, /wx-day-info[^]*wx-day-pop/, "左侧信息列含降水概率");
+  assert.match(days, /background:#[0-9a-f]{6}/i, "温标条颜色来自主题 provider");
+  assert.match(days, /wx-day-info[^]*wx-day-name/, "信息列含星期");
+  assert.match(days, /wx-day-info[^]*wx-day-glyph/, "信息列含天气图标");
+  assert.match(days, /wx-day-info[^]*wx-day-pop/, "信息列含降水概率");
+  assert.match(days, /wx-day-low">21°<\/span><span class="wx-day-high">28°/, "低温在高温前（横式从左到右）");
 });
 
+
+test("v14 纵向布局：富余高度分给 24h 曲线与 7 天行，Hero 不再吃空间（不再有上半部空洞）", async () => {
+  const css = fs.readFileSync(path.join(repoRoot, "plugins", "weather", "style.css"), "utf8");
+  const src = fs.readFileSync(pluginPath, "utf8");
+
+  // Hero 自然高度、紧接顶栏；富余高度由数据区（曲线 + 7 天列表）吃掉
+  const heroRule = css.match(/\.wx-hero\s*\{[^}]*\}/)?.[0] || "";
+  assert.match(heroRule, /flex:\s*0 0 auto/, "Hero 不再增长（旧版 flex:1 + 底对齐 = 上方空洞的来源）");
+  assert.ok(!/justify-content:\s*flex-end/.test(heroRule), "Hero 不再底对齐");
+  const dataRule = css.match(/\.wx-data\s*\{[^}]*\}/)?.[0] || "";
+  assert.match(dataRule, /flex:\s*1 1 auto/, "数据区吃富余高度");
+  const chartRule = css.match(/\.wx-chart\s*\{[^}]*\}/)?.[0] || "";
+  assert.match(chartRule, /flex:\s*1 1 auto/, "曲线区块随高度长高");
+  assert.match(chartRule, /height:\s*calc\(/, "自然高度仍是 72px（网格模式不受影响）");
+
+  // 7 天：行式（7 行等分高度），旧 7 列 / 4 列 / 3 列 / 2 列网格规则全部移除
+  const listRule = css.match(/\.wx-day-list\s*\{[^}]*\}/)?.[0] || "";
+  assert.match(listRule, /grid-auto-rows:\s*minmax\(0, 1fr\)/, "行高随富余高度等分");
+  assert.ok(!/repeat\(7,/.test(css), "旧的 7 列网格不再存在");
+  assert.ok(!/repeat\(4,/.test(css), "旧的 4+3 两行网格不再存在");
+  const dayRule = css.match(/\.wx-day\s*\{[^}]*\}/)?.[0] || "";
+  assert.match(dayRule, /display:\s*grid/, "行式：每行一个网格（星期 / 图标 / 降水 / 温标条 / 数字）");
+
+  // 曲线：刻度行固定在绘图区下方（不再是 chart 高度百分比 → 高卡片标签下面不会有空白）
+  const tickRule = css.match(/\.wx-tick\s*\{[^}]*\}/)?.[0] || "";
+  assert.match(tickRule, /top:\s*0/, "刻度在独立的标签行里顶对齐");
+  const labelsRule = css.match(/\.wx-chart-labels\s*\{[^}]*\}/)?.[0] || "";
+  assert.match(labelsRule, /flex:\s*none/, "标签行不吃富余高度");
+
+  // 自然高度测量：数据块量之前要临时脱钩 flex（否则量到的是被撑开的高度 → 降档永不触发）
+  assert.match(src, /el\.style\.flex = "0 0 auto"/, "measurePieces 量自然高度前冻结 flex-grow");
+});
+
+test("24h 刻度密度随卡片宽度递减（窄卡标签不叠在一起）", async () => {
+  async function tickTimes(w) {
+    const app = boot({ scenario: "clear-day", size: { w, h: 700 } });
+    await settle();
+    const html = app.weatherEl.querySelector(".wx-hours").innerHTML;
+    return (html.match(/class="wx-tick[ "]/g) || []).length;
+  }
+  const wide = await tickTimes(688);
+  const mid = await tickTimes(384);
+  const narrow = await tickTimes(207);
+  assert.ok(wide >= mid && mid >= narrow, `宽→窄刻度不增：${wide}/${mid}/${narrow}`);
+  assert.ok(narrow <= 3, `极窄卡最多 3 个刻度（现在 / 中段 / 末段），实际 ${narrow}`);
+  assert.ok(wide <= 5 && wide >= 4, `宽卡 4~5 个刻度，实际 ${wide}`);
+});

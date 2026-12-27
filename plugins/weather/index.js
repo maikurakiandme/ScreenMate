@@ -663,7 +663,7 @@
       hi = lo + 1;
     }
 
-    // 图表坐标系：viewBox 240×72（高 72px）——曲线带 y 6..36，刻度标签带 y 44..64。
+    // 图表坐标系：viewBox 240×44 —— 曲线带 y 6..36（面积收在 y 42），刻度标签另成一行。
     var n = hours.length;
     var span = Math.max(1, n - 1);
     var pts = [];
@@ -673,16 +673,10 @@
       pts.push([Math.round(((i * 232) / span + 4) * 10) / 10, Math.round(y * 10) / 10]);
     }
     var line = smoothPath(pts);
-    var area = line + " L" + pts[n - 1][0] + ",40 L" + pts[0][0] + ",40 Z";
+    var area = line + " L" + pts[n - 1][0] + ",42 L" + pts[0][0] + ",42 Z";
 
-    // 刻度索引：每 6 小时一个（含末项）→ 4~5 个标签。
-    var tickIdx = [];
-    for (var ti = 0; ti < n; ti += 6) {
-      tickIdx.push(ti);
-    }
-    if (n > 1 && tickIdx[tickIdx.length - 1] !== n - 1) {
-      tickIdx.push(n - 1);
-    }
+    // 刻度索引：按卡片宽度选步长（窄卡标签会撞在一起），并保证末项与前一项隔得够开。
+    var tickIdx = tickPlan(n, cardWidth(self));
 
     var ticks = [];
     for (var tj = 0; tj < tickIdx.length; tj++) {
@@ -701,15 +695,17 @@
       '<div class="wx-sec-head"><span class="wx-sec-title">未来 24 小时</span>',
       '<span class="wx-sec-range">气温 ' + escapeHtml(String(Math.round(minT))) + "° ~ " + escapeHtml(String(Math.round(maxT))) + "°</span></div>",
       '<div class="wx-chart">',
-      '  <svg class="wx-chart-svg" viewBox="0 0 240 72" preserveAspectRatio="none" aria-hidden="true">',
-      '    <defs><linearGradient id="wx-area-fade" x1="0" y1="0" x2="0" y2="1">',
-      '      <stop class="wx-area-stop" offset="0"/>',
-      '      <stop class="wx-area-stop-end" offset="1"/>',
-      "    </linearGradient></defs>",
-      '    <path class="wx-chart-area" d="' + area + '"/>',
-      '    <path class="wx-chart-line" d="' + line + '" vector-effect="non-scaling-stroke"/>',
-      "  </svg>",
-      '  <span class="wx-now-dot" aria-hidden="true" style="left:' + ((pts[0][0] / 240) * 100).toFixed(1) + "%;top:" + ((pts[0][1] / 72) * 100).toFixed(1) + '%"></span>',
+      '  <div class="wx-chart-plot">',
+      '    <svg class="wx-chart-svg" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">',
+      '      <defs><linearGradient id="wx-area-fade" x1="0" y1="0" x2="0" y2="1">',
+      '        <stop class="wx-area-stop" offset="0"/>',
+      '        <stop class="wx-area-stop-end" offset="1"/>',
+      "      </linearGradient></defs>",
+      '      <path class="wx-chart-area" d="' + area + '"/>',
+      '      <path class="wx-chart-line" d="' + line + '" vector-effect="non-scaling-stroke"/>',
+      "    </svg>",
+      '    <span class="wx-now-dot" aria-hidden="true" style="left:' + ((pts[0][0] / 240) * 100).toFixed(1) + "%;top:" + ((pts[0][1] / 44) * 100).toFixed(1) + '%"></span>',
+      "  </div>",
       '  <div class="wx-chart-labels">' + ticks.join("") + "</div>",
       "</div>",
     ].join("");
@@ -721,6 +717,33 @@
         return h.label + " " + fmtTemp(h.temp, unit) + " 度";
       }).join("，") + "；最低 " + Math.round(minT) + " 度，最高 " + Math.round(maxT) + " 度"
     );
+  }
+
+  /// 24h 曲线的刻度索引（纯逻辑，供测试钉住）：步长随卡片宽度递减，末项取最后一格
+  /// （与上一个刻度靠得太近就去掉上一个，避免窄卡末尾两个标签叠在一起）。
+  function tickPlan(n, widthPx) {
+    if (!n) {
+      return [];
+    }
+    var stride = widthPx >= 520 ? 6 : widthPx >= 320 ? 8 : 12;
+    var out = [];
+    for (var i = 0; i < n; i += stride) {
+      out.push(i);
+    }
+    if (n > 1 && out[out.length - 1] !== n - 1) {
+      var gap = n - 1 - out[out.length - 1];
+      if (out.length > 1 && gap < Math.max(2, Math.floor(stride / 2))) {
+        out.pop();
+      }
+      out.push(n - 1);
+    }
+    return out;
+  }
+
+  /// 卡片 CSS 宽度（拿不到就按宽卡算，宁可多给几个刻度）。
+  function cardWidth(self) {
+    var size = self.ctx.size || {};
+    return size.w || 688;
   }
 
   /// 温度曲线的平滑路径（中点二次贝塞尔）。
@@ -742,10 +765,9 @@
     return d;
   }
 
-  /// 7 天：横向 7 格，每格改**左右式**（v8）：
-  /// - 左：星期 + 天气图标 + 降水概率（堆叠，省横向空间）；
-  /// - 右：竖条 = 全周公共温标里的当日温区段（低温在下、高温在上，冷蓝暖橙）+ 高低温数字；
-  ///   竖条位置直接可看出冷热与相对变化，颜色只做辅助，数字独立可读。
+  /// 7 天（v14 行式）：每行从左到右 = 星期 + 天气图标 + 降水概率 + 横条（全周公共温标）+ 低/高温数字。
+  /// - 横条底槽 = 整周温区，实心段 = 当天 [最低, 最高]（低温在左、高温在右）→ 位置与长度直接看出冷热走势；
+  ///   颜色只做辅助（中点全周位置分冷 / 暖），数字独立可读。
   function renderDays(self, entry) {
     var model = entry.model;
     var unit = unitOf(self.ctx);
@@ -785,28 +807,30 @@
       var d = model.days[i];
       var low = toUnit(d.tmin, unit);
       var high = toUnit(d.tmax, unit);
-      // 竖条：全周最低 = 0%、最高 = 100%（bottom 定位，0 = 最冷）。
+      // 横条：全周最低 = 0%、最高 = 100%（从左向右定位，0 = 最冷）。
       var bottom = low === null ? 0 : clamp(((low - lo) / range) * 100, 0, 100);
       var height = low === null || high === null ? 8 : Math.max(6, ((high - low) / range) * 100);
       if (bottom + height > 100) {
         height = Math.max(4, 100 - bottom);
       }
       var fill = low === null && high === null ? "var(--text-tertiary)" : colorFor(low, high);
-      var pop = d.pop === null || d.pop < 20 ? "" : '<span class="wx-day-pop" title="降水概率 ' + Math.round(d.pop) + '%"><i class="wx-drop"></i>' + Math.round(d.pop) + "%</span>";
+      var pop = d.pop === null || d.pop < 20 ? "" : '<i class="wx-drop"></i>' + Math.round(d.pop) + "%";
+      var popTitle = d.pop === null || d.pop < 20 ? "" : ' title="降水概率 ' + Math.round(d.pop) + '%"';
       cells.push(
         '<div class="wx-day' + (i === 0 ? " is-today" : "") + '" role="listitem">',
         '<div class="wx-day-info">',
         '<span class="wx-day-name">' + escapeHtml(i === 0 ? "今天" : weekDayOf(d.date)) + "</span>",
         '<span class="wx-day-glyph">' + glyphSvg(glyphFor(d.code, true), "wx-glyph-svg") + "</span>",
-        pop,
+        // 降水概率列恒定占位（没到 20% 就给空元素）—— 否则网格列会往前错一格，温标条左右不齐。
+        '<span class="wx-day-pop"' + popTitle + ">" + pop + "</span>",
         "</div>",
         '<div class="wx-day-vwrap">',
         '<span class="wx-day-vbar" role="img" aria-label="当天气温范围 ' + escapeHtml(fmtTemp(d.tmin, unit)) + " 到 " +
-          escapeHtml(fmtTemp(d.tmax, unit)) + ' 度"><i class="wx-day-vfill" style="bottom:' + bottom.toFixed(1) +
-          "%;height:" + height.toFixed(1) + "%;background:" + fill + '"></i></span>',
+          escapeHtml(fmtTemp(d.tmax, unit)) + ' 度"><i class="wx-day-vfill" style="--wx-day-lo:' + bottom.toFixed(1) +
+          "%;--wx-day-span:" + height.toFixed(1) + "%;background:" + fill + '"></i></span>',
         '<span class="wx-day-vnums">',
-        '<span class="wx-day-high">' + escapeHtml(fmtTemp(d.tmax, unit)) + "°</span>",
         '<span class="wx-day-low">' + escapeHtml(fmtTemp(d.tmin, unit)) + "°</span>",
+        '<span class="wx-day-high">' + escapeHtml(fmtTemp(d.tmax, unit)) + "°</span>",
         "</span>",
         "</div>",
         "</div>"
@@ -903,19 +927,31 @@
     }
     var blocks = ALL_BLOCKS;
     var hidden = [];
-    for (var i = 0; i < blocks.length; i++) {
-      var el = q(self, ".wx-" + blocks[i]);
-      if (!el) {
-        continue;
+    var frozen = [];
+    try {
+      for (var i = 0; i < blocks.length; i++) {
+        var el = q(self, ".wx-" + blocks[i]);
+        if (!el) {
+          continue;
+        }
+        if (el.classList.contains("is-off")) {
+          el.classList.remove("is-off");
+          hidden.push(el);
+        }
+        // v14：数据块会随富余高度增长（flex-grow）→ 量「自然高度」必须临时脱钩，
+        // 否则量到的是被撑开后的高度，卡片缩小后永远「装得下」→ 块级降档失效。
+        frozen.push([el, el.style.flex]);
+        el.style.flex = "0 0 auto";
+        out[blocks[i]] = el.getBoundingClientRect().height;
       }
-      if (el.classList.contains("is-off")) {
-        el.classList.remove("is-off");
-        hidden.push(el);
+    } finally {
+      // 异常也要还原：停在 0 0 auto 会让卡片永久不再拉伸。
+      for (var f = 0; f < frozen.length; f++) {
+        frozen[f][0].style.flex = frozen[f][1];
       }
-      out[blocks[i]] = el.getBoundingClientRect().height;
-    }
-    for (var h = 0; h < hidden.length; h++) {
-      hidden[h].classList.add("is-off");
+      for (var h = 0; h < hidden.length; h++) {
+        hidden[h].classList.add("is-off");
+      }
     }
     return out;
   }

@@ -5,7 +5,7 @@
   "iconGlyph": "E706",
   "description": "实况（体感温度、风级与放风筝指引）、24 小时温度趋势与未来 7 天预报",
   "author": "ScreenMate",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "apiVersion": 1,
   "entry": "index.js",
   "style": "style.css",
