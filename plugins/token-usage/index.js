@@ -285,14 +285,15 @@
       }
     }
 
-    const budgetText = budget != null ? "本档预算 " + round(budget) + "%" : null;
+    // 2026-12-27 用户要求：明细里不再写「本档预算 X%」（与上方读数 / 第 k/N 小时重复、显杂乱）
+    // → 超出时只写超出多少，正常态只留推算文案（本来也只进 title / aria-label）。
 
     if (budget != null && used > budget + 0.01) {
       const over = round(used - budget);
       return {
         tone: "warn",
         label: "偏快",
-        detail: budgetText + "，已超 " + over + "%" + (forecast ? " · " + forecast : ""),
+        detail: "超出本档 " + over + "%" + (forecast ? " · " + forecast : ""),
       };
     }
 
@@ -301,7 +302,7 @@
       return {
         tone: "warn",
         label: "偏快",
-        detail: (budgetText ? budgetText + " · " : "") + forecast,
+        detail: forecast,
       };
     }
 
@@ -310,7 +311,7 @@
       return {
         tone: ratio < 0.6 ? "calm" : "steady",
         label: ratio < 0.6 ? "从容" : "平稳",
-        detail: budgetText + (forecast ? " · " + forecast : ""),
+        detail: forecast,
       };
     }
 

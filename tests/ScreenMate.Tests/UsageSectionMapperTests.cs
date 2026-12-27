@@ -277,21 +277,21 @@ public class UsageSectionMapperTests
         Assert.Null(sections[1].Entries[0].ElapsedPercent);
     }
 
-    // ---- 有时间进度的行不再写重置文案（2026-12-24 用户要求） -------------------
+    // ---- 有时间进度的行不再写重置文案（2026-12-24）、也不写档位预算（2026-12-27） ----------
 
     [Fact]
-    public void Build_有时间进度标记的行_不再写重置文案()
+    public void Build_有时间进度标记的行_不写重置文案也不写档位预算()
     {
         var providers = new[] { Minimax(new UsageWindow("5h", 43, 57, ResetToday, Duration: TimeSpan.FromHours(5))) };
 
         var entry = UsageSectionMapper.Build(providers, Now).Single().Entries[0];
 
         Assert.NotNull(entry.ElapsedPercent);
-        Assert.Equal("档60%", entry.Text); // 不写 "12:34重置"，改写当前档的预算百分比
+        Assert.Null(entry.Text); // 既要“12:34重置”也要“档60%”：行尾不留多余百分比
     }
 
     [Fact]
-    public void Build_有时间刻度但带附加文案_预算百分比在前保留附加文案()
+    public void Build_有时间刻度但带附加文案_只保留附加文案()
     {
         var providers = new[]
         {
@@ -300,7 +300,7 @@ public class UsageSectionMapperTests
 
         var entry = UsageSectionMapper.Build(providers, Now).Single().Entries[0];
 
-        Assert.Equal("档60% 剩 100 Credits", entry.Text);
+        Assert.Equal("剩 100 Credits", entry.Text);
     }
 
     [Fact]
@@ -314,10 +314,10 @@ public class UsageSectionMapperTests
     }
 
     [Fact]
-    public void 端到端_从MiniMax响应到托盘提示_条形带时间标记且不写重置文案不挂警告()
+    public void 端到端_从MiniMax响应到托盘提示_条形带时间标记且行尾无多余文案()
     {
         // ResetToday（12:34）作为 5h 窗口重置时刻；Now（10:00）→ 已过 2h26m → 第 3 小时 = 60%
-        // → 12 格里标记落 round(0.6×12)=7；用量 100%（--% + 满格）→ 不挂 ⚠、不写重置文案。
+        // → 12 格里标记落 round(0.6×12)=7；用量 100%（--% + 满格）→ 不挂 ⚠、不写重置文案、不写档位预算。
         var body = $$"""
             {
               "base_resp": { "status_code": 0, "status_msg": "success" },
@@ -336,7 +336,7 @@ public class UsageSectionMapperTests
         var sections = UsageSectionMapper.Build(new[] { provider }, Now);
         var line = TrayTooltipText.Compose(sections).Split('\n')[0];
 
-        Assert.Equal("=======|===== --% MiniMax 5h 档60%", line);
+        Assert.Equal("=======|===== --% MiniMax 5h", line);
     }
 
     // ---- 错误与旧数据标记 ------------------------------------------------------

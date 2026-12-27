@@ -1,4 +1,3 @@
-using System.Globalization;
 using ScreenMate.Core.Tray;
 
 namespace ScreenMate.Core.Usage;
@@ -49,19 +48,15 @@ public static class UsageSectionMapper
                 var elapsed = ElapsedPercent(window, now);
                 var detail = string.IsNullOrWhiteSpace(window.Detail) ? null : window.Detail!.Trim();
 
-                // 有时间刻度（条形的 `|`）时：不再写具体重置时刻（2026-12-24 用户要求：
-                // 竖线已经表达了时间进度，重置文案多余又吃 127 字符预算），
-                // 但补上**当前档的预算百分比**（`档40%`）：12 格字符条量不出 1/5、1/7 的精确位置
-                // （20% 落在 round(2.4)=2 格 =16.7%），已用 18% 时视觉上可能看着已经超过 20%，
-                // 把精确预算写出来 → 直接对比百分比列就能得到正确结论。
+                // 有时间刻度（条形的 `|`）时：不写重置文案（2026-12-24 用户要求：竖线已经表达了
+                // 时间进度），也**不再写当前档预算 `档40%`**（2026-12-27 用户要求：行尾那个百分比
+                // 显得杂乱多余）→ 文本列只留插件自己的附加文案（Detail），没有就什么都没有。
                 // 没时间刻度的行（不知道周期时长：到期类 / GLM 月限额）仍保留重置文案，
                 // 否则那行就没有任何时间参照了。
                 string? text;
                 if (elapsed is not null)
                 {
-                    var budget = "档" + Math.Round(elapsed.Value, MidpointRounding.AwayFromZero)
-                        .ToString("0", CultureInfo.InvariantCulture) + "%";
-                    text = detail is null ? budget : budget + " " + detail;
+                    text = detail;
                 }
                 else
                 {

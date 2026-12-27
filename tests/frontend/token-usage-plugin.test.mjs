@@ -239,7 +239,7 @@ test("时间刻度：5h 窗口按小时分档（第 2/5 小时 = 40%）→ 已�
   assert.ok(html.includes("第 2/5 小时"), "5h 窗口应按小时分档并写出第几档");
   assert.ok(!html.includes("tu-tick"), "不再画逐档刻度线（减少噪音）");
   assert.ok(html.includes("偏快"), "已用 43% > 本档预算 40% 应判偏快");
-  assert.ok(html.includes("本档预算 40%，已超 3%"), "偏快时可见明细写出本档预算与超额");
+  assert.ok(html.includes("超出本档 3%"), "偏快时可见明细写出超额幅度（不再写「本档预算 40%」）");
   assert.ok(html.includes("后见底"), "趋势偏快且周期已知时应估算见底时间");
   assert.ok(html.includes('aria-label="5h窗口：已用 43%，剩余 57%，时间进度 40%（第 2/5 小时），偏快"'));
   assert.ok(!html.includes("tu-warn"), "剩余 57% 不应标记将尽");
@@ -260,7 +260,7 @@ test("配速条：第 3/5 小时（60%）/ 已用 20% → 从容（按连续时�
   assert.ok(html.includes("从容"), "可访问名保留节奏判定");
   assert.ok(!html.includes("tu-pace-chip"), "正常态（从容）不显示节奏 chip");
   assert.ok(!html.includes("tu-pace-detail"), "正常态不显示推算明细（减少噪音）");
-  assert.ok(!html.includes("本档预算 60%"), "推算明细已收进 aria-label / title，不在正常态占版面");
+  assert.ok(!html.includes("本档预算"), "不再输出「本档预算」，推算明细也不在正常态占版面");
   assert.ok(!html.includes("按当前节奏到期约用 33%"));
   assert.ok(html.includes("tu-window-calm"), "窗口仍带从容语义类");
   assert.ok(!html.includes("后见底"));
@@ -327,7 +327,7 @@ test("本机走时钟：不发请求，跨小时刻度后 30s 重排就把标线
   assert.ok(second.includes('class="tu-now" style="left:60.0%"'), "标线应移到 60%");
 });
 
-test("本档预算边界：19% 不算超、21% 算超（第 1 小时预算 20%）", async () => {
+test("本档预算边界：19% 不算超、21% 算超（第 1 小时 20%）", async () => {
   const now = Date.now();
   const under = createHarness({
     provider: "minimax",
@@ -345,7 +345,8 @@ test("本档预算边界：19% 不算超、21% 算超（第 1 小时预算 20%�
   });
   const overHtml = await over.start();
   assert.ok(overHtml.includes("偏快"));
-  assert.ok(overHtml.includes("本档预算 20%，已超 1%"));
+  assert.ok(overHtml.includes("超出本档 1%"));
+  assert.ok(!overHtml.includes("本档预算"), "明细里不再写「本档预算 X%」");
 });
 
 test("非整档窗口（90 分钟）：档位边界按真实时间算，不是 k / round(时长÷单位)", async () => {
