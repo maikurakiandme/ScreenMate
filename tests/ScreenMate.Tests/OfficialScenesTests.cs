@@ -48,26 +48,30 @@ public class OfficialScenesTests
     [InlineData(1600, 900)]
     [InlineData(1920, 1080)]
     [InlineData(2560, 1440)]
-    public void 中间留出风景区域_且天气在右列全高(double w, double h)
+    public void 中间留出风景区域_且天气在左列全高(double w, double h)
     {
         var layout = OfficialScenes.BuildCockpitLayout(w, h)!;
-        var left = layout.Where(i => i.PluginId != "weather").ToList();
+        var right = layout.Where(i => i.PluginId != "weather").ToList();
         var weather = layout.Single(i => i.PluginId == "weather");
 
-        // 三张卡在左列对齐（同 x / 同宽）。
-        var leftX = left[0].X;
-        var leftW = left[0].W;
-        foreach (var item in left)
+        // 三张卡在右列对齐（同 x / 同宽）。
+        var rightX = right[0].X;
+        var rightW = right[0].W;
+        foreach (var item in right)
         {
-            Assert.Equal(leftX, item.X, 6);
-            Assert.Equal(leftW, item.W, 6);
+            Assert.Equal(rightX, item.X, 6);
+            Assert.Equal(rightW, item.W, 6);
         }
 
-        // 天气 = 右列全高。
+        // 天气 = 左列全高（贴左边距 16px；右列贴右边距，两列对称）。
+        const double margin = 16;
         Assert.Equal(1 - weather.Y - weather.H, weather.Y, 6);
+        Assert.Equal(margin / w, weather.X, 6);
+        Assert.Equal(margin / w, 1 - rightX - rightW, 6);
+        Assert.True(weather.X < rightX, "天气应在左列、三张卡应在右列");
 
-        // 中间留白：左列右缘到天气左缘之间的连续宽度 ≥ 35% 屏宽。
-        var gap = (weather.X - (leftX + leftW)) * w;
+        // 中间留白：天气右缘到右列左缘之间的连续宽度 ≥ 35% 屏宽。
+        var gap = (rightX - (weather.X + weather.W)) * w;
         Assert.True(gap >= w * 0.35, $"中间留白只有 {gap:F0}px（{w}x{h}）");
     }
 

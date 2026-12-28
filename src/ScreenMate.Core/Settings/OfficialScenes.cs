@@ -115,7 +115,7 @@ public static class OfficialScenes
     }
 
     /// <summary>
-    /// 驾驶舱布局（归一化 0..1）：右侧天气全高；左侧自上而下 时间 / Token 用量 / 系统监控；
+    /// 驾驶舱布局（归一化 0..1）：左侧天气全高；右侧自上而下 时间 / Token 用量 / 系统监控；
     /// 中间完全留空给窗外的壁纸。竖屏 / 过小 / 排不下返回 <c>null</c>（回退固定网格）。
     /// </summary>
     public static List<LayoutItem>? BuildCockpitLayout(double cssWidth, double cssHeight)
@@ -175,10 +175,10 @@ public static class OfficialScenes
 
         var rects = new (string Id, int X, int Y, int W, int H)[]
         {
-            ("clock", leftX, topY, columnW, clockH),
-            ("token-usage", leftX, topY + clockH + gap, columnW, tokenH),
-            ("sysmon", leftX, topY + clockH + gap + tokenH + gap, columnW, sysmonH),
-            ("weather", rightX, topY, columnW, weatherH),
+            ("clock", rightX, topY, columnW, clockH),
+            ("token-usage", rightX, topY + clockH + gap, columnW, tokenH),
+            ("sysmon", rightX, topY + clockH + gap + tokenH + gap, columnW, sysmonH),
+            ("weather", leftX, topY, columnW, weatherH),
         };
 
         // 边界与最小尺寸自检：任何一项不满足就回退网格（绝不产出重叠 / 越界布局）。
@@ -190,7 +190,8 @@ public static class OfficialScenes
             }
         }
 
-        if (rects[0].X + rects[0].W > rects[3].X)
+        // 左列（天气）右缘不得超过右列（三张卡）左缘。
+        if (rects[3].X + rects[3].W > rects[0].X)
         {
             return null;
         }

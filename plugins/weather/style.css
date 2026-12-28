@@ -731,6 +731,13 @@
     padding: var(--space-12) 0 var(--space-8);
   }
 
+  /* 驾驶舱皮肤下内容区无内边距（padding: 0）—— 图标准星圆环外扩 6px，
+     紧贴内容左缘时会被 .weather 的 overflow: hidden 裁掉左半圈，
+     给图标留出外扩余量（含辉光 2px）。 */
+  html[data-skin="cockpit"] .wx-hero-glyph {
+    margin-left: var(--space-8);
+  }
+
   html[data-skin="cockpit"] .wx-temp {
     font-family: "Bahnschrift", var(--font-family-display);
     font-weight: var(--font-weight-regular);
