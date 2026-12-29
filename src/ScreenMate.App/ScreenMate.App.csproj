@@ -11,7 +11,7 @@
     <!-- 自动更新框架（Velopack）。应用内「检查更新」的实现依赖它，详见 docs/design/11-auto-update.md。 -->
     <PackageReference Include="Velopack" Version="1.2.161" />
     <!-- WMI（风扇转速 / 主板温度）。系统监控插件的传感器数据源，详见 docs/design/33-system-monitor-plugin.md。 -->
-    <PackageReference Include="System.Management" Version="10.0.15" />
+    <PackageReference Include="System.Management" Version="11.0.0" />
   </ItemGroup>
 
   <!-- WPF 会自动生成 Program.Main；Velopack 要求把 VelopackApp.Build().Run() 放在启动最前面，
